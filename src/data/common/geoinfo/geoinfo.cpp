@@ -14,7 +14,6 @@
 #include <drift_info.hpp>
 #include <generic_drift_info.hpp>
 #include <ecal_info.hpp>
-#include <field_info.hpp>
 #include <geoinfo.hpp>
 #include <grain_info.hpp>
 #include <stt_info.hpp>
@@ -44,7 +43,7 @@ namespace sand {
    * with global parameters as top-level keys) and, by inspecting the geometry
    * tree, decides whether the tracker is an STT or a drift chamber, merging the
    * matching subdetector parameters into the tracker configuration. If the configuration has a "field" key, the
-   * magnetic field is built here (see field_info::create()), so that configuration errors are reported when the job
+   * magnetic field is built here (see magnetic_field::create()), so that configuration errors are reported when the job
    * starts.
    *
    * @param cfg The geoinfo configuration object.
@@ -62,7 +61,7 @@ namespace sand {
     auto nav  = tgm.navigator();
 
     if (cfg.contains("field")) {
-      m_field = field_info::create(cfg.at("field"));
+      m_field = magnetic_field::create(cfg.at("field"));
       UFW_INFO("Magnetic field: {}.", m_field->description());
     } else {
       UFW_DEBUG("No magnetic field configured.");
@@ -115,7 +114,7 @@ namespace sand {
   /// @brief Default destructor.
   geoinfo::~geoinfo() = default;
 
-  const geoinfo::field_info& geoinfo::field() const {
+  const magnetic_field& geoinfo::field() const {
     if (!m_field) {
       field_not_configured e;
       SPDLOG_ERROR("{}", e.what());
@@ -126,7 +125,7 @@ namespace sand {
 
   dir_3d geoinfo::field_at(const pos_3d& p) const { return field().at(p); }
 
-  geoinfo::field_probe geoinfo::make_field_probe() const { return field_probe(field()); }
+  field_probe geoinfo::make_field_probe() const { return field_probe(field()); }
 
   /// @brief Lazily constructs the ECAL geometry description.
   void geoinfo::init_ecal() const { m_ecal.reset(new ecal_info(*this, ecal_path, m_ecal_cfg)); }

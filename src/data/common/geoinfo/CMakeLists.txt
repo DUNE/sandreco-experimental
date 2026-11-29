@@ -6,7 +6,6 @@ set(HDRS drift_info.hpp
          tracker_info.hpp
          subdetector_info.hpp
          geoinfo.hpp
-         field_info.hpp
          position_info.hpp)
 
 sandreco_add_complex_data(sand_geoinfo EXPORT_HEADERS ${HDRS})
@@ -22,12 +21,11 @@ target_sources(sand_geoinfo PRIVATE
                tracker_info.cpp
                subdetector_info.cpp
                geoinfo.cpp
-               field_info.cpp
                BVH.hpp
                BVH.cpp
                position_info.cpp)
 
 target_include_directories(sand_geoinfo PRIVATE ${CMAKE_SOURCE_DIR}/src/data/grain)
 
-target_link_libraries(sand_geoinfo PUBLIC ROOT::GenVector ROOT::Geom ROOT::MathCore ROOT::Matrix
+target_link_libraries(sand_geoinfo PUBLIC sand_magnetic_field ROOT::GenVector ROOT::Geom ROOT::MathCore ROOT::Matrix
                       PRIVATE sand_grain_geant_gdml_parser sand_root_tgeomanager)

@@ -1,5 +1,5 @@
-#include <geoinfo/field_info.hpp>
 #include <geoinfo/geoinfo.hpp>
+#include <magnetic_field/magnetic_field.hpp>
 
 #include <root_tgeomanager/root_tgeomanager.hpp>
 
@@ -33,7 +33,7 @@ namespace sand::test {
       dir_3d field;
     };
     std::vector<point> m_points;
-    sand::geoinfo::field_probe m_probe; ///< Bound at the first event, kept across events
+    sand::field_probe m_probe; ///< Bound at the first event, kept across events
   };
 
   void geoinfo_field::configure(const ufw::config& cfg) {

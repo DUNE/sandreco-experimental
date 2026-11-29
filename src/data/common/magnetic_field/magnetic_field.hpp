@@ -1,38 +1,41 @@
 #pragma once
 
-#include <geoinfo/geoinfo.hpp>
+#include <common/sand.h>
+
+#include <ufw/config.hpp>
 
 #include <memory>
 #include <string>
 
 /**
- * @file field_info.hpp
- * @brief Magnetic field of sand::geoinfo: the field description sand::geoinfo::field_info and the per-caller lookup
- *        object sand::geoinfo::field_probe.
+ * @file magnetic_field.hpp
+ * @brief Magnetic field: the field description sand::magnetic_field and the per-caller lookup object
+ *        sand::field_probe.
  *
- * Units and frame everywhere in this file: positions in mm in the global frame of the geometry loaded by
- * sand::root_tgeomanager, fields in tesla, as sand::dir_3d vectors.
+ * Units and frame everywhere in this file: positions in mm in the global frame of the geometry, fields in tesla, as
+ * sand::dir_3d vectors. sand::geoinfo owns one field, configured by its "field" key (see
+ * src/data/common/magnetic_field/README.md).
  */
 
 namespace sand {
 
   /**
-   * @brief Description of the magnetic field held by sand::geoinfo, immutable after construction.
+   * @brief Description of a magnetic field, immutable after construction.
    *
-   * The only implementation is sand::geoinfo::uniform_field. A position-dependent field can be added as another
-   * implementation without changing the code that uses sand::geoinfo::field_at() or sand::geoinfo::field_probe.
+   * The only implementation is sand::uniform_field. A position-dependent field can be added as another
+   * implementation without changing the code that uses sand::geoinfo::field_at() or sand::field_probe.
    */
-  class geoinfo::field_info {
+  class magnetic_field {
    public:
     /**
      * @name Construction
-     * Not copyable: a field_info is built only by create() and by the derived classes, through the protected
+     * Not copyable: a magnetic_field is built only by create() and by the derived classes, through the protected
      * constructor.
      * @{
      */
-    virtual ~field_info(); ///< Virtual: the field is held through a pointer to field_info
-    field_info(const field_info&)             = delete;
-    field_info& operator= (const field_info&) = delete;
+    virtual ~magnetic_field(); ///< Virtual: the field is held through a pointer to magnetic_field
+    magnetic_field(const magnetic_field&)             = delete;
+    magnetic_field& operator= (const magnetic_field&) = delete;
     /// @}
 
     /// Field [T] at a global position [mm]
@@ -42,7 +45,7 @@ namespace sand {
     virtual std::string description() const = 0;
 
     /**
-     * @brief Build the field described by the value of the "field" key of the sand::geoinfo configuration.
+     * @brief Build the field described by cfg, the value of the "field" key of the sand::geoinfo configuration.
      *
      * The value is an object whose `type` key names the kind of field; the other keys depend on the type:
      *
@@ -51,7 +54,7 @@ namespace sand {
      * ```
      *
      * - `"field"` must be an object; any other form, a bare array `[Bx, By, Bz]` included, is an error.
-     * - `type` is required and is a string. The only accepted type is `"uniform"`: a sand::geoinfo::uniform_field.
+     * - `type` is required and is a string. The only accepted type is `"uniform"`: a sand::uniform_field.
      * - The keys of `"uniform"` are `type` and `value`, both required; `value` is an array of three numbers, the
      *   field in tesla in the global frame. Any other key is an error.
      *
@@ -61,11 +64,11 @@ namespace sand {
      * @param cfg Value of the "field" key
      * @throws ufw::exception on an invalid configuration
      */
-    static std::unique_ptr<const field_info> create(const ufw::json& cfg);
+    static std::unique_ptr<const magnetic_field> create(const ufw::json& cfg);
 
    protected:
     /// For the derived classes (see Construction above)
-    field_info() = default;
+    magnetic_field() = default;
   };
 
   /**
@@ -74,7 +77,7 @@ namespace sand {
    * Meant for the region inside the magnet, where the tracker and the inner detectors are and the field is uniform
    * to first order. The return yoke has a different field, which is not described.
    */
-  class geoinfo::uniform_field : public field_info {
+  class uniform_field : public magnetic_field {
    public:
     /// @param b The field [T]
     explicit uniform_field(const dir_3d& b) : m_b(b) {}
@@ -93,22 +96,32 @@ namespace sand {
   };
 
   /**
-   * @brief Field lookup for one caller, obtained from sand::geoinfo::make_field_probe() and kept by the caller.
+   * @brief Field lookup for one caller, bound to a sand::magnetic_field and kept by the caller.
    *
-   * sand::geoinfo is shared by all modules and holds no lookup state. A probe is the object a caller keeps and reuses
-   * for repeated lookups, for instance along a propagation. For a uniform field it returns the value; a future
-   * implementation of sand::geoinfo::field_info can keep its lookup state in the probe (a navigator, a cache)
-   * without changing this interface.
+   * The object that owns the field (sand::geoinfo) is shared by all modules and holds no lookup state. A probe is the
+   * object a caller keeps and reuses for repeated lookups, for instance along a propagation. For a uniform field it
+   * returns the value; a future implementation of sand::magnetic_field can keep its lookup state in the probe (a
+   * navigator, a cache) without changing this interface.
    *
    * \par Threads
    * One probe per caller and per thread: a probe must not be used from several threads at once. Keep to this rule
    * even if a probe has no state today.
    *
    * \par Lifetime
-   * A probe refers to the field of the sand::geoinfo that made it and must not outlive it. A default-constructed or
-   * moved-from probe is unbound: field_at() throws and operator bool returns false.
+   * A probe refers to the field it is bound to and must not outlive the object that owns the field. A
+   * default-constructed or moved-from probe is unbound: field_at() throws and operator bool returns false.
+   *
+   * With sand::geoinfo, which owns the field of the job:
+   * ```cpp
+   * sand::field_probe m_probe; // a member of the process, unbound
+   * ...
+   * if (!m_probe) {
+   *   m_probe = instance<sand::geoinfo>().make_field_probe();
+   * }
+   * sand::dir_3d b = m_probe.field_at(p);
+   * ```
    */
-  class geoinfo::field_probe {
+  class field_probe {
    public:
     /// Unbound probe, to be assigned from sand::geoinfo::make_field_probe()
     field_probe();
@@ -118,7 +131,7 @@ namespace sand {
      *
      * Usually obtained through sand::geoinfo::make_field_probe().
      */
-    explicit field_probe(const field_info& f);
+    explicit field_probe(const magnetic_field& f);
 
     ~field_probe();
 
@@ -139,7 +152,7 @@ namespace sand {
     explicit operator bool() const { return m_field != nullptr; }
 
    private:
-    const field_info* m_field = nullptr; ///< The field, null if unbound
+    const magnetic_field* m_field = nullptr; ///< The field, null if unbound
   };
 
 } // namespace sand
