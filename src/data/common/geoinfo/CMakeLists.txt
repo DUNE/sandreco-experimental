@@ -6,6 +6,7 @@ set(HDRS drift_info.hpp
          tracker_info.hpp
          subdetector_info.hpp
          geoinfo.hpp
+         field_info.hpp
          position_info.hpp)
 
 sandreco_add_complex_data(sand_geoinfo EXPORT_HEADERS ${HDRS})
@@ -21,6 +22,7 @@ target_sources(sand_geoinfo PRIVATE
                tracker_info.cpp
                subdetector_info.cpp
                geoinfo.cpp
+               field_info.cpp
                BVH.hpp
                BVH.cpp
                position_info.cpp)
