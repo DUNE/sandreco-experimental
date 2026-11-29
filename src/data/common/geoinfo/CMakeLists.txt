@@ -30,4 +30,4 @@ target_sources(sand_geoinfo PRIVATE
 target_include_directories(sand_geoinfo PRIVATE ${CMAKE_SOURCE_DIR}/src/data/grain)
 
 target_link_libraries(sand_geoinfo PUBLIC ROOT::GenVector ROOT::Geom ROOT::MathCore ROOT::Matrix
-                      PRIVATE sand_grain_geant_gdml_parser sand_root_tgeomanager ROOT::XMLIO)
+                      PRIVATE sand_grain_geant_gdml_parser sand_root_tgeomanager)

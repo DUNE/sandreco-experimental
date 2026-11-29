@@ -44,8 +44,8 @@ namespace sand {
    * with global parameters as top-level keys) and, by inspecting the geometry
    * tree, decides whether the tracker is an STT or a drift chamber, merging the
    * matching subdetector parameters into the tracker configuration. If the configuration has a "field" key, the
-   * magnetic field is built here (see field_info::create()), so that configuration errors and GDML tags that do not
-   * match the geometry are reported when the job starts.
+   * magnetic field is built here (see field_info::create()), so that configuration errors are reported when the job
+   * starts.
    *
    * @param cfg The geoinfo configuration object.
    */
@@ -62,7 +62,7 @@ namespace sand {
     auto nav  = tgm.navigator();
 
     if (cfg.contains("field")) {
-      m_field = field_info::create(cfg.at("field"), tgm);
+      m_field = field_info::create(cfg.at("field"));
       UFW_INFO("Magnetic field: {}.", m_field->description());
     } else {
       UFW_DEBUG("No magnetic field configured.");

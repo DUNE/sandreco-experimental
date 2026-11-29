@@ -24,7 +24,6 @@ namespace sand {
     class position_info;
     class field_info;
     class uniform_field;
-    class volume_field;
     class field_probe;
 
     /// Thrown by field(), field_at() and make_field_probe() when the configuration has no "field" key.
@@ -32,7 +31,7 @@ namespace sand {
      public:
       field_not_configured()
         : ufw::exception("sand::geoinfo: no magnetic field configured. Add a \"field\" key to the sand::geoinfo "
-                         "configuration: [Bx, By, Bz] in T, or {{ \"source\" : \"gdml\", \"file\" : <path> }}.") {}
+                         "configuration: [Bx, By, Bz] in T.") {}
     };
 
    private:
@@ -73,17 +72,15 @@ namespace sand {
      * @name Magnetic field
      *
      * The field is configured by the "field" key of the geoinfo configuration (see field_info::create() and
-     * docs/geoinfo.md): a uniform field `[Bx, By, Bz]` in T, or `{ "source" : "gdml", "file" : <path> }` for the
-     * field of the geometry volumes read from the BField tags of the GDML. Without the key there is no field and
+     * docs/geoinfo.md): a uniform field `[Bx, By, Bz]` in T. Without the key there is no field and field(),
      * field_at() and make_field_probe() throw field_not_configured; nothing else changes.
      *
      * Positions are in mm in the global frame of the geometry loaded by sand::root_tgeomanager; fields are in tesla.
      * The declarations of field_info and field_probe are in geoinfo/field_info.hpp.
      *
      * \par Threads
-     * geoinfo is shared by all modules and keeps no lookup state for the field. field_at() uses the shared navigator
-     * of sand::root_tgeomanager, as get_info() does, so it must not be called from several threads at once and it
-     * moves that navigator. A field_probe has its own navigator and cache: keep one per caller (and per thread).
+     * geoinfo is shared by all modules and keeps no lookup state for the field. A caller doing repeated lookups keeps
+     * a field_probe: one per caller and per thread.
      * @{
      */
 
@@ -98,10 +95,6 @@ namespace sand {
 
     /**
      * @brief Magnetic field [T] at a global position [mm].
-     *
-     * Each call locates the point from the top of the geometry with the shared navigator, which is moved; for
-     * lookups at nearby points (propagation) a field_probe is up to about twice as fast. Points outside the world
-     * have zero field.
      *
      * @throws field_not_configured if there is no "field" key
      */
