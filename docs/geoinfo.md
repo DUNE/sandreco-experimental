@@ -8,7 +8,7 @@ job:
 ```json
 "globals" : {
   "sand::root_tgeomanager" : { "geometry" : "test/SAND_opt3_DRIFT1.sand-events-in-sand_inner_volume.2.edep.root" },
-  "sand::geoinfo" : { "field" : [0.6, 0.0, 0.0] }
+  "sand::geoinfo" : { "field" : { "type" : "uniform", "value" : [0.6, 0.0, 0.0] } }
 }
 ```
 
@@ -47,16 +47,27 @@ sand::dir_3d b = m_probe.field_at(p);
 
 ### Configuration
 
-The `"field"` key of the `sand::geoinfo` configuration is `[Bx, By, Bz]`, the components of a uniform field in
-tesla (`geoinfo::uniform_field`).
+The `"field"` key of the `sand::geoinfo` configuration is an object whose `type` key names the kind of field; the
+other keys depend on the type. The only type today is `"uniform"` (`geoinfo::uniform_field`):
+
+```json
+"field" : { "type" : "uniform", "value" : [0.6, 0.0, 0.0] }
+```
+
+| Key     | Type                   | Description                                   |
+|---------|------------------------|-----------------------------------------------|
+| `type`  | string, `"uniform"`    | required                                      |
+| `value` | array of three numbers | required; the field in T, in the global frame |
 
 The field is the same everywhere, also outside the magnet and outside the world. It is meant for the region inside
 the magnet, where the tracker and the inner detectors are and the field is uniform to first order. The return yoke
 has a different field, which is not described.
 
-Without the key there is no field, and jobs that do not ask for it behave as before. Any other value is an error
-that gives the expected form and the offending value: an array that is not three numbers, an object, a string, a
-number. The field is built when `geoinfo` is constructed, so these errors are reported when the job starts.
+Without the key there is no field, and jobs that do not ask for it behave as before. Any other configuration is an
+error, checked in this order: a `"field"` that is not an object (a bare array `[Bx, By, Bz]` included); a missing or
+non-string `type`, or an unknown one (the message lists the accepted types); a key other than `type` and `value`, or
+a missing `value`; a `value` that is not three numbers. Each message gives the offending value and the expected
+form. The field is built when `geoinfo` is constructed, so these errors are reported when the job starts.
 
 ### Probes and threads
 
@@ -74,7 +85,8 @@ copyable; a default-constructed or moved-from probe is unbound: `field_at` throw
 ### Tests
 
 - `tests/standalone/geoinfo/geoinfo_field`: uniform field (value, description, the same value at points in SAND,
-  outside it and outside the world, from `field_at` and a probe); missing `"field"` key; invalid configurations;
+  outside it and outside the world, from `field_at` and a probe); missing `"field"` key; invalid configurations (not
+  an object, bad or unknown `type`, missing or extra keys, bad `value`), with the messages they give;
   probe against `field_at` on random points and lines; moved and unbound probes.
 - `tests/framework/041_geoinfo_field.json`: a job with a uniform field, checking points in the tracker, in the
   calorimeter and outside the world with `field_at` and with a probe kept across events.

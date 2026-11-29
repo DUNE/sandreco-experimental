@@ -45,21 +45,31 @@ namespace {
     return ctx;
   }
 
-  /// geoinfo with the given "field" configuration (an absent field if field is null).
+  /// geoinfo with the given value of the "field" key, null included.
   geoinfo make_geoinfo(const ufw::json& field) {
     context();
     ufw::json cfg = ufw::json::object();
-    if (!field.is_null()) {
-      cfg["field"] = field;
-    }
+    cfg["field"]  = field;
     return geoinfo(ufw::config(cfg));
   }
 
+  /// geoinfo without a "field" key.
+  geoinfo make_geoinfo_without_field() {
+    context();
+    return geoinfo(ufw::config(ufw::json::object()));
+  }
+
+  /// Configuration of a uniform field [T].
+  ufw::json uniform_config(const ufw::json& value) { return {{"type", "uniform"}, {"value", value}}; }
+
   /// geoinfo with a uniform field of 0.6 T along x, built once and shared by the probe test cases.
   const geoinfo& uniform_geoinfo() {
-    static geoinfo const g = make_geoinfo(ufw::json::array({0.6, 0., 0.}));
+    static geoinfo const g = make_geoinfo(uniform_config(ufw::json::array({0.6, 0., 0.})));
     return g;
   }
+
+  /// Expected form of the "field" configuration, as given by the error messages
+  char const* const expected_form = R"({ "type" : "uniform", "value" : [Bx, By, Bz] } (T))";
 
   bool contains(const std::string& s, const char* what) { return s.find(what) != std::string::npos; }
 
@@ -74,7 +84,7 @@ BOOST_AUTO_TEST_SUITE(configuration)
 
 // A uniform field: the same value everywhere, in SAND, outside it and outside the world, from field_at and a probe.
 BOOST_AUTO_TEST_CASE(uniform) {
-  auto const g = make_geoinfo(ufw::json::array({0.1, -0.2, 0.3}));
+  auto const g = make_geoinfo(uniform_config(ufw::json::array({0.1, -0.2, 0.3})));
   BOOST_REQUIRE(g.has_field());
   auto const* u = dynamic_cast<const geoinfo::uniform_field*>(&g.field());
   BOOST_REQUIRE(u);
@@ -86,13 +96,13 @@ BOOST_AUTO_TEST_CASE(uniform) {
     check_field(g.field_at(p), 0.1, -0.2, 0.3);
     check_field(probe.field_at(p), 0.1, -0.2, 0.3);
   }
-  auto const zero = make_geoinfo(ufw::json::array({0, 0, 0})); // integers are numbers too
+  auto const zero = make_geoinfo(uniform_config(ufw::json::array({0, 0, 0}))); // integers are numbers too
   check_field(zero.field_at(pos_3d(0., cy, cz)), 0., 0., 0.);
 }
 
 // Without a "field" key: no field, a clear error from field, field_at and make_field_probe, nothing else changes.
 BOOST_AUTO_TEST_CASE(missing_key) {
-  auto const g = make_geoinfo(ufw::json());
+  auto const g = make_geoinfo_without_field();
   BOOST_CHECK(!g.has_field());
   BOOST_CHECK_THROW(g.field(), geoinfo::field_not_configured);
   BOOST_CHECK_THROW(g.field_at(pos_3d(0., cy, cz)), geoinfo::field_not_configured);
@@ -102,37 +112,63 @@ BOOST_AUTO_TEST_CASE(missing_key) {
   } catch (const std::exception& e) {
     BOOST_CHECK(contains(e.what(), "no magnetic field configured"));
     BOOST_CHECK(contains(e.what(), "\"field\""));
-    BOOST_CHECK(contains(e.what(), "[Bx, By, Bz] in T"));
+    BOOST_CHECK(contains(e.what(), R"("field" : { "type" : "uniform", "value" : [Bx, By, Bz] } (T))"));
   }
   // other geoinfo services still work
   BOOST_CHECK_NO_THROW(g.tracker());
 }
 
-// Any form other than three numbers is an error that gives the expected form and the offending value.
+// Invalid configurations are errors whose message gives the expected form, the offending value (the whole "field"
+// unless offending is given) and what is wrong (what, if given). The checks are done in order: form, type, keys of
+// the type, values, so that the message names the actual error.
 BOOST_AUTO_TEST_CASE(invalid) {
-  auto const bad = [](const char* text) {
+  auto const bad = [](const char* text, const char* what = nullptr, const char* offending = nullptr) {
     BOOST_TEST_CONTEXT(text) {
-      BOOST_CHECK_THROW(make_geoinfo(ufw::json::parse(text)), std::exception);
+      auto const field = ufw::json::parse(text);
+      std::string message;
       try {
-        make_geoinfo(ufw::json::parse(text));
+        make_geoinfo(field);
       } catch (const std::exception& e) {
-        BOOST_CHECK(contains(e.what(), "[Bx, By, Bz]"));
-        BOOST_CHECK(contains(e.what(), ufw::json::parse(text).dump().c_str()));
+        message = e.what();
+      }
+      BOOST_TEST_INFO(message);
+      BOOST_REQUIRE(!message.empty()); // it threw
+      BOOST_CHECK(contains(message, expected_form));
+      auto const value = offending ? ufw::json::parse(offending).dump() : field.dump();
+      BOOST_CHECK(contains(message, ("got " + value).c_str()));
+      if (what) {
+        BOOST_CHECK(contains(message, what));
       }
     }
   };
-  bad(R"([0.6, 0])");
-  bad(R"([0.6, 0, 0, 0])");
-  bad(R"([])");
-  bad(R"([0.6, "0", 0])");
-  bad(R"([0.6, null, 0])");
-  bad(R"([0.6, [0], 0])");
-  bad(R"({ "source" : "gdml", "file" : "geometries/sand/SAND_opt3_DRIFT1.gdml" })");
-  bad(R"({ "Bx" : 0.6, "By" : 0, "Bz" : 0 })");
-  bad(R"({})");
-  bad(R"("[0.6, 0, 0]")");
-  bad(R"(0.6)");
-  bad(R"(true)");
+  // not an object
+  bad(R"([0.6, 0, 0])", "must be an object");
+  bad(R"(0.6)", "must be an object");
+  bad(R"("uniform")", "must be an object");
+  bad(R"(null)", "must be an object");
+  bad(R"(true)", "must be an object");
+  // type
+  bad(R"({})", "missing key 'type'");
+  bad(R"({ "value" : [0.6, 0, 0] })", "missing key 'type'");
+  bad(R"({ "value" : "not checked before the type" })", "missing key 'type'");
+  bad(R"({ "source" : "gdml", "file" : "geometries/sand/SAND_opt3_DRIFT1.gdml" })", "missing key 'type'");
+  bad(R"({ "type" : 1, "value" : [0.6, 0, 0] })", "'field.type' must be a string", "1");
+  bad(R"({ "type" : ["uniform"], "value" : [0.6, 0, 0] })", "'field.type' must be a string", R"(["uniform"])");
+  bad(R"({ "type" : "map", "value" : [0.6, 0, 0] })", R"(unknown 'field.type' "map"; accepted types: "uniform")");
+  bad(R"({ "type" : "Uniform", "value" : [0.6, 0, 0] })", R"(unknown 'field.type' "Uniform")");
+  // keys of "uniform"
+  bad(R"({ "type" : "uniform" })", "missing key 'value'");
+  bad(R"({ "type" : "uniform", "value" : [0.6, 0, 0], "unit" : "T" })", "unknown key 'unit'");
+  bad(R"({ "type" : "uniform", "value" : "not checked before the keys", "unit" : "T" })", "unknown key 'unit'");
+  bad(R"({ "type" : "uniform", "Value" : [0.6, 0, 0] })", "unknown key 'Value'");
+  // value
+  bad(R"({ "type" : "uniform", "value" : [0.6, 0] })", "'field.value' must be an array", "[0.6, 0]");
+  bad(R"({ "type" : "uniform", "value" : [0.6, 0, 0, 0] })", "'field.value' must be an array", "[0.6, 0, 0, 0]");
+  bad(R"({ "type" : "uniform", "value" : [] })", "'field.value' must be an array", "[]");
+  bad(R"({ "type" : "uniform", "value" : [0.6, "0", 0] })", "'field.value' must be an array", R"([0.6, "0", 0])");
+  bad(R"({ "type" : "uniform", "value" : [0.6, null, 0] })", "'field.value' must be an array", "[0.6, null, 0]");
+  bad(R"({ "type" : "uniform", "value" : 0.6 })", "'field.value' must be an array", "0.6");
+  bad(R"({ "type" : "uniform", "value" : { "x" : 0.6 } })", "'field.value' must be an array", R"({ "x" : 0.6 })");
 }
 
 BOOST_AUTO_TEST_SUITE_END()

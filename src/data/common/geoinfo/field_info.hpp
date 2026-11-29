@@ -44,10 +44,22 @@ namespace sand {
     /**
      * @brief Build the field described by the value of the "field" key of the sand::geoinfo configuration.
      *
-     * The only accepted form is `[Bx, By, Bz]`, an array of three numbers in tesla: a sand::geoinfo::uniform_field.
+     * The value is an object whose `type` key names the kind of field; the other keys depend on the type:
+     *
+     * ```json
+     * "field" : { "type" : "uniform", "value" : [0.6, 0.0, 0.0] }
+     * ```
+     *
+     * - `"field"` must be an object; any other form, a bare array `[Bx, By, Bz]` included, is an error.
+     * - `type` is required and is a string. The only accepted type is `"uniform"`: a sand::geoinfo::uniform_field.
+     * - The keys of `"uniform"` are `type` and `value`, both required; `value` is an array of three numbers, the
+     *   field in tesla in the global frame. Any other key is an error.
+     *
+     * The checks are done in this order: form, type, keys of the type, values. Each error message gives the offending
+     * value and the expected form.
      *
      * @param cfg Value of the "field" key
-     * @throws ufw::exception on any other form, with a message giving the expected one
+     * @throws ufw::exception on an invalid configuration
      */
     static std::unique_ptr<const field_info> create(const ufw::json& cfg);
 

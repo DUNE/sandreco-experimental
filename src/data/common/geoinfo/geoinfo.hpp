@@ -30,8 +30,8 @@ namespace sand {
     class field_not_configured : public ufw::exception {
      public:
       field_not_configured()
-        : ufw::exception("sand::geoinfo: no magnetic field configured. Add a \"field\" key to the sand::geoinfo "
-                         "configuration: [Bx, By, Bz] in T.") {}
+        : ufw::exception("sand::geoinfo: no magnetic field configured. Add \"field\" : {{ \"type\" : \"uniform\", "
+                         "\"value\" : [Bx, By, Bz] }} (T) to the sand::geoinfo configuration.") {}
     };
 
    private:
@@ -72,7 +72,8 @@ namespace sand {
      * @name Magnetic field
      *
      * The field is configured by the "field" key of the geoinfo configuration (see field_info::create() and
-     * docs/geoinfo.md): a uniform field `[Bx, By, Bz]` in T. Without the key there is no field and field(),
+     * docs/geoinfo.md): `{ "type" : "uniform", "value" : [Bx, By, Bz] }`, a uniform field in T. Without the key
+     * there is no field and field(),
      * field_at() and make_field_probe() throw field_not_configured; nothing else changes.
      *
      * Positions are in mm in the global frame of the geometry loaded by sand::root_tgeomanager; fields are in tesla.
