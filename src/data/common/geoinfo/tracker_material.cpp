@@ -45,6 +45,10 @@ namespace sand::tracker_material {
      * 28.816 eV sqrt(rho <Z/A>), which is the density the parameters were computed at.
      * The chamber gases (driftGas, stGas_*) are Ar/CO2 mixtures with no tabulated entry: they get I from the Bragg
      * rule and no density effect.
+     * These constants (mean excitation energy, Sternheimer parameters) are tabulated here because the ROOT
+     * geometry does not carry them. They are meant to move to a common component for material properties,
+     * shared by geoinfo and the material between two points, where they may be read from Geant4
+     * (G4DensityEffectData, G4NistManager) instead of being written in the code.
      */
     const std::array<material_constants, 3> s_material_constants{{
         // Graphite: G4_GRAPHITE, G4DensityEffectData index 276. The Geant4 material has 2.210 g/cm3, but the
