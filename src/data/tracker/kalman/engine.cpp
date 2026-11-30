@@ -6,7 +6,9 @@
 #include <ufw/context.hpp>
 
 #include <initializer_list>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace sand::tracker::kalman {
 
@@ -54,6 +56,64 @@ namespace sand::tracker::kalman {
       return v.get<double>();
     }
 
+    /// The value `where.key` of cfg, which must be present.
+    const ufw::json& required_value(const ufw::json& cfg, std::string_view where, const char* key) {
+      if (!cfg.contains(key)) {
+        UFW_ERROR("sand::tracker::kalman::engine: missing required key '{}.{}'.", where, key);
+      }
+      return cfg.at(key);
+    }
+
+    /// The array of numbers `where.key` of cfg, which must be present and not empty.
+    std::vector<double> required_number_array(const ufw::json& cfg, std::string_view where, const char* key) {
+      auto const& v = required_value(cfg, where, key);
+      std::vector<double> out;
+      bool valid = v.is_array() && !v.empty();
+      for (auto const& x : v) {
+        valid = valid && x.is_number();
+        if (valid) {
+          out.push_back(x.get<double>());
+        }
+      }
+      if (!valid) {
+        UFW_ERROR("sand::tracker::kalman::engine: '{}.{}' must be a non-empty array of numbers, got {}.", where, key,
+                  v.dump());
+      }
+      return out;
+    }
+
+    /// The non-negative integer `where.key` of cfg, which must be present.
+    int required_count(const ufw::json& cfg, std::string_view where, const char* key) {
+      auto const& v = required_value(cfg, where, key);
+      if (!v.is_number_integer() || v.get<long long>() < 0) {
+        UFW_ERROR("sand::tracker::kalman::engine: '{}.{}' must be a non-negative integer, got {}.", where, key,
+                  v.dump());
+      }
+      return v.get<int>();
+    }
+
+    /// The boolean `where.key` of cfg, which must be present.
+    bool required_bool(const ufw::json& cfg, std::string_view where, const char* key) {
+      auto const& v = required_value(cfg, where, key);
+      if (!v.is_boolean()) {
+        UFW_ERROR("sand::tracker::kalman::engine: '{}.{}' must be true or false, got {}.", where, key, v.dump());
+      }
+      return v.get<bool>();
+    }
+
+    /// The initial weights of the DAF, `where.key` of cfg: "equal" or "prediction".
+    daf_initial_weights required_initial_weights(const ufw::json& cfg, std::string_view where, const char* key) {
+      auto const& v = required_value(cfg, where, key);
+      if (v == "equal") {
+        return daf_initial_weights::equal;
+      }
+      if (v == "prediction") {
+        return daf_initial_weights::prediction;
+      }
+      UFW_ERROR("sand::tracker::kalman::engine: '{}.{}' must be \"equal\" or \"prediction\", got {}.", where, key,
+                v.dump());
+    }
+
     /// As required_number(), and the value must be positive.
     double required_positive(const ufw::json& cfg, std::string_view where, const char* key) {
       double const v = required_number(cfg, where, key);
@@ -66,7 +126,7 @@ namespace sand::tracker::kalman {
   } // namespace
 
   engine::engine(const ufw::config& cfg) : m_field(nullptr) {
-    check_keys(cfg, "top level", {"calibration", "propagator"});
+    check_keys(cfg, "top level", {"calibration", "propagator", "daf"});
 
     // Every tunable parameter is required: neither the engine nor the structs have default values.
     auto const& c = required_object(cfg, "calibration");
@@ -79,6 +139,22 @@ namespace sand::tracker::kalman {
     check_keys(p, "propagator", {"max_step", "max_slope"});
     m_propagator = propagator_config{required_positive(p, "propagator", "max_step"),
                                      required_positive(p, "propagator", "max_slope")};
+
+    auto const& d = required_object(cfg, "daf");
+    check_keys(d, "daf",
+               {"temperatures", "chi2_cut", "max_iterations", "convergence_threshold", "min_weight", "anneal_variance",
+                "initial_weights", "final_prior_scale"});
+    m_daf = daf_config{required_number_array(d, "daf", "temperatures"),
+                       required_positive(d, "daf", "chi2_cut"),
+                       required_count(d, "daf", "max_iterations"),
+                       required_positive(d, "daf", "convergence_threshold"),
+                       required_number(d, "daf", "min_weight"),
+                       required_bool(d, "daf", "anneal_variance"),
+                       required_initial_weights(d, "daf", "initial_weights"),
+                       required_positive(d, "daf", "final_prior_scale")};
+    if (auto const problem = check(m_daf)) {
+      UFW_ERROR("sand::tracker::kalman::engine: invalid 'daf' configuration: {}.", *problem);
+    }
 
     // The field of the job is the one of sand::geoinfo (field in tesla, see state.hpp)
     auto const& gi = ufw::context::current()->instance<sand::geoinfo>();
@@ -93,10 +169,23 @@ namespace sand::tracker::kalman {
              "mm/ns, time resolution {} ns, t0 offset {} ns, max step {} mm, max slope {}.",
              m_field->description(), m_calibration.drift_velocity, m_calibration.wire_velocity,
              m_calibration.time_resolution, m_calibration.t0_offset, m_propagator.max_step, m_propagator.max_slope);
+    std::string schedule;
+    for (double t : m_daf.temperatures) {
+      schedule += (schedule.empty() ? "" : ", ") + fmt::format("{}", t);
+    }
+    UFW_INFO(
+        "sand::tracker::kalman::engine: DAF with temperatures [{}], chi2 cut {}, at most {} extra passes, "
+        "convergence threshold {}, minimum weight {}, variance annealing {}, {} initial weights, final prior scale "
+        "{}.",
+        schedule, m_daf.chi2_cut, m_daf.max_iterations, m_daf.convergence_threshold, m_daf.min_weight,
+        m_daf.anneal_variance ? "on" : "off",
+        m_daf.initial_weights == daf_initial_weights::prediction ? "prediction" : "equal", m_daf.final_prior_scale);
   }
 
   engine::~engine() = default;
 
-  session engine::make_session() const { return session(sand::field_probe(*m_field), m_propagator, m_calibration); }
+  session engine::make_session() const {
+    return session(sand::field_probe(*m_field), m_propagator, m_calibration, m_daf);
+  }
 
 } // namespace sand::tracker::kalman

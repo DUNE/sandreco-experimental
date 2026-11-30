@@ -1,10 +1,12 @@
 #pragma once
 
+#include <kalman/daf.hpp>
 #include <kalman/material.hpp>
 #include <kalman/measurement.hpp>
 #include <kalman/particle.hpp>
 #include <kalman/propagator.hpp>
 #include <kalman/state.hpp>
+#include <kalman/track.hpp>
 
 #include <magnetic_field/magnetic_field.hpp>
 
@@ -12,7 +14,7 @@
 
 /**
  * @file session.hpp
- * @brief Working instance of the track fit for one caller: field probe, calibration and propagation settings.
+ * @brief Working instance of the track fit for one caller: field probe, calibration, propagation and fit settings.
  */
 
 namespace sand::tracker::kalman {
@@ -21,13 +23,18 @@ namespace sand::tracker::kalman {
    * @brief Working instance of the track fit for one caller: it holds the lookup state and the settings that the
    * operations need, and does the operations that use the field or the calibration.
    *
-   * A session holds its own sand::field_probe, a copy of the reconstruction calibration and a copy of the propagation
-   * settings. propagate() and wire_time() are the free functions of the library with these arguments. The operations
-   * that use neither the field nor the calibration (wire_position(), update(), smooth()) stay free functions.
+   * A session holds its own sand::field_probe and copies of the reconstruction calibration, of the propagation
+   * settings and of the settings of the deterministic annealing filter. propagate(), wire_time() and fit() are the
+   * free functions of the library (propagate(), wire_time(), daf_fit()) with these arguments. The operations that use
+   * neither the field nor the calibration (wire_position(), update(), smooth()) stay free functions.
+   *
+   * \par Particle hypothesis
+   * The session holds no particle hypothesis: propagate() takes it as an argument, and fit() takes it from the track
+   * (track::hypothesis). The same session fits tracks with different hypotheses.
    *
    * \par Material
-   * The material is given by the caller: propagate() has an overload that takes a material_budget, which has no lookup
-   * state (crossed_layers() is const) and is not held by the session. When the material comes from the geometry, its
+   * The material is given by the caller: propagate() has an overload that takes a material_budget, and fit() takes
+   * one too. A material_budget has no lookup state (crossed_layers() is const) and is not held by the session. When the material comes from the geometry, its
    * lookup state (a material probe) will be held by the session next to the field probe.
    *
    * In a job, sessions are made by sand::tracker::kalman::engine::make_session(), with the field of sand::geoinfo and
@@ -44,8 +51,9 @@ namespace sand::tracker::kalman {
    * field of a job, sand::geoinfo) nor, when made by make_session(), the engine. Both are global data of the job.
    *
    * \par Unbound session
-   * A default-constructed or moved-from session is unbound: operator bool returns false, and propagate(),
-   * calibration() and propagator_settings() throw. wire_time() throws too, since it needs the calibration.
+   * A default-constructed or moved-from session is unbound: operator bool returns false, and propagate(), fit(),
+   * calibration(), propagator_settings() and daf_settings() throw. wire_time() throws too, since it needs the
+   * calibration.
    *
    * In a process:
    * \code{.cpp}
@@ -59,9 +67,17 @@ namespace sand::tracker::kalman {
    * }
    * auto const hyp  = hypothesis_from_pdg(instance<sand::particle_table>(), 13);
    * auto const prop = m_kf.propagate(current, w.z(), hyp);
+   *
+   * sand::tracker::kalman::track trk;
+   * trk.hypothesis    = hyp;
+   * trk.sites         = ...; // candidates on each wire plane, ordered along the motion
+   * auto const result = m_kf.fit(trk, seed, material);
+   * if (result.ok()) {
+   *   ... // trk.fit: smoothed states, weights, chi2, ndf
+   * }
    * \endcode
    *
-   * See docs/kalman_filter.md, section "3.1 Engine and session".
+   * See docs/kalman_filter.md, sections "2.11 Deterministic annealing filter" and "3.1 Engine and session".
    */
   class session {
    public:
@@ -73,9 +89,10 @@ namespace sand::tracker::kalman {
      * @param probe Field probe, moved into the session; it must be bound
      * @param prop  Runge-Kutta settings
      * @param cal   Reconstruction calibration
+     * @param daf   Settings of the deterministic annealing filter, used by fit(); checked by fit(), not here
      * @throws std::invalid_argument if the probe is unbound
      */
-    session(sand::field_probe probe, const propagator_config& prop, const reco_calibration& cal);
+    session(sand::field_probe probe, const propagator_config& prop, const reco_calibration& cal, const daf_config& daf);
 
     ~session();
 
@@ -110,6 +127,18 @@ namespace sand::tracker::kalman {
                                                 const material_budget& material);
 
     /**
+     * @brief Fit a track with the deterministic annealing filter, with the probe and the settings of the session.
+     * @param trk      Track: hypothesis and sites are the input, fit is overwritten with the result
+     * @param seed     Seed (prior) with its covariance
+     * @param material Material budget, given by the caller (the session holds no material)
+     * @return As sand::tracker::kalman::daf_fit(): trk.fit is valid only if the outcome is ok
+     * @throws std::logic_error if the session is unbound
+     *
+     * Not const: the probe of the session keeps lookup state. The particle hypothesis is the one of the track.
+     */
+    daf_outcome fit(track& trk, const state& seed, const material_budget& material);
+
+    /**
      * @brief Predicted TDC time for a wire, with the calibration of the session.
      * @param s    State on the wire plane
      * @param w    Wire
@@ -131,6 +160,12 @@ namespace sand::tracker::kalman {
      */
     const propagator_config& propagator_settings() const;
 
+    /**
+     * @brief Settings of the deterministic annealing filter of the session.
+     * @throws std::logic_error if the session is unbound
+     */
+    const daf_config& daf_settings() const;
+
     /// Whether the session is bound, that is whether its field probe is
     explicit operator bool() const { return static_cast<bool>(m_probe); }
 
@@ -144,6 +179,7 @@ namespace sand::tracker::kalman {
 
     propagator_config m_propagator; ///< Runge-Kutta settings (copy)
     reco_calibration m_calibration; ///< Reconstruction calibration (copy)
+    daf_config m_daf;               ///< Settings of the deterministic annealing filter (copy)
   };
 
 } // namespace sand::tracker::kalman

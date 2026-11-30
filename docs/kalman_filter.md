@@ -9,25 +9,28 @@ the code. It assumes that the reader knows what a track fit is, but not this cod
 
 The complex data module `sand_tracker_kalman`, in `src/data/tracker/kalman/`, contains the math of the track fit for the
 SAND tracker: the track state, its propagation through the magnetic field and the material, the measurement models for a
-single wire, the Kalman update and the smoother. Nothing in it is specific to one tracker technology: the measurement
+single wire, the Kalman update, the smoother and the deterministic annealing filter, which fits a track whose
+measurements compete (the two sides of a wire, other digits on the same plane). Nothing in it is specific to one tracker technology: the measurement
 model applies to drift chambers and straw tubes alike, and is the same model used by the fast digitizations
 `drift_fast_digi` and `stt_fast_digi`.
 
 What the library does not do:
 
-- no pattern recognition: it does not decide which digits belong to a track, nor the left-right hypothesis of a
-  wire; the caller gives it the measurements of one track, one at a time;
+- no pattern recognition: it does not decide which digits belong to a track. The caller gives it the candidate
+  measurements of one track; the deterministic annealing filter weighs them, the two sides of each wire included
+  (section 2.11);
 - no digit reading and no geometry access: it knows nothing about digits or about the geometry service. The
   reconstruction modules read the digits and the wire descriptions, build the inputs described below and call the
   library, so a change in the digit format or in the geometry only affects the modules;
 - no configuration in the functions: they take field, material, calibration and settings as arguments. The shared
-  configuration (reconstruction calibration, propagation settings) is held by the engine, a complex data object
-  configured once per job; the field is the one of `sand::geoinfo` (section 3).
+  configuration (reconstruction calibration, propagation settings, settings of the deterministic annealing filter) is
+  held by the engine, a complex data object configured once per job; the field is the one of `sand::geoinfo` (section
+  3).
 
 The library is two targets in `src/data/tracker/kalman/`, with headers included as `<kalman/...>`:
 
 - the core, `sand_tracker_kalman`: `state.hpp`, `particle.hpp`, `propagator.hpp`, `material.hpp`, `measurement.hpp`,
-  `filter.hpp` and `session.hpp`. It takes the field as a `sand::field_probe`, the material as a `material_budget`, the
+  `filter.hpp`, `track.hpp`, `daf.hpp` and `session.hpp`. It takes the field as a `sand::field_probe`, the material as a `material_budget`, the
   wire as a `wire_geometry`, the particle as a `particle_hypothesis`, and the calibration and settings as values. It
   depends on ROOT `SMatrix` (`ROOT::MathCore`), on the CLHEP units and constants of the Geant4 installation (header
   only) and on `sand_magnetic_field`; not on the geometry nor on the particle table, so its tests load no geometry;
@@ -38,8 +41,8 @@ Both use ufw, through the helper that declares the complex data libraries. A rec
 `sand_tracker_kalman_engine`, which brings the core.
 
 The document reads top to bottom: section 1 summarises the Kalman filter and names the vectors and matrices it
-uses; section 2 describes each of them, with its formula, the code that computes it and its approximations; sections 3
-to 5 cover the configuration, the planned extensions, the tests and the validation; appendix A relates the state to
+uses; section 2 describes each of them, with its formula, the code that computes it and its approximations, and ends
+with the deterministic annealing filter, which iterates them; sections 3 to 5 cover the configuration, the planned extensions, the tests and the validation; appendix A relates the state to
 the helix parametrisation of other SAND track fits, and appendix B gives the equivalent forms of the covariance update.
 The Doxygen documentation of each function points to its section here.
 
@@ -131,11 +134,14 @@ the others are defined where they appear.
 | h_k | measurement prediction on plane k: the predicted value as a function of the state | | 6 -> 1 | `wire_time()`, `wire_position()` |
 | measured, predicted | measured value; value predicted by a measurement model, h_k(x) | | | argument `measured` of `update()`; `prediction::value` |
 | H, H_k | projection matrix: derivative row d(predicted)/dx of a measurement model; on plane k | | 1 x 6 | `prediction::H` (`row_t`, stored as a 6-vector) |
-| V, w | measurement variance (time_resolution^2 for `wire_time`); weight of the measurement | | 1 x 1; scalar | arguments `variance` and `weight` of `update()` |
+| V, w, w_i | measurement variance (time_resolution^2 for `wire_time`); weight of the measurement; in the deterministic annealing filter, weight of candidate i of a site | | 1 x 1; scalar | arguments `variance` and `weight` of `update()`; `daf_result::weights` |
 | r, S, K | residual; its variance; Kalman gain | | scalar; scalar; 6 | `update_result::residual`; `S` (`update()`); `K` (`update()`) |
 | chi2 | chi2 increment of a measurement | | | `update_result::chi2` |
 | I | identity matrix | | 6 x 6 | `ROOT::Math::SMatrixIdentity` |
 | G_k | smoother gain on plane k | | 6 x 6 | `Gk` (`smooth()`) |
+| T | annealing temperature of the deterministic annealing filter | | | `daf_config::temperatures` |
+| chi2_cut | cutoff chi2 of the weights of the deterministic annealing filter | | | `daf_config::chi2_cut` |
+| ndf | number of degrees of freedom of a fitted track: the sum of the weights minus 6 | | | `daf_result::ndf` |
 
 ## 1. The Kalman filter in brief
 
@@ -198,8 +204,9 @@ C_{k|N} = C_{k|k} + G_k (C_{k+1|N} - C_{k+1|k}) G_k^T
 | 3. Filtering | x_{k\|k-1}, C_{k\|k-1}, predicted, H_k, measured, V, w | x_{k\|k}, C_{k\|k}, r, chi2, residual after the update | `update()` (`filter.hpp`) |
 | 4. Smoothing | for every plane: x_{k\|k-1}, C_{k\|k-1}, x_{k\|k}, C_{k\|k}, F_k | x_{k\|N}, C_{k\|N} | `smooth()` (`filter.hpp`), with the steps stored as `filter_step` |
 
-The loop over the planes, the choice of the measurements and of the left-right hypothesis are the job of the
-reconstruction modules; section 3.3 shows one step of a forward fit.
+These steps are the building blocks. The deterministic annealing filter (section 2.11) runs the loop over the planes,
+with steps 1 to 4, for a track whose measurements compete, and chooses among them by weights. A module can also run
+the steps itself: section 3.3 shows one step of a forward fit and a fit with the deterministic annealing filter.
 
 ## 2. Building blocks
 
@@ -606,7 +613,7 @@ and the Kalman update needs the derivative. The model therefore uses side * d, w
 
 - with the right hypothesis (side = sign of d) the term equals |d| / v_d;
 - with the wrong hypothesis it predicts a negative drift time, and the residual is about 2 |d| / v_d: large far from
-  the wire, where the deterministic annealing filter (section 4.1) gives the wrong hypothesis a low weight, and
+  the wire, where the deterministic annealing filter (section 2.11) gives the wrong hypothesis a low weight, and
   comparable with the time resolution sigma_t close to it, where the two hypotheses predict nearly the same time and
   cannot be told apart.
 
@@ -710,7 +717,7 @@ C_{k|k} = (I - K H) C_{k|k-1} (I - K H)^T + K (V / w) K^T
 ```
 
 **Weight.** The weight w scales the measurement variance as V / w: a measurement with a small weight pulls the state
-less. It is the hook for the deterministic annealing filter (section 4.1), where each wire side enters with its own
+less. It is the hook for the deterministic annealing filter (section 2.11), where each wire side enters with its own
 weight in (0, 1]; w = 1 is the ordinary Kalman update, and is the default value of the argument. Weights above 1 are
 accepted: they scale the variance down (V / w < V), as for a more precise measurement. The weight must be positive:
 with w = 0 the variance V / w is infinite and the covariance becomes NaN (0 times infinity in the Joseph form), and a
@@ -932,26 +939,191 @@ hypothesis, as `propagate()`.
   beta gamma = 1);
 - below the validity range of the formula the bracket can be negative. A non-positive dE/dx is a stopped particle.
 
+### 2.11 Deterministic annealing filter
+
+**Definition.** `daf_fit()` fits a track when the assignment of the measurements is ambiguous: the two sides of each
+wire, and other digits on the same plane. It is the deterministic annealing filter (DAF) of reference [5]: the filter
+and smoother of sections 2.8 and 2.9, iterated with weights on the competing measurements. The weights are annealed
+from a high temperature down to T = 1, and the measurement variance is annealed with them. `session::fit()` calls it
+with the probe and the settings of the session (section 3.1).
+
+**The seed must give the track time to a few ns.** The time is a parameter of the fit. While the sides are not known,
+it is nearly degenerate with the drift distances: see "Seed requirements" below.
+
+**Track, sites and candidates.** Header `track.hpp`. The fit works on a `kalman::track` (section 3.1). Its input is
+the particle hypothesis and a list of `site`s, ordered along the motion of the particle: z increasing for
+`direction = +1`, decreasing for `direction = -1`. A site is a wire plane (`z`) with its `measurement_candidate`s.
+Each candidate is a wire, a measured TDC time and a side (+1 or -1), plus an opaque `id` that the fit does not use
+(for example the index of the digit). A wire digit gives two candidates, one per side. Other digits on the same plane
+are more candidates. The wires of a site must lie on its plane, within 1 μm. The reconstruction module builds the
+sites from the digits. That, the track finder and the competition of several tracks for the same digits are outside
+the library.
+
+The particle hypothesis is the one of the track (`track::hypothesis`). It enters every propagation of the fit: time of
+flight, energy loss and multiple scattering (sections 2.2 and 2.10).
+
+**Weights.** With V = sigma_t^2 (`time_resolution`, section 2.7) and r_i the residual of `wire_time` for candidate i
+on the smoothed state of the previous pass:
+
+```
+chi2_i = r_i^2 / (T V)
+phi_i  = exp(-chi2_i / 2)
+w_i    = phi_i / (sum_j phi_j + exp(-chi2_cut / (2T)))
+```
+
+The sum runs over the candidates of the same site. The cutoff term is the weight left to "none of them": a single
+candidate at r^2 / V = chi2_cut gets weight 1/2 at any temperature. `daf_weights()` computes the weights with a common
+scale factor, so that candidates far above the cutoff get weight 0 instead of 0 / 0. A non-finite chi2 gets weight 0.
+
+**Passes.** One pass for each temperature T of the schedule (`temperatures`):
+
+1. weights at T from the smoothed states of the previous pass. The first pass uses the initial weights (see below);
+2. forward filter: propagate site by site, with the material. At each site, update with every candidate whose weight
+   is above `min_weight`, one after the other, with `update(..., weight)` and variance T V, that is T V / w (section
+   2.8). With `anneal_variance = false` the variance is V / w at every temperature; the weights are the same;
+3. Rauch-Tung-Striebel smoother over the pass (section 2.9).
+
+After the schedule, passes at T = 1 are repeated until the weights computed from the last pass differ from those it
+used by no more than `convergence_threshold`, or `max_iterations` extra passes are done. `converged` says which.
+
+**Schedule.** The schedule of the tests and of the example configuration is {81, 81, 9, 4, 1, 1}. The first
+temperature is repeated: the first pass uses the initial weights, not weights computed at 81 from a track. Without the
+second pass at 81 the toy loses 0.5-2% of left-right efficiency with a 1 mm, 2 ns seed, and 17-30% with a 5 mm, 10 ns
+seed (section 5.4). With the variance annealed, the first passes are soft
+fits through the wire positions: sigma = 9 x 3.5 ns at T = 81, about 1.6 mm in drift distance. The following
+temperatures sharpen them. Without the variance annealing the first pass forces the track onto the wires (see "Seed
+requirements").
+
+**Initial weights.** `initial_weights`:
+
+- `equal` gives 1/n to the n candidates of each site. Every site starts with the information of one measurement: 0.5
+  and 0.5 for the two sides of a wire;
+- `prediction` propagates the seed to each site without updates and computes the weights at the first temperature
+  with r_i^2 / (T V + H C H^T), C the covariance of the prediction. Sites far from the seed get nearly equal weights.
+
+In the toy, `prediction` gives the same left-right efficiency as `equal` with a 5 mm, 10 ns seed, and 2-2.6% less
+with a 1 mm, 2 ns seed (section 5.4). The tests use `equal`.
+
+**Final pass.** Then one more forward filter and smoother at T = 1, with the converged weights fixed and the
+covariance of the seed multiplied by `final_prior_scale` (10^4 in the tests). The states, residuals, chi2 and ndf of
+the result come from this pass. The reason: in the reconstruction the track finder builds the seed from the same
+digits that the fit uses, so the seed is not an independent measurement. Keeping its covariance would count those
+digits twice. The covariance of the result would be too small, and chi2/ndf would be above 1: about
+sum w / (sum w - 6), 1.23-1.25 in the toy (section 5.4). Inflating it keeps the seed only as the starting point of the linearisation,
+which in the final pass is the converged track anyway, and chi2 has mean ndf. With `final_prior_scale = 1` there is
+no final pass. The result is the last pass of the annealing, with the seed counted as a measurement. Use it when the
+seed is independent of the digits, for example a vertex or a track from another detector.
+
+**Result.** `daf_result`, the member `fit` of the track. It holds the smoothed state on each site, the weight of each
+candidate (`weights[site][candidate]`) and its residual on the smoothed state (`residuals[site][candidate]`, in ns),
+the sites skipped in the last pass, the number of passes (final pass included), the convergence flag, and:
+
+```
+chi2          = sum_i w_i r_i^2 / (V + H C H^T)     candidates used in the final pass (or the last pass)
+ndf           = sum_i w_i - 6                       all the weights minus the six track parameters
+smoothed_chi2 = sum_i w_i r_i^2 / V                 smoothed residuals
+```
+
+In chi2, r_i and C are the residual and the covariance before the update of that candidate, and V is not scaled by
+the temperature. smoothed_chi2 is smaller, about 0.8 ndf: the smoothed track follows part of the scattering. The
+values of chi2/ndf in the toy are in section 5.4.
+
+**Outcome.** `daf_fit()` and `session::fit()` return a `daf_outcome`: a `daf_status` and a `reason`, which gives the
+pass and the site. Failures do not throw. The result is valid only if the outcome is `ok()`; after a failure
+`track::fit` is empty.
+
+| `status` | When |
+|----------|------|
+| `ok` | the fit succeeded |
+| `invalid_config` | the `daf_config` is not valid (`check()` explains why), or the calibration or the propagation settings are not positive (a value-initialised struct) |
+| `invalid_input` | a particle hypothesis with \|q\| <= 0 or a negative mass, a seed direction other than ±1, no sites, a site without candidates, a side other than ±1, a wire off the plane of its site, sites not strictly ordered along the motion |
+| `propagation_failed` | a propagation failed (track too steep, particle stopped in the material), in a pass or when propagating the seed for the initial weights |
+| `not_positive_definite` | the seed, a filtered or a smoothed covariance is not positive definite, or the smoother could not invert a predicted covariance |
+| `no_measurements` | in a pass every candidate of every site was below `min_weight` |
+
+An unbound field probe throws, as in `propagate()`.
+
+**Settings.** `daf_config`, from the `"daf"` key of the engine (section 3.2). It has no default values. `check()`
+returns the first problem found, or nothing:
+
+| Member | Meaning | Valid values |
+|--------|---------|--------------|
+| `temperatures` | annealing schedule, one pass per temperature | not empty, all positive |
+| `chi2_cut` | cutoff chi2 (9: 3 sigma) | positive |
+| `max_iterations` | maximum number of extra passes at T = 1 | not negative |
+| `convergence_threshold` | converged when no weight changes by more than this | positive |
+| `min_weight` | candidates with a weight not above this are left out of the update | [0, 1) |
+| `anneal_variance` | update with variance T V / w; false: V / w | |
+| `initial_weights` | weights of the first pass: `equal` or `prediction` | |
+| `final_prior_scale` | factor on the seed covariance in the final pass; 1: no final pass | at least 1 |
+
+**Implementation.** `daf.hpp`, `daf.cpp`: `daf_fit()`, `daf_weights()`, `check()`. One pass is `run_pass()`, the
+initial weights from the prediction `prediction_weights()`, the weights from the residuals `weights_from_residuals()`.
+The propagations are the material overload of `propagate()` (section 2.10), with the probe and the material given to
+`daf_fit()`. `track.hpp`: `measurement_candidate`, `site`, `daf_result`, `track`.
+
+**Linearisation.** In the first pass the propagation and the measurements are linearised at the predicted state, as
+in an extended Kalman filter. In the following passes they are linearised around the smoothed track of the previous
+pass: the propagation Jacobian, the noise and the energy loss are those of the reference track, and
+
+```
+h(x) = h(x_ref) + H (x - x_ref)
+```
+
+The seed and its covariance stay the same in every pass. With a single candidate per site, T = {1}, equal initial
+weights and weights that stay at 1, the result is the plain filter and smoother. The candidates of a site are all
+linearised at the same point, so the order in which they are applied does not change the result. A site where no
+candidate is above `min_weight` is crossed without update and listed in `skipped_sites` (for the last pass). Its
+weights are still recomputed after the pass, so it can come back.
+
+**Seed requirements.** With unknown sides, the two sides of a wire at similar weights act together as a measurement
+of the time at the wire (t + L / v_w = t_{TDC}, late by the drift time) and of a track through the wire (d = 0). A
+shift of the track time moves all the drift distances together. If the seed leaves the time free by more than a few
+ns, the annealing can settle on a late time, with the track pulled towards the wires and the sides wrong. The position
+of the seed matters much less. In the toy (section 5.4), the fraction of sites beyond 0.5 mm where the true side gets
+weight above 0.5 is 76-85% with a 10 mm, 20 ns seed, 95-99% with 10 ns on the time, and 98.7-99.9% with 5 ns or less.
+With the true side given, the same fit reaches 99.8%: a true hit with a 3 sigma fluctuation has its chi2 above the
+cutoff, and weight below 0.5 by construction. The variance annealing matters with a loose seed: without it, a 5 mm,
+10 ns seed gives 72-82%; with a 1 mm, 2 ns seed it makes no difference. The track finder must therefore give the time
+to about 2-5 ns: from the ECAL, or from a fit of the drift times of the seed hits with their sides.
+
+**Approximations and known limitations.**
+
+- the measurements and the propagation are linearised around the track of the previous pass, as above;
+- sites close to the wire, where the two sides keep similar weights, pull the time late by about |d| / v_d: the time
+  pull has a mean of +0.1 to +0.3 (0.1-0.2 ns) with a seed time within 2 ns (section 5.4);
+- with small stereo angles, x is measured through the stereo views only. Flipping the sides in a few u and v planes
+  and moving x is a nearby local minimum. A few tracks in a thousand end in one; they give the tails of the y and ty
+  pulls (0.4-0.8% beyond 5);
+- the covariance of the result does not include the uncertainty of the assignment;
+- a digit far outside the drift window (hundreds of ns) on a site with few candidates distorts the first pass, which
+  gives it weight 1/n. The module that builds the sites should not offer such digits;
+- with a loose seed (5 mm, 10 ns) and without the variance annealing, or with `prediction` weights, a few fits in 500
+  fail after 12-17 passes with a smoothed covariance that is not positive definite (section 5.4).
+
 ## 3. Engine and session
 
 ### 3.1 Engine and session
 
 The seeder, the combinatorial track finder, the fit and smoother and the vertex fit all need the same magnetic field,
-reconstruction calibration and propagation settings. Two objects hold them.
+reconstruction calibration and propagation settings. Two objects hold them: the engine and the session. A third, the
+track, is what the session fits.
 
 **Engine.** Header `engine.hpp`, target `sand_tracker_kalman_engine`. `sand::tracker::kalman::engine` is a global,
 unique complex data object: configured once per job, and every module sees the same instance. It owns the
-configuration (`calibration()`, `propagator_settings()`) and a pointer to the field of `sand::geoinfo`, which it gets
+configuration (`calibration()`, `propagator_settings()`, `daf_settings()`) and a pointer to the field of `sand::geoinfo`, which it gets
 from the context in its constructor. It has no field of its own. If `sand::geoinfo` has no field, the construction
 fails with a message that says to configure its `"field"` key.
 
 The engine is immutable after construction, so many modules and threads can read it at once. For this reason it holds
-no lookup state: no field probe. It makes sessions with `make_session()`.
+no lookup state: no field probe. It neither propagates nor fits. It makes sessions with `make_session()`, which copies
+its settings into them.
 
 **Session.** Header `session.hpp`, target `sand_tracker_kalman` (the core). `sand::tracker::kalman::session` is the
-working instance of the fit for one caller. It holds its own `sand::field_probe`, a copy of the calibration and a copy
-of the propagation settings, and does the operations that use them: `propagate(state, z_target, hyp)` and
-`wire_time(state, wire, side)`, which call the free functions with these arguments.
+working instance of the fit for one caller. It holds its own `sand::field_probe` and copies of the calibration, of the
+propagation settings and of the settings of the deterministic annealing filter. It does the operations that use them:
+`propagate(state, z_target, hyp)`, `wire_time(state, wire, side)` and `fit(track, seed, material)`, which call the
+free functions `propagate()`, `wire_time()` and `daf_fit()` with these arguments.
 `propagate(state, z_target, hyp, material)` crosses a `material_budget` given by the caller (section 2.10). When the
 material comes from the geometry, its lookup state (a material probe) will be held next to the field probe. The rules:
 
@@ -960,13 +1132,31 @@ material comes from the geometry, its lookup state (a material probe) will be he
 - movable, not copyable, as `sand::field_probe`;
 - it must not outlive the engine and `sand::geoinfo`, both global data of the job;
 - a default-constructed or moved-from session is unbound: `operator bool` is false, and `propagate()`, `wire_time()`,
-  `calibration()` and `propagator_settings()` throw `std::logic_error`.
+  `fit()`, `calibration()`, `propagator_settings()` and `daf_settings()` throw `std::logic_error`.
 
-A session can also be built directly, `session(probe, propagator_config, reco_calibration)`, with any bound probe:
-this is what the standalone tests do, without geometry.
+A session can also be built directly, `session(probe, propagator_config, reco_calibration, daf_config)`, with any bound
+probe: this is what the standalone tests do, without geometry.
+
+**Track.** Header `track.hpp`, target `sand_tracker_kalman` (the core). `sand::tracker::kalman::track` is the track
+that the core fits. It is internal to the Kalman library: it is not ufw data and does not pass between modules. The
+module that fits converts it to its own output type (`tracker::track`, in a later merge request). Its members:
+
+| Member | Input or result | Content |
+|--------|-----------------|---------|
+| `hypothesis` | input | particle hypothesis, `particle_hypothesis` (mass and \|q\|, section 2.1) |
+| `sites` | input | sites with their competing candidates, ordered along the motion (section 2.11) |
+| `fit` | result | `daf_result`: smoothed states, weights, residuals, skipped sites, chi2, smoothed chi2, ndf, passes, convergence |
+
+The particle hypothesis is in the track, not in the session: one session fits tracks with different hypotheses.
+
+`session::fit(track, seed, material)` runs the deterministic annealing filter (section 2.11) on the track, with the
+probe, the calibration, the propagation settings and the DAF settings of the session. It is not `const`, because the
+probe keeps lookup state. The seed is the starting state with its covariance. The material is given by the caller, as
+for `propagate()`; the material of the engine will come with merge request 158 (section 4.2). It returns a
+`daf_outcome`. `track.fit` is valid only if the outcome is `ok()`, and each fit overwrites it.
 
 The operations that use neither the field nor the calibration stay free functions: `wire_position()`, `update()`,
-`smooth()`. The free `propagate()` and `wire_time()` stay available with explicit arguments.
+`smooth()`. The free `propagate()`, `wire_time()` and `daf_fit()` stay available with explicit arguments.
 
 Since the library is compiled once, every module runs the same code, instead of its own copy of header-only functions
 (which could give slightly different numerical results).
@@ -985,29 +1175,42 @@ with the extra table for the light nuclei. Every key of the engine is required:
   "sand::tracker::kalman::engine" : {
     "calibration" : { "drift_velocity" : 0.05, "wire_velocity" : 200.0,
                       "time_resolution" : 3.5, "t0_offset" : 0.0 },
-    "propagator" : { "max_step" : 50.0, "max_slope" : 1000.0 }
+    "propagator" : { "max_step" : 50.0, "max_slope" : 1000.0 },
+    "daf" : { "temperatures" : [81, 81, 9, 4, 1, 1], "chi2_cut" : 9.0, "max_iterations" : 10,
+              "convergence_threshold" : 0.001, "min_weight" : 0.001, "anneal_variance" : true,
+              "initial_weights" : "equal", "final_prior_scale" : 1e4 }
   }
 }
 ```
 
-| Parameter Name                | Type        | Unit  | Required/Default | Description                                                     |
-|-------------------------------|-------------|-------|------------------|-----------------------------------------------------------------|
-| `calibration.drift_velocity`  | `double`    | mm/ns | Required         | Drift velocity assumed by the reconstruction.                   |
-| `calibration.wire_velocity`   | `double`    | mm/ns | Required         | Signal propagation speed along the wire.                        |
-| `calibration.time_resolution` | `double`    | ns    | Required         | Total resolution sigma_t on the measured time (section 2.7).    |
-| `calibration.t0_offset`       | `double`    | ns    | Required         | Fixed electronics offset.                                       |
-| `propagator.max_step`         | `double`    | mm    | Required         | Maximum Runge-Kutta step.                                       |
-| `propagator.max_slope`        | `double`    |       | Required         | Propagation fails if \|tx\| or \|ty\| exceed it.                  |
+| Parameter Name                | Type       | Unit  | Description                                                       |
+|-------------------------------|------------|-------|-------------------------------------------------------------------|
+| `calibration.drift_velocity`  | `double`   | mm/ns | Drift velocity assumed by the reconstruction.                     |
+| `calibration.wire_velocity`   | `double`   | mm/ns | Signal propagation speed along the wire.                          |
+| `calibration.time_resolution` | `double`   | ns    | Total resolution sigma_t on the measured time (section 2.7).      |
+| `calibration.t0_offset`       | `double`   | ns    | Fixed electronics offset.                                         |
+| `propagator.max_step`         | `double`   | mm    | Maximum Runge-Kutta step.                                         |
+| `propagator.max_slope`        | `double`   |       | Propagation fails if \|tx\| or \|ty\| exceed it.                    |
+| `daf.temperatures`            | `double[]` |       | Annealing schedule, one pass per temperature (section 2.11).      |
+| `daf.chi2_cut`                | `double`   |       | Cutoff chi2 of the weights.                                       |
+| `daf.max_iterations`          | `int`      |       | Maximum number of extra passes at T = 1.                          |
+| `daf.convergence_threshold`   | `double`   |       | Converged when no weight changes by more than this.               |
+| `daf.min_weight`              | `double`   |       | Candidates with a weight not above it are left out of the update. |
+| `daf.anneal_variance`         | `bool`     |       | Update with variance T V / w; false: V / w.                       |
+| `daf.initial_weights`         | `string`   |       | Weights of the first pass: `"equal"` or `"prediction"`.           |
+| `daf.final_prior_scale`       | `double`   |       | Factor on the seed covariance in the final pass; 1: no final pass. |
 
-Velocities, resolution, step and slope must be positive. The engine has no `"field"` key: the field is configured in
+Velocities, resolution, step and slope must be positive. The temperatures, the cutoff, the convergence threshold and
+the final prior scale must be positive, `max_iterations` a non-negative integer and `anneal_variance` a boolean. The
+DAF settings must also pass `check()` (section 2.11): `min_weight` in [0, 1), `final_prior_scale` at least 1. The engine has no `"field"` key: the field is configured in
 `sand::geoinfo` (`docs/geoinfo.md`), and a `"field"` key in the engine is an unknown key.
 
 The parameters of `reco_calibration` (drift velocity, wire velocity, time resolution, time offset) are what the
 reconstruction assumes. They are kept separate from the parameters of the digitization, even when they have the
 same values.
 
-**No defaults in the code.** The structs that carry the parameters (`reco_calibration`, `propagator_config`) have no
-default member values, `propagate()` has no default settings argument (it throws if `max_step` or `max_slope` is not
+**No defaults in the code.** The structs that carry the parameters (`reco_calibration`, `propagator_config`,
+`daf_config`) have no default member values, `propagate()` has no default settings argument (it throws if `max_step` or `max_slope` is not
 positive, as in a value-initialised `propagator_config`), and every key of the configuration is required: a missing
 key is an error that names it (`missing required key 'calibration.drift_velocity'`), and unknown keys are rejected, so
 a misspelt key is an error and not a silent default. Code that builds the structs directly (tests, standalone tools)
@@ -1019,7 +1222,8 @@ constants of the Highland formula, `s_highland_e0` and `s_highland_log_coefficie
 ### 3.3 How a process uses it
 
 A process links `sand_tracker_kalman_engine` in its CMakeLists, keeps a session as a member and makes it at the
-first event. One step of a forward fit, as a reconstruction module would write it (steps 1 to 3 of section 1):
+first event. One step of a forward fit, as a reconstruction module would write it (steps 1 to 3 of section 1), and
+then the fit of a whole track with the deterministic annealing filter:
 
 ```cpp
 #include <kalman/engine.hpp>
@@ -1050,10 +1254,27 @@ auto const pred = m_kf.wire_time(prop->out, w, side);
 auto const upd  = update(prop->out, pred, tdc, cal.time_resolution * cal.time_resolution);
 steps.push_back({prop->out, upd.out, prop->F});
 current = upd.out;
+
+// The whole track with the deterministic annealing filter (section 2.11)
+track trk;
+trk.hypothesis = hyp;
+for (...) {                          // one site per wire plane, along the motion
+  site s{w.z(), {}};
+  s.candidates.push_back({w, tdc, +1, digit_index}); // both sides of the wire
+  s.candidates.push_back({w, tdc, -1, digit_index});
+  trk.sites.push_back(s);
+}
+state const seed = ...;              // from the track finder: parameters and covariance
+auto const outcome = m_kf.fit(trk, seed, material);
+if (!outcome.ok()) {
+  // outcome.status, outcome.reason; trk.fit is empty
+}
+// trk.fit.states: smoothed state on each site; trk.fit.weights[k][i]: weight of candidate i of site k;
+// trk.fit.chi2, trk.fit.ndf
 ```
 
-After the last plane, `smooth(steps)` gives the smoothed states (step 4). The hypothesis is an argument of
-`propagate()` for now; it will be part of the track when the fit is added.
+After the last plane, `smooth(steps)` gives the smoothed states (step 4). `fit()` does the loop, the update with
+weights and the smoothing itself.
 
 ### 3.4 Public interface and namespace detail
 
@@ -1075,8 +1296,9 @@ These parts of the track fit are planned but not part of this version; later mer
 
 ### 4.1 Deterministic annealing filter
 
-The deterministic annealing filter will resolve the left-right ambiguity (section 2.5) by treating the two sides of
-each wire as competing measurements, each entering `update()` with its own weight (section 2.8; reference [5]).
+The filter is in section 2.11. Planned: a reconstruction module that builds the sites from the digits, fits with
+`session::fit()` and converts `kalman::track` to `tracker::track`. The competition of several tracks for the same
+digits is not planned yet.
 
 ### 4.2 Material from the geometry
 
@@ -1094,12 +1316,14 @@ The field already comes from `sand::geoinfo` (section 3.1). A non-uniform map wi
 
 All are run by ctest. The table lists them by the section they check.
 
-- Core, `tests/standalone/kalman/`, executables `kalman_propagator`, `kalman_material`, `kalman_filter` and
-  `kalman_session`. They link only `sand_tracker_kalman`: no geometry, no particle table. The field is a
+- Core, `tests/standalone/kalman/`, executables `kalman_propagator`, `kalman_material`, `kalman_filter`,
+  `kalman_session` and `kalman_daf`. They link only `sand_tracker_kalman`: no geometry, no particle table. The field is a
   `sand::uniform_field` (or, for `fourth_order_in_non_uniform_field`, a test class derived from `sand::magnetic_field`)
   read through a `sand::field_probe`. The material is a `fixed_material_budget` of graphite layers, with the PDG
   properties and Sternheimer parameters of graphite. The hypotheses are built by hand in `kalman_test_helpers.hpp`
-  (muon mass from the PDG 2024 review, proton from CLHEP, alpha from CODATA 2022).
+  (muon mass from the PDG 2024 review, proton from CLHEP, alpha from CODATA 2022), and so is the full `daf_config`
+  of the tests (`standard_daf()`). The toy of `kalman_daf` (detector, tracks, seeds, statistics of a sample) is in
+  `kalman_daf_toy.hpp`, shared with the manual study `daf_toy_study`.
 - Engine layer, standalone, `tests/standalone/kalman_engine/`, executables `kalman_engine` and
   `kalman_engine_no_field`: the cases that stop a job (configuration errors, `sand::geoinfo` without a field). Each
   builds a ufw context with the test geometry of the image.
@@ -1142,17 +1366,31 @@ All are run by ctest. The table lists them by the section they check.
 | 2.8 | `update_rejects_non_positive_weight` | `kalman_filter` | A weight that is zero, negative or NaN rejected; the default weight equal to 1; a small weight pulls less, a weight above 1 is accepted and pulls more; chi2 independent of the weight. |
 | 2.8 | `symmetrize_takes_symmetric_part` | `kalman_filter` | `detail::symmetrize()` equal to (C + C^T) / 2 element by element, and an exactly symmetric matrix returned unchanged, bit for bit. |
 | 2.9 | `pulls_on_toy_tracks` | `kalman_filter` | Pulls of the fitted parameters on toy tracks: filtered on the last plane (section 2.8) and smoothed on the first (section 5.3). |
-| 3 | `unbound`, `bound`, `move` | `kalman_session` | Unbound session (operations throw, no session from an unbound probe), copies of the settings, move leaving the source unbound; not copyable (`static_assert`). |
+| 2.11 | `weights` | `kalman_daf` | The weight formula at three temperatures; weight 1/2 at the cutoff; no 0 / 0 far above the cutoff; weights adding up to 1 without cutoff; a non-finite chi2 gets weight 0. |
+| 2.11 | `known_sides_equal_plain_fit` | `kalman_daf` | With the true side only, T = {1} and no final pass, the DAF equals the plain filter and smoother, with both initial-weight options, in both directions; weights 1 and ndf = 30 - 6 without cutoff. |
+| 2.11 | `left_right`, `backward_track` | `kalman_daf` | Left-right resolution, pulls on the first site and chi2/ndf on 250 toy tracks along +z and 200 along -z (section 5.4). |
+| 2.11 | `noise` | `kalman_daf` | Noise digits on 20% of the planes: mean weight of the noise below 0.05; left-right resolution and pulls (section 5.4). |
+| 2.11 | `final_pass_chi2` | `kalman_daf` | chi2/ndf with the final pass close to 1, above 1.1 without it, close to 1 with a diffuse seed; smoothed chi2 smaller. |
+| 2.11 | `outlier` | `kalman_daf` | A TDC shifted by 20 sigma gets weight below 0.01 on both sides, and the 50 tracks are fitted. |
+| 2.11 | `failures` | `kalman_daf` | Every `daf_status` with a reason, never an exception: invalid configurations, value-initialised settings, invalid inputs and hypotheses, propagation failure, covariance not positive definite, a skipped site, no measurements; empty result after a failure. |
+| 2.11 | `candidate_order` | `kalman_daf` | The order of the candidates in a site does not change the result. |
+| 2.11 | `prior_off_the_first_site` | `kalman_daf` | A seed upstream of the first site gives the same weights and states. |
+| 2.11, 3 | `session_fit_matches_free_function` | `kalman_daf` | `session.fit` identical to `daf_fit()` with a probe of the same field and the same settings, bit for bit; copies of the DAF settings in the session; other settings give another result; a second fit overwrites the result; an unbound session throws. |
+| 2.11, 3 | `hypothesis_from_track` | `kalman_daf` | One session fits the same proton track with `track.hypothesis` = proton and = muon: each fit identical, bit for bit, to `daf_fit()` with that hypothesis; the fits differ, the proton is earlier on the first site and later on the last, and the elapsed time differs by the difference of the times of flight from the fitted momenta, within 0.1% (section 5.4). |
+| 3 | `unbound`, `bound`, `move` | `kalman_session` | Unbound session (operations throw, no session from an unbound probe), copies of the settings (DAF settings included), move leaving the source unbound; not copyable (`static_assert`). |
 | 3 | `propagate_matches_free_function` | `kalman_session` | `session.propagate` identical to `propagate()` with a probe of the same field and the same settings, in both directions; another field gives another result. |
 | 3 | `session_propagate_with_material` | `kalman_material` | `session.propagate` with a material identical to `propagate()` with a probe of the same field and the same settings, in both directions; the material and the step of the session used; an unbound session throws. |
 | 3 | `wire_time_matches_free_function` | `kalman_session` | `session.wire_time` identical to `wire_time()` with the same calibration. |
-| 3 | `missing_keys` | `kalman_engine` | An error naming each missing key. |
-| 3 | `configured_values` | `kalman_engine` | Configured values; a session of the engine propagates with the field of `sand::geoinfo` (three components, each of them used). |
-| 3 | `invalid_configurations`, `field_key_rejected` | `kalman_engine` | Rejection of invalid configurations; a `"field"` key is unknown and the message points to `sand::geoinfo`. |
+| 3 | `missing_keys` | `kalman_engine` | An error naming each missing key, the `"daf"` section and each of its keys included. |
+| 3 | `configured_values` | `kalman_engine` | Configured values, the DAF settings included, and their copies in a session of the engine; the session propagates with the field of `sand::geoinfo` (three components, each of them used). |
+| 3 | `invalid_configurations`, `field_key_rejected`, `daf_unknown_key` | `kalman_engine` | Rejection of invalid configurations, invalid DAF values included; a `"field"` key is unknown and the message points to `sand::geoinfo`; an unknown key in `"daf"` is rejected and named. |
 | 3 | `geoinfo_without_field` | `kalman_engine_no_field` | Without a field in `sand::geoinfo` the engine is not built, and the message says how to configure it. |
-| 3 | `042_kalman_engine` | `042_kalman_engine` | In a job: `make_session()` bound, settings of the engine in the session; propagation identical to `propagate()` with a probe of the same field; the helix of `helix_in_uniform_field` with the same numbers and tolerances; `max_step`, `max_slope` and `t0_offset` of the engine used. |
+| 3 | `042_kalman_engine` | `042_kalman_engine` | In a job: `make_session()` bound, settings of the engine in the session, the DAF settings included; propagation identical to `propagate()` with a probe of the same field; the helix of `helix_in_uniform_field` with the same numbers and tolerances; `max_step`, `max_slope` and `t0_offset` of the engine used; a simple fit with `session::fit()` (12 planes, both sides, exact times) succeeds, with the true side above 0.5 beyond 0.5 mm of drift and the q/p pull within 3. |
 | A | `helix_parametrisation` | `kalman_propagator` | State built from the helix parameters (both charge signs, positive, negative and zero dip, four values of phi_h, a unit charge and an alpha), propagated with the Runge-Kutta propagator to another point of the helix and compared with it: position within 10 nm, slopes within 1e-8, path length within 1e-4 relative; also \|v\|, the momentum and the inverse relations. |
 | B | `covariance_forms_agree` | `kalman_filter` | The Joseph form computed by `update()`, the short form and the information form equal for the optimal gain, with and without a weight. |
+
+`daf_toy_study` is not run by ctest: it is the manual study of the deterministic annealing filter on the
+toy of `kalman_daf` (section 5.4), built with the tests and run by hand.
 
 `gun_propagation_check.cpp` is not run by ctest. It compares the propagator with edep-sim trajectories of a particle
 gun (section 5.2) and needs an edep-sim file; build it against `sand_tracker_kalman`, `sand_magnetic_field`,
@@ -1257,6 +1495,112 @@ smoothed value on the first plane is the filtered value on the last.
 All widths are within 1.5 standard deviations of 1, so the 1.094 of the ctest run is a fluctuation. The means are
 within 2.3 standard deviations of 0; the pulls of the parameters of one track are strongly correlated, so the twelve
 entries are not independent tests.
+
+### 5.4 Deterministic annealing filter on toy tracks
+
+**Toy.** The toy of `kalman_daf`. Detector: 30 wire planes 50 mm apart, 10 mm pitch, a 4 mm graphite layer every
+three planes, 0.6 T along x. Calibration: `time_resolution` = 3.5 ns, `drift_velocity` = 0.05 mm/ns,
+`wire_velocity` = 200 mm/ns, no offset; `max_step` = 50 mm. The wires are oriented as in `sand::geoinfo::drift_info`:
+in the 0 degree view (X) they run along x and measure y, the bending coordinate; the U and V views are rotated by -5
+and +5 degrees; the readout end is at smaller x. Tracks: 1 GeV/c muons generated with the library, with random
+scattering at each layer. On each plane the closest wire, with its TDC time smeared by the resolution; the drift
+distance is at most half the pitch, 5 mm. Seed: the true state on the first site smeared with, and carrying, a
+diagonal covariance; unless stated, sigma(x, y) = 1 mm, sigma(tx, ty) = 0.01, sigma(q/p) = 10%, sigma(t) = 2 ns. DAF
+settings `standard_daf()` (section 2.11, final pass included), both sides of each wire as candidates.
+
+All the numbers come from the current code. The samples of 200-250 tracks are those of `kalman_daf`, which prints
+them with `--log_level=message`. The larger samples (1000 tracks, the seed table and the variants) come from the
+manual study `daf_toy_study` (`tests/standalone/kalman/daf_toy_study.cpp`), with the same toy
+(`kalman_daf_toy.hpp`) and its own random seeds; it is built with the tests and run by hand:
+
+```
+build/tests/standalone/kalman/daf_toy_study --log_level=message
+```
+
+It takes about 9 minutes in a Debug build. With 500 tracks the statistical error of an efficiency of 97-99% in one
+drift bin is 0.2-0.4%.
+
+**ctest samples.** 250 forward, 200 backward and 250 noise tracks. Fraction of sites where the true side gets weight
+above 0.5, by drift distance:
+
+| Drift [mm] | 0-0.1 | 0.1-0.25 | 0.25-0.5 | 0.5-1 | 1-2   | 2-3   | 3-5   |
+|------------|-------|----------|----------|-------|-------|-------|-------|
+| forward    | 52%   | 80%      | 94%      | 98.9% | 99.8% | 99.7% | 99.5% |
+| backward   | 56%   | 81%      | 98%      | 99.5% | 99.8% | 99.7% | 99.3% |
+| 20% noise  | 45%   | 73%      | 94%      | 97.0% | 97.1% | 98.0% | 98.5% |
+
+Pulls of the smoothed parameters on the first site. The core width is the RMS of the pulls within ±4; the statistical
+error of the means is about 0.065.
+
+|                      | x     | y     | tx    | ty    | q/p   | t    |
+|----------------------|-------|-------|-------|-------|-------|------|
+| forward: mean        | -0.01 | 0.08  | 0.04  | -0.11 | 0.06  | 0.22 |
+| forward: core width  | 0.92  | 1.00  | 0.98  | 1.02  | 0.96  | 0.98 |
+| forward: RMS         | 0.92  | 1.12  | 0.98  | 1.02  | 0.96  | 0.98 |
+| backward: mean       | 0.04  | -0.01 | 0.03  | -0.01 | -0.13 | 0.18 |
+| backward: core width | 0.92  | 1.02  | 0.99  | 1.03  | 1.03  | 1.02 |
+| backward: RMS        | 0.92  | 1.02  | 0.99  | 1.03  | 1.03  | 1.19 |
+| noise: mean          | -0.02 | -0.03 | -0.06 | -0.01 | -0.03 | 0.31 |
+| noise: core width    | 0.98  | 1.15  | 0.95  | 1.09  | 1.05  | 1.10 |
+| noise: RMS           | 0.98  | 1.44  | 1.09  | 1.18  | 1.05  | 1.10 |
+
+- Time on the first site, fitted minus true: +0.16 ns (forward), +0.14 ns (backward), +0.22 ns (noise), for an RMS of
+  0.76-0.99 ns.
+- chi2/ndf: mean 0.91 (forward), 0.93 (backward), 0.98 (noise); with the smoothed residuals 0.79-0.84. Sites close to
+  the wire, where the two sides share the weight, count as one measurement in ndf and contribute little to chi2.
+- Noise (another wire one or two cells away, random TDC time in the drift window, on 20% of the planes): mean weight
+  of the noise candidates 0.0009.
+- Passes: 9.7-10.4 on average, final pass included. 97% (forward), 94.5% (backward) and 94% (noise) of the fits
+  converge within the 10 extra passes.
+- A TDC time shifted by 20 sigma gets weight below 1e-61 on both sides in 50 tracks out of 50, and the tracks are
+  fitted.
+- With the true sides given and weights 1 (`final_pass_chi2`, 60 tracks): chi2/ndf 0.96 with the final pass, 1.23
+  without it, 0.96 with a seed that is diffuse to begin with; 0.81 with the smoothed residuals.
+
+**1000 forward tracks.** Efficiency 98.8%, 99.4%, 99.5% and 99.5% in the bins 0.5-1, 1-2, 2-3 and 3-5 mm. Pull means
+within ±0.04, except the time (+0.19); core widths 0.99-1.05; beyond 5: 0.7% of the y pulls, 0.4% of the ty pulls,
+none for the others. Time on the first site +0.15 ns (RMS 0.76 ns). chi2/ndf 0.92, 0.80 with the smoothed residuals.
+10.2 passes on average, 95.7% converged. With the true sides given and weights 1 (1000 tracks): chi2/ndf 1.00 with the
+final pass, 1.25 without it, 1.00 with a diffuse seed; 0.83 with the smoothed residuals.
+
+**Seed.** 500 forward tracks per line, `standard_daf()`. Fraction of sites where the true side gets weight above 0.5,
+by drift distance, with the mean of the time pull on the first site and the RMS of the q/p pull. sigma(q/p) is 25% of
+q/p in the lines with 0.05 on the slopes, 10% in the others.
+
+| sigma(x, y) | sigma(tx, ty) | sigma(t) | 0.5-1 mm | 1-2 mm | 2-3 mm | 3-5 mm | t pull mean | q/p pull RMS |
+|-------------|---------------|----------|----------|--------|--------|--------|-------------|--------------|
+| 10 mm       | 0.05          | 20 ns    | 76.1%    | 77.4%  | 83.7%  | 85.0%  | 5.70        | 1.37         |
+| 5 mm        | 0.05          | 10 ns    | 95.4%    | 96.5%  | 97.6%  | 97.4%  | 0.82        | 1.08         |
+| 1 mm        | 0.01          | 10 ns    | 97.2%    | 98.0%  | 98.3%  | 98.8%  | 0.36        | 1.02         |
+| 2 mm        | 0.02          | 5 ns     | 98.7%    | 99.3%  | 99.5%  | 99.1%  | 0.23        | 0.94         |
+| 5 mm        | 0.05          | 2 ns     | 99.3%    | 99.7%  | 99.6%  | 99.6%  | 0.21        | 1.04         |
+| 2 mm        | 0.02          | 2 ns     | 99.1%    | 99.4%  | 99.5%  | 99.6%  | 0.21        | 1.04         |
+| 1 mm        | 0.01          | 2 ns     | 99.5%    | 99.6%  | 99.6%  | 99.6%  | 0.13        | 1.00         |
+| 0.5 mm      | 0.005         | 1 ns     | 99.5%    | 99.7%  | 99.9%  | 99.8%  | 0.15        | 1.02         |
+
+**Variants.** 500 forward tracks per line; for each seed the variants use the same tracks. Same efficiency as above.
+
+| Seed           | Settings                              | 0.5-1 mm | 1-2 mm | 2-3 mm | 3-5 mm | Failed fits |
+|----------------|---------------------------------------|----------|--------|--------|--------|-------------|
+| 5 mm, 10 ns    | `standard_daf()`                      | 96.3%    | 97.6%  | 98.1%  | 98.3%  | 0           |
+| 5 mm, 10 ns    | no variance annealing                 | 71.9%    | 73.5%  | 80.1%  | 82.4%  | 3           |
+| 5 mm, 10 ns    | `prediction` initial weights          | 96.7%    | 97.3%  | 97.9%  | 98.1%  | 1           |
+| 5 mm, 10 ns    | one pass at 81: {81, 9, 4, 1, 1}      | 66.7%    | 72.8%  | 79.5%  | 81.0%  | 0           |
+| 1 mm, 2 ns     | `standard_daf()`                      | 99.5%    | 99.5%  | 99.4%  | 99.6%  | 0           |
+| 1 mm, 2 ns     | no variance annealing                 | 99.5%    | 99.1%  | 99.3%  | 99.7%  | 0           |
+| 1 mm, 2 ns     | `prediction` initial weights          | 97.5%    | 96.9%  | 97.3%  | 97.0%  | 0           |
+| 1 mm, 2 ns     | one pass at 81: {81, 9, 4, 1, 1}      | 97.6%    | 98.3%  | 99.0%  | 98.4%  | 0           |
+| 1 mm, 2 ns     | true side only (one candidate a site) | 99.7%    | 99.9%  | 99.8%  | 99.8%  | 0           |
+
+The failed fits end with a smoothed covariance that is not positive definite, after 12-17 passes. With the true side
+given, 99.83% of all the sites have weight above 0.5.
+
+**Particle hypothesis** (`hypothesis_from_track`). One 1 GeV/c proton track, fitted by the same session with the
+proton and the muon hypothesis: the time on the first site is 0.90 ns earlier with the proton, the time on the last
+site 0.87 ns later. The elapsed time from the first to the last site differs by 1.7717 ns between the two fits,
+against 1.7718 ns from the fitted momenta and 1/beta of the two masses, and 1.79 ns at the true momentum of the
+start. Over 40 such tracks, chi2/ndf is 1.06 with the proton hypothesis and 1.25 with the muon one (printed by the
+test, not checked).
 
 ## Appendix A. Relation to the helix parametrisation
 
@@ -1387,7 +1731,7 @@ With a weight, V becomes V / w everywhere: in S, in the second term of the Josep
    "Passage of particles through matter", https://pdg.lbl.gov (cited in sections 2.4 and 2.10, for the Highland formula
    and the Bethe-Bloch formula).
 5. R. Fruhwirth and A. Strandlie, "Track fitting with ambiguities and noise: a study of elastic tracking and
-   nonlinear filters", Comput. Phys. Commun. 120 (1999) 197 (cited in section 4.1).
+   nonlinear filters", Comput. Phys. Commun. 120 (1999) 197 (cited in section 2.11).
 6. R. M. Sternheimer, M. J. Berger and S. M. Seltzer, "Density effect for the ionization loss of charged particles in
    various substances", Atomic Data and Nuclear Data Tables 30 (1984) 261 (cited in section 2.10).
 7. Particle Data Group, "Atomic and nuclear properties of materials", https://pdg.lbl.gov/AtomicNuclearProperties

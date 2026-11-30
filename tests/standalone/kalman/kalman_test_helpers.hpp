@@ -1,5 +1,6 @@
 #pragma once
 
+#include <kalman/daf.hpp>
 #include <kalman/particle.hpp>
 
 #include <magnetic_field/magnetic_field.hpp>
@@ -23,6 +24,25 @@ namespace sand::tracker::kalman::test {
   /// Alpha particle (4He nucleus), |q| = 2. Mass: 3727.3794118 MeV, CODATA 2022 alpha particle mass energy
   /// equivalent (NIST), the value of particle_table/light_nuclei.json. CLHEP has no alpha mass.
   inline particle_hypothesis const alpha{3727.3794118 * CLHEP::MeV, 2.};
+
+  /**
+   * The settings of the deterministic annealing filter used by the tests, written in full: daf_config has no default
+   * values. Schedule 81, 81, 9, 4, 1, 1; chi2 cut 9 (3 sigma); at most 10 extra passes at T = 1; convergence when no
+   * weight changes by 0.001; minimum weight 0.001; variance annealing; equal initial weights; seed covariance times
+   * 1e4 in the final pass.
+   */
+  inline daf_config standard_daf() {
+    daf_config d;
+    d.temperatures          = {81., 81., 9., 4., 1., 1.};
+    d.chi2_cut              = 9.;
+    d.max_iterations        = 10;
+    d.convergence_threshold = 1e-3;
+    d.min_weight            = 1e-3;
+    d.anneal_variance       = true;
+    d.initial_weights       = daf_initial_weights::equal;
+    d.final_prior_scale     = 1e4;
+    return d;
+  }
 
   /// A uniform field (Bx, By, Bz) [T] and a probe bound to it. The probe refers to the field, so the two are kept
   /// together; not copyable or movable, since the probe would refer to the field of the source.

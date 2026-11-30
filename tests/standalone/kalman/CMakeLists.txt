@@ -9,3 +9,8 @@ foreach(testSrc ${TEST_SRCS})
   add_executable(${testName} ${testSrc})
   add_test_with_libs(${testName} sand_tracker_kalman)
 endforeach(testSrc)
+
+# Manual study, not a test: daf_toy_study gives the numbers of docs/kalman_filter.md, section 5.4 (several minutes in a
+# Debug build). It is built with the tests, so that it follows the library, but ctest does not run it.
+add_executable(daf_toy_study daf_toy_study.cpp)
+target_link_libraries(daf_toy_study PRIVATE Boost::unit_test_framework ufw::ufw sand_tracker_kalman)

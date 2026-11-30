@@ -413,7 +413,7 @@ BOOST_AUTO_TEST_CASE(session_propagate_with_material) {
   sand::uniform_field const field(sand::dir_3d(0.6, 0.05, -0.02));
   propagator_config const pc{20., 1e3};
   reco_calibration const cal{0.04, 180., 2.5, 12.};
-  session kf(sand::field_probe(field), pc, cal);
+  session kf(sand::field_probe(field), pc, cal, test::standard_daf());
   sand::field_probe probe(field);
   fixed_material_budget const mb(ten_layers());
   auto in = make_state(10., -20., 0.3, -0.2, -1. / 700., 5.);

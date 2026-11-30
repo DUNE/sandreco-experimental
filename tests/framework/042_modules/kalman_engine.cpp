@@ -1,9 +1,12 @@
+#include <kalman/daf.hpp>
 #include <kalman/engine.hpp>
 #include <kalman/hypothesis.hpp>
+#include <kalman/material.hpp>
 #include <kalman/measurement.hpp>
 #include <kalman/propagator.hpp>
 #include <kalman/session.hpp>
 #include <kalman/state.hpp>
+#include <kalman/track.hpp>
 
 #include <magnetic_field/magnetic_field.hpp>
 #include <particle_table/particle_table.hpp>
@@ -17,6 +20,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <vector>
 
 namespace sand::test {
 
@@ -29,7 +33,8 @@ namespace sand::test {
    * The session is a member, made at the first event and kept across the events of the job, as a reconstruction
    * module keeps it. The checks are those of the standalone tests of the core with the same numbers and tolerances:
    * the session against the free functions with a probe of the same field, the analytic helix, the settings and the
-   * calibration of the engine, and hypothesis_from_pdg().
+   * calibration of the engine, and hypothesis_from_pdg(). The DAF settings of the engine reach the session, and a
+   * simple fit with session::fit() succeeds.
    *
    * The expected values are those of tests/framework/042_kalman_engine.json.
    *
@@ -47,6 +52,7 @@ namespace sand::test {
     void check_settings_used(const particle_hypothesis& mu);
     void check_wire_time();
     void check_hypotheses(const sand::particle_table& table) const;
+    void check_fit(const particle_hypothesis& mu);
 
     session m_kf; ///< Unbound until the first event, kept across events
   };
@@ -114,6 +120,7 @@ namespace sand::test {
     check_propagation(mu);
     check_settings_used(mu);
     check_wire_time();
+    check_fit(mu);
     UFW_INFO("sand::tracker::kalman::engine: all checks passed.");
   }
 
@@ -133,6 +140,23 @@ namespace sand::test {
                "the calibration of the session differs from the one of the engine");
     UFW_ASSERT(sp.max_step == p.max_step && sp.max_slope == p.max_slope,
                "the propagator settings of the session differ from the ones of the engine");
+
+    // The DAF settings: the configured values in the engine, and the same values in the session
+    auto const& d = kf.daf_settings();
+    UFW_ASSERT(d.temperatures == std::vector<double>({81., 81., 9., 4., 1., 1.}) && d.chi2_cut == 9.
+                   && d.max_iterations == 10 && d.convergence_threshold == 1e-3 && d.min_weight == 1e-3
+                   && d.anneal_variance && d.initial_weights == daf_initial_weights::prediction
+                   && d.final_prior_scale == 1e4,
+               "DAF settings of the engine: {} temperatures, chi2 cut {}, max iterations {}, threshold {}, minimum "
+               "weight {}, final prior scale {}",
+               d.temperatures.size(), d.chi2_cut, d.max_iterations, d.convergence_threshold, d.min_weight,
+               d.final_prior_scale);
+    auto const& sd = m_kf.daf_settings();
+    UFW_ASSERT(sd.temperatures == d.temperatures && sd.chi2_cut == d.chi2_cut && sd.max_iterations == d.max_iterations
+                   && sd.convergence_threshold == d.convergence_threshold && sd.min_weight == d.min_weight
+                   && sd.anneal_variance == d.anneal_variance && sd.initial_weights == d.initial_weights
+                   && sd.final_prior_scale == d.final_prior_scale,
+               "the DAF settings of the session differ from the ones of the engine");
   }
 
   void kalman_engine::check_propagation(const particle_hypothesis& mu) {
@@ -218,6 +242,69 @@ namespace sand::test {
     no_offset.t0_offset        = 0.;
     double const d             = m_kf.wire_time(s, w, +1).value - wire_time(s, w, +1, no_offset).value;
     UFW_ASSERT(close(d, 12., 1e-9), "the t0 offset of the engine is not used: {}", d);
+  }
+
+  // A simple fit through the session: a 1 GeV/c muon crossing 12 planes of wires along x, 100 mm apart, without
+  // material, with exact TDC times and both sides of each wire as candidates. The seed is the true state on the first
+  // plane with a loose covariance. The fit must succeed, choose the true side where the track is not close to the
+  // wire, and find the momentum.
+  void kalman_engine::check_fit(const particle_hypothesis& mu) {
+    state truth;
+    truth.z                   = 100.;
+    truth.par[X]              = 30.;
+    truth.par[Y]              = 13.;
+    truth.par[TX]             = 0.05;
+    truth.par[TY]             = -0.1;
+    truth.par[QOP]            = -1. / 1000.;
+    truth.par[T]              = 20.;
+    state seed                = truth;
+    double const sigma[s_dim] = {1., 1., 0.01, 0.01, 1e-4, 2.};
+    for (unsigned int i = 0; i < s_dim; ++i) {
+      seed.cov(i, i) = sigma[i] * sigma[i];
+    }
+
+    track trk{mu, {}, {}};
+    std::vector<int> true_side;
+    std::vector<double> drift;
+    state current = truth;
+    for (int k = 0; k < 12; ++k) {
+      double const z = 100. + 100. * k;
+      if (k > 0) {
+        auto const r = m_kf.propagate(current, z, mu);
+        UFW_ASSERT(r.has_value(), "propagation of the true track to z = {} failed", z);
+        current = r->out;
+      }
+      double const yw = 10. * std::round(current.par[Y] / 10.);
+      wire_geometry const w{{-2000., yw, z}, {2000., yw, z}};
+      double d, L;
+      detail::wire_distance(current.par, w, d, L);
+      int const side = d >= 0 ? +1 : -1;
+      true_side.push_back(side);
+      drift.push_back(std::abs(d));
+      double const tdc = m_kf.wire_time(current, w, side).value;
+      trk.sites.push_back({z, {{w, tdc, +1, 2u * k + 1u}, {w, tdc, -1, 2u * k}}});
+    }
+
+    fixed_material_budget const no_material({});
+    auto const outcome = m_kf.fit(trk, seed, no_material);
+    UFW_ASSERT(outcome.ok(), "fit through the session failed: {}", outcome.reason);
+    UFW_ASSERT(trk.fit.states.size() == trk.sites.size() && trk.fit.weights.size() == trk.sites.size(),
+               "fit result with {} states and {} weights for {} sites", trk.fit.states.size(), trk.fit.weights.size(),
+               trk.sites.size());
+    for (std::size_t k = 0; k < trk.sites.size(); ++k) {
+      if (drift[k] > 0.5) {
+        std::size_t const i = true_side[k] > 0 ? 0 : 1;
+        UFW_ASSERT(trk.fit.weights[k][i] > 0.5, "site {}: weight of the true side {}, drift {} mm", k,
+                   trk.fit.weights[k][i], drift[k]);
+      }
+    }
+    auto const& first = trk.fit.states.front();
+    double const pull = (first.par[QOP] - truth.par[QOP]) / std::sqrt(first.cov(QOP, QOP));
+    UFW_ASSERT(std::abs(pull) < 3., "q/p on the first site: {}, true {}, pull {}", first.par[QOP], truth.par[QOP],
+               pull);
+    UFW_ASSERT(trk.fit.ndf > 0., "ndf {}", trk.fit.ndf);
+    UFW_INFO("sand::tracker::kalman::engine: DAF fit through the session: {} passes, chi2 {} for ndf {}, q/p pull {}.",
+             trk.fit.iterations, trk.fit.chi2, trk.fit.ndf, pull);
   }
 
   // Masses and charges from the particle table of the job, with the light nuclei of the extra table
