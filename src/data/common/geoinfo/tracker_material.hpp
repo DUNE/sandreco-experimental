@@ -2,6 +2,8 @@
 
 #include <geoinfo/tracker_info.hpp>
 
+#include <Geant4/CLHEP/Units/SystemOfUnits.h>
+
 #include <optional>
 #include <string>
 #include <string_view>
@@ -36,8 +38,8 @@ namespace sand {
       std::string_view source;                                                  ///< Where the values come from
     };
 
-    /// Density of 1 g/cm3 expressed in the Geant4 internal units used by the edep-sim geometries.
-    inline constexpr double geant4_g_per_cm3 = 6.24150907e18;
+    /// Density of 1 g/cm3 in the Geant4 internal units used by the edep-sim geometries (CLHEP: g / cm3)
+    inline constexpr double geant4_g_per_cm3 = CLHEP::g / CLHEP::cm3;
 
     double element_mean_excitation(int z);
 

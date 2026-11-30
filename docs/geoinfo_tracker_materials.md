@@ -53,8 +53,13 @@ The sampling point is:
 ## Units of the geometry
 
 The edep-sim geometries used by sandreco store lengths (and X0) in mm and densities in Geant4 internal units, where
-1 g/cm3 = 6.24150907e18 (`tracker_material::geant4_g_per_cm3`). For example, the graphite of the targets has
-`GetDensity()` = 1.392e19, that is 2.23 g/cm3, and X0 = 191.5 mm, i.e. rho X0 = 42.70 g/cm2, the value of the Geant4 G4_GRAPHITE material.
+1 g/cm3 = `CLHEP::g / CLHEP::cm3` (about 6.24150907e18), taken from CLHEP in `tracker_material::geant4_g_per_cm3`.
+The value depends on the CLHEP release: it is 1/e with e the positron charge in coulomb of that release. The geometry
+files were written with e = 1.602176634e-19 (6.2415090745e18), while the CLHEP of Geant4 10.6 uses e = 1.602176487e-19
+(6.2415096471e18); the densities then come out 9.2e-8 lower in relative terms (2.2299998 g/cm3 for the graphite),
+far below the precision of the material description.
+For example, the graphite of the targets has `GetDensity()` = 1.392e19, that is 2.23 g/cm3, and X0 = 191.5 mm,
+i.e. rho X0 = 42.70 g/cm2, the value of the Geant4 G4_GRAPHITE material.
 A target density outside 0.1-30 g/cm3 after the conversion stops the construction, since it means the geometry is in
 other units.
 
