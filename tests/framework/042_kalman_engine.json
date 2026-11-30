@@ -1,0 +1,29 @@
+{
+  "ufw" : {
+    "ufw-loglevel" : "debug",
+    "ufw-basepath" : "/usr/local/share/sandreco/data",
+    "ufw-ldpath" : ["/usr/local/lib64"]
+  },
+  "globals" : {
+    "sand::root_tgeomanager" : { "geometry" : "test/SAND_opt3_DRIFT1.sand-events-in-sand_inner_volume.2.edep.root" },
+    "sand::geoinfo" : {
+      "field" : { "type" : "uniform", "value" : [0.6, 0.0, 0.0] }
+    },
+    "sand::particle_table" : { "extra_table" : "particle_table/light_nuclei.json" },
+    "sand::tracker::kalman::engine" : {
+      "calibration" : { "drift_velocity" : 0.04, "wire_velocity" : 180.0, "time_resolution" : 2.5, "t0_offset" : 12.0 },
+      "propagator" : { "max_step" : 10.0, "max_slope" : 50.0 }
+    }
+  },
+  "contexts" : {
+    "keys" : 3,
+    "locals" : {},
+    "seed" : 1111
+  },
+  "run" : [
+    {
+      "sand::test::kalman_engine" : {},
+      "reqs" : {}
+    }
+  ]
+}

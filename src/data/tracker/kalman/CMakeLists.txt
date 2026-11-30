@@ -1,7 +1,27 @@
-set(HDRS state.hpp field.hpp propagator.hpp material.hpp measurement.hpp filter.hpp daf.hpp engine.hpp)
+# Two libraries in this directory, both with headers reachable as <kalman/...>:
+#  - sand_tracker_kalman, the core: state, propagator, material, measurement models, update, smoother and session. It
+#    takes the field as a sand::field_probe, the particle as a particle_hypothesis and the material as a
+#    material_budget, and does not depend on the geometry nor on the particle table, so its tests load no geometry.
+#  - sand_tracker_kalman_engine, the engine layer: the complex data object engine, with the field of sand::geoinfo,
+#    and the conversion from PDG code to particle hypothesis with sand::particle_table.
 
-sandreco_add_complex_data(sand_tracker_kalman EXPORT_HEADERS ${HDRS})
+set(CORE_HDRS state.hpp particle.hpp propagator.hpp material.hpp measurement.hpp filter.hpp session.hpp)
 
-target_sources(sand_tracker_kalman PRIVATE state.cpp field.cpp propagator.cpp material.cpp measurement.cpp filter.cpp daf.cpp engine.cpp)
+sandreco_add_complex_data(sand_tracker_kalman EXPORT_HEADERS ${CORE_HDRS})
 
-target_link_libraries(sand_tracker_kalman PUBLIC ROOT::MathCore)
+target_sources(sand_tracker_kalman PRIVATE propagator.cpp material.cpp measurement.cpp filter.cpp session.cpp)
+
+# CLHEP units and constants (header only), from the Geant4 installation, as in genie_reader. The headers are part of
+# the public interface (state.hpp), so the include path is PUBLIC.
+find_package(Geant4 REQUIRED)
+target_include_directories(sand_tracker_kalman SYSTEM PUBLIC ${Geant4_INCLUDE_DIRS})
+
+target_link_libraries(sand_tracker_kalman PUBLIC ROOT::MathCore sand_magnetic_field)
+
+set(ENGINE_HDRS engine.hpp hypothesis.hpp)
+
+sandreco_add_complex_data(sand_tracker_kalman_engine EXPORT_HEADERS ${ENGINE_HDRS})
+
+target_sources(sand_tracker_kalman_engine PRIVATE engine.cpp hypothesis.cpp)
+
+target_link_libraries(sand_tracker_kalman_engine PUBLIC sand_tracker_kalman sand_geoinfo sand_particle_table)

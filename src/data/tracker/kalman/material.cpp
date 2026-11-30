@@ -1,8 +1,12 @@
 #include <kalman/material.hpp>
 
+#include <Geant4/CLHEP/Units/PhysicalConstants.h>
+#include <Geant4/CLHEP/Units/SystemOfUnits.h>
+
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <stdexcept>
 #include <utility>
 
 namespace sand::tracker::kalman {
@@ -37,14 +41,15 @@ namespace sand::tracker::kalman {
     return l.thickness * std::sqrt(1. + tx * tx + ty * ty);
   }
 
-  double highland_theta0(double p, double mass, double length, double x0, double charge) {
+  double highland_theta0(double p, const particle_hypothesis& hyp, double length, double x0) {
     if (length <= 0. || p <= 0. || !std::isfinite(p)) {
       return 0.;
     }
-    double const beta = p / std::sqrt(p * p + mass * mass);
+    double const z    = hyp.abs_charge;
+    double const beta = p / std::sqrt(p * p + hyp.mass * hyp.mass);
     double const t    = length / x0;
-    double const corr = 1. + 0.038 * std::log(t * charge * charge / (beta * beta));
-    return std::max(0., s_highland_e0 / (beta * p) * std::abs(charge) * std::sqrt(t) * corr);
+    double const corr = 1. + s_highland_log_coefficient * std::log(t * z * z / (beta * beta));
+    return std::max(0., s_highland_e0 / (beta * p) * z * std::sqrt(t) * corr);
   }
 
   sym_matrix_t scattering_noise(double theta0, double tx, double ty) {
@@ -72,19 +77,21 @@ namespace sand::tracker::kalman {
     return d.delta0 * std::pow(10., 2. * (x - d.x0));
   }
 
-  double bethe_bloch(double p, double mass, const layer& l, double charge) {
+  double bethe_bloch(double p, const particle_hypothesis& hyp, const layer& l) {
+    double const me    = CLHEP::electron_mass_c2;
+    double const mass  = hyp.mass;
+    double const z2    = hyp.abs_charge * hyp.abs_charge;
     double const e     = std::sqrt(p * p + mass * mass);
     double const beta2 = p * p / (e * e);
     double const bg2   = p * p / (mass * mass);
     double const gamma = e / mass;
-    double const r     = s_electron_mass / mass;
-    double const tmax  = 2. * s_electron_mass * bg2 / (1. + 2. * gamma * r + r * r);
-    double const arg   = 2. * s_electron_mass * bg2 * tmax / (l.mean_excitation * l.mean_excitation);
+    double const r     = me / mass;
+    double const tmax  = 2. * me * bg2 / (1. + 2. * gamma * r + r * r);
+    double const arg   = 2. * me * bg2 * tmax / (l.mean_excitation * l.mean_excitation);
     double const delta = density_effect_delta(p / mass, l.sternheimer);
-    double const dedx_cm =
-        s_bethe_k * charge * charge * l.z_over_a * l.density / beta2 * (0.5 * std::log(arg) - beta2 - 0.5 * delta);
-    // dedx_cm in MeV/cm
-    return dedx_cm / 10.;
+    // K [MeV mm2/mol] * Z/A [mol/g] * rho [g/cm3] is in MeV mm2/cm3: dividing by CLHEP::cm3 (mm3 per cm3) gives MeV/mm.
+    double const k_rho = s_bethe_k * l.z_over_a * l.density / CLHEP::cm3;
+    return k_rho * z2 / beta2 * (0.5 * std::log(arg) - beta2 - 0.5 * delta);
   }
 
   int energy_loss_sign(int direction, double z_from, double z_to) {
@@ -92,27 +99,34 @@ namespace sand::tracker::kalman {
     return dz == direction ? +1 : -1;
   }
 
-  std::optional<material_effects> material_step(const vector_t& par, const layer& l, double mass, int loss_sign) {
+  std::optional<material_effects> material_step(const vector_t& par, const layer& l, const particle_hypothesis& hyp,
+                                                int loss_sign) {
+    // Same check as propagate(): written with ! so that NaN is rejected too
+    if (!(hyp.abs_charge > 0.) || !(hyp.mass >= 0.)) {
+      throw std::invalid_argument("sand::tracker::kalman::material_step: the particle hypothesis needs abs_charge > 0 "
+                                  "and mass >= 0");
+    }
     material_effects res;
     res.par           = par;
-    res.F             = identity();
+    res.F             = ROOT::Math::SMatrixIdentity();
     double const qop0 = par[QOP];
     double const tx   = par[TX];
     double const ty   = par[TY];
     double const len  = layer_path_length(l, tx, ty);
     double const s    = loss_sign;
+    double const mass = hyp.mass;
     if (qop0 == 0. || len <= 0.) {
       return res;
     }
-    double const q  = qop0 > 0 ? 1. : -1.;
-    double const p0 = 1. / std::abs(qop0);
+    double const q  = qop0 > 0 ? hyp.abs_charge : -hyp.abs_charge; // signed charge [e]
+    double const p0 = hyp.abs_charge / std::abs(qop0);             // p = |q| / |q/p|
     double const e0 = std::sqrt(p0 * p0 + mass * mass);
 
     auto dedx_at = [&](double e) -> double {
       if (e <= mass) {
         return -1.;
       }
-      return bethe_bloch(std::sqrt(e * e - mass * mass), mass, l);
+      return bethe_bloch(std::sqrt(e * e - mass * mass), hyp, l);
     };
 
     // Implicit midpoint by fixed-point iteration: the contraction factor L f'/2 is tiny for thin layers.
@@ -161,7 +175,7 @@ namespace sand::tracker::kalman {
     res.energy_change = e1 - e0;
 
     double const pm    = std::sqrt(em * em - mass * mass);
-    double const theta = highland_theta0(pm, mass, len, l.radiation_length);
+    double const theta = highland_theta0(pm, hyp, len, l.radiation_length);
     res.noise          = scattering_noise(theta, tx, ty);
     return res;
   }
