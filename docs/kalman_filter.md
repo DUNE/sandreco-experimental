@@ -21,17 +21,21 @@ What the library does not do:
   reconstruction modules read the digits and the wire descriptions, build the inputs described below and call the
   library, so a change in the digit format or in the geometry only affects the modules;
 - no configuration in the functions: they take field, calibration and settings as arguments. The shared
-  configuration (field, reconstruction calibration, propagation settings) is held by the engine, a complex data
-  object configured once per job (section 3).
+  configuration (reconstruction calibration, propagation settings) is held by the engine, a complex data object
+  configured once per job; the field is the one of `sand::geoinfo` (section 3).
 
-Modules link `sand_tracker_kalman` and include the headers as `<kalman/state.hpp>`, `<kalman/particle.hpp>`,
-`<kalman/propagator.hpp>`, `<kalman/measurement.hpp>`, `<kalman/filter.hpp>`, `<kalman/field.hpp>` and
-`<kalman/engine.hpp>`. The implementation is in `.cpp` files, with these dependencies:
+The library is two targets in `src/data/tracker/kalman/`, with headers included as `<kalman/...>`:
 
-- ROOT `SMatrix`, for the vectors and matrices;
-- the CLHEP units of the Geant4 installation, header only;
-- ROOT's `TDatabasePDG`, for `hypothesis_from_pdg`;
-- ufw, for the engine configuration.
+- the core, `sand_tracker_kalman`: `state.hpp`, `particle.hpp`, `propagator.hpp`, `measurement.hpp`, `filter.hpp` and
+  `session.hpp`. It takes the field as a `sand::field_probe`, the wire as a `wire_geometry`, the particle as a
+  `particle_hypothesis`, and the calibration and settings as values. It depends on ROOT `SMatrix` (`ROOT::MathCore`),
+  on the CLHEP units of the Geant4 installation (header only) and on `sand_magnetic_field`; not on the geometry nor on
+  the particle table, so its tests load no geometry;
+- the engine layer, `sand_tracker_kalman_engine`: `engine.hpp` (the complex data object) and `hypothesis.hpp`
+  (`hypothesis_from_pdg()`). It depends on the core, on `sand_geoinfo` and on `sand_particle_table`.
+
+Both use ufw, through the helper that declares the complex data libraries. A reconstruction module links
+`sand_tracker_kalman_engine`, which brings the core.
 
 The document reads top to bottom: section 1 summarises the Kalman filter and names the vectors and matrices it
 uses; section 2 describes each of them, with its formula, the code that computes it and its approximations; sections 3
@@ -58,8 +62,11 @@ All positions, directions and field values are in the global frame of the geomet
 the tracker measures the trajectory on planes of constant z, and z is the independent variable of the track
 description (section 2.1).
 
-The magnetic field is a number in tesla everywhere in the library, in the `field` interface and in the engine
-configuration; it is not converted to the CLHEP internal unit (where `CLHEP::tesla` = 0.001). The curvature constant
+The magnetic field of a job is owned by `sand::geoinfo` and configured by its `"field"` key; its types
+(`sand::magnetic_field`, `sand::uniform_field`, `sand::field_probe`) are in `sand_magnetic_field`
+(`src/data/common/magnetic_field/README.md`). The core reads it through a `sand::field_probe`. The field is a number
+in tesla everywhere, as the probe returns it; it is not converted to the CLHEP internal unit (where `CLHEP::tesla` =
+0.001). The curvature constant
 `kappa` is therefore derived, not written:
 
 ```
@@ -87,10 +94,10 @@ the others are defined where they appear.
 | p, p_{perp} | momentum, p = \|q\| / \|q/p\|; its component perpendicular to the field | MeV | | `momentum(state, particle_hypothesis)`; — |
 | q/p | charge over momentum | 1/MeV | | `state::par[QOP]` |
 | t | time at which the track crosses a plane | ns | | `state::par[T]` |
-| m | mass of the particle hypothesis | MeV | | `particle_hypothesis::mass`; argument `hyp` of `propagate()`, from `hypothesis_from_pdg()` |
+| m | mass of the particle hypothesis | MeV | | `particle_hypothesis::mass`; argument `hyp` of `propagate()`, from `hypothesis_from_pdg()` (engine layer) |
 | beta, E | velocity over c; energy | MeV (E) | | 1/beta: `g` (`detail::derivatives()`) |
 | c, kappa | `CLHEP::c_light`; curvature constant `CLHEP::c_light * CLHEP::tesla` | mm/ns, MeV/(mm T) | | `CLHEP::c_light`; `kappa` (`propagator.cpp`) |
-| B = (Bx, By, Bz) | magnetic field | T | 3 | `field_vector`, returned by `field::at()` |
+| B = (Bx, By, Bz) | magnetic field | T | 3 | `sand::field_probe::field_at()`; `detail::field_vector` in `detail::derivatives()` |
 | sigma | sign of p_z: the `direction` of the state | | | `state::direction` |
 | x(z), x_{k\|j} | state vector (x, y, tx, ty, q/p, t) at z; on plane k, using the measurements up to plane j | | 6 | `state::par` (`vector_t`) |
 | C, C_{k\|j} | covariance of the state vector | | 6 x 6 | `state::cov` (`sym_matrix_t`) |
@@ -179,8 +186,8 @@ C_{k|N} = C_{k|k} + G_k (C_{k+1|N} - C_{k+1|k}) G_k^T
 
 | Step | Inputs | Outputs | Implemented by |
 |------|--------|---------|----------------|
-| 1. Propagation | x_{k-1\|k-1}, C_{k-1\|k-1}, z of plane k, particle hypothesis, field | x_{k\|k-1}, C_{k\|k-1}, F_k, path length | `propagate()` (`propagator.hpp`), `engine::propagate()` |
-| 2. Measurement prediction | x_{k\|k-1}, wire, side, calibration | predicted, H_k | `wire_time()`, `wire_position()` (`measurement.hpp`), `engine::wire_time()` |
+| 1. Propagation | x_{k-1\|k-1}, C_{k-1\|k-1}, z of plane k, particle hypothesis, field | x_{k\|k-1}, C_{k\|k-1}, F_k, path length | `propagate()` (`propagator.hpp`), `session::propagate()` |
+| 2. Measurement prediction | x_{k\|k-1}, wire, side, calibration | predicted, H_k | `wire_time()`, `wire_position()` (`measurement.hpp`), `session::wire_time()` |
 | 3. Filtering | x_{k\|k-1}, C_{k\|k-1}, predicted, H_k, measured, V, w | x_{k\|k}, C_{k\|k}, r, chi2, residual after the update | `update()` (`filter.hpp`) |
 | 4. Smoothing | for every plane: x_{k\|k-1}, C_{k\|k-1}, x_{k\|k}, C_{k\|k}, F_k | x_{k\|N}, C_{k\|N} | `smooth()` (`filter.hpp`), with the steps stored as `filter_step` |
 
@@ -241,25 +248,29 @@ alone does not know |q|: an alpha (|q| = 2) and a unit charge with the same q/p 
 `state::charge()` returns the sign of q/p, that is the sign of the charge.
 
 **Particle hypothesis.** The struct `particle_hypothesis` (`particle.hpp`) holds the mass m [MeV] and the absolute
-charge |q| [e] of the particle assumed by the fit; it is an argument of `propagate()` and `engine::propagate()`, and
-`momentum()` takes it too. `propagate()` throws `std::invalid_argument` if |q| is not positive or m is negative (or
-either is NaN). Code that needs the hypothesis of a species calls `hypothesis_from_pdg(pdg)`, which reads ROOT's
-`TDatabasePDG`: the mass in GeV, converted with `CLHEP::GeV`, and the charge in units of |e|/3, converted to units of e
-(|q| = |Charge()| / 3). It caches the values and throws `std::invalid_argument` for an unknown code and for a neutral
-particle. The default table of ROOT has no nuclei: a nucleus such as the alpha (1000020040) is found only if the job
-has added it to `TDatabasePDG` (as the test does); otherwise the caller builds the `particle_hypothesis` directly.
+charge |q| [e] of the particle assumed by the fit. The core takes it as a value and does not know where it comes from:
+it is an argument of `propagate()` and `session::propagate()`, and `momentum()` takes it too. `propagate()` throws
+`std::invalid_argument` if |q| is not positive or m is negative (or either is NaN).
+
+In a job the hypothesis of a species comes from the engine layer: `hypothesis_from_pdg(particle_table, pdg)`
+(`hypothesis.hpp`) reads `sand::particle_table`, with m = `particle_table::mass()` (MeV) and |q| =
+|`particle_table::charge()`| (e). It throws `std::invalid_argument` for a code that is not in the table, for a neutral
+particle and for a negative mass. The table copies ROOT's, which has no nuclei: the alpha (1000020040) and the other
+light nuclei come from the extra table `particle_table/light_nuclei.json` (key `extra_table` of
+`sand::particle_table`). Tests and standalone tools build the `particle_hypothesis` directly.
 
 **Straight tracks.** A straight track has q/p = 0. `momentum()` returns `HUGE_VAL` for it and `state::charge()`
 returns 0; its time of flight is described in section 2.2.
 
 **Implementation.** `state.hpp`: struct `state` (`z`, `par`, `cov`, `direction`, and the helpers `charge()`,
 `direction_cosines()`), the free function `momentum()`, the index enum `par` and the matrix types `vector_t`,
-`matrix_t`, `sym_matrix_t`, `row_t`. `particle.hpp`, `particle.cpp`: `particle_hypothesis`, `hypothesis_from_pdg()`.
+`matrix_t`, `sym_matrix_t`, `row_t`. `particle.hpp`: `particle_hypothesis`. Engine layer: `hypothesis.hpp`,
+`hypothesis.cpp`: `hypothesis_from_pdg()`.
 
 ### 2.2 Propagator f
 
 **Definition.** The propagator f_k gives the state on plane k from the state on plane k - 1 by integrating the
-equations of motion of a charged particle in the magnetic field. `propagate(state, z_target, hyp, field, config)`
+equations of motion of a charged particle in the magnetic field. `propagate(state, z_target, hyp, probe, config)`
 moves a state to another plane with a fourth-order Runge-Kutta in z and transports its covariance (section 2.3).
 
 **Equations of motion.** For a particle of charge q (in units of e) and momentum p in a static magnetic field, with s
@@ -328,8 +339,8 @@ phi_4 = phi(x(z) + step phi_3,   z + step)
 x(z + step) = x(z) + step/6 (phi_1 + 2 phi_2 + 2 phi_3 + phi_4)
 ```
 
-The field B_i of each stage is read at the position (x, y) of the stage state and its z, so there are four field
-queries per step. The two middle stages are at different positions (they differ by order step^2), so reading the
+The field B_i of each stage is read through the `sand::field_probe` at the position (x, y) of the stage state and its
+z, so there are four field queries per step. The two middle stages are at different positions (they differ by order step^2), so reading the
 field at both is what makes the scheme a true fourth-order Runge-Kutta also in a non-uniform field: with the field of
 stage 2 reused for stage 3 the error would decrease only as step^2 (the test `fourth_order_in_non_uniform_field`
 checks the order). For a uniform field the two are identical. A negative step propagates towards smaller z.
@@ -566,8 +577,8 @@ value = n . Delta,    H = (nx, ny, 0, 0, 0, 0)
 Used in track finding, with the wire position as measurement (value 0) and a flat error (section 2.7).
 
 **Implementation.** `measurement.hpp`, `measurement.cpp`: `wire_geometry`, `reco_calibration`, `prediction`,
-`wire_time()`, `wire_position()`; `detail::wire_distance()` computes d and L. `engine::wire_time()` calls
-`wire_time()` with the calibration of the engine.
+`wire_time()`, `wire_position()`; `detail::wire_distance()` computes d and L. `session::wire_time()` calls
+`wire_time()` with the calibration of the session.
 
 **Approximations.** The track is a straight line near the wire plane (the curvature over a drift cell is negligible);
 the drift is linear in the distance (constant drift velocity); the time of flight from the plane to the closest
@@ -740,40 +751,56 @@ of the toy fits (section 5.3) check it.
 **Approximations.** Those of the filter: the smoother uses the Jacobians of the forward pass, linearised around the
 filtered states.
 
-## 3. Engine and configuration
+## 3. Engine and session
 
-### 3.1 The complex data object
+### 3.1 Engine and session
 
-Header `engine.hpp`. `sand::tracker::kalman::engine` is the complex data object of the library. The seeder, the
-combinatorial track finder, the fit and smoother and the vertex fit all need the same magnetic field, reconstruction
-calibration and propagation settings. In one global, unique complex data object they are configured once per job and
-every module sees the same instance; and since the library is compiled once into `sand_tracker_kalman`, every module
-runs the same code, instead of its own copy of header-only functions (which could give slightly different numerical
-results).
+The seeder, the combinatorial track finder, the fit and smoother and the vertex fit all need the same magnetic field,
+reconstruction calibration and propagation settings. Two objects hold them.
 
-The engine exposes
+**Engine.** Header `engine.hpp`, target `sand_tracker_kalman_engine`. `sand::tracker::kalman::engine` is a global,
+unique complex data object: configured once per job, and every module sees the same instance. It owns the
+configuration (`calibration()`, `propagator_settings()`) and a pointer to the field of `sand::geoinfo`, which it gets
+from the context in its constructor. It has no field of its own. If `sand::geoinfo` has no field, the construction
+fails with a message that says to configure its `"field"` key.
 
-- `field()`, `calibration()`, `propagator_settings()`: the shared state;
-- `propagate(state, z_target, hyp)`: `propagate` with the field and settings of the engine, for the particle
-  hypothesis `hyp`;
-- `wire_time(state, wire, side)`: `wire_time` with the calibration of the engine.
+The engine is immutable after construction, so many modules and threads can read it at once. For this reason it holds
+no lookup state: no field probe. It makes sessions with `make_session()`.
 
-The free functions stay available with explicit arguments (the engine calls them), for tests and for code that needs
-a different field or calibration.
+**Session.** Header `session.hpp`, target `sand_tracker_kalman` (the core). `sand::tracker::kalman::session` is the
+working instance of the fit for one caller. It holds its own `sand::field_probe`, a copy of the calibration and a copy
+of the propagation settings, and does the operations that use them: `propagate(state, z_target, hyp)` and
+`wire_time(state, wire, side)`, which call the free functions with these arguments. A future material probe will be
+held next to the field probe. The rules:
 
-The field is defined in `field.hpp`: `field` is an interface returning the field (Bx, By, Bz) in T at a position in mm,
-in the global frame (`field::at()`), and `uniform_field` is its only implementation for now. The engine owns the field
-through a pointer to the interface, so the field from the geometry (section 4.3) will replace the uniform one without
-changing the modules.
+- one per module and per thread, kept as a member of the module, made at the first event; it does not pass between
+  modules;
+- movable, not copyable, as `sand::field_probe`;
+- it must not outlive the engine and `sand::geoinfo`, both global data of the job;
+- a default-constructed or moved-from session is unbound: `operator bool` is false, and `propagate()`, `wire_time()`,
+  `calibration()` and `propagator_settings()` throw `std::logic_error`.
+
+A session can also be built directly, `session(probe, propagator_config, reco_calibration)`, with any bound probe:
+this is what the standalone tests do, without geometry.
+
+The operations that use neither the field nor the calibration stay free functions: `wire_position()`, `update()`,
+`smooth()`. The free `propagate()` and `wire_time()` stay available with explicit arguments.
+
+Since the library is compiled once, every module runs the same code, instead of its own copy of header-only functions
+(which could give slightly different numerical results).
 
 ### 3.2 Configuration
 
-The engine is configured in the `"globals"` section of the job. Every key is required:
+The engine is configured in the `"globals"` section of the job. It needs `sand::geoinfo` with a field, and
+`sand::root_tgeomanager` for the geometry; modules that call `hypothesis_from_pdg()` need `sand::particle_table` too,
+with the extra table for the light nuclei. Every key of the engine is required:
 
 ```json
 "globals" : {
+  "sand::root_tgeomanager" : { "geometry" : "..." },
+  "sand::geoinfo" : { "field" : { "type" : "uniform", "value" : [0.6, 0.0, 0.0] } },
+  "sand::particle_table" : { "extra_table" : "particle_table/light_nuclei.json" },
   "sand::tracker::kalman::engine" : {
-    "field" : [0.6, 0.0, 0.0],
     "calibration" : { "drift_velocity" : 0.05, "wire_velocity" : 200.0,
                       "time_resolution" : 3.5, "t0_offset" : 0.0 },
     "propagator" : { "max_step" : 50.0, "max_slope" : 1000.0 }
@@ -783,7 +810,6 @@ The engine is configured in the `"globals"` section of the job. Every key is req
 
 | Parameter Name                | Type        | Unit  | Required/Default | Description                                                     |
 |-------------------------------|-------------|-------|------------------|-----------------------------------------------------------------|
-| `field`                       | `double[3]` | T     | Required         | Uniform magnetic field (Bx, By, Bz).                            |
 | `calibration.drift_velocity`  | `double`    | mm/ns | Required         | Drift velocity assumed by the reconstruction.                   |
 | `calibration.wire_velocity`   | `double`    | mm/ns | Required         | Signal propagation speed along the wire.                        |
 | `calibration.time_resolution` | `double`    | ns    | Required         | Total resolution sigma_t on the measured time (section 2.7).    |
@@ -791,7 +817,8 @@ The engine is configured in the `"globals"` section of the job. Every key is req
 | `propagator.max_step`         | `double`    | mm    | Required         | Maximum Runge-Kutta step.                                       |
 | `propagator.max_slope`        | `double`    |       | Required         | Propagation fails if \|tx\| or \|ty\| exceed it.                  |
 
-Velocities, resolution, step and slope must be positive.
+Velocities, resolution, step and slope must be positive. The engine has no `"field"` key: the field is configured in
+`sand::geoinfo` (`docs/geoinfo.md`), and a `"field"` key in the engine is an unknown key.
 
 The parameters of `reco_calibration` (drift velocity, wire velocity, time resolution, time offset) are what the
 reconstruction assumes. They are kept separate from the parameters of the digitization, even when they have the
@@ -806,33 +833,42 @@ sets every member. The rule applies to configuration parameters, not to function
 defaults to 1 (section 2.8). Physical constants come from CLHEP (section 0.2), masses and charges from the particle
 table (`hypothesis_from_pdg`); the only fixed number is `s_wire_plane_tolerance` (section 2.5).
 
-### 3.3 How a process gets it
+### 3.3 How a process uses it
 
-A process gets the engine with `instance<sand::tracker::kalman::engine>()` and links `sand_tracker_kalman` in its
-CMakeLists. One step of a forward fit, as a reconstruction module would write it (steps 1 to 3 of section 1):
+A process links `sand_tracker_kalman_engine` in its CMakeLists, keeps a session as a member and makes it at the
+first event. One step of a forward fit, as a reconstruction module would write it (steps 1 to 3 of section 1):
 
 ```cpp
+#include <kalman/engine.hpp>
+#include <kalman/hypothesis.hpp>
+
 using namespace sand::tracker::kalman;
 
-auto const& kf  = instance<engine>();
-auto const& cal = kf.calibration();
-auto const hyp  = hypothesis_from_pdg(13); // muon hypothesis: mass and |q| = 1
+session m_kf; // member of the process, unbound until the first event
+
+// in run()
+if (!m_kf) {
+  m_kf = instance<engine>().make_session();
+}
+auto const& cal = m_kf.calibration();
+auto const hyp  = hypothesis_from_pdg(instance<sand::particle_table>(), 13); // muon: mass and |q| = 1
 
 wire_geometry const w(head, tail);   // ends from the wire description of the geometry service
 double tdc;                          // from the digit
 int side;                            // left-right hypothesis
 
-auto prop = kf.propagate(current, w.z(), hyp);
+auto prop = m_kf.propagate(current, w.z(), hyp);
 if (!prop) {
   // track lost
 }
-auto const pred = kf.wire_time(prop->out, w, side);
+auto const pred = m_kf.wire_time(prop->out, w, side);
 auto const upd  = update(prop->out, pred, tdc, cal.time_resolution * cal.time_resolution);
 steps.push_back({prop->out, upd.out, prop->F});
 current = upd.out;
 ```
 
-After the last plane, `smooth(steps)` gives the smoothed states (step 4).
+After the last plane, `smooth(steps)` gives the smoothed states (step 4). The hypothesis is an argument of
+`propagate()` for now; it will be part of the track when the fit is added.
 
 ### 3.4 Public interface and namespace detail
 
@@ -862,28 +898,38 @@ each wire as competing measurements, each entering `update()` with its own weigh
 The material model will add multiple scattering and energy-loss fluctuations to the process noise Q (section 2.4) and
 the mean energy loss to the propagator (section 2.2), using the path length.
 
-### 4.3 Field from the geometry
+### 4.3 Field map
 
-The field will be provided by the geometry service (geoinfo) and made available to the engine as an implementation of
-the `field` interface (section 3.1), in place of the uniform field.
+The field already comes from `sand::geoinfo` (section 3.1). A non-uniform map will be another type of
+`sand::magnetic_field`, read through the same `sand::field_probe`.
 
 ## 5. Tests and validation
 
-### 5.1 Standalone tests
+### 5.1 Tests
 
-The standalone tests are in `tests/standalone/kalman/` and are run by ctest. They link `sand_tracker_kalman` and
-`ROOT::EG`. The table lists them by the section they check; the executables are `kalman_propagator`, `kalman_filter`
-and `kalman_engine`.
+All are run by ctest. The table lists them by the section they check.
+
+- Core, `tests/standalone/kalman/`, executables `kalman_propagator`, `kalman_filter` and `kalman_session`. They link
+  only `sand_tracker_kalman`: no geometry, no particle table. The field is a `sand::uniform_field` (or, for
+  `fourth_order_in_non_uniform_field`, a test class derived from `sand::magnetic_field`) read through a
+  `sand::field_probe`; the hypotheses are built by hand in `kalman_test_helpers.hpp` (muon mass from the PDG 2024
+  review, proton from CLHEP, alpha from CODATA 2022).
+- Engine layer, standalone, `tests/standalone/kalman_engine/`, executables `kalman_engine` and
+  `kalman_engine_no_field`: the cases that stop a job (configuration errors, `sand::geoinfo` without a field). Each
+  builds a ufw context with the test geometry of the image.
+- Engine layer in a job: the framework test `042_kalman_engine` (`tests/framework/042_kalman_engine.json`, module
+  `sand::test::kalman_engine` in `042_modules/`), with `sand::geoinfo` (uniform 0.6 T along x), `sand::particle_table`
+  with the light nuclei and the engine. The session is a member of the module, kept across the events.
 
 | Section | Test | Executable | What it checks |
 |---------|------|------------|----------------|
-| 2.1 | `hypotheses_from_pdg` | `kalman_filter` | `hypothesis_from_pdg` against `TDatabasePDG`: mass, \|q\| = 1 for the charged leptons, pions, kaons and protons; exception for unknown codes and neutral particles. |
+| 2.1 | `check_hypotheses` | `042_kalman_engine` | `hypothesis_from_pdg` against `sand::particle_table`: mass, \|q\| = 1 for the charged leptons, pions, kaons and protons, the alpha of the extra table (\|q\| = 2, CODATA mass); exception for an unknown code and for neutral particles. |
 | 2.1 | `hypothesis_is_checked` | `kalman_propagator` | `propagate()` rejects a particle hypothesis with \|q\| <= 0, negative mass or NaN. |
-| 2.2 | `helix_in_uniform_field` | `kalman_propagator` | Helix in a uniform field against the analytic solution: radius R = p_{perp} / (kappa \|q\| B), time of flight with the muon mass from the table. |
-| 2.2 | `alpha_time_of_flight_and_momentum` | `kalman_propagator` | An alpha (\|q\| = 2, added to the particle table by the test) against the exact kinematics: radius, time of flight with 1/beta = sqrt(1 + m^2/p^2), momentum \|q\| / \|q/p\| (section 2.1), and the same time of flight as a unit charge of mass m/2. |
+| 2.2 | `helix_in_uniform_field` | `kalman_propagator` | Helix in a uniform field against the analytic solution: radius R = p_{perp} / (kappa \|q\| B), time of flight with the muon mass. |
+| 2.2 | `alpha_time_of_flight_and_momentum` | `kalman_propagator` | An alpha (\|q\| = 2) against the exact kinematics: radius, time of flight with 1/beta = sqrt(1 + m^2/p^2), momentum \|q\| / \|q/p\| (section 2.1), and the same time of flight as a unit charge of mass m/2. |
 | 2.2 | `round_trip` | `kalman_propagator` | Propagation forward and back to the start plane. |
 | 2.2 | `backward_moving_particle` | `kalman_propagator` | A particle moving towards smaller z (direction -1, section 2.1). |
-| 2.2 | `fourth_order_in_non_uniform_field` | `kalman_propagator` | Fourth-order convergence in a non-uniform field: the error ratio when the step is halved is about 16; it is 4 if stage 3 reuses the field of stage 2. |
+| 2.2 | `fourth_order_in_non_uniform_field` | `kalman_propagator` | Fourth-order convergence in a non-uniform field (a test class derived from `sand::magnetic_field`): the error ratio when the step is halved is about 16; it is 4 if stage 3 reuses the field of stage 2. |
 | 2.2 | `straight_track_time_independent_of_mass` | `kalman_propagator` | Straight track (q/p = 0, section 2.1) with a time of flight independent of the mass. |
 | 2.2 | `settings_are_required` | `kalman_propagator` | Rejection of unset propagation settings (section 3.2). |
 | 2.3 | `derivatives_vs_finite_differences` | `kalman_propagator` | Every element of A = dphi/dx against central differences of phi, on 200 random states (general field, both directions, muon, alpha and proton), and the zero elements exactly zero. |
@@ -896,17 +942,21 @@ and `kalman_engine`.
 | 2.8 | `update_rejects_non_positive_weight` | `kalman_filter` | A weight that is zero, negative or NaN rejected; the default weight equal to 1; a small weight pulls less, a weight above 1 is accepted and pulls more; chi2 independent of the weight. |
 | 2.8 | `symmetrize_takes_symmetric_part` | `kalman_filter` | `detail::symmetrize()` equal to (C + C^T) / 2 element by element, and an exactly symmetric matrix returned unchanged, bit for bit. |
 | 2.9 | `pulls_on_toy_tracks` | `kalman_filter` | Pulls of the fitted parameters on toy tracks: filtered on the last plane (section 2.8) and smoothed on the first (section 5.3). |
-| 3 | `configured_values` | `kalman_engine` | Engine built from a JSON configuration, configured values. |
+| 3 | `unbound`, `bound`, `move` | `kalman_session` | Unbound session (operations throw, no session from an unbound probe), copies of the settings, move leaving the source unbound; not copyable (`static_assert`). |
+| 3 | `propagate_matches_free_function` | `kalman_session` | `session.propagate` identical to `propagate()` with a probe of the same field and the same settings, in both directions; another field gives another result. |
+| 3 | `wire_time_matches_free_function` | `kalman_session` | `session.wire_time` identical to `wire_time()` with the same calibration. |
 | 3 | `missing_keys` | `kalman_engine` | An error naming each missing key. |
-| 3 | `invalid_configurations` | `kalman_engine` | Rejection of invalid configurations. |
-| 3 | `propagate_matches_free_function` | `kalman_engine` | `engine.propagate` identical to `propagate()` with the same field and settings (section 2.2). |
-| 3 | `wire_time_matches_free_function` | `kalman_engine` | `engine.wire_time` identical to `wire_time()` with the same calibration (section 2.5). |
+| 3 | `configured_values` | `kalman_engine` | Configured values; a session of the engine propagates with the field of `sand::geoinfo` (three components, each of them used). |
+| 3 | `invalid_configurations`, `field_key_rejected` | `kalman_engine` | Rejection of invalid configurations; a `"field"` key is unknown and the message points to `sand::geoinfo`. |
+| 3 | `geoinfo_without_field` | `kalman_engine_no_field` | Without a field in `sand::geoinfo` the engine is not built, and the message says how to configure it. |
+| 3 | `042_kalman_engine` | `042_kalman_engine` | In a job: `make_session()` bound, settings of the engine in the session; propagation identical to `propagate()` with a probe of the same field; the helix of `helix_in_uniform_field` with the same numbers and tolerances; `max_step`, `max_slope` and `t0_offset` of the engine used. |
 | A | `helix_parametrisation` | `kalman_propagator` | State built from the helix parameters (both charge signs, positive, negative and zero dip, four values of phi_h, a unit charge and an alpha), propagated with the Runge-Kutta propagator to another point of the helix and compared with it: position within 10 nm, slopes within 1e-8, path length within 1e-4 relative; also \|v\|, the momentum and the inverse relations. |
 | B | `covariance_forms_agree` | `kalman_filter` | The Joseph form computed by `update()`, the short form and the information form equal for the optimal gain, with and without a weight. |
 
 `gun_propagation_check.cpp` is not run by ctest. It compares the propagator with edep-sim trajectories of a particle
-gun (section 5.2) and needs an edep-sim file; build it against `sand_tracker_kalman` (include path `src/data/tracker`
-and the Geant4 include directory for CLHEP), ROOT (with `libEG`) and the edep-sim I/O library.
+gun (section 5.2) and needs an edep-sim file; build it against `sand_tracker_kalman`, `sand_magnetic_field`,
+`sand_particle_table` and ufw (include paths `src/data/tracker`, `src/data/common`, `include` and the Geant4 include
+directory for CLHEP), ROOT and the edep-sim I/O library.
 
 ### 5.2 Propagator against the edep-sim truth
 
@@ -916,8 +966,9 @@ crosses material: the particle-gun samples simulated with the geometry `nd_hall_
 with the kinetic energy given in the tables. For each pair of consecutive true trajectory points of the primary inside
 the tracker (a cylinder of radius 1.5 m around the SAND axis, |x| < 1.5 m), the true state at the first point is
 propagated to the z of the second and compared with the true state there (propagated minus true). The momentum of the
-start state is the true momentum at the first point; the particle hypothesis comes from `hypothesis_from_pdg()` and
-q/p = sign(q) |q| / p.
+start state is the true momentum at the first point. The field is a `sand::uniform_field` of 0.6 T along x, read
+through a `sand::field_probe`. The particle hypothesis comes from a `sand::particle_table` built by the program: m =
+`particle_table::mass()`, |q| = |`particle_table::charge()`|, and q/p = sign(q) |q| / p.
 
 Reference sample, μ⁻ of 1 GeV kinetic energy: 13231 pairs of points. The propagation distance between the two points of
 a pair is 106.8 mm on average in z (rms 60.2 mm), 107.8 mm along the track (rms 60.8 mm). The statistical error on a
@@ -966,8 +1017,7 @@ primary; not investigated).
 charge and it decreases with the momentum roughly like the bending itself, about 0.5% of the bending over a step for
 the muons (-6.3 μm against the +1280 μm of the field-off row at 1 GeV). This is the behaviour of a field slightly
 lower on average than the uniform 0.6 T of the propagator along the selected points; energy loss, which the
-propagator ignores, would give the opposite sign. It is not yet understood and will be revisited with the field from
-the geometry service (section 4.3).
+propagator ignores, would give the opposite sign. It is not yet understood and will be revisited with a field map (section 4.3).
 
 The time of flight agrees within 0.1 ps (rms) for all samples.
 

@@ -12,6 +12,12 @@ namespace sand::tracker::kalman {
   namespace {
     /// p [MeV] = kappa * B [T] * R [mm] for a unit charge: the field is a number in tesla, see state.hpp
     constexpr double kappa = CLHEP::c_light * CLHEP::tesla;
+
+    /// Field [T] at the global position (x, y, z) [mm], read through the probe
+    detail::field_vector field_at(sand::field_probe& probe, double x, double y, double z) {
+      sand::dir_3d const b = probe.field_at(sand::pos_3d(x, y, z));
+      return {b.X(), b.Y(), b.Z()};
+    }
   } // namespace
 
   namespace detail {
@@ -55,7 +61,7 @@ namespace sand::tracker::kalman {
   } // namespace detail
 
   std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
-                                              const field& bfield, const propagator_config& cfg) {
+                                              sand::field_probe& probe, const propagator_config& cfg) {
     // The settings have no defaults: a value-initialised config (zeros) would divide by zero below
     if (!(cfg.max_step > 0.) || !(cfg.max_slope > 0.)) {
       throw std::invalid_argument("sand::tracker::kalman::propagate: max_step and max_slope must be positive (set them "
@@ -64,7 +70,7 @@ namespace sand::tracker::kalman {
     // |q| divides the mass in the time of flight; written with ! so that NaN is rejected too
     if (!(hyp.abs_charge > 0.) || !(hyp.mass >= 0.)) {
       throw std::invalid_argument("sand::tracker::kalman::propagate: the particle hypothesis needs abs_charge > 0 and "
-                                  "mass >= 0 (see hypothesis_from_pdg())");
+                                  "mass >= 0");
     }
     propagation_result res;
     res.F           = ROOT::Math::SMatrixIdentity();
@@ -82,22 +88,22 @@ namespace sand::tracker::kalman {
     vector_t f1, f2, f3, f4;
     matrix_t A1, A2, A3, A4;
     for (int i = 0; i < nst; ++i) {
-      auto const b1 = bfield.at(s[X], s[Y], z);
+      auto const b1 = field_at(probe, s[X], s[Y], z);
       detail::derivatives(s, sigma, hyp, b1, f1, A1);
       matrix_t const J1 = A1 * res.F;
 
       vector_t const s2 = s + 0.5 * h * f1;
-      auto const b2     = bfield.at(s2[X], s2[Y], z + 0.5 * h);
+      auto const b2     = field_at(probe, s2[X], s2[Y], z + 0.5 * h);
       detail::derivatives(s2, sigma, hyp, b2, f2, A2);
       matrix_t const J2 = A2 * (res.F + 0.5 * h * J1);
 
       vector_t const s3 = s + 0.5 * h * f2;
-      auto const b3     = bfield.at(s3[X], s3[Y], z + 0.5 * h);
+      auto const b3     = field_at(probe, s3[X], s3[Y], z + 0.5 * h);
       detail::derivatives(s3, sigma, hyp, b3, f3, A3);
       matrix_t const J3 = A3 * (res.F + 0.5 * h * J2);
 
       vector_t const s4 = s + h * f3;
-      auto const b4     = bfield.at(s4[X], s4[Y], z + h);
+      auto const b4     = field_at(probe, s4[X], s4[Y], z + h);
       detail::derivatives(s4, sigma, hyp, b4, f4, A4);
       matrix_t const J4 = A4 * (res.F + h * J3);
 

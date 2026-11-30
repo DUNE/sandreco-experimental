@@ -1,9 +1,11 @@
 #pragma once
 
-#include <kalman/field.hpp>
 #include <kalman/particle.hpp>
 #include <kalman/state.hpp>
 
+#include <magnetic_field/magnetic_field.hpp>
+
+#include <array>
 #include <optional>
 
 /**
@@ -26,8 +28,9 @@
  * These six derivatives form the right-hand side phi (f in the code) of dx/dz = phi(x, z), with x the state vector.
  * For a straight track (q/p = 0) the time of flight uses beta = 1 and the particle hypothesis has no effect.
  *
- * The equations are integrated with the classical fourth-order Runge-Kutta scheme; the field is read at the position
- * of each of the four stages, so the scheme is a true RK4 in a non-uniform field too. The Jacobian
+ * The equations are integrated with the classical fourth-order Runge-Kutta scheme; the field is read through a
+ * sand::field_probe at the position of each of the four stages, so the scheme is a true RK4 in a non-uniform field
+ * too. The Jacobian
  * F = d(state at z1)/d(state at z0) is integrated together with the state with the same stages, using dF/dz = A F
  * with A = dphi/dx. The derivatives of the field with respect to the position are neglected in A, which is exact for
  * a uniform field.
@@ -58,6 +61,8 @@ namespace sand::tracker::kalman {
 
   namespace detail {
 
+    using field_vector = std::array<double, 3>; ///< (Bx, By, Bz) [T], the field as used by derivatives()
+
     /**
      * @brief Right-hand side phi (f in the code) and its Jacobian A = dphi/dx for the equations above.
      *
@@ -78,13 +83,15 @@ namespace sand::tracker::kalman {
    * @brief Propagate a state to the plane z_target.
    * @param in      Input state (its covariance is transported).
    * @param z_target Target plane [mm]. May be upstream or downstream of in.z.
-   * @param hyp     Particle hypothesis (mass and |q|, see hypothesis_from_pdg()), used only for the time of flight
+   * @param hyp     Particle hypothesis (mass and |q|, see particle_hypothesis), used only for the time of flight
    *                (no effect for q/p = 0, where beta = 1).
-   * @param bfield  Magnetic field.
+   * @param probe   Field probe, read at each Runge-Kutta stage (field in T at a global position in mm). Not const:
+   *                a probe may keep lookup state (see sand::field_probe).
    * @param cfg     Runge-Kutta settings (no default: from the configuration).
    * @return The propagated state and Jacobian, or nothing if the track becomes too steep.
    * @throws std::invalid_argument if cfg.max_step or cfg.max_slope is not positive (for example a value-initialised
    *         propagator_config), or if hyp.abs_charge is not positive or hyp.mass is negative or NaN.
+   * @throws ufw::exception if the probe is unbound (sand::field_probe::field_at()).
    *
    * The direction of motion is a property of the particle (in.direction) and is not changed by propagating to a
    * plane on the other side: propagating a forward-going track to smaller z simply runs the equations backwards.
@@ -92,6 +99,6 @@ namespace sand::tracker::kalman {
    * See docs/kalman_filter.md, section "2.2 Propagator f".
    */
   std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
-                                              const field& bfield, const propagator_config& cfg);
+                                              sand::field_probe& probe, const propagator_config& cfg);
 
 } // namespace sand::tracker::kalman

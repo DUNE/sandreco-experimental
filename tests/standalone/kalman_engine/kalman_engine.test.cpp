@@ -3,20 +3,55 @@
 
 #include <kalman/engine.hpp>
 #include <kalman/measurement.hpp>
-#include <kalman/particle.hpp>
 #include <kalman/propagator.hpp>
+#include <kalman/session.hpp>
 #include <test_helpers.hpp>
 
+#include <magnetic_field/magnetic_field.hpp>
+
 #include <ufw/config.hpp>
+#include <ufw/context.hpp>
 
 #include <cmath>
 #include <exception>
 #include <string>
 
+// The configuration of sand::tracker::kalman::engine: required and unknown keys, invalid values, the "field" key
+// that moved to sand::geoinfo. These cases stop a job, so they are tested here, with a ufw context whose globals hold
+// the geometry and a sand::geoinfo with a general uniform field. The engine in a job (sessions, propagation,
+// hypothesis_from_pdg()) is tested in tests/framework/042_kalman_engine.json; sand::geoinfo without a field in
+// kalman_engine_no_field.test.cpp.
+#ifndef SAND_IMAGE_DATA_DIR
+#  error "SAND_IMAGE_DATA_DIR must be defined"
+#endif
+
 using namespace sand::tracker::kalman;
 
 namespace {
-  particle_hypothesis const mu = hypothesis_from_pdg(13); // muon: mass from the table, |q| = 1
+  std::string const data_dir = SAND_IMAGE_DATA_DIR;
+  std::string const edep     = data_dir + "/test/SAND_opt3_DRIFT1.sand-events-in-sand_inner_volume.2.edep.root";
+
+  /// Field of sand::geoinfo [T]: three components, so that each of them is checked
+  double constexpr bx = 0.6, by = 0.05, bz = -0.02;
+
+  /// The job context: geometry and geoinfo with a field, as globals. One for the whole test program.
+  void context() {
+    static ufw::context ctx;
+    static bool const initialized = [] {
+      ufw::config::set_basepath(data_dir);
+      ctx.init(ufw::json{
+          {"globals",
+           {{"sand::root_tgeomanager", {{"geometry", edep}}},
+            {"sand::geoinfo", {{"field", {{"type", "uniform"}, {"value", ufw::json::array({bx, by, bz})}}}}}}},
+          {"contexts", {{"keys", 1}}}});
+      ctx.before_run();
+      return true;
+    }();
+    (void)initialized;
+  }
+
+  /// Muon hypothesis: the value does not matter here (see tests/standalone/kalman/kalman_test_helpers.hpp)
+  particle_hypothesis const mu{105.6583755, 1.};
 
   state make_state() {
     state s;
@@ -35,12 +70,24 @@ namespace {
   }
 
   ufw::config full_config() {
+    context();
     return ufw::json::parse(R"({
-      "field" : [0.6, 0.05, -0.02],
       "calibration" : { "drift_velocity" : 0.04, "wire_velocity" : 180.0, "time_resolution" : 2.5, "t0_offset" : 12.0 },
       "propagator" : { "max_step" : 20.0, "max_slope" : 50.0 }
     })");
   }
+
+  /// The message of the exception thrown by building an engine from cfg; empty if nothing is thrown
+  std::string error_of(const ufw::config& cfg) {
+    try {
+      engine const kf(cfg);
+    } catch (const std::exception& e) {
+      return e.what();
+    }
+    return {};
+  }
+
+  bool contains(const std::string& s, const std::string& what) { return s.find(what) != std::string::npos; }
 } // namespace
 
 BOOST_AUTO_TEST_SUITE(engine_tests)
@@ -84,6 +131,8 @@ BOOST_AUTO_TEST_CASE(missing_keys) {
   }
 }
 
+// The configured values, and the field of sand::geoinfo in the sessions: a session of the engine propagates as the
+// free propagate() with a probe of the same field (all three components) and the settings of the engine.
 BOOST_AUTO_TEST_CASE(configured_values) {
   engine const kf(full_config());
   BOOST_CHECK_EQUAL(kf.calibration().drift_velocity, 0.04);
@@ -92,72 +141,36 @@ BOOST_AUTO_TEST_CASE(configured_values) {
   BOOST_CHECK_EQUAL(kf.calibration().t0_offset, 12.);
   BOOST_CHECK_EQUAL(kf.propagator_settings().max_step, 20.);
   BOOST_CHECK_EQUAL(kf.propagator_settings().max_slope, 50.);
-  auto const b = kf.field().at(-500., 300., 1e4);
-  BOOST_CHECK_EQUAL(b[0], 0.6);
-  BOOST_CHECK_EQUAL(b[1], 0.05);
-  BOOST_CHECK_EQUAL(b[2], -0.02);
-}
 
-// engine.propagate must be the free propagate with the same field and settings: same code, so identical results.
-BOOST_AUTO_TEST_CASE(propagate_matches_free_function) {
-  engine const kf(full_config());
-  uniform_field const bf({0.6, 0.05, -0.02});
-  propagator_config const pc{20., 50.};
+  auto s = kf.make_session();
+  BOOST_REQUIRE(static_cast<bool>(s));
+  sand::uniform_field const field(sand::dir_3d(bx, by, bz));
+  sand::field_probe probe(field);
   auto const in = make_state();
-  for (double z : {1500., -800.}) {
-    auto const a = kf.propagate(in, z, mu);
-    auto const b = propagate(in, z, mu, bf, pc);
-    BOOST_REQUIRE(a && b);
-    BOOST_CHECK_EQUAL(a->out.z, b->out.z);
-    BOOST_CHECK_EQUAL(a->out.direction, b->out.direction);
-    BOOST_CHECK_EQUAL(a->path_length, b->path_length);
-    for (unsigned int i = 0; i < s_dim; ++i) {
-      BOOST_CHECK_EQUAL(a->out.par[i], b->out.par[i]);
-      for (unsigned int j = 0; j < s_dim; ++j) {
-        BOOST_CHECK_EQUAL(a->F(i, j), b->F(i, j));
-        BOOST_CHECK_EQUAL(a->out.cov(i, j), b->out.cov(i, j));
-      }
-    }
+  auto const a  = s.propagate(in, 1500., mu);
+  auto const b  = propagate(in, 1500., mu, probe, kf.propagator_settings());
+  BOOST_REQUIRE(a && b);
+  for (unsigned int i = 0; i < s_dim; ++i) {
+    BOOST_CHECK_EQUAL(a->out.par[i], b->out.par[i]);
   }
-  // The settings of the engine are used: with a coarser step the result differs (Runge-Kutta truncation).
-  auto const coarse = propagate(in, 1500., mu, bf, {200., 50.});
-  auto const fine   = kf.propagate(in, 1500., mu);
-  BOOST_REQUIRE(coarse && fine);
-  BOOST_CHECK_NE(coarse->out.par[Y], fine->out.par[Y]);
-  // and max_slope too: a straight track (q/p = 0) with ty = 60 keeps its slope, so it propagates with a limit of
-  // 1000 but not with the one of the engine (50).
-  state steep    = make_state();
-  steep.par[TY]  = 60.;
-  steep.par[QOP] = 0.;
-  BOOST_CHECK(!kf.propagate(steep, 10., mu));
-  BOOST_CHECK(propagate(steep, 10., mu, bf, {20., 1e3}));
-}
-
-// engine.wire_time must be the free wire_time with the calibration of the engine.
-BOOST_AUTO_TEST_CASE(wire_time_matches_free_function) {
-  engine const kf(full_config());
-  auto s = make_state();
-  s.z    = 500.;
-  wire_geometry const w{{-2000., -15., 500.}, {2000., -15., 500.}};
-  for (int side : {+1, -1}) {
-    auto const a = kf.wire_time(s, w, side);
-    auto const b = wire_time(s, w, side, kf.calibration());
-    BOOST_CHECK_EQUAL(a.value, b.value);
-    for (unsigned int i = 0; i < s_dim; ++i) {
-      BOOST_CHECK_EQUAL(a.H[i], b.H[i]);
-    }
+  // Each component of the field matters: without it the result differs
+  for (int k = 0; k < 3; ++k) {
+    double c[3] = {bx, by, bz};
+    c[k]        = 0.;
+    sand::uniform_field const f(sand::dir_3d(c[0], c[1], c[2]));
+    sand::field_probe pk(f);
+    auto const r = propagate(in, 1500., mu, pk, kf.propagator_settings());
+    BOOST_REQUIRE(r);
+    BOOST_CHECK_MESSAGE(r->out.par[X] != a->out.par[X] || r->out.par[Y] != a->out.par[Y],
+                        "component " << k << " of the field of sand::geoinfo is not used");
   }
-  // the configured offset enters the prediction
-  reco_calibration no_offset = kf.calibration();
-  no_offset.t0_offset        = 0.;
-  BOOST_CHECK_CLOSE(kf.wire_time(s, w, +1).value - wire_time(s, w, +1, no_offset).value, 12., 1e-9);
 }
 
 BOOST_AUTO_TEST_CASE(invalid_configurations) {
   BOOST_CHECK_THROW(engine(ufw::json::parse(R"({})")), std::exception);
+  // The field is not a key of the engine any more, in any form
   BOOST_CHECK_THROW(engine(ufw::json::parse(R"({ "field" : [0.6, 0.0] })")), std::exception);
   BOOST_CHECK_THROW(engine(ufw::json::parse(R"({ "field" : 0.6 })")), std::exception);
-  // Only the field: the calibration and propagator sections are required
   BOOST_CHECK_THROW(engine(ufw::json::parse(R"({ "field" : [0.6, 0.0, 0.0] })")), std::exception);
   // Each of the following is the full configuration with one change
   auto with = [](const char* section, const char* key, const ufw::json& value) {
@@ -178,6 +191,18 @@ BOOST_AUTO_TEST_CASE(invalid_configurations) {
   BOOST_CHECK_THROW(engine(with("calibration", "t0_offset", nullptr)), std::exception);
   BOOST_CHECK_THROW(engine(with("propagator", "max_step", -1)), std::exception);
   BOOST_CHECK_THROW(engine(with("propagator", nullptr, 3)), std::exception);
+}
+
+// A "field" key in the engine is an unknown key, whatever its value, and the message says where the field goes.
+BOOST_AUTO_TEST_CASE(field_key_rejected) {
+  for (auto const& value : {ufw::json::parse("[0.6, 0.0, 0.0]"),
+                            ufw::json::parse(R"({ "type" : "uniform", "value" : [0.6, 0.0, 0.0] })")}) {
+    ufw::config cfg = full_config();
+    cfg["field"]    = value;
+    auto const what = error_of(cfg);
+    BOOST_CHECK_MESSAGE(contains(what, "Unknown key 'field'"), "unexpected error: '" << what << "'");
+    BOOST_CHECK_MESSAGE(contains(what, "sand::geoinfo"), "the error does not point to sand::geoinfo: " << what);
+  }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

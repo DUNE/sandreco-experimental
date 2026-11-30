@@ -6,22 +6,29 @@
 // option "midp" the momentum of the start state is the average of the two points, which removes most of the energy
 // loss and leaves the field and the equations.
 //
-// The particle hypothesis (mass and |q|) comes from ROOT's TDatabasePDG through hypothesis_from_pdg(); the sign of the
-// charge from the same table. q/p = sign(q) |q| / p, with q in units of e.
+// The particle hypothesis comes from a sand::particle_table built by the program: mass particle_table::mass(), |q| the
+// absolute value of particle_table::charge(), whose sign is the sign of the charge. q/p = sign(q) |q| / p, with q in
+// units of e.
 //
 // Not part of ctest: it needs a simulation file. Usage:
 //   gun_propagation_check <edep-sim file> [B_x in T, default 0.6] [max events, default all]
 //
 // The magnetic field is uniform inside the region used, as in the GDML of nd_hall_with_lar_tms_sand_drift1
-// (MagIntVol_volume, 0.6 T along global x).
+// (MagIntVol_volume, 0.6 T along global x): a sand::uniform_field along x, read through a sand::field_probe.
+//
+// Build against sand_tracker_kalman, sand_particle_table (and ufw), ROOT and the edep-sim I/O library; see
+// docs/kalman_filter.md, section 5.1.
 
 #include <kalman/particle.hpp>
 #include <kalman/propagator.hpp>
 
-#include <TDatabasePDG.h>
+#include <magnetic_field/magnetic_field.hpp>
+#include <particle_table/particle_table.hpp>
+
+#include <ufw/config.hpp>
+
 #include <TFile.h>
 #include <TG4Event.h>
-#include <TParticlePDG.h>
 #include <TTree.h>
 
 #include <cmath>
@@ -51,10 +58,13 @@ namespace {
     double rms() const { return n ? std::sqrt(std::max(0., s2 / n - mean() * mean())) : 0; }
   };
 
-  /// Sign of the charge from the particle table (which stores the charge in units of |e|/3); 0 for an unknown code.
-  int charge_sign(int pdg) {
-    auto const* p = TDatabasePDG::Instance()->GetParticle(pdg);
-    return p ? (p->Charge() > 0 ? +1 : (p->Charge() < 0 ? -1 : 0)) : 0;
+  /// Sign of the charge from the particle table; 0 for a neutral particle or an unknown code.
+  int charge_sign(const sand::particle_table& table, int pdg) {
+    if (!table.contains(pdg)) {
+      return 0;
+    }
+    double const q = table.charge(pdg);
+    return q > 0 ? +1 : (q < 0 ? -1 : 0);
   }
 } // namespace
 
@@ -69,7 +79,10 @@ int main(int argc, char** argv) {
   auto* t           = f->Get<TTree>("EDepSimEvents");
   TG4Event* ev      = nullptr;
   t->SetBranchAddress("Event", &ev);
-  uniform_field const bf({bx, 0., 0.});
+  sand::uniform_field const field(sand::dir_3d(bx, 0., 0.));
+  sand::field_probe bf(field);
+  // ROOT's particles; no extra table: the samples are muons, pions and protons
+  sand::particle_table const table(ufw::config(ufw::json::object()));
   // Runge-Kutta settings of the check (the library has no defaults)
   propagator_config const cfg{50., 1e3};
 
@@ -82,12 +95,12 @@ int main(int argc, char** argv) {
       if (tr.ParentId != -1) {
         continue;
       }
-      int const sign = charge_sign(tr.PDGCode);
+      int const sign = charge_sign(table, tr.PDGCode);
       if (sign == 0) {
         continue; // neutral or not in the table: no hypothesis
       }
-      particle_hypothesis const hyp = hypothesis_from_pdg(tr.PDGCode);
-      double const q                = sign * hyp.abs_charge;
+      particle_hypothesis const hyp{table.mass(tr.PDGCode), std::abs(table.charge(tr.PDGCode))};
+      double const q = sign * hyp.abs_charge;
       for (size_t k = 0; k + 1 < tr.Points.size(); ++k) {
         auto const& a = tr.Points[k];
         auto const& b = tr.Points[k + 1];
