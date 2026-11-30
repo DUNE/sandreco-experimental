@@ -34,6 +34,12 @@ namespace sand::tracker::kalman {
     return kalman::propagate(in, z_target, hyp, m_probe, m_propagator);
   }
 
+  std::optional<propagation_result> session::propagate(const state& in, double z_target, const particle_hypothesis& hyp,
+                                                       const material_budget& material) {
+    check_bound();
+    return kalman::propagate(in, z_target, hyp, m_probe, material, m_propagator);
+  }
+
   prediction session::wire_time(const state& s, const wire_geometry& w, int side) const {
     check_bound();
     return kalman::wire_time(s, w, side, m_calibration);

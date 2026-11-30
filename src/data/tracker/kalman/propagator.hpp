@@ -1,5 +1,6 @@
 #pragma once
 
+#include <kalman/material.hpp>
 #include <kalman/particle.hpp>
 #include <kalman/state.hpp>
 
@@ -19,7 +20,7 @@
  *   dy/dz  = ty
  *   dtx/dz = sigma * kappa * (q/p) * |v| * ( tx*ty*Bx - (1 + tx^2)*By + ty*Bz )
  *   dty/dz = sigma * kappa * (q/p) * |v| * ( (1 + ty^2)*Bx - tx*ty*By - tx*Bz )
- *   dqop/dz = 0                                       (no energy loss: the library has no material model yet)
+ *   dqop/dz = 0                                       (no energy loss in the field: see the material overload)
  *   dt/dz  = sigma * |v| * sqrt(1 + (m/|q|)^2 (q/p)^2) / c   (time of flight for the hypothesis m, |q|)
  *
  * with q the charge in units of e. The curvature depends on q/p only and is valid for any charge; the charge enters
@@ -37,6 +38,9 @@
  *
  * The derivation of these equations and of the Jacobian is in docs/kalman_filter.md, sections "2.2 Propagator f" and
  * "2.3 Propagation matrix F".
+ *
+ * A second overload of propagate() crosses the layers of a material_budget: energy loss and multiple scattering are
+ * applied at the centre of each layer (material.hpp; docs/kalman_filter.md, section "2.10 Material effects").
  */
 
 namespace sand::tracker::kalman {
@@ -56,7 +60,8 @@ namespace sand::tracker::kalman {
   struct propagation_result {
     state out;             ///< State on the target plane, covariance transported as F C F^T
     matrix_t F;            ///< Transport Jacobian
-    double path_length{0}; ///< Length travelled [mm]; not used by the library yet (intended for a material model)
+    double path_length{0}; ///< Length travelled [mm]; not used by the library (the material step takes the path in
+                           ///< each layer from its thickness and the slopes)
   };
 
   namespace detail {
@@ -100,5 +105,32 @@ namespace sand::tracker::kalman {
    */
   std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
                                               sand::field_probe& probe, const propagator_config& cfg);
+
+  /**
+   * @brief Propagate a state to the plane z_target through the magnetic field and the material.
+   * @param in       Input state (its covariance is transported).
+   * @param z_target Target plane [mm]. May be upstream or downstream of in.z.
+   * @param hyp      Particle hypothesis (mass and |q|): time of flight, momentum p = |q| / |q/p|, energy loss and
+   *                 scattering angle.
+   * @param probe    Field probe, as in the field-only propagate().
+   * @param material Material budget, queried once for the layers between in.z and z_target.
+   * @param cfg      Runge-Kutta settings (no default: from the configuration).
+   * @return The propagated state and Jacobian, or nothing if the track becomes too steep or stops in the material.
+   * @throws std::invalid_argument and ufw::exception as the field-only propagate().
+   *
+   * For each crossed layer, in order: propagate in the field (field-only propagate()) to the layer centre, apply the
+   * energy loss to q/p and add the scattering noise (material_step()); then propagate to z_target. The energy is lost
+   * when the propagation goes along the motion and gained when it goes against it (energy_loss_sign()).
+   *
+   * The covariance is accumulated step by step as C <- F_k C F_k^T + Q_k, so the returned covariance includes the
+   * noise. The returned F is the product of all the Jacobians, field and material steps, without noise, as the
+   * smoother expects. path_length is the total length in the field. With no layers crossed the result is the one of
+   * the field-only propagate(), bit for bit.
+   *
+   * See docs/kalman_filter.md, section "2.10 Material effects".
+   */
+  std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
+                                              sand::field_probe& probe, const material_budget& material,
+                                              const propagator_config& cfg);
 
 } // namespace sand::tracker::kalman
