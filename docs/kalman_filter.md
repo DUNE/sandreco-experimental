@@ -7,10 +7,10 @@ the code. It assumes that the reader knows what a track fit is, but not this cod
 
 ### 0.1 What the library does
 
-The complex data module `sand_tracker_kalman`, in `src/data/tracker/kalman/`, contains the math of the track fit for
-the SAND tracker: the track state, its propagation through the magnetic field, the measurement models for a single
-wire, the Kalman update and the smoother. Nothing in it is specific to one tracker technology: the measurement model
-applies to drift chambers and straw tubes alike, and is the same model used by the fast digitizations
+The complex data module `sand_tracker_kalman`, in `src/data/tracker/kalman/`, contains the math of the track fit for the
+SAND tracker: the track state, its propagation through the magnetic field and the material, the measurement models for a
+single wire, the Kalman update and the smoother. Nothing in it is specific to one tracker technology: the measurement
+model applies to drift chambers and straw tubes alike, and is the same model used by the fast digitizations
 `drift_fast_digi` and `stt_fast_digi`.
 
 What the library does not do:
@@ -20,17 +20,17 @@ What the library does not do:
 - no digit reading and no geometry access: it knows nothing about digits or about the geometry service. The
   reconstruction modules read the digits and the wire descriptions, build the inputs described below and call the
   library, so a change in the digit format or in the geometry only affects the modules;
-- no configuration in the functions: they take field, calibration and settings as arguments. The shared
+- no configuration in the functions: they take field, material, calibration and settings as arguments. The shared
   configuration (reconstruction calibration, propagation settings) is held by the engine, a complex data object
   configured once per job; the field is the one of `sand::geoinfo` (section 3).
 
 The library is two targets in `src/data/tracker/kalman/`, with headers included as `<kalman/...>`:
 
-- the core, `sand_tracker_kalman`: `state.hpp`, `particle.hpp`, `propagator.hpp`, `measurement.hpp`, `filter.hpp` and
-  `session.hpp`. It takes the field as a `sand::field_probe`, the wire as a `wire_geometry`, the particle as a
-  `particle_hypothesis`, and the calibration and settings as values. It depends on ROOT `SMatrix` (`ROOT::MathCore`),
-  on the CLHEP units of the Geant4 installation (header only) and on `sand_magnetic_field`; not on the geometry nor on
-  the particle table, so its tests load no geometry;
+- the core, `sand_tracker_kalman`: `state.hpp`, `particle.hpp`, `propagator.hpp`, `material.hpp`, `measurement.hpp`,
+  `filter.hpp` and `session.hpp`. It takes the field as a `sand::field_probe`, the material as a `material_budget`, the
+  wire as a `wire_geometry`, the particle as a `particle_hypothesis`, and the calibration and settings as values. It
+  depends on ROOT `SMatrix` (`ROOT::MathCore`), on the CLHEP units and constants of the Geant4 installation (header
+  only) and on `sand_magnetic_field`; not on the geometry nor on the particle table, so its tests load no geometry;
 - the engine layer, `sand_tracker_kalman_engine`: `engine.hpp` (the complex data object) and `hypothesis.hpp`
   (`hypothesis_from_pdg()`). It depends on the core, on `sand_geoinfo` and on `sand_particle_table`.
 
@@ -75,6 +75,9 @@ kappa = CLHEP::c_light * CLHEP::tesla = 0.299792458   [MeV / (mm T)]
 p [MeV] = kappa * |q| * B [T] * R [mm]        (q in units of e)
 ```
 
+The material model has one more exception: the density and <Z/A> of a layer are in g/cm3 and mol/g, as in the PDG
+tables (section 2.10).
+
 ### 0.3 Notation
 
 The formulas are plain text, so that they read the same in GitLab and in Doxygen: `a . b` is the scalar product,
@@ -104,10 +107,14 @@ the others are defined where they appear.
 | k, N | plane index; index of the last plane | | | index in the vector of `filter_step` given to `smooth()` |
 | f_k | propagator: the state on plane k as a function of the state on plane k - 1 | | 6 -> 6 | `propagate()` |
 | F, F_k | propagation matrix (transport Jacobian) df_k/dx; from plane k - 1 to plane k | | 6 x 6 | `propagation_result::F`, `filter_step::F` (`matrix_t`) |
-| Q, Q_k | process noise matrix; added on plane k (zero in this version) | | 6 x 6 | — |
+| Q, Q_k | process noise matrix; added on plane k: multiple scattering in the layers crossed | | 6 x 6 | `material_effects::noise` (`material_step()`) |
 | v, \|v\| | track direction (tx, ty, 1), not normalised; its norm sqrt(1 + tx^2 + ty^2) | | 3 | \|v\|: `nv` (`detail::derivatives()`) |
 | tau | unit tangent to the track, sigma v / \|v\| | | 3 | `state::direction_cosines()` |
 | s | path length along the track | mm | | `propagation_result::path_length` |
+| Delta z, Delta s | thickness of a layer along z; path length of the track in it, Delta s = Delta z \|v\| | mm | | `layer::thickness`; `layer_path_length()` |
+| X0 | radiation length of a layer | mm | | `layer::radiation_length` |
+| theta0 | rms of the projected multiple scattering angle in a layer | rad | | `highland_theta0()` |
+| dE/dx | mean energy loss per unit length | MeV/mm | | `bethe_bloch()` |
 | P, P0 | point on the track; track point on the wire plane | mm | 3 | P0: (`par[X]`, `par[Y]`, `z`) |
 | phi, A | right-hand side dx(z)/dz of the equations of motion; its Jacobian dphi/dx | | 6; 6 x 6 | outputs `f`, `A` of `detail::derivatives()` |
 | R | radius of the helix | mm | | — (used in the tests) |
@@ -151,7 +158,7 @@ C_{k|k-1} = F_k C_{k-1|k-1} F_k^T + Q_k
 ```
 
 f_k is the propagator (section 2.2), F_k = df_k/dx its 6 x 6 Jacobian, the propagation matrix (section 2.3), and Q_k
-the 6 x 6 process noise matrix of the material crossed (section 2.4; zero in this version).
+the 6 x 6 process noise matrix of the material crossed (section 2.4; zero without material).
 
 **2. Measurement prediction.** The measurement model gives the value expected on plane k for the predicted state, and
 its derivative row:
@@ -186,7 +193,7 @@ C_{k|N} = C_{k|k} + G_k (C_{k+1|N} - C_{k+1|k}) G_k^T
 
 | Step | Inputs | Outputs | Implemented by |
 |------|--------|---------|----------------|
-| 1. Propagation | x_{k-1\|k-1}, C_{k-1\|k-1}, z of plane k, particle hypothesis, field | x_{k\|k-1}, C_{k\|k-1}, F_k, path length | `propagate()` (`propagator.hpp`), `session::propagate()` |
+| 1. Propagation | x_{k-1\|k-1}, C_{k-1\|k-1}, z of plane k, particle hypothesis, field, material budget | x_{k\|k-1}, C_{k\|k-1} (with Q_k), F_k, path length | `propagate()` (`propagator.hpp`), `session::propagate()` |
 | 2. Measurement prediction | x_{k\|k-1}, wire, side, calibration | predicted, H_k | `wire_time()`, `wire_position()` (`measurement.hpp`), `session::wire_time()` |
 | 3. Filtering | x_{k\|k-1}, C_{k\|k-1}, predicted, H_k, measured, V, w | x_{k\|k}, C_{k\|k}, r, chi2, residual after the update | `update()` (`filter.hpp`) |
 | 4. Smoothing | for every plane: x_{k\|k-1}, C_{k\|k-1}, x_{k\|k}, C_{k\|k}, F_k | x_{k\|N}, C_{k\|N} | `smooth()` (`filter.hpp`), with the steps stored as `filter_step` |
@@ -249,7 +256,8 @@ alone does not know |q|: an alpha (|q| = 2) and a unit charge with the same q/p 
 
 **Particle hypothesis.** The struct `particle_hypothesis` (`particle.hpp`) holds the mass m [MeV] and the absolute
 charge |q| [e] of the particle assumed by the fit. The core takes it as a value and does not know where it comes from:
-it is an argument of `propagate()` and `session::propagate()`, and `momentum()` takes it too. `propagate()` throws
+it is an argument of `propagate()` and `session::propagate()`, and `momentum()` and the material functions (section
+2.10) take it too. `propagate()` throws
 `std::invalid_argument` if |q| is not positive or m is negative (or either is NaN).
 
 In a job the hypothesis of a species comes from the engine layer: `hypothesis_from_pdg(particle_table, pdg)`
@@ -310,7 +318,7 @@ The other components:
 ```
 dx/dz   = tx
 dy/dz   = ty
-dqop/dz = 0                                         (no energy loss in the propagator)
+dqop/dz = 0                                         (no energy loss in the field: section 2.10)
 dt/dz   = (ds/dz) / (beta c) = sigma * |v| * sqrt(1 + (m/|q|)^2 (q/p)^2) / c
 ```
 
@@ -353,8 +361,8 @@ ds/dz over each step:
 path_length += |step| * (|v(z)| + |v(z + step)|) / 2
 ```
 
-It is exact for a straight track. It is returned in `propagation_result::path_length` for the material model (section
-4.2) and is not used yet.
+It is exact for a straight track. It is returned in `propagation_result::path_length` and is not used by the library:
+the material step takes the path in each layer from its thickness and the slopes (section 2.10).
 
 **Implementation.** `propagator.hpp`, `propagator.cpp`: `propagate()` does the Runge-Kutta loop and returns a
 `propagation_result` (`out`, `F`, `path_length`), or nothing if the track becomes too steep (|tx| or |ty| above
@@ -362,7 +370,8 @@ It is exact for a straight track. It is returned in `propagation_result::path_le
 throws `std::invalid_argument` if `max_step` or `max_slope` is not positive (section 3.2). The comparison with the
 edep-sim truth is in section 5.2.
 
-**Approximations.** Energy loss and multiple scattering are not included (section 2.4).
+**Approximations.** The field propagation has no material. The overload with a `material_budget` applies the mean
+energy loss to q/p at the centre of each layer crossed, between field propagations (section 2.10).
 
 ### 2.3 Propagation matrix F
 
@@ -422,8 +431,9 @@ dphi_t/dty     = sigma (ty/|v|) sqrt(1 + (m/|q|)^2 (q/p)^2) / c
 dphi_t/d(q/p)  = sigma |v| (m/|q|)^2 (q/p) / (c sqrt(1 + (m/|q|)^2 (q/p)^2))
 ```
 
-All the other elements are zero: q/p is constant (no energy loss), so its row is zero, and phi does not depend on x,
-y and t once the field gradients are neglected, so their columns are zero. In the code, `ax`, `ay` are a_x, a_y, `nv`
+All the other elements are zero: q/p is constant in the field, so its row is zero, and phi does not depend on x, y and
+t once the field gradients are neglected, so their columns are zero. Through material, F also contains the Jacobian of
+each layer (section 2.10). In the code, `ax`, `ay` are a_x, a_y, `nv`
 is |v|, `kq` is sigma kappa (q/p) and `g` is the square root; the terms in parentheses are `dax_dtx`, `dax_dty`,
 `day_dtx`, `day_dty`.
 
@@ -439,11 +449,45 @@ gradients) are neglected in A, which is exact for a uniform field.
 
 ### 2.4 Process noise matrix Q
 
-Q_k is the 6 x 6 covariance added to the predicted state on plane k for the material crossed from plane k - 1:
-multiple scattering, which spreads the slopes (and, through them, the positions), and energy-loss fluctuations, which
-spread q/p. The library has no material model yet: Q_k = 0, and the propagation only transports the covariance and does
-not change q/p. The material model (section 4.2) will give Q, with the formulas of reference [4], from the path length
-returned by `propagate()` (section 2.2); the rms of section 5.2 shows the size of these effects.
+**Definition.** Q_k is the 6 x 6 covariance added to the predicted state on plane k for the material crossed from
+plane k - 1. It is the multiple scattering in the layers of the `material_budget` (section 2.10). Scattering spreads
+the slopes, and through them the positions on the following planes. Without material, or with the field-only
+`propagate()`, Q_k = 0.
+
+**Formula.** In a layer of radiation length X0, crossed over the path Delta s = Delta z |v| (appendix A), the rms of the
+projected scattering angle is the Highland formula (reference [4]):
+
+```
+theta0 = 13.6 MeV / (beta p) * |q| * sqrt(Delta s / X0) * [ 1 + 0.038 ln( Delta s q^2 / (X0 beta^2) ) ]
+```
+
+with p = |q| / |q/p| and beta = p / E for the particle hypothesis (section 2.1). The two projected angles are
+independent, each with rms theta0. On the slopes they give the noise of a thin scatterer:
+
+```
+Q(tx, tx) = theta0^2 (1 + tx^2) |v|^2
+Q(ty, ty) = theta0^2 (1 + ty^2) |v|^2
+Q(tx, ty) = theta0^2 tx ty |v|^2
+```
+
+All the other elements are zero. The noise of a layer is added after the layer and transported to the target plane by
+the field propagation that follows (section 2.10).
+
+**Implementation.** `material.hpp`, `material.cpp`: `highland_theta0(p, hyp, length, x0)` gives theta0 and
+`scattering_noise(theta0, tx, ty)` the matrix. `material_step()` evaluates them at the centre of the layer with the
+midpoint momentum (section 2.10). The empirical constants are `s_highland_e0` (13.6 MeV) and
+`s_highland_log_coefficient` (0.038). theta0 is set to zero where the bracket is negative (Delta s / X0 below about
+4e-12).
+
+**Approximations.**
+
+- thin layer: the scattering is a change of the slopes at the centre of the layer. The displacement inside the layer
+  is neglected;
+- theta0 is computed with the momentum in the middle of the layer, after half of the energy loss;
+- the logarithmic term is computed per layer. For many thin layers in sequence, the sum of the variances is smaller
+  than the variance of the whole thickness, because the logarithm uses the thin Delta s / X0 of each layer;
+- Q has only the slope elements. Energy-loss fluctuations (straggling) are not included, so q/p gets no noise;
+- the Highland formula is accurate to 11% or better for 1e-3 < Delta s / X0 < 100 (reference [4]).
 
 ### 2.5 Measurement prediction h
 
@@ -751,6 +795,143 @@ of the toy fits (section 5.3) check it.
 **Approximations.** Those of the filter: the smoother uses the Jacobians of the forward pass, linearised around the
 filtered states.
 
+### 2.10 Material effects
+
+**Definition.** The material is a sequence of thin layers perpendicular to z. The overload
+`propagate(state, z_target, hyp, probe, material, config)` crosses the layers between the two planes. At the centre of
+each layer the mean energy loss changes q/p, and multiple scattering adds the noise Q of section 2.4.
+`session::propagate(state, z_target, hyp, material)` calls it with the probe and the settings of the session.
+
+**Layers.** Header `material.hpp`, struct `layer`:
+
+| Member | Meaning | Unit |
+|--------|---------|------|
+| `z` | centre of the layer | mm |
+| `thickness` | Delta z | mm |
+| `radiation_length` | X0 | mm |
+| `density` | rho | g/cm3 |
+| `z_over_a` | <Z/A> | mol/g |
+| `mean_excitation` | I | MeV |
+| `sternheimer` | density effect parameters, `density_effect` | |
+
+The density and <Z/A> keep the units of the PDG tables (reference [7]). This is an exception to section 0.2: their
+CLHEP internal values are not readable numbers (`CLHEP::g` is about 6.2e21 MeV ns^2/mm^2). Only their product enters
+dE/dx, where the mass unit cancels. `density_effect{}` (all zero, `c_bar` = 0) means no density effect correction. It is
+an explicit choice of whoever builds the layer. A layer is data, not configuration.
+
+**Material budget.** `material_budget` is an interface of the core, as `sand::field_probe` is for the field.
+`crossed_layers(state, z_target)` returns the layers crossed, ordered from the plane of the state towards z_target. It
+takes the state, and not only z, because an implementation that steps through the geometry needs the position and the
+direction. `crossed_layers()` is `const`: a budget has no lookup state, so the session does not hold it and the caller
+passes it. `fixed_material_budget` is a fixed list of layers, independent of x and y, used by the tests.
+
+**Interval of the layers.** With lo and hi the smaller and the larger of the two planes, a layer is crossed if its
+centre is in
+
+```
+(lo, hi]    for sigma = +1
+[lo, hi)    for sigma = -1
+```
+
+(`layer_in_interval()`). A layer on a plane belongs to the segment that reaches the plane along the motion, so a state
+on a plane is always downstream of the material on it. Along the motion (forward filter) a layer on the starting plane
+is excluded and one on the target plane included. Against the motion (backward fit, smoother) it is the other way
+round. A propagation and its reverse cross the same layers, and no layer is counted twice.
+
+**Algorithm.** For each layer, in order: field propagation to the centre of the layer (section 2.2), then
+`material_step()`. After the last layer, field propagation to z_target. With F_f the Jacobian of a field step and F_m
+the one of a material step:
+
+```
+C <- F_m (F_f C F_f^T) F_m^T + Q                 at each layer
+F  = F_f,last F_m,n F_f,n ... F_m,1 F_f,1
+```
+
+F has no noise. It is the derivative of the propagated state, which the smoother needs (section 2.9). The noise is in
+the predicted covariance that the filter stores. With no layer crossed the result is the one of the field-only
+`propagate()`, bit for bit. The function returns nothing if the particle stops in a layer.
+
+**Energy loss.** The mean energy loss is the Bethe-Bloch formula with the density effect correction (reference [4]):
+
+```
+dE/dx = K q^2 <Z/A> rho / beta^2 * [ 1/2 ln(2 me beta^2 gamma^2 Tmax / I^2) - beta^2 - delta/2 ]
+Tmax  = 2 me beta^2 gamma^2 / (1 + 2 gamma me/m + (me/m)^2)
+K     = 4 pi N_A r_e^2 me c^2
+```
+
+with m and |q| of the particle hypothesis. K is `s_bethe_k`, derived from `CLHEP::Avogadro`,
+`CLHEP::classic_electr_radius` and `CLHEP::electron_mass_c2`. In library units it is in MeV mm^2/mol, and
+K <Z/A> rho / `CLHEP::cm3` is in MeV/mm. me is `CLHEP::electron_mass_c2`.
+
+The density effect is the Sternheimer parametrisation (reference [6]), with X = log10(beta gamma) and the parameters
+of the material:
+
+```
+delta = 2 ln(10) X - C                        X >= x1
+      = 2 ln(10) X - C + a (x1 - X)^k         x0 <= X < x1
+      = delta0 10^(2 (X - x0))                X < x0      (zero for insulators)
+```
+
+With the PDG parameters of graphite, dE/dx agrees with the ionisation column of the PDG muon table within 0.05% at
+290-390 MeV/c. Without them it is too large by about 4% at 300 MeV/c, 10% at 1 GeV/c and 15% at 3 GeV/c for a muon in
+graphite.
+
+**Direction of the loss.** `energy_loss_sign(direction, z_from, z_to)` is eta = +1 if the propagation goes along the
+motion, sign(z_to - z_from) = sigma, and -1 otherwise. The particle loses energy along the motion. Against the motion
+(backward fit, smoother) it gains back the energy it lost.
+
+**Material step.** `material_step(par, layer, hyp, eta)`. The momentum is p0 = |q| / |q/p| and E0 = sqrt(p0^2 + m^2).
+The energy after the layer solves the implicit midpoint equation
+
+```
+E1 = E0 - eta Delta s dE/dx(Em),    Em = (E0 + E1) / 2
+```
+
+by fixed-point iteration. The scheme is symmetric: losing and then gaining the energy in the same layer gives back E0
+to the precision of the iteration, so a forward and a backward propagation are inverse to each other. The new q/p is
+sign(q) |q| / p1. theta0 (section 2.4) uses the momentum at Em. The time is not changed by the step. A straight track
+(q/p = 0) is unchanged and gets no noise.
+
+**Charge.** |q| enters three times: in the momentum p = |q| / |q/p|, as the factor |q| of Highland (q^2 in its
+logarithm) and as the factor q^2 of Bethe-Bloch.
+
+**Jacobian of the step.** The identity, except the q/p row. With f = dE/dx(Em) and f' = df/dE, taken by central
+differences (step 1e-4 of the kinetic energy at Em):
+
+```
+dE1/dE0         = (1 - eta Delta s f'/2) / (1 + eta Delta s f'/2)
+dE1/d(Delta s)  = -eta f / (1 + eta Delta s f'/2)
+d(q/p)/dE       = -q E / p^3                          (q signed)
+d(Delta s)/dtx  = Delta z tx / |v|,    d(Delta s)/dty = Delta z ty / |v|
+```
+
+so that
+
+```
+d(q/p)_1 / d(q/p)_0 = (E1 p0^3) / (E0 p1^3) dE1/dE0          (|q| cancels)
+d(q/p)_1 / dtx      = d(q/p)/dE (at E1) dE1/d(Delta s) Delta z tx / |v|
+d(q/p)_1 / dty      = d(q/p)/dE (at E1) dE1/d(Delta s) Delta z ty / |v|
+```
+
+The noise is not differentiated.
+
+**Implementation.** `material.hpp`, `material.cpp`: `layer`, `density_effect`, `material_budget`,
+`fixed_material_budget`, `layer_in_interval()`, `layer_path_length()`, `highland_theta0()`, `scattering_noise()`,
+`density_effect_delta()`, `bethe_bloch()`, `energy_loss_sign()` and `material_step()`, whose output is
+`material_effects` (`par`, `F`, `noise`, `energy_change`). The overload of `propagate()` is in `propagator.cpp`, the
+one of `session::propagate()` in `session.cpp`. `material_step()` throws `std::invalid_argument` for an invalid
+hypothesis, as `propagate()`.
+
+**Approximations.**
+
+- thin layers: energy loss and scattering at the centre of the layer, with the slopes there. The path in the layer is
+  straight, Delta s = Delta z |v|;
+- mean energy loss only, with no straggling;
+- Bethe-Bloch without shell corrections and higher-order terms. The PDG parameters of delta are fitted separately in
+  each range of X, so delta has a small step at X = x0 for conductors (about 0.01 in graphite, 0.1% of dE/dx near
+  beta gamma = 1);
+- below the validity range of the formula the bracket can be negative. A non-positive dE/dx is a stopped particle.
+
 ## 3. Engine and session
 
 ### 3.1 Engine and session
@@ -770,8 +951,9 @@ no lookup state: no field probe. It makes sessions with `make_session()`.
 **Session.** Header `session.hpp`, target `sand_tracker_kalman` (the core). `sand::tracker::kalman::session` is the
 working instance of the fit for one caller. It holds its own `sand::field_probe`, a copy of the calibration and a copy
 of the propagation settings, and does the operations that use them: `propagate(state, z_target, hyp)` and
-`wire_time(state, wire, side)`, which call the free functions with these arguments. A future material probe will be
-held next to the field probe. The rules:
+`wire_time(state, wire, side)`, which call the free functions with these arguments.
+`propagate(state, z_target, hyp, material)` crosses a `material_budget` given by the caller (section 2.10). When the
+material comes from the geometry, its lookup state (a material probe) will be held next to the field probe. The rules:
 
 - one per module and per thread, kept as a member of the module, made at the first event; it does not pass between
   modules;
@@ -831,7 +1013,8 @@ key is an error that names it (`missing required key 'calibration.drift_velocity
 a misspelt key is an error and not a silent default. Code that builds the structs directly (tests, standalone tools)
 sets every member. The rule applies to configuration parameters, not to function arguments: the weight of `update()`
 defaults to 1 (section 2.8). Physical constants come from CLHEP (section 0.2), masses and charges from the particle
-table (`hypothesis_from_pdg`); the only fixed number is `s_wire_plane_tolerance` (section 2.5).
+table (`hypothesis_from_pdg`). The only fixed numbers are `s_wire_plane_tolerance` (section 2.5) and the empirical
+constants of the Highland formula, `s_highland_e0` and `s_highland_log_coefficient` (section 2.4).
 
 ### 3.3 How a process uses it
 
@@ -857,7 +1040,9 @@ wire_geometry const w(head, tail);   // ends from the wire description of the ge
 double tdc;                          // from the digit
 int side;                            // left-right hypothesis
 
-auto prop = m_kf.propagate(current, w.z(), hyp);
+fixed_material_budget const material(layers); // the layers of the tracker (section 4.2)
+
+auto prop = m_kf.propagate(current, w.z(), hyp, material);
 if (!prop) {
   // track lost
 }
@@ -893,10 +1078,10 @@ These parts of the track fit are planned but not part of this version; later mer
 The deterministic annealing filter will resolve the left-right ambiguity (section 2.5) by treating the two sides of
 each wire as competing measurements, each entering `update()` with its own weight (section 2.8; reference [5]).
 
-### 4.2 Material effects
+### 4.2 Material from the geometry
 
-The material model will add multiple scattering and energy-loss fluctuations to the process noise Q (section 2.4) and
-the mean energy loss to the propagator (section 2.2), using the path length.
+The material model is in section 2.10. Planned: a `material_budget` from the stations of `tracker_info` (merge request
+158), and one that steps through the ROOT geometry.
 
 ### 4.3 Field map
 
@@ -909,11 +1094,12 @@ The field already comes from `sand::geoinfo` (section 3.1). A non-uniform map wi
 
 All are run by ctest. The table lists them by the section they check.
 
-- Core, `tests/standalone/kalman/`, executables `kalman_propagator`, `kalman_filter` and `kalman_session`. They link
-  only `sand_tracker_kalman`: no geometry, no particle table. The field is a `sand::uniform_field` (or, for
-  `fourth_order_in_non_uniform_field`, a test class derived from `sand::magnetic_field`) read through a
-  `sand::field_probe`; the hypotheses are built by hand in `kalman_test_helpers.hpp` (muon mass from the PDG 2024
-  review, proton from CLHEP, alpha from CODATA 2022).
+- Core, `tests/standalone/kalman/`, executables `kalman_propagator`, `kalman_material`, `kalman_filter` and
+  `kalman_session`. They link only `sand_tracker_kalman`: no geometry, no particle table. The field is a
+  `sand::uniform_field` (or, for `fourth_order_in_non_uniform_field`, a test class derived from `sand::magnetic_field`)
+  read through a `sand::field_probe`. The material is a `fixed_material_budget` of graphite layers, with the PDG
+  properties and Sternheimer parameters of graphite. The hypotheses are built by hand in `kalman_test_helpers.hpp`
+  (muon mass from the PDG 2024 review, proton from CLHEP, alpha from CODATA 2022).
 - Engine layer, standalone, `tests/standalone/kalman_engine/`, executables `kalman_engine` and
   `kalman_engine_no_field`: the cases that stop a job (configuration errors, `sand::geoinfo` without a field). Each
   builds a ufw context with the test geometry of the image.
@@ -934,6 +1120,20 @@ All are run by ctest. The table lists them by the section they check.
 | 2.2 | `settings_are_required` | `kalman_propagator` | Rejection of unset propagation settings (section 3.2). |
 | 2.3 | `derivatives_vs_finite_differences` | `kalman_propagator` | Every element of A = dphi/dx against central differences of phi, on 200 random states (general field, both directions, muon, alpha and proton), and the zero elements exactly zero. |
 | 2.3 | `jacobian_vs_finite_differences` | `kalman_propagator` | The integrated F against finite differences, in both directions. |
+| 2.4 | `path_length_and_noise` | `kalman_material` | Delta s = Delta z \|v\| and the slope elements of Q; all the other elements exactly zero. |
+| 2.4 | `highland` | `kalman_material` | theta0 of a 1 GeV/c muon through 1% of X0: 1.12e-3 within 1%. |
+| 2.4, 2.10 | `alpha_charge` | `kalman_material` | An alpha (\|q\| = 2): Highland against the formula written out with \|q\| = 2 and 1; Bethe-Bloch 4 times the unit charge of the same mass and momentum, and against the formula written out with the PDG constants; `material_step()` with p = \|q\| / \|q/p\|: energy loss, new q/p and noise. |
+| 2.4, 2.10 | `toy_pulls` | `kalman_material` | 2000 toy muons of 1 GeV/c through ten 4 mm graphite layers in 0.6 T, scattered at each layer with theta0: pulls of x, y, tx, ty at the end with means within 0.03 of 0 and widths between 0.95 and 1.00 (limits 0.1 and 0.9-1.1). |
+| 2.10 | `bethe_constant_vs_pdg` | `kalman_material` | K derived from CLHEP against the PDG value 0.307075 MeV cm^2/mol, within 2e-6 relative. |
+| 2.10 | `bethe_bloch_graphite` | `kalman_material` | Muon in graphite against the PDG table (0.2%) and, without density effect, against the formula evaluated independently (0.01%). |
+| 2.10 | `density_effect_parametrisation` | `kalman_material` | Sternheimer delta: zero when not set, continuous at x1, logarithmic above, positive below x0 for a conductor. |
+| 2.10 | `material_step_checks_hypothesis` | `kalman_material` | `material_step()` rejects a hypothesis with \|q\| <= 0, negative mass or NaN. |
+| 2.10 | `fixed_budget_interval` | `kalman_material` | Interval of the layers and their order, along and against the motion. |
+| 2.10 | `round_trip_with_layers_on_planes` | `kalman_material` | Forward and back with layers on both end planes, both directions: the initial state again, and a layer on the starting plane not crossed. |
+| 2.10 | `energy_loss_direction` | `kalman_material` | Energy lost along the motion and gained against it, for both directions; charge sign kept. |
+| 2.10 | `stopping_particle` | `kalman_material` | A slow muon stops in a thick layer: no result. |
+| 2.10 | `empty_budget` | `kalman_material` | With no layer crossed, the result of the field-only `propagate()`, bit for bit. |
+| 2.10 | `jacobian_vs_finite_differences` | `kalman_material` | F with field and material against finite differences, both directions, along and against the motion, for a muon and an alpha. |
 | 2.5 | `distance_to_wire` | `kalman_filter` | Distance of closest approach d and position along the wire L. |
 | 2.5 | `wire_geometry_checks` | `kalman_filter` | Checks of the `wire_geometry` constructor. |
 | 2.5 | `wire_position_is_linear` | `kalman_filter` | The row H of `wire_position` independent of the state, and h(x + dx) = h(x) + H dx for large changes of the position and of the slopes. |
@@ -944,6 +1144,7 @@ All are run by ctest. The table lists them by the section they check.
 | 2.9 | `pulls_on_toy_tracks` | `kalman_filter` | Pulls of the fitted parameters on toy tracks: filtered on the last plane (section 2.8) and smoothed on the first (section 5.3). |
 | 3 | `unbound`, `bound`, `move` | `kalman_session` | Unbound session (operations throw, no session from an unbound probe), copies of the settings, move leaving the source unbound; not copyable (`static_assert`). |
 | 3 | `propagate_matches_free_function` | `kalman_session` | `session.propagate` identical to `propagate()` with a probe of the same field and the same settings, in both directions; another field gives another result. |
+| 3 | `session_propagate_with_material` | `kalman_material` | `session.propagate` with a material identical to `propagate()` with a probe of the same field and the same settings, in both directions; the material and the step of the session used; an unbound session throws. |
 | 3 | `wire_time_matches_free_function` | `kalman_session` | `session.wire_time` identical to `wire_time()` with the same calibration. |
 | 3 | `missing_keys` | `kalman_engine` | An error naming each missing key. |
 | 3 | `configured_values` | `kalman_engine` | Configured values; a session of the engine propagates with the field of `sand::geoinfo` (three components, each of them used). |
@@ -983,7 +1184,8 @@ correlated).
 "Field off" means the propagator run without field (B = 0) on the same truth, which was simulated with the field: it
 shows the size of the bending over the steps (y is the bending coordinate), which the propagation with the field
 removes. x is not bent, so dx is the same in the two rows. The rms of dx and dy with the field on is multiple
-scattering and energy-loss fluctuations, which are not modelled (section 2.4).
+scattering and energy-loss fluctuations. The comparison uses the field-only `propagate()`: the material of the tracker
+is not yet available as a `material_budget` (section 4.2).
 
 All 20 samples, field on (dx, dy in μm; the error on the mean is rms / sqrt(pairs)):
 
@@ -1017,7 +1219,8 @@ primary; not investigated).
 charge and it decreases with the momentum roughly like the bending itself, about 0.5% of the bending over a step for
 the muons (-6.3 μm against the +1280 μm of the field-off row at 1 GeV). This is the behaviour of a field slightly
 lower on average than the uniform 0.6 T of the propagator along the selected points; energy loss, which the
-propagator ignores, would give the opposite sign. It is not yet understood and will be revisited with a field map (section 4.3).
+field-only propagation ignores, would give the opposite sign. It is not yet understood and will be revisited with a
+field map (section 4.3).
 
 The time of flight agrees within 0.1 ps (rms) for all samples.
 
@@ -1181,6 +1384,11 @@ With a weight, V becomes V / w everywhere: in S, in the second term of the Josep
 3. Wikipedia, "Runge-Kutta methods", https://en.wikipedia.org/wiki/Runge%E2%80%93Kutta_methods (cited in section
    2.2).
 4. Particle Data Group, S. Navas et al., "Review of Particle Physics", Phys. Rev. D 110 (2024) 030001, chapter
-   "Passage of particles through matter", https://pdg.lbl.gov (cited in section 2.4, for the material effects).
+   "Passage of particles through matter", https://pdg.lbl.gov (cited in sections 2.4 and 2.10, for the Highland formula
+   and the Bethe-Bloch formula).
 5. R. Fruhwirth and A. Strandlie, "Track fitting with ambiguities and noise: a study of elastic tracking and
    nonlinear filters", Comput. Phys. Commun. 120 (1999) 197 (cited in section 4.1).
+6. R. M. Sternheimer, M. J. Berger and S. M. Seltzer, "Density effect for the ionization loss of charged particles in
+   various substances", Atomic Data and Nuclear Data Tables 30 (1984) 261 (cited in section 2.10).
+7. Particle Data Group, "Atomic and nuclear properties of materials", https://pdg.lbl.gov/AtomicNuclearProperties
+   (cited in section 2.10, for the properties and the Sternheimer parameters of the layers).
