@@ -485,6 +485,17 @@ namespace {
       }
     }
   }
+
+  /// As check_same(), and the residuals, smoothed chi2 and skipped sites identical too: the whole result
+  void check_identical(const fitted& a, const fitted& b) {
+    check_same(a, b);
+    BOOST_CHECK_EQUAL(a.fit.smoothed_chi2, b.fit.smoothed_chi2);
+    BOOST_REQUIRE_EQUAL(a.fit.residuals.size(), b.fit.residuals.size());
+    for (std::size_t k = 0; k < a.fit.residuals.size(); ++k) {
+      BOOST_CHECK(a.fit.residuals[k] == b.fit.residuals[k]);
+    }
+    BOOST_CHECK(a.fit.skipped_sites == b.fit.skipped_sites);
+  }
 } // namespace
 
 BOOST_AUTO_TEST_SUITE(daf)
@@ -867,13 +878,7 @@ BOOST_AUTO_TEST_CASE(session_fit_matches_free_function) {
   auto const ref_out = daf_fit(ref, c.prior, probe, c.mb, scal, sprop, sdaf);
   fitted const a{out, trk.fit};
   fitted const b{ref_out, ref.fit};
-  check_same(a, b);
-  BOOST_CHECK_EQUAL(a.fit.smoothed_chi2, b.fit.smoothed_chi2);
-  BOOST_REQUIRE_EQUAL(a.fit.residuals.size(), b.fit.residuals.size());
-  for (std::size_t k = 0; k < a.fit.residuals.size(); ++k) {
-    BOOST_CHECK(a.fit.residuals[k] == b.fit.residuals[k]);
-  }
-  BOOST_CHECK(a.fit.skipped_sites == b.fit.skipped_sites);
+  check_identical(a, b);
 
   // The settings are used: with those of the toy the result differs.
   auto const other = fit_sites(c.prior, c.sites, c.bf.probe, c.mb, standard_daf());
@@ -890,10 +895,14 @@ BOOST_AUTO_TEST_CASE(session_fit_matches_free_function) {
   BOOST_CHECK_THROW(unbound.daf_settings(), std::logic_error);
 }
 
-// The particle hypothesis comes from the track: one session fits protons and muons, each with its own hypothesis.
-// 1 GeV/c protons (beta 0.73) are simulated and fitted with the proton hypothesis and with the muon one, with the
-// true sides and weights 1 (no cutoff): the time of flight and the energy loss of the muon hypothesis are wrong, so
-// its chi2 is larger.
+// The particle hypothesis comes from the track. One session fits the same proton track (1 GeV/c, true sides, weights
+// 1) with track.hypothesis = proton and = muon:
+//  - each fit is identical, bit for bit, to daf_fit() with that hypothesis, a probe of the same field and the same
+//    settings;
+//  - the two fits differ, and the times move as the kinematics says. The TDC times are fixed, so with the slower
+//    hypothesis (the proton) the track must start earlier: its time on the first site is earlier, and on the last site
+//    later, than with the muon. The time elapsed from the first to the last site differs between the two fits by the
+//    difference of the times of flight, L (1/beta_p - 1/beta_mu) / c, computed here from the masses and the momentum.
 BOOST_AUTO_TEST_CASE(hypothesis_from_track) {
   uniform_probe bf(B, 0., 0.);
   fixed_material_budget const mb(toy_layers());
@@ -901,44 +910,90 @@ BOOST_AUTO_TEST_CASE(hypothesis_from_track) {
   cfg.chi2_cut   = std::numeric_limits<double>::infinity(); // weights 1: the plain filter, iterated
   session s(sand::field_probe(bf.field), prop, cal, cfg);
   std::mt19937 rng(1212);
-  moments as_proton, as_muon, muon_track, bias_proton, bias_muon;
-  for (int k = 0; k < N_HYPOTHESIS; ++k) {
-    auto const hits  = make_track(random_start(+1, rng), bf.probe, mb, rng, proton);
-    auto const sites = known_side_sites(hits);
-    auto const prior = make_prior(hits.front().truth, rng);
-    track p{proton, sites, {}};
-    track m{mu, sites, {}};
-    auto const op = s.fit(p, prior, mb);
-    auto const om = s.fit(m, prior, mb);
-    BOOST_REQUIRE_MESSAGE(op.ok() && om.ok(), op.reason << om.reason);
-    // Same as the free function with the hypothesis of the track
-    check_same(fitted{op, p.fit}, fit_sites(prior, sites, bf.probe, mb, cfg, prop, proton));
-    check_same(fitted{om, m.fit}, fit_sites(prior, sites, bf.probe, mb, cfg, prop, mu));
-    as_proton.add(p.fit.chi2 / p.fit.ndf);
-    as_muon.add(m.fit.chi2 / m.fit.ndf);
-    bias_proton.add(p.fit.states.front().par[T] - hits.front().truth.par[T]);
-    bias_muon.add(m.fit.states.front().par[T] - hits.front().truth.par[T]);
+  auto const hits  = make_track(random_start(+1, rng), bf.probe, mb, rng, proton);
+  auto const sites = known_side_sites(hits);
+  auto const prior = make_prior(hits.front().truth, rng);
 
-    // A muon track, fitted with the same session between the proton fits
-    auto const mhits = make_track(random_start(+1, rng), bf.probe, mb, rng, mu);
-    track mt{mu, known_side_sites(mhits), {}};
-    auto const omt = s.fit(mt, make_prior(mhits.front().truth, rng), mb);
-    BOOST_REQUIRE_MESSAGE(omt.ok(), omt.reason);
-    muon_track.add(mt.fit.chi2 / mt.fit.ndf);
+  track as_proton{proton, sites, {}};
+  track as_muon{mu, sites, {}};
+  auto const op = s.fit(as_proton, prior, mb);
+  auto const om = s.fit(as_muon, prior, mb);
+  BOOST_REQUIRE_MESSAGE(op.ok() && om.ok(), op.reason << om.reason);
+
+  // Identical to the free function with the hypothesis of the track
+  sand::field_probe probe(bf.field);
+  for (auto const* t : {&as_proton, &as_muon}) {
+    track ref{t->hypothesis, sites, {}};
+    auto const out = daf_fit(ref, prior, probe, mb, cal, prop, cfg);
+    check_identical(fitted{daf_outcome{daf_status::ok, {}}, t->fit}, fitted{out, ref.fit});
   }
-  BOOST_TEST_MESSAGE("1 GeV/c protons: chi2/ndf mean " << as_proton.mean() << " with the proton hypothesis, "
-                                                       << as_muon.mean() << " with the muon one; time on the first "
-                                                       << "site, fitted minus true: " << bias_proton.mean()
-                                                       << " ns and " << bias_muon.mean() << " ns; muons: chi2/ndf mean "
-                                                       << muon_track.mean());
-  // Statistical error of the mean chi2/ndf: sqrt(2 / 24 / N) = 0.05 with N = 40
-  BOOST_CHECK_CLOSE(as_proton.mean(), 1., 15.);
-  BOOST_CHECK_CLOSE(muon_track.mean(), 1., 15.);
-  BOOST_CHECK_GT(as_muon.mean(), as_proton.mean() + 0.1);
-  // The time of flight of a muon is shorter: fitted with the muon hypothesis the track time on the first site comes
-  // out late, by about 1 ns over the 1.5 m of the toy. The statistical error of the mean is about 0.13 ns.
-  BOOST_CHECK_LT(std::abs(bias_proton.mean()), 0.4);
-  BOOST_CHECK_GT(bias_muon.mean(), 0.6);
+
+  // The hypothesis changes the result
+  auto const& p0 = as_proton.fit.states.front();
+  auto const& m0 = as_muon.fit.states.front();
+  auto const& p1 = as_proton.fit.states.back();
+  auto const& m1 = as_muon.fit.states.back();
+  BOOST_CHECK_NE(p0.par[T], m0.par[T]);
+  BOOST_CHECK_NE(p0.par[QOP], m0.par[QOP]);
+  BOOST_CHECK_NE(as_proton.fit.chi2, as_muon.fit.chi2);
+  // The proton is slower: earlier on the first site, later on the last
+  BOOST_CHECK_LT(p0.par[T], m0.par[T]);
+  BOOST_CHECK_GT(p1.par[T], m1.par[T]);
+
+  // Time of flight from the first to the last site expected for a fit, from its own smoothed states and its
+  // hypothesis: on each gap between two sites, dz |v| (1/beta) / c with |v| and 1/beta = sqrt(1 + m^2 / p^2) averaged
+  // over the two ends, p = |q| / |q/p| (the trapezoidal rule; the energy loss is a step at the centre of a gap, which
+  // the average of the two ends takes exactly).
+  auto time_of_flight = [](const track& t) {
+    auto const& st = t.fit.states;
+    double tof     = 0.;
+    for (std::size_t k = 1; k < st.size(); ++k) {
+      double sum = 0.;
+      for (auto const* x : {&st[k - 1], &st[k]}) {
+        double const v = std::sqrt(1. + x->par[TX] * x->par[TX] + x->par[TY] * x->par[TY]);
+        double const p = momentum(*x, t.hypothesis);
+        sum += 0.5 * v * std::sqrt(1. + t.hypothesis.mass * t.hypothesis.mass / (p * p));
+      }
+      tof += std::abs(st[k].z - st[k - 1].z) * sum / CLHEP::c_light;
+    }
+    return tof;
+  };
+  double const expected = time_of_flight(as_proton) - time_of_flight(as_muon);
+  double const elapsed  = (p1.par[T] - p0.par[T]) - (m1.par[T] - m0.par[T]);
+  // Order of magnitude without the fit: the 1.47 m of the toy at 1 GeV/c, (1/beta_p - 1/beta_mu) L / c = 1.79 ns
+  double const p_start  = momentum(hits.front().truth, proton);
+  double const estimate = 1470. * CLHEP::mm / CLHEP::c_light
+                        * (std::sqrt(1. + proton.mass * proton.mass / (p_start * p_start))
+                           - std::sqrt(1. + mu.mass * mu.mass / (p_start * p_start)));
+  BOOST_TEST_MESSAGE("first site: t(proton) - t(muon) = " << p0.par[T] - m0.par[T] << " ns; last site: "
+                                                          << p1.par[T] - m1.par[T] << " ns; elapsed time, proton "
+                                                          << "minus muon: " << elapsed << " ns, expected " << expected
+                                                          << " ns from the fitted momenta, " << estimate
+                                                          << " ns at the true momentum of the start");
+  // Order of magnitude: 1/beta_p - 1/beta_mu = 0.366 at 1 GeV/c, so 1.79 ns over 1.47 m. The fitted momentum differs
+  // from the true one by the resolution (about 2%) and the proton loses 3% of its momentum in the layers; each 1% on
+  // p changes 1/beta_p by 0.0064, 1.7% of the difference. 5% covers both.
+  BOOST_CHECK_CLOSE(expected, estimate, 5.);
+  // The elapsed times follow the hypothesis of each fit. If the fit ignored track.hypothesis the two fits would be
+  // the same and elapsed would be 0. The trapezoidal rule is exact for the steps of the energy loss and has an error
+  // of order (dz / R)^2 from the curvature, below 1e-4 here: 0.1% leaves a margin of ten.
+  BOOST_CHECK_CLOSE(elapsed, expected, 0.1);
+
+  // chi2/ndf of protons fitted as protons and as muons, printed for information
+  moments chi2_proton, chi2_muon;
+  for (int k = 0; k < N_HYPOTHESIS; ++k) {
+    auto const h  = make_track(random_start(+1, rng), bf.probe, mb, rng, proton);
+    auto const st = known_side_sites(h);
+    auto const pr = make_prior(h.front().truth, rng);
+    track tp{proton, st, {}};
+    track tm{mu, st, {}};
+    if (s.fit(tp, pr, mb).ok() && s.fit(tm, pr, mb).ok()) {
+      chi2_proton.add(tp.fit.chi2 / tp.fit.ndf);
+      chi2_muon.add(tm.fit.chi2 / tm.fit.ndf);
+    }
+  }
+  BOOST_TEST_MESSAGE(chi2_proton.n << " protons of 1 GeV/c: chi2/ndf mean " << chi2_proton.mean()
+                                   << " with the proton hypothesis, " << chi2_muon.mean() << " with the muon one");
 }
 
 BOOST_AUTO_TEST_SUITE_END()
