@@ -15,6 +15,7 @@
 #include <cmath>
 #include <exception>
 #include <string>
+#include <vector>
 
 // The configuration of sand::tracker::kalman::engine: required and unknown keys, invalid values, the "field" key
 // that moved to sand::geoinfo. These cases stop a job, so they are tested here, with a ufw context whose globals hold
@@ -73,7 +74,10 @@ namespace {
     context();
     return ufw::json::parse(R"({
       "calibration" : { "drift_velocity" : 0.04, "wire_velocity" : 180.0, "time_resolution" : 2.5, "t0_offset" : 12.0 },
-      "propagator" : { "max_step" : 20.0, "max_slope" : 50.0 }
+      "propagator" : { "max_step" : 20.0, "max_slope" : 50.0 },
+      "daf" : { "temperatures" : [50, 5, 1], "chi2_cut" : 12.0, "max_iterations" : 4, "convergence_threshold" : 0.01,
+                "min_weight" : 0.0001, "anneal_variance" : false, "initial_weights" : "prediction",
+                "final_prior_scale" : 100.0 }
     })");
   }
 
@@ -92,8 +96,8 @@ namespace {
 
 BOOST_AUTO_TEST_SUITE(engine_tests)
 
-// Every calibration and propagator key is required: removing any one of them, or a whole section, is an error that
-// names the missing key.
+// Every calibration, propagator and DAF key is required: removing any one of them, or a whole section, is an error
+// that names the missing key.
 BOOST_AUTO_TEST_CASE(missing_keys) {
   struct missing {
     const char* section;
@@ -107,8 +111,17 @@ BOOST_AUTO_TEST_CASE(missing_keys) {
       {"calibration", "t0_offset", "calibration.t0_offset"},
       {"propagator", "max_step", "propagator.max_step"},
       {"propagator", "max_slope", "propagator.max_slope"},
+      {"daf", "temperatures", "daf.temperatures"},
+      {"daf", "chi2_cut", "daf.chi2_cut"},
+      {"daf", "max_iterations", "daf.max_iterations"},
+      {"daf", "convergence_threshold", "daf.convergence_threshold"},
+      {"daf", "min_weight", "daf.min_weight"},
+      {"daf", "anneal_variance", "daf.anneal_variance"},
+      {"daf", "initial_weights", "daf.initial_weights"},
+      {"daf", "final_prior_scale", "daf.final_prior_scale"},
       {"calibration", nullptr, "calibration"},
       {"propagator", nullptr, "propagator"},
+      {"daf", nullptr, "daf"},
   };
   // The full configuration is valid
   BOOST_CHECK_NO_THROW(engine{full_config()});
@@ -141,9 +154,27 @@ BOOST_AUTO_TEST_CASE(configured_values) {
   BOOST_CHECK_EQUAL(kf.calibration().t0_offset, 12.);
   BOOST_CHECK_EQUAL(kf.propagator_settings().max_step, 20.);
   BOOST_CHECK_EQUAL(kf.propagator_settings().max_slope, 50.);
+  auto const& ds = kf.daf_settings();
+  BOOST_CHECK(ds.temperatures == std::vector<double>({50., 5., 1.}));
+  BOOST_CHECK_EQUAL(ds.chi2_cut, 12.);
+  BOOST_CHECK_EQUAL(ds.max_iterations, 4);
+  BOOST_CHECK_EQUAL(ds.convergence_threshold, 0.01);
+  BOOST_CHECK_EQUAL(ds.min_weight, 1e-4);
+  BOOST_CHECK(!ds.anneal_variance);
+  BOOST_CHECK(ds.initial_weights == daf_initial_weights::prediction);
+  BOOST_CHECK_EQUAL(ds.final_prior_scale, 100.);
 
   auto s = kf.make_session();
   BOOST_REQUIRE(static_cast<bool>(s));
+  // The session has a copy of the DAF settings of the engine
+  BOOST_CHECK(s.daf_settings().temperatures == ds.temperatures);
+  BOOST_CHECK_EQUAL(s.daf_settings().chi2_cut, ds.chi2_cut);
+  BOOST_CHECK_EQUAL(s.daf_settings().max_iterations, ds.max_iterations);
+  BOOST_CHECK_EQUAL(s.daf_settings().convergence_threshold, ds.convergence_threshold);
+  BOOST_CHECK_EQUAL(s.daf_settings().min_weight, ds.min_weight);
+  BOOST_CHECK_EQUAL(s.daf_settings().anneal_variance, ds.anneal_variance);
+  BOOST_CHECK(s.daf_settings().initial_weights == ds.initial_weights);
+  BOOST_CHECK_EQUAL(s.daf_settings().final_prior_scale, ds.final_prior_scale);
   sand::uniform_field const field(sand::dir_3d(bx, by, bz));
   sand::field_probe probe(field);
   auto const in = make_state();
@@ -191,6 +222,34 @@ BOOST_AUTO_TEST_CASE(invalid_configurations) {
   BOOST_CHECK_THROW(engine(with("calibration", "t0_offset", nullptr)), std::exception);
   BOOST_CHECK_THROW(engine(with("propagator", "max_step", -1)), std::exception);
   BOOST_CHECK_THROW(engine(with("propagator", nullptr, 3)), std::exception);
+  // DAF settings: the section must be an object, with valid values
+  BOOST_CHECK_THROW(engine(with("daf", nullptr, 3)), std::exception);
+  BOOST_CHECK_THROW(engine(with("daf", "temperatures", ufw::json::array())), std::exception);
+  BOOST_CHECK_THROW(engine(with("daf", "temperatures", 4)), std::exception);
+  BOOST_CHECK_THROW(engine(with("daf", "temperatures", ufw::json::parse(R"([9, "1"])"))), std::exception);
+  BOOST_CHECK_THROW(engine(with("daf", "temperatures", ufw::json::parse("[9, -1]"))), std::exception);
+  BOOST_CHECK_THROW(engine(with("daf", "chi2_cut", 0)), std::exception);
+  BOOST_CHECK_THROW(engine(with("daf", "max_iterations", -1)), std::exception);
+  BOOST_CHECK_THROW(engine(with("daf", "max_iterations", 2.5)), std::exception);
+  BOOST_CHECK_THROW(engine(with("daf", "convergence_threshold", -0.1)), std::exception);
+  BOOST_CHECK_THROW(engine(with("daf", "min_weight", 1.0)), std::exception);
+  BOOST_CHECK_THROW(engine(with("daf", "min_weight", -0.1)), std::exception);
+  BOOST_CHECK_THROW(engine(with("daf", "anneal_variance", 1)), std::exception);
+  BOOST_CHECK_THROW(engine(with("daf", "initial_weights", "none")), std::exception);
+  BOOST_CHECK_THROW(engine(with("daf", "initial_weights", 1)), std::exception);
+  BOOST_CHECK_THROW(engine(with("daf", "final_prior_scale", 0.5)), std::exception);
+  BOOST_CHECK_THROW(engine(with("daf", "final_prior_scale", "big")), std::exception);
+}
+
+// An unknown key in the "daf" section is rejected and named, so that a misspelt key is not silently ignored.
+BOOST_AUTO_TEST_CASE(daf_unknown_key) {
+  for (auto const* key : {"temperature", "chi2cut", "field"}) {
+    ufw::config cfg    = full_config();
+    cfg.at("daf")[key] = 1;
+    auto const what    = error_of(cfg);
+    BOOST_CHECK_MESSAGE(contains(what, "Unknown key '" + std::string(key) + "' in the daf configuration"),
+                        "unexpected error for '" << key << "': '" << what << "'");
+  }
 }
 
 // A "field" key in the engine is an unknown key, whatever its value, and the message says where the field goes.

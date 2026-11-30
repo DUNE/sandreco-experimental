@@ -5,11 +5,13 @@
 
 namespace sand::tracker::kalman {
 
-  // Unbound: the probe is unbound and the settings are zero, which propagate() would reject anyway.
-  session::session() : m_propagator{}, m_calibration{} {}
+  // Unbound: the probe is unbound and the settings are zero (no temperatures for the DAF), which propagate() and
+  // daf_fit() would reject anyway.
+  session::session() : m_propagator{}, m_calibration{}, m_daf{} {}
 
-  session::session(sand::field_probe probe, const propagator_config& prop, const reco_calibration& cal)
-    : m_probe(std::move(probe)), m_propagator(prop), m_calibration(cal) {
+  session::session(sand::field_probe probe, const propagator_config& prop, const reco_calibration& cal,
+                   const daf_config& daf)
+    : m_probe(std::move(probe)), m_propagator(prop), m_calibration(cal), m_daf(daf) {
     if (!m_probe) {
       throw std::invalid_argument("sand::tracker::kalman::session: the field probe is unbound");
     }
@@ -40,6 +42,11 @@ namespace sand::tracker::kalman {
     return kalman::propagate(in, z_target, hyp, m_probe, material, m_propagator);
   }
 
+  daf_outcome session::fit(track& trk, const state& seed, const material_budget& material) {
+    check_bound();
+    return daf_fit(trk, seed, m_probe, material, m_calibration, m_propagator, m_daf);
+  }
+
   prediction session::wire_time(const state& s, const wire_geometry& w, int side) const {
     check_bound();
     return kalman::wire_time(s, w, side, m_calibration);
@@ -53,6 +60,11 @@ namespace sand::tracker::kalman {
   const propagator_config& session::propagator_settings() const {
     check_bound();
     return m_propagator;
+  }
+
+  const daf_config& session::daf_settings() const {
+    check_bound();
+    return m_daf;
   }
 
 } // namespace sand::tracker::kalman
