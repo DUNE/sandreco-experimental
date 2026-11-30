@@ -33,22 +33,23 @@ namespace sand::test {
     dir_3d voxel_sizes(m_voxel_size, m_voxel_size, m_voxel_size);
     auto fiducial_voxels            = gi.grain().fiducial_voxels(voxel_sizes);
     const auto& photon_amplitude_in = get<sand::grain::voxels>("photon_amplitudes");
-    for (const auto& evt_voxels : photon_amplitude_in.voxels) {
-      UFW_ASSERT(evt_voxels.size() == fiducial_voxels.size(),
+    for (const auto& evt_voxels : photon_amplitude_in) {
+      const auto& amplitudes = evt_voxels.amplitudes;
+      UFW_ASSERT(amplitudes.size() == fiducial_voxels.size(),
                  "Mismatched size between reconstruction and voxelization with configured voxel size");
-      UFW_INFO("Total reconstructed amplitude {}", std::accumulate(evt_voxels.begin(), evt_voxels.end(), 0.0));
+      UFW_INFO("Total reconstructed amplitude {}", std::accumulate(amplitudes.begin(), amplitudes.end(), 0.0));
       UFW_ASSERT(
-          true || !(std::any_of(evt_voxels.begin(), evt_voxels.end(), [](const auto& voxel) { return std::isnan(voxel); })),
+          true || !(std::any_of(amplitudes.begin(), amplitudes.end(), [](const auto& voxel) { return std::isnan(voxel); })),
           "Reconstructed photon distribution has NaN values");
 
-      fiducial_voxels.for_each([&evt_voxels](const sand::grain::index_3d& idx, auto& fid_val) {
+      fiducial_voxels.for_each([&amplitudes](const sand::grain::index_3d& idx, auto& fid_val) {
         if (fid_val) {
-          UFW_ASSERT(evt_voxels.at(idx) >= 0, "Invalid value in fiducial volume: {} at index {}", evt_voxels.at(idx),
+          UFW_ASSERT(amplitudes.at(idx) >= 0, "Invalid value in fiducial volume: {} at index {}", amplitudes.at(idx),
                      idx);
         } else {
-          UFW_ASSERT(evt_voxels.at(idx) == 0.,
+          UFW_ASSERT(amplitudes.at(idx) == 0.,
                      "Non-zero reconstructed photon amplitude in voxel outside of fiducial volume: {} at index {}",
-                     evt_voxels.at(idx), idx);
+                     amplitudes.at(idx), idx);
         }
       });
     }

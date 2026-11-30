@@ -56,12 +56,13 @@ namespace sand::grain {
   void mask_voxel_calorimetry::run() {
     const auto& photon_amplitude_in  = get<voxels>("photon_amplitudes");
     auto& total_deposited_energy_out = set<array<double>>("total_deposited_energy").values;
-    m_stat_events_processed          = 0.;
-    for (const auto& evt_voxels : photon_amplitude_in.voxels) {
-      double total_amplitude = std::accumulate(evt_voxels.begin(), evt_voxels.end(), 0.);
+    m_stat_events_processed          = 0;
+    for (const auto& evt_voxels : photon_amplitude_in) {
+      const auto& amplitudes = evt_voxels.amplitudes;
+      double total_amplitude = std::accumulate(amplitudes.begin(), amplitudes.end(), 0.);
       total_deposited_energy_out.emplace_back(m_calib_m * total_amplitude + m_calib_q);
       m_stat_events_processed++;
-    };
+    }
     UFW_DEBUG("Processed {} events in spill", m_stat_events_processed);
   }
 
