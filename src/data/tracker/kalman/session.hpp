@@ -1,5 +1,6 @@
 #pragma once
 
+#include <kalman/material.hpp>
 #include <kalman/measurement.hpp>
 #include <kalman/particle.hpp>
 #include <kalman/propagator.hpp>
@@ -23,6 +24,11 @@ namespace sand::tracker::kalman {
    * A session holds its own sand::field_probe, a copy of the reconstruction calibration and a copy of the propagation
    * settings. propagate() and wire_time() are the free functions of the library with these arguments. The operations
    * that use neither the field nor the calibration (wire_position(), update(), smooth()) stay free functions.
+   *
+   * \par Material
+   * The material is given by the caller: propagate() has an overload that takes a material_budget, which has no lookup
+   * state (crossed_layers() is const) and is not held by the session. When the material comes from the geometry, its
+   * lookup state (a material probe) will be held by the session next to the field probe.
    *
    * In a job, sessions are made by sand::tracker::kalman::engine::make_session(), with the field of sand::geoinfo and
    * the configuration of the engine. Without the engine, for instance in a standalone test, a session can be built
@@ -91,6 +97,19 @@ namespace sand::tracker::kalman {
     std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp);
 
     /**
+     * @brief Propagate a state to the plane z_target through the material, with the probe and the settings of the
+     * session.
+     * @param in       Input state (its covariance is transported)
+     * @param z_target Target plane [mm]
+     * @param hyp      Particle hypothesis: time of flight, energy loss and scattering angle
+     * @param material Material budget, given by the caller (the session holds no material)
+     * @return As the material overload of sand::tracker::kalman::propagate()
+     * @throws std::logic_error if the session is unbound; otherwise as sand::tracker::kalman::propagate()
+     */
+    std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
+                                                const material_budget& material);
+
+    /**
      * @brief Predicted TDC time for a wire, with the calibration of the session.
      * @param s    State on the wire plane
      * @param w    Wire
@@ -119,7 +138,8 @@ namespace sand::tracker::kalman {
     /// Throw std::logic_error if the session is unbound
     void check_bound() const;
 
-    // Lookup state of this session. The probe of the material model will be held here, next to the field probe.
+    // Lookup state of this session. The material is given by the caller as a material_budget, which has no lookup
+    // state; when the material comes from the geometry, its probe will be held here, next to the field probe.
     sand::field_probe m_probe; ///< Field lookup of this session
 
     propagator_config m_propagator; ///< Runge-Kutta settings (copy)

@@ -17,7 +17,8 @@ namespace sand::tracker::kalman {
    *
    * The state carries q/p, with q the signed charge in units of e (state.hpp). The curvature depends on q/p only, so it
    * is valid for any charge; the hypothesis is needed where p and m enter separately: the time of flight
-   * (1/beta = sqrt(1 + (m/|q|)^2 (q/p)^2)) and the momentum p = |q| / |q/p| (momentum()).
+   * (1/beta = sqrt(1 + (m/|q|)^2 (q/p)^2)), the momentum p = |q| / |q/p| (momentum()) and the material effects,
+   * where |q| also enters the Highland angle and the Bethe-Bloch energy loss (material.hpp).
    *
    * No default values, as for the other structs of the library: code that builds it directly sets both members, or
    * gets it from hypothesis_from_pdg() of the engine layer. propagate() checks it.
