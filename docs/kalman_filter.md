@@ -1,306 +1,1186 @@
 # Kalman filter library for the tracker
 
+This page describes the Kalman filter library of the SAND tracker: what it computes, with which formulas, and where in
+the code. It assumes that the reader knows what a track fit is, but not this code.
+
+## 0. Introduction and conventions
+
+### 0.1 What the library does
+
 The complex data module `sand_tracker_kalman`, in `src/data/tracker/kalman/`, contains the math of the track fit for
-the SAND tracker: the track state, its propagation through the magnetic field and the material, the measurement
-models for a single wire, the Kalman update and the smoother. Nothing in it is specific to one tracker technology: the
-measurement model applies to drift chambers and straw tubes alike, and is the same model used by the fast
-digitizations `drift_fast_digi` and `stt_fast_digi`.
+the SAND tracker: the track state, its propagation through the magnetic field, the measurement models for a single
+wire, the Kalman update and the smoother. Nothing in it is specific to one tracker technology: the measurement model
+applies to drift chambers and straw tubes alike, and is the same model used by the fast digitizations
+`drift_fast_digi` and `stt_fast_digi`.
 
-Modules link `sand_tracker_kalman` and include the headers as `<kalman/state.hpp>`, `<kalman/propagator.hpp>`,
-`<kalman/material.hpp>`, `<kalman/measurement.hpp>`, `<kalman/filter.hpp>`, `<kalman/field.hpp>` and
-`<kalman/engine.hpp>`. The
-implementation is in `.cpp` files and depends on ROOT `SMatrix` and on ufw (for the engine configuration).
+What the library does not do:
 
-The math knows nothing about digits or about the geometry service. The reconstruction modules read the digits and the
-wire descriptions, build the inputs described below and call the library. A change in the digit format or in the
-geometry only affects the modules.
+- no pattern recognition: it does not decide which digits belong to a track, nor the left-right hypothesis of a
+  wire; the caller gives it the measurements of one track, one at a time;
+- no digit reading and no geometry access: it knows nothing about digits or about the geometry service. The
+  reconstruction modules read the digits and the wire descriptions, build the inputs described below and call the
+  library, so a change in the digit format or in the geometry only affects the modules;
+- no configuration in the functions: they take field, calibration and settings as arguments. The shared
+  configuration (reconstruction calibration, propagation settings) is held by the engine, a complex data object
+  configured once per job; the field is the one of `sand::geoinfo` (section 3).
 
-## Conventions
+The library is two targets in `src/data/tracker/kalman/`, with headers included as `<kalman/...>`:
+
+- the core, `sand_tracker_kalman`: `state.hpp`, `particle.hpp`, `propagator.hpp`, `measurement.hpp`, `filter.hpp` and
+  `session.hpp`. It takes the field as a `sand::field_probe`, the wire as a `wire_geometry`, the particle as a
+  `particle_hypothesis`, and the calibration and settings as values. It depends on ROOT `SMatrix` (`ROOT::MathCore`),
+  on the CLHEP units of the Geant4 installation (header only) and on `sand_magnetic_field`; not on the geometry nor on
+  the particle table, so its tests load no geometry;
+- the engine layer, `sand_tracker_kalman_engine`: `engine.hpp` (the complex data object) and `hypothesis.hpp`
+  (`hypothesis_from_pdg()`). It depends on the core, on `sand_geoinfo` and on `sand_particle_table`.
+
+Both use ufw, through the helper that declares the complex data libraries. A reconstruction module links
+`sand_tracker_kalman_engine`, which brings the core.
+
+The document reads top to bottom: section 1 summarises the Kalman filter and names the vectors and matrices it
+uses; section 2 describes each of them, with its formula, the code that computes it and its approximations; sections 3
+to 5 cover the configuration, the planned extensions, the tests and the validation; appendix A relates the state to
+the helix parametrisation of other SAND track fits, and appendix B gives the equivalent forms of the covariance update.
+The Doxygen documentation of each function points to its section here.
+
+### 0.2 Units, frame and field
 
 | Quantity | Unit |
 |----------|------|
 | length   | mm   |
 | time     | ns   |
 | momentum, mass, energy | MeV |
-| magnetic field | T |
+| magnetic field | T (a plain number) |
+| charge | e |
 
-Charges are in units of e. The constants are `s_c = 299.792458` mm/ns and `s_kappa = 0.299792458`, so that
-`p = s_kappa * B * R` for a unit charge.
+Lengths, times and energies are the CLHEP internal units, so CLHEP values can be used directly. The constants come
+from `<Geant4/CLHEP/Units/PhysicalConstants.h>` and `<Geant4/CLHEP/Units/SystemOfUnits.h>`, with qualified names
+(`CLHEP::c_light`, `CLHEP::tesla`, ...); the `G4*.hh` wrappers are not used, because they put short names such as
+`m`, `s`, `g` in the global namespace. The speed of light is `CLHEP::c_light` = 299.792458 mm/ns.
 
-## Track state (`state.hpp`)
+All positions, directions and field values are in the global frame of the geometry. The z axis plays a special role:
+the tracker measures the trajectory on planes of constant z, and z is the independent variable of the track
+description (section 2.1).
 
-The state is defined on a plane of constant `z`:
+The magnetic field of a job is owned by `sand::geoinfo` and configured by its `"field"` key; its types
+(`sand::magnetic_field`, `sand::uniform_field`, `sand::field_probe`) are in `sand_magnetic_field`
+(`src/data/common/magnetic_field/README.md`). The core reads it through a `sand::field_probe`. The field is a number
+in tesla everywhere, as the probe returns it; it is not converted to the CLHEP internal unit (where `CLHEP::tesla` =
+0.001). The curvature constant
+`kappa` is therefore derived, not written:
+
+```
+kappa = CLHEP::c_light * CLHEP::tesla = 0.299792458   [MeV / (mm T)]
+
+p [MeV] = kappa * |q| * B [T] * R [mm]        (q in units of e)
+```
+
+### 0.3 Notation
+
+The formulas are plain text, so that they read the same in GitLab and in Doxygen: `a . b` is the scalar product,
+`a x b` the vector product, `|a|` the norm, `M^T` the transpose, `M^-1` the inverse. Each symbol has one meaning in the
+whole document and in the Doxygen documentation; subscripts of more than one character are in braces (`x_{k|k}`), and
+a subscript makes a different symbol (`v` and `v_d`). The state vector always has a plane label or an argument
+(`x_{k|j}`, `x(z)`), the coordinate x never. In the "Dimension" column n is a column vector with n components, n x m a
+matrix (H is 1 x 6, a row) and an empty cell a scalar; "Name in the code" gives a struct member (`prediction::H`) or a
+local variable followed by its function (`S` (`update()`)). The table lists the symbols used in more than one section;
+the others are defined where they appear.
+
+| Symbol | Meaning | Unit | Dimension | Name in the code |
+|--------|---------|------|-----------|------------------|
+| x, y, z | global coordinates; z is also the independent variable and labels the planes | mm | | `state::par[X]`, `state::par[Y]`, `state::z` |
+| tx, ty | slopes dx/dz, dy/dz | | | `state::par[TX]`, `state::par[TY]` |
+| q, \|q\| | charge, in units of e; its absolute value, part of the particle hypothesis | e | | sign: `state::charge()`; `particle_hypothesis::abs_charge` |
+| p, p_{perp} | momentum, p = \|q\| / \|q/p\|; its component perpendicular to the field | MeV | | `momentum(state, particle_hypothesis)`; — |
+| q/p | charge over momentum | 1/MeV | | `state::par[QOP]` |
+| t | time at which the track crosses a plane | ns | | `state::par[T]` |
+| m | mass of the particle hypothesis | MeV | | `particle_hypothesis::mass`; argument `hyp` of `propagate()`, from `hypothesis_from_pdg()` (engine layer) |
+| beta, E | velocity over c; energy | MeV (E) | | 1/beta: `g` (`detail::derivatives()`) |
+| c, kappa | `CLHEP::c_light`; curvature constant `CLHEP::c_light * CLHEP::tesla` | mm/ns, MeV/(mm T) | | `CLHEP::c_light`; `kappa` (`propagator.cpp`) |
+| B = (Bx, By, Bz) | magnetic field | T | 3 | `sand::field_probe::field_at()`; `detail::field_vector` in `detail::derivatives()` |
+| sigma | sign of p_z: the `direction` of the state | | | `state::direction` |
+| x(z), x_{k\|j} | state vector (x, y, tx, ty, q/p, t) at z; on plane k, using the measurements up to plane j | | 6 | `state::par` (`vector_t`) |
+| C, C_{k\|j} | covariance of the state vector | | 6 x 6 | `state::cov` (`sym_matrix_t`) |
+| k, N | plane index; index of the last plane | | | index in the vector of `filter_step` given to `smooth()` |
+| f_k | propagator: the state on plane k as a function of the state on plane k - 1 | | 6 -> 6 | `propagate()` |
+| F, F_k | propagation matrix (transport Jacobian) df_k/dx; from plane k - 1 to plane k | | 6 x 6 | `propagation_result::F`, `filter_step::F` (`matrix_t`) |
+| Q, Q_k | process noise matrix; added on plane k (zero in this version) | | 6 x 6 | — |
+| v, \|v\| | track direction (tx, ty, 1), not normalised; its norm sqrt(1 + tx^2 + ty^2) | | 3 | \|v\|: `nv` (`detail::derivatives()`) |
+| tau | unit tangent to the track, sigma v / \|v\| | | 3 | `state::direction_cosines()` |
+| s | path length along the track | mm | | `propagation_result::path_length` |
+| P, P0 | point on the track; track point on the wire plane | mm | 3 | P0: (`par[X]`, `par[Y]`, `z`) |
+| phi, A | right-hand side dx(z)/dz of the equations of motion; its Jacobian dphi/dx | | 6; 6 x 6 | outputs `f`, `A` of `detail::derivatives()` |
+| R | radius of the helix | mm | | — (used in the tests) |
+| W0 | readout end (head) of a wire | mm | 3 | `wire_geometry::head()` |
+| u = (ux, uy, 0) | unit vector along the wire, from W0 to the far end | | 3 | `wire_geometry::along()` |
+| n = (-uy, ux) | in-plane unit normal to the wire | | 2 | `nx`, `ny` (`wire_time()`) |
+| d | signed distance of closest approach between track and wire | mm | | output `d` of `detail::wire_distance()` |
+| L | distance from W0 of the point of the wire closest to the track | mm | | output `L` of `detail::wire_distance()` |
+| side | left-right hypothesis, +1 or -1 | | | argument `side` of `wire_time()` |
+| v_d, v_w | drift velocity; signal speed along the wire | mm/ns | | `reco_calibration::drift_velocity`, `reco_calibration::wire_velocity` |
+| t0_offset | fixed electronics offset | ns | | `reco_calibration::t0_offset` |
+| t_{TDC} | TDC time | ns | | `prediction::value` of `wire_time()`; argument `measured` of `update()` |
+| sigma_t, sigma_{TDC}, sigma_x | total time resolution (`time_resolution`); TDC resolution; intrinsic spatial resolution | ns, ns, mm | | `reco_calibration::time_resolution`; `sigma_tdc` of the fast digitizations; — |
+| h_k | measurement prediction on plane k: the predicted value as a function of the state | | 6 -> 1 | `wire_time()`, `wire_position()` |
+| measured, predicted | measured value; value predicted by a measurement model, h_k(x) | | | argument `measured` of `update()`; `prediction::value` |
+| H, H_k | projection matrix: derivative row d(predicted)/dx of a measurement model; on plane k | | 1 x 6 | `prediction::H` (`row_t`, stored as a 6-vector) |
+| V, w | measurement variance (time_resolution^2 for `wire_time`); weight of the measurement | | 1 x 1; scalar | arguments `variance` and `weight` of `update()` |
+| r, S, K | residual; its variance; Kalman gain | | scalar; scalar; 6 | `update_result::residual`; `S` (`update()`); `K` (`update()`) |
+| chi2 | chi2 increment of a measurement | | | `update_result::chi2` |
+| I | identity matrix | | 6 x 6 | `ROOT::Math::SMatrixIdentity` |
+| G_k | smoother gain on plane k | | 6 x 6 | `Gk` (`smooth()`) |
+
+## 1. The Kalman filter in brief
+
+A track fit estimates the state x of the track, with its covariance C, from the measurements of the wires it crosses.
+The Kalman filter does it recursively: it follows the track one measurement site (plane) at a time, and on each plane it
+combines the estimate carried from the previous planes with the measurement of that plane. After the last plane N, the
+filtered state is the best estimate there, using all the measurements; a backward pass, the smoother, then gives the
+best estimate on every plane. For a linear model the filter is equivalent to a least-squares fit of the whole track, but
+it only ever handles 6 x 6 matrices and a scalar measurement at a time, and it can follow a trajectory that is not a
+simple function (a helix in a non-uniform field, energy loss). A general introduction, including the smoother, is in
+reference [1], and its application to track fitting in reference [2] (section 6).
+
+Each plane k goes through the first three steps; the fourth runs once, backwards, at the end.
+
+**1. Propagation.** The filtered state of plane k - 1 is carried to plane k:
+
+```
+x_{k|k-1} = f_k(x_{k-1|k-1})
+C_{k|k-1} = F_k C_{k-1|k-1} F_k^T + Q_k
+```
+
+f_k is the propagator (section 2.2), F_k = df_k/dx its 6 x 6 Jacobian, the propagation matrix (section 2.3), and Q_k
+the 6 x 6 process noise matrix of the material crossed (section 2.4; zero in this version).
+
+**2. Measurement prediction.** The measurement model gives the value expected on plane k for the predicted state, and
+its derivative row:
+
+```
+predicted = h_k(x_{k|k-1})
+H_k       = dh_k/dx at x_{k|k-1}            (1 x 6)
+```
+
+h_k is the wire model (section 2.5), H_k the projection matrix (section 2.6).
+
+**3. Filtering (update).** The measurement, with variance V (section 2.7) and weight w, updates the state (section
+2.8):
+
+```
+r       = measured - predicted                                       residual
+S       = H_k C_{k|k-1} H_k^T + V / w                                residual variance
+K       = C_{k|k-1} H_k^T / S                                        gain (6 x 1)
+x_{k|k} = x_{k|k-1} + K r                                            updated state
+C_{k|k} = (I - K H_k) C_{k|k-1} (I - K H_k)^T + K (V / w) K^T        updated covariance (Joseph form)
+chi2    = r^2 / (H_k C_{k|k-1} H_k^T + V)                            chi2 increment
+```
+
+**4. Smoothing.** After the last plane, a Rauch-Tung-Striebel backward pass (section 2.9) updates every plane with
+the measurements downstream of it, from k = N - 1 down to the first plane:
+
+```
+G_k     = C_{k|k} F_{k+1}^T (C_{k+1|k})^-1
+x_{k|N} = x_{k|k} + G_k (x_{k+1|N} - x_{k+1|k})
+C_{k|N} = C_{k|k} + G_k (C_{k+1|N} - C_{k+1|k}) G_k^T
+```
+
+| Step | Inputs | Outputs | Implemented by |
+|------|--------|---------|----------------|
+| 1. Propagation | x_{k-1\|k-1}, C_{k-1\|k-1}, z of plane k, particle hypothesis, field | x_{k\|k-1}, C_{k\|k-1}, F_k, path length | `propagate()` (`propagator.hpp`), `session::propagate()` |
+| 2. Measurement prediction | x_{k\|k-1}, wire, side, calibration | predicted, H_k | `wire_time()`, `wire_position()` (`measurement.hpp`), `session::wire_time()` |
+| 3. Filtering | x_{k\|k-1}, C_{k\|k-1}, predicted, H_k, measured, V, w | x_{k\|k}, C_{k\|k}, r, chi2, residual after the update | `update()` (`filter.hpp`) |
+| 4. Smoothing | for every plane: x_{k\|k-1}, C_{k\|k-1}, x_{k\|k}, C_{k\|k}, F_k | x_{k\|N}, C_{k\|N} | `smooth()` (`filter.hpp`), with the steps stored as `filter_step` |
+
+The loop over the planes, the choice of the measurements and of the left-right hypothesis are the job of the
+reconstruction modules; section 3.3 shows one step of a forward fit.
+
+## 2. Building blocks
+
+Each building block below gives its definition, formula, implementation and approximations, in the order in which the
+filter uses them; the tests of each block are listed in section 5.1.
+
+### 2.1 State x and covariance C
+
+**Definition.** The state is defined on a plane of constant `z` (header `state.hpp`, struct `state`):
 
 | Index | Parameter | Meaning |
 |-------|-----------|---------|
 | `X`, `Y` | x, y | position on the plane [mm] |
 | `TX`, `TY` | tx, ty | slopes dx/dz, dy/dz |
-| `QOP` | q/p | charge over momentum [1/MeV] |
+| `QOP` | q/p | charge over momentum [1/MeV], q in units of e |
 | `T` | t | time at which the particle crosses the plane [ns] |
 
+```
+x = (x, y, tx, ty, q/p, t)        at the plane z
+```
+
 The time is part of the state, so the fit determines the track time together with the trajectory. This is needed
-inside the 10 μs spill, where the time of each track is not known in advance.
+inside the 10 μs spill, where the time of each track is not known in advance. For the same reason the measurement
+of the final fit is the raw TDC time and not a drift distance computed before the fit, which would need the track time
+from outside (section 2.5, "Two measurement models"). The track t0, in the sense used by the reconstruction, is the
+value of t on the first (or vertex) plane.
 
-Since `z` is the independent variable, the state also carries `direction`, the sign of p_z. A particle moving towards
-smaller z has `direction = -1`; the slopes keep their meaning as dx/dz and dy/dz.
+The covariance `C` is the symmetric 6 x 6 matrix of the same parameters, in the same order and units
+(`sym_matrix_t`).
 
-## Magnetic field (`field.hpp`)
+**Direction and z as the independent variable.** The independent variable is `z`: the trajectory is described by its
+crossings of planes at fixed z, which is where the tracker measures it. Consequences:
 
-`field` is an interface returning the field at a position. `uniform_field` is the only implementation for now. The map
-read from the BField auxiliary tags of the GDML will be a second implementation of the same interface.
+- the state also carries `direction` = sigma = sign(p_z), +1 for a particle moving towards larger z and -1 towards
+  smaller z. The slopes keep their meaning as dx/dz and dy/dz in both cases; the direction of motion is
+  tau = sigma v / |v|, with v = (tx, ty, 1);
+- a track parallel to the planes (p_z = 0) cannot be represented: its slopes are infinite. The propagation stops
+  when |tx| or |ty| exceed `propagator_config::max_slope`, which happens for tracks that curl back in the field;
+- the direction is a property of the particle, not of the propagation: propagating a state to a plane behind it
+  runs the equations backwards and keeps `direction`.
 
-## Propagation (`propagator.hpp`)
+**Charge and momentum.** The state carries q/p, with q the signed charge in units of e, and not p: the curvature
+depends on q/p only (section 2.2), so the state describes the trajectory of a particle of any charge. The momentum
+needs the absolute charge |q|, which is part of the particle hypothesis (below):
 
-`propagate(state, z_target, mass, field, config)` moves a state to another plane with a fourth-order Runge-Kutta in z.
-With `d = direction` and `N = sqrt(1 + tx^2 + ty^2)` the equations are
+```
+p = |q| / |q/p|
+```
+
+It is computed by the free function `momentum(state, particle_hypothesis)`, which uses only the `abs_charge` of the
+hypothesis. It is a free function of the state and the hypothesis, rather than a member of `state`, because the state
+alone does not know |q|: an alpha (|q| = 2) and a unit charge with the same q/p have momenta that differ by a factor 2.
+`state::charge()` returns the sign of q/p, that is the sign of the charge.
+
+**Particle hypothesis.** The struct `particle_hypothesis` (`particle.hpp`) holds the mass m [MeV] and the absolute
+charge |q| [e] of the particle assumed by the fit. The core takes it as a value and does not know where it comes from:
+it is an argument of `propagate()` and `session::propagate()`, and `momentum()` takes it too. `propagate()` throws
+`std::invalid_argument` if |q| is not positive or m is negative (or either is NaN).
+
+In a job the hypothesis of a species comes from the engine layer: `hypothesis_from_pdg(particle_table, pdg)`
+(`hypothesis.hpp`) reads `sand::particle_table`, with m = `particle_table::mass()` (MeV) and |q| =
+|`particle_table::charge()`| (e). It throws `std::invalid_argument` for a code that is not in the table, for a neutral
+particle and for a negative mass. The table copies ROOT's, which has no nuclei: the alpha (1000020040) and the other
+light nuclei come from the extra table `particle_table/light_nuclei.json` (key `extra_table` of
+`sand::particle_table`). Tests and standalone tools build the `particle_hypothesis` directly.
+
+**Straight tracks.** A straight track has q/p = 0. `momentum()` returns `HUGE_VAL` for it and `state::charge()`
+returns 0; its time of flight is described in section 2.2.
+
+**Implementation.** `state.hpp`: struct `state` (`z`, `par`, `cov`, `direction`, and the helpers `charge()`,
+`direction_cosines()`), the free function `momentum()`, the index enum `par` and the matrix types `vector_t`,
+`matrix_t`, `sym_matrix_t`, `row_t`. `particle.hpp`: `particle_hypothesis`. Engine layer: `hypothesis.hpp`,
+`hypothesis.cpp`: `hypothesis_from_pdg()`.
+
+### 2.2 Propagator f
+
+**Definition.** The propagator f_k gives the state on plane k from the state on plane k - 1 by integrating the
+equations of motion of a charged particle in the magnetic field. `propagate(state, z_target, hyp, probe, config)`
+moves a state to another plane with a fourth-order Runge-Kutta in z and transports its covariance (section 2.3).
+
+**Equations of motion.** For a particle of charge q (in units of e) and momentum p in a static magnetic field, with s
+the path length, P the position and `tau = dP/ds` the unit tangent, the Lorentz force gives
+
+```
+d^2 P / ds^2 = dtau/ds = kappa * (q/p) * (tau x B)
+```
+
+(B in T, lengths in mm, p in MeV). With z as independent variable, sigma = sign(p_z) and v = (tx, ty, 1):
+
+```
+dP/dz = v,    tau = sigma * v / |v|,    ds/dz = 1 / tau_z = sigma * |v|,    |v| = sqrt(1 + tx^2 + ty^2)
+```
+
+Since tx = tau_x / tau_z,
+
+```
+dtx/dz = (ds/dz) * d(tau_x / tau_z)/ds = sigma * |v| * (tau_x' tau_z - tau_x tau_z') / tau_z^2       (' = d/ds)
+```
+
+and with tau' = kappa (q/p) (tau x B), where
+
+```
+tau x B = (tau_y B_z - tau_z B_y, tau_z B_x - tau_x B_z, tau_x B_y - tau_y B_x)
+```
+
+dividing by tau_z^2 leaves only the slopes:
+
+```
+dtx/dz  = sigma * kappa * (q/p) * |v| * ( tx*ty*Bx - (1 + tx^2)*By + ty*Bz )
+dty/dz  = sigma * kappa * (q/p) * |v| * ( (1 + ty^2)*Bx - tx*ty*By - tx*Bz )
+```
+
+The other components:
 
 ```
 dx/dz   = tx
 dy/dz   = ty
-dtx/dz  = d * kappa * (q/p) * N * ( tx*ty*Bx - (1 + tx^2)*By + ty*Bz )
-dty/dz  = d * kappa * (q/p) * N * ( (1 + ty^2)*Bx - tx*ty*By - tx*Bz )
-dqop/dz = 0
-dt/dz   = d * N * sqrt(1 + m^2 (q/p)^2) / c
+dqop/dz = 0                                         (no energy loss in the propagator)
+dt/dz   = (ds/dz) / (beta c) = sigma * |v| * sqrt(1 + (m/|q|)^2 (q/p)^2) / c
 ```
 
-The transport Jacobian `F` is integrated with the same Runge-Kutta steps, and the covariance is transported as
-`F C F^T`. The target plane can be on either side of the starting one. In this overload the mass hypothesis enters
-only the time of flight.
+where m and |q| are the mass and the absolute charge of the particle hypothesis (section 2.1), and
 
-`propagate(state, z_target, mass, field, material, config)` also crosses the layers returned by the material budget
-(see "Material" below). For each layer, in order, it propagates in the field to the layer centre, changes q/p by the
-energy loss and adds the scattering noise `Q`; then it propagates to `z_target`. The covariance is accumulated step by
-step as `C <- F_k C F_k^T + Q_k`, so the returned covariance includes the noise, while the returned `F` is the
-product of all the Jacobians (field and material steps) without noise, which is what the smoother expects. With no
-layers in the interval the result is identical to the field-only overload.
+```
+1/beta = E/p = sqrt(1 + m^2/p^2),    p = |q| / |q/p|    =>    1/beta = sqrt(1 + m^2 (q/p)^2 / q^2)
+```
 
-Both overloads return nothing if the track becomes steeper than `propagator_config::max_slope`, which happens for
-tracks that curl back in the field; the material overload also returns nothing if the particle stops in a layer.
+These six derivatives form the right-hand side phi(x, z) = dx(z)/dz.
 
-## Material (`material.hpp`)
+**Where the charge enters.** The curvature terms dtx/dz and dty/dz depend on q/p only, so they are valid for any
+charge; the particle hypothesis enters only the time of flight, through the ratio m/|q|: an alpha (|q| = 2) has the
+time of flight of a unit charge of mass m/2 with the same q/p. For a straight track (q/p = 0) 1/beta = 1 and the
+hypothesis has no effect: dt/dz = sigma |v| / c.
 
-Material is a sequence of thin slabs perpendicular to z. A `layer` has its centre `z` and `thickness` along z [mm],
-the radiation length `radiation_length` [mm], `density` [g/cm3], `z_over_a` [mol/g], `mean_excitation` I [MeV] and
-`sternheimer`, the density effect parameters (`density_effect`: a, k, x0, x1, C-bar, delta0, as in the PDG tables of
-atomic and nuclear properties). Left at its default, `sternheimer` disables the density effect correction.
+**Runge-Kutta integration.** With the state vector x(z) and the right-hand side phi(x, z) above, each step of length
+step (|step| <= `max_step`, the interval being divided into equal steps) is the classical fourth-order Runge-Kutta
+(reference [3]), with phi_i the right-hand side at stage i:
 
-`material_budget` is an interface, like `field`: `crossed_layers(state, z_target)` returns the layers between the
-plane of the state and `z_target`, ordered in the direction of propagation. The interval is half-open according to
-the direction of motion: with `lo` and `hi` the smaller and larger of `s.z` and `z_target`, a layer is included if its
-centre lies in `(lo, hi]` for `direction = +1` and in `[lo, hi)` for `direction = -1` (`layer_in_interval`).
+```
+phi_1 = phi(x(z), z)
+phi_2 = phi(x(z) + step/2 phi_1, z + step/2)
+phi_3 = phi(x(z) + step/2 phi_2, z + step/2)
+phi_4 = phi(x(z) + step phi_3,   z + step)
+x(z + step) = x(z) + step/6 (phi_1 + 2 phi_2 + 2 phi_3 + phi_4)
+```
 
-In other words, a layer on a plane belongs to the segment that reaches that plane along the motion, and a state on a
-plane is always physically downstream of the material on it. Propagating along the motion (forward filter), a layer
-on the starting plane is excluded and one on the target plane included; propagating against the motion (backward
-fit), the other way round. A propagation and its reverse cross the same layers, so the two passes agree on the
-state at each plane, a round trip is the identity even with layers on the end planes, and no layer is counted twice.
+The field B_i of each stage is read through the `sand::field_probe` at the position (x, y) of the stage state and its
+z, so there are four field queries per step. The two middle stages are at different positions (they differ by order step^2), so reading the
+field at both is what makes the scheme a true fourth-order Runge-Kutta also in a non-uniform field: with the field of
+stage 2 reused for stage 3 the error would decrease only as step^2 (the test `fourth_order_in_non_uniform_field`
+checks the order). For a uniform field the two are identical. A negative step propagates towards smaller z.
 
-The state is passed, not only its z, because an implementation stepping through the geometry needs position and
-direction.
+**Time of flight and path length.** The time t is integrated with the other components, so `propagate()` returns
+the time on the target plane for the particle hypothesis. The path length is accumulated with the trapezoidal rule on
+ds/dz over each step:
 
-Implementations:
+```
+path_length += |step| * (|v(z)| + |v(z + step)|) / 2
+```
 
-- `fixed_material_budget`: a fixed list of layers, independent of x and y. Used in the tests.
-- planned, outside this module: one built from the tracker stations of `tracker_info` (targets and chamber walls
-  as layers at fixed z), and one stepping through the ROOT geometry along the track.
+It is exact for a straight track. It is returned in `propagation_result::path_length` for the material model (section
+4.2) and is not used yet.
 
-The engine does not own a material budget yet: `engine.propagate(state, z_target, mass, material)` takes it from the
-caller and uses the field and the propagator settings of the engine. There are no configuration keys for the
-material. The budget built from `tracker_info` will come with a later change, which will also decide who owns it.
+**Implementation.** `propagator.hpp`, `propagator.cpp`: `propagate()` does the Runge-Kutta loop and returns a
+`propagation_result` (`out`, `F`, `path_length`), or nothing if the track becomes too steep (|tx| or |ty| above
+`max_slope`); `detail::derivatives()` computes phi (output `f`) and A, with m/|q| in the local `mq`. `propagate()`
+throws `std::invalid_argument` if `max_step` or `max_slope` is not positive (section 3.2). The comparison with the
+edep-sim truth is in section 5.2.
 
-The material step is done by `material_step(par, layer, mass, loss_sign)`, built from free functions that can be
-used and tested on their own. With `N^2 = 1 + tx^2 + ty^2`:
+**Approximations.** Energy loss and multiple scattering are not included (section 2.4).
 
-- path length in the layer: `L = thickness * N`;
-- Highland: `theta0 = 13.6 MeV / (beta p) * |q| * sqrt(L/X0) * (1 + 0.038 ln(L q^2 / (X0 beta^2)))`;
-- noise on the slopes: `Q(tx,tx) = theta0^2 (1 + tx^2) N^2`, `Q(ty,ty) = theta0^2 (1 + ty^2) N^2`,
-  `Q(tx,ty) = theta0^2 tx ty N^2`, all other elements zero;
-- mean energy loss, Bethe-Bloch with the density effect correction:
+### 2.3 Propagation matrix F
 
-  ```
-  dE/dx = K q^2 (Z/A) rho / beta^2 * [ 0.5 ln(2 me beta^2 gamma^2 Tmax / I^2) - beta^2 - delta/2 ]
-  Tmax  = 2 me beta^2 gamma^2 / (1 + 2 gamma me/M + (me/M)^2)
+**Definition.** F_k = df_k/dx is the 6 x 6 Jacobian of the state on plane k with respect to the state on plane
+k - 1, the transport Jacobian. It carries the covariance from one plane to the next and links the planes in the
+smoother.
 
-  X = log10(beta gamma)
-  delta = 2 ln(10) X - C                        X >= x1
-        = 2 ln(10) X - C + a (x1 - X)^k         x0 <= X < x1
-        = delta0 10^(2 (X - x0))                X < x0  (zero for insulators)
-  ```
+**Formula and derivation.** The Jacobian `F = d x(z1) / d x(z0)` satisfies
 
-  with `K = 0.307075` MeV cm2/mol and `me = 0.51099895` MeV (rho in g/cm3, so dE/dx comes out in MeV/cm and is
-  converted to MeV/mm). The delta parametrisation is the one of Sternheimer, Berger and Seltzer, Atomic Data and
-  Nuclear Data Tables 30 (1984) 261, with the parameters tabulated per material by the PDG (atomic and nuclear
-  properties, muon energy loss tables). With the PDG parameters for graphite this reproduces the ionisation column of
-  the PDG muon table within 0.05% around minimum ionisation. Without them the formula overestimates dE/dx in graphite
-  by about 4% at 300 MeV/c, 10% at 1 GeV/c and 15% at 3 GeV/c for a muon, so the budget implementations should fill
-  them.
+```
+dF/dz = A(x(z), z) F,    F(z0) = I,    A = dphi/dx
+```
 
-The particle loses the energy when the propagation goes along its motion (`sign(z_target - s.z) == direction`) and
-gains it when it goes against the motion, as in the backward fit and in the smoother (`energy_loss_sign`). The new
-momentum gives the new q/p, with the charge sign unchanged. The time is not changed by the material step: the field
-propagation already accounts for the path, with the momentum after each layer.
+and is integrated with the same Runge-Kutta stages (section 2.2), using the A_i of each stage (computed with the field
+B_i of that stage); J_i is stage i of the Jacobian:
 
-The energy after a layer solves `E1 = E0 - s L dE/dx(Em)` with `Em = (E0 + E1)/2` and `s = +1` for a loss, `-1` for a
-gain (implicit midpoint, solved by fixed-point iteration). This scheme is symmetric: losing and then gaining the energy
-in the same layer gives back the initial energy, so forward and backward propagation through the same layers are
-inverse to each other. The scattering angle is evaluated at the same midpoint momentum.
+```
+J_1 = A_1 F
+J_2 = A_2 (F + step/2 J_1)
+J_3 = A_3 (F + step/2 J_2)
+J_4 = A_4 (F + step J_3)
+F(z + step) = F + step/6 (J_1 + 2 J_2 + 2 J_3 + J_4)
+```
 
-The material Jacobian is the identity except for the q/p row. Its elements d(q/p)/d(q/p), d(q/p)/dtx and
-d(q/p)/dty (the last two through the path length) are analytic given dE/dx and its derivative with respect to the
-energy, which is taken by central differences. The noise is not differentiated.
+**Elements of A.** A = dphi/dx is computed analytically. With |v| = sqrt(1 + tx^2 + ty^2), the field terms
 
-What is neglected:
+```
+a_x = tx ty Bx - (1 + tx^2) By + ty Bz
+a_y = (1 + ty^2) Bx - tx ty By - tx Bz
+```
 
-- shell corrections and higher-order terms of Bethe-Bloch (the PDG table includes them and agrees with this formula
-  within 0.05% at 290-390 MeV/c in graphite);
-- the small step of the Sternheimer delta at X = x0 for conductors (fitted separately in each range);
-- energy-loss straggling: the energy loss is the mean, with no contribution to the q/p variance;
-- the logarithmic term of Highland is applied to each layer separately. For a thick scatterer split into many thin
-  layers, or for many thin layers in sequence, the sum of the per-layer variances is smaller than the variance of the
-  whole thickness, because the log term is computed with the thin per-layer L/X0;
-- charges other than ±1: the state carries only the sign of the charge.
+and the components of phi (section 2.2)
 
-## Wire measurements (`measurement.hpp`)
+```
+phi_tx = sigma kappa (q/p) |v| a_x
+phi_ty = sigma kappa (q/p) |v| a_y
+phi_t  = sigma |v| sqrt(1 + (m/|q|)^2 (q/p)^2) / c
+```
 
-A wire is described by `wire_geometry`, its two ends in the global frame: `head` is the readout end and `tail` the far
-end. Any number of views and any stereo angle are handled in the same way. Two models are provided; both need the
-state on the wire plane and return the predicted value with its derivative row `H`.
+using d|v|/dtx = tx / |v|, d|v|/dty = ty / |v|, and the derivatives of a_x and a_y with respect to the slopes, the
+non-zero elements are
 
-- `wire_position(state, wire)`: the signed coordinate of the track across the wire. Used in track finding, with the
-  wire position as measurement (value 0) and a flat error.
-- `wire_time(state, wire, side, calibration)`: the TDC time, predicted as
+```
+dphi_x/dtx  = 1
+dphi_y/dty  = 1
 
-  ```
-  t_TDC = t + L / v_wire + side * d / v_drift + t_offset
-  ```
+dphi_tx/dtx    = sigma kappa (q/p) [ (tx/|v|) a_x + |v| (ty Bx - 2 tx By) ]
+dphi_tx/dty    = sigma kappa (q/p) [ (ty/|v|) a_x + |v| (tx Bx + Bz) ]
+dphi_tx/d(q/p) = sigma kappa |v| a_x
 
-  where `d` is the signed distance of closest approach between track and wire, `L` the distance of the closest point
-  from the readout end, and `side` the left-right hypothesis (+1 or -1). Used in the final fit.
+dphi_ty/dtx    = sigma kappa (q/p) [ (tx/|v|) a_y + |v| (-ty By - Bz) ]
+dphi_ty/dty    = sigma kappa (q/p) [ (ty/|v|) a_y + |v| (2 ty Bx - tx By) ]
+dphi_ty/d(q/p) = sigma kappa |v| a_y
 
-The parameters of `reco_calibration` (drift velocity, wire velocity, TDC resolution, time offset) are what the
-reconstruction assumes. They are kept separate from the parameters of the digitization, even when they have the
-same values.
+dphi_t/dtx     = sigma (tx/|v|) sqrt(1 + (m/|q|)^2 (q/p)^2) / c
+dphi_t/dty     = sigma (ty/|v|) sqrt(1 + (m/|q|)^2 (q/p)^2) / c
+dphi_t/d(q/p)  = sigma |v| (m/|q|)^2 (q/p) / (c sqrt(1 + (m/|q|)^2 (q/p)^2))
+```
 
-## Update and smoother (`filter.hpp`)
+All the other elements are zero: q/p is constant (no energy loss), so its row is zero, and phi does not depend on x,
+y and t once the field gradients are neglected, so their columns are zero. In the code, `ax`, `ay` are a_x, a_y, `nv`
+is |v|, `kq` is sigma kappa (q/p) and `g` is the square root; the terms in parentheses are `dax_dtx`, `dax_dty`,
+`day_dtx`, `day_dty`.
 
-`update(state, prediction, measured, variance, weight)` adds one scalar measurement. The covariance is updated in
-Joseph form, which keeps it symmetric and positive definite. The `weight` scales the variance as `V / weight`; it is
-the hook for a deterministic annealing filter, where the two wire sides compete with their own weights. The result
-contains the residual before and after the update and the chi2 increment.
+F transports the covariance as in step 1 of section 1.
 
-`smooth(steps)` is a Rauch-Tung-Striebel smoother over the steps of a forward pass. Each `filter_step` keeps the
-predicted and filtered state on a plane and the Jacobian from the previous plane.
+**Implementation.** `propagate()` integrates F together with the state and returns it in `propagation_result::F`;
+the transported covariance is `propagation_result::out.cov`. `A` is computed analytically by `detail::derivatives()`.
+The caller keeps F in `filter_step::F` for the smoother. The pulls of the toy fits (section 5.3) check the transported
+covariance as a whole.
 
-## Engine (`engine.hpp`)
+**Approximations.** The field is read at every stage, but its derivatives with respect to the position (the field
+gradients) are neglected in A, which is exact for a uniform field.
 
-`sand::tracker::kalman::engine` is the complex data object of the library. The seeder, the combinatorial track
-finder, the fit and smoother and the vertex fit all need the same state: magnetic field, material description and
-reconstruction calibration. Keeping that state in one global, unique complex data object means it is configured once
-per job and every module sees the same instance; and since the library is compiled once into `sand_tracker_kalman`,
-every module runs the same code, instead of each one compiling its own copy of header-only functions (which
-duplicates code and can give slightly different numerical results).
+### 2.4 Process noise matrix Q
 
-The engine owns the magnetic field, the reconstruction calibration and the propagator settings. The material
-description will be added to it when it comes from `tracker_info`, in a later merge request; until then the caller
-passes a `material_budget` to `engine.propagate(state, z_target, mass, material)`.
+Q_k is the 6 x 6 covariance added to the predicted state on plane k for the material crossed from plane k - 1:
+multiple scattering, which spreads the slopes (and, through them, the positions), and energy-loss fluctuations, which
+spread q/p. The library has no material model yet: Q_k = 0, and the propagation only transports the covariance and does
+not change q/p. The material model (section 4.2) will give Q, with the formulas of reference [4], from the path length
+returned by `propagate()` (section 2.2); the rms of section 5.2 shows the size of these effects.
 
-The engine is configured in the `"globals"` section of the job:
+### 2.5 Measurement prediction h
+
+**Definition.** The measurement prediction h_k gives the value that the wire of plane k should measure for a given
+state on its plane. Two models are provided (header `measurement.hpp`):
+
+- `wire_time`: the TDC time, used in the final fit;
+- `wire_position`: the coordinate of the track across the wire, used in track finding.
+
+Both need the state on the wire plane (`state.z == wire.z()`) and return a `prediction`: the predicted value and its
+derivative row `H` = d(value)/d(state) (section 2.6).
+
+**Two measurement models.** The two models measure different quantities of the same wire hit (formulas below):
+
+| | `wire_time` | `wire_position` |
+|-|-------------|-----------------|
+| Measured value | the TDC time of the digit | 0: the track passes on the wire |
+| Prediction | t_{TDC} = t + L / v_w + side * d / v_d + t0_offset | n . Delta |
+| Units of the residual | ns | mm |
+| Variance V (section 2.7) | sigma_t^2, with sigma_t = `time_resolution` | flat over the cell |
+| Needs the track time | yes: t enters the prediction | no |
+| Used in | final fit | track finding |
+
+`update()` (section 2.8) uses only the measured value, the prediction h with its row H, and V. The gain
+K = C H^T / S converts the units of the measurement (ns or mm) into those of the parameters, so the same `update()`
+serves both models.
+
+*Why the raw TDC time is the measurement.* An alternative is to convert the TDC time into a distance from the wire (a
+drift radius) before the fit, and to fit the radii. The conversion needs the track time, to subtract it from the TDC
+time, and the position along the wire, to subtract the propagation time of the signal L / v_w. Neither is known in
+advance in the spill (section 2.1). In the `wire_time` model they are the state parameter t and the quantity L
+computed from the state, so the fit estimates them together with the trajectory instead of taking them from outside.
+
+*Linear and non-linear model.* `wire_position` is exactly linear in the state, n . Delta = nx (x - W0x) + ny (y - W0y):
+its H is exact for any state, and the update with it is a true linear Kalman filter, with no linearisation error.
+`wire_time` is non-linear in the slopes (through rho and the product t_n t_u in d and L) and is linearised around the
+predicted state: the update with it is an extended Kalman filter (section 2.8).
+
+**Wire geometry.** A wire is described by `wire_geometry`, built from its two ends in the global frame: `head` is the
+readout end W0 and `tail` the far end. The models assume that the wire lies in a plane of constant z, so the
+constructor checks it: it throws `std::invalid_argument` if `|head.z - tail.z|` exceeds `s_wire_plane_tolerance` =
+1 μm (`1 * CLHEP::micrometer`), or if the wire has zero length. The tolerance is a geometric sanity check (the
+geometry describes wires in planes of constant z, up to rounding), not a physics or configuration value. Any number
+of views and any stereo angle are handled in the same way.
+
+The geometric quantities:
+
+```
+P0 = (x, y, z)            track point on the wire plane
+v  = (tx, ty, 1)          track direction (not normalised); near the plane the track is P(lambda) = P0 + lambda v
+W0 = head                 readout end of the wire
+u  = (ux, uy, 0)          unit vector along the wire, from head to tail; the wire is W(mu) = W0 + mu u
+n  = (-uy, ux)            in-plane unit normal to the wire
+Delta = P0 - W0           zero z component: track point and wire are on the same plane
+
+t_u = u . (tx, ty)        slope along the wire
+t_n = n . (tx, ty)        slope across the wire
+```
+
+**Distance of closest approach d.** The signed distance of closest approach between the track line and the wire line
+is the projection of Delta on their common normal v x u:
+
+```
+d = Delta . (v x u) / |v x u|
+```
+
+With v x u = (-uy, ux, uy tx - ux ty) and Delta_z = 0, the numerator is n . Delta; the norm is
+
+```
+|v x u|^2 = uy^2 + ux^2 + (uy tx - ux ty)^2 = 1 + t_n^2 = rho^2
+```
+
+so that
+
+```
+d = n . Delta / rho,    rho = sqrt(1 + t_n^2)
+```
+
+d is positive when the track passes on the side of n. For a track perpendicular to the planes it is the distance on
+the plane; a slope across the wire shortens it by a factor 1/sqrt(1 + t_n^2) = 1/rho.
+
+**Position along the wire L.** L is the distance from the readout end of the point of the wire closest to the track:
+the value of mu that minimises `|P0 + lambda v - W0 - mu u|^2` over lambda and mu. Setting both derivatives to zero,
+
+```
+lambda (v.v) - mu (u.v) = -Delta.v
+lambda (u.v) - mu       = -Delta.u          (u.u = 1)
+```
+
+and eliminating lambda:
+
+```
+L = (Delta.u - (Delta.v)(u.v)/(v.v)) / (1 - (u.v)^2/(v.v))
+```
+
+Since v.v = 1 + t_u^2 + t_n^2, u.v = t_u and Delta.v = (Delta.u) t_u + (n.Delta) t_n, this is also
+
+```
+L = Delta.u - (n.Delta) t_n t_u / rho^2
+```
+
+the form used for the derivatives (section 2.6). The denominator rho^2 = 1 + t_n^2 is at least 1.
+
+**TDC time model (`wire_time`).** The TDC time is predicted as
+
+```
+t_{TDC} = t + L / v_w + side * d / v_d + t0_offset
+```
+
+with t the track time on the wire plane, v_w the signal speed along the wire, v_d the drift velocity and t0_offset a
+fixed electronics offset (all from `reco_calibration`).
+
+**Why side * d.** The drift time is |d| / v_d whichever side the track passes, but |d| is not differentiable at d = 0,
+and the Kalman update needs the derivative. The model therefore uses side * d, with the left-right hypothesis `side`
+(+1 or -1) fixed during the update:
+
+- with the right hypothesis (side = sign of d) the term equals |d| / v_d;
+- with the wrong hypothesis it predicts a negative drift time, and the residual is about 2 |d| / v_d: large far from
+  the wire, where the deterministic annealing filter (section 4.1) gives the wrong hypothesis a low weight, and
+  comparable with the time resolution sigma_t close to it, where the two hypotheses predict nearly the same time and
+  cannot be told apart.
+
+The model is smooth across the wire for each hypothesis, which is what the annealing needs.
+
+**Coordinate model (`wire_position`).** The signed coordinate of the track across the wire, on the wire plane:
+
+```
+value = n . Delta,    H = (nx, ny, 0, 0, 0, 0)
+```
+
+Used in track finding, with the wire position as measurement (value 0) and a flat error (section 2.7).
+
+**Implementation.** `measurement.hpp`, `measurement.cpp`: `wire_geometry`, `reco_calibration`, `prediction`,
+`wire_time()`, `wire_position()`; `detail::wire_distance()` computes d and L. `session::wire_time()` calls
+`wire_time()` with the calibration of the session.
+
+**Approximations.** The track is a straight line near the wire plane (the curvature over a drift cell is negligible);
+the drift is linear in the distance (constant drift velocity); the time of flight from the plane to the closest
+approach point is neglected.
+
+### 2.6 Projection matrix H
+
+**Definition.** H_k = dh_k/dx is the 1 x 6 derivative row of the measurement model with respect to the state on the
+wire plane: it projects a change of the state onto a change of the predicted measurement. It is returned with the
+predicted value in `prediction::H`.
+
+**Formula and derivation.** H is computed analytically from the side-fixed model of section 2.5. With Delta, t_u and
+t_n as in section 2.5, a = u . Delta, b = n . Delta and rho = sqrt(1 + t_n^2):
+
+```
+d = b / rho                          L = a - b t_n t_u / rho^2
+
+dd/db   = 1 / rho                    dL/da   = 1
+dd/dt_n = -b t_n / rho^3             dL/db   = -t_n t_u / rho^2
+                                     dL/dt_u = -b t_n / rho^2
+                                     dL/dt_n = -b t_u (1 - t_n^2) / rho^4
+```
+
+x and y enter through a and b (da/dx = ux, db/dx = nx, da/dy = uy, db/dy = ny), tx and ty through t_u and t_n
+(dt_u/dtx = ux, dt_n/dtx = nx, dt_u/dty = uy, dt_n/dty = ny), q/p does not enter:
+
+```
+dt_{TDC}/dx  = ux (dL/da)/v_w   + nx [ (dL/db)/v_w   + side (dd/db)/v_d   ]
+dt_{TDC}/dy  = uy (dL/da)/v_w   + ny [ (dL/db)/v_w   + side (dd/db)/v_d   ]
+dt_{TDC}/dtx = ux (dL/dt_u)/v_w + nx [ (dL/dt_n)/v_w + side (dd/dt_n)/v_d ]
+dt_{TDC}/dty = uy (dL/dt_u)/v_w + ny [ (dL/dt_n)/v_w + side (dd/dt_n)/v_d ]
+dt_{TDC}/d(q/p) = 0
+dt_{TDC}/dt     = 1
+```
+
+For `wire_position` the row is H = (nx, ny, 0, 0, 0, 0) (section 2.5).
+
+**Implementation.** `wire_time()` and `wire_position()` in `measurement.cpp` fill `prediction::H` (`row_t`, a
+6-vector used as a row).
+
+**Approximations.** Those of the model (section 2.5): H is exact for the side-fixed straight-line model; the side is
+not a differentiable parameter and stays fixed.
+
+### 2.7 Measurement noise V
+
+**Definition.** V is the variance of the measured value, a scalar (1 x 1) for the single-wire measurements of this
+library. It is an argument of `update()`: the caller supplies it.
+
+**TDC time.** The variance of the measured time in the update is sigma_t^2, where sigma_t is
+`reco_calibration::time_resolution` (key `calibration.time_resolution`): the total resolution on the measured time,
+the TDC resolution plus the intrinsic spatial resolution of the cell divided by the drift velocity,
+
+```
+V = sigma_t^2 = sigma_{TDC}^2 + (sigma_x / v_d)^2
+```
+
+The current fast digitizations (`drift_fast_digi`, `stt_fast_digi`) smear only the TDC time, with their `sigma_tdc`,
+so with them sigma_t = sigma_{TDC}. A separate spatial term sigma_x will be added when the digitization models it.
+
+**Wire coordinate.** For `wire_position` the measured value is the wire position (0) and the variance, flat over the
+cell, is chosen by the caller: pitch^2 / 12 is the variance of a flat distribution over a cell of width pitch, and
+max_radius^2 / 3 that of a flat distribution over a cell of radius max_radius.
+
+**Implementation.** `reco_calibration::time_resolution`, configured in the engine (section 3.2); the caller passes
+`cal.time_resolution * cal.time_resolution` as the `variance` argument of `update()` (section 3.3). The pulls of the
+toy fits (section 5.3), which smear the TDC time with sigma_t and fit with V = sigma_t^2, check it.
+
+**Approximations.** sigma_t is the same for every wire and does not depend on the distance from the wire.
+
+### 2.8 Gain K and update
+
+**Definition.** `update(state, prediction, measured, variance, weight)` adds one scalar measurement with variance V to
+the predicted state (x_{k|k-1}, C_{k|k-1}) on the measurement plane k. The prediction gives the predicted value,
+predicted = h_k(x_{k|k-1}), and the row H. The gain K is the 6 x 1 vector that sets how much the residual moves each
+parameter.
+
+**Formula.**
+
+```
+r = measured - predicted(x_{k|k-1})               residual
+S = H C_{k|k-1} H^T + V / w                       variance of the residual
+K = C_{k|k-1} H^T / S                             gain (a 6-vector)
+x_{k|k} = x_{k|k-1} + K r
+C_{k|k} = (I - K H) C_{k|k-1} (I - K H)^T + K (V / w) K^T
+```
+
+**Weight.** The weight w scales the measurement variance as V / w: a measurement with a small weight pulls the state
+less. It is the hook for the deterministic annealing filter (section 4.1), where each wire side enters with its own
+weight in (0, 1]; w = 1 is the ordinary Kalman update, and is the default value of the argument. Weights above 1 are
+accepted: they scale the variance down (V / w < V), as for a more precise measurement. The weight must be positive:
+with w = 0 the variance V / w is infinite and the covariance becomes NaN (0 times infinity in the Joseph form), and a
+negative weight is a negative variance, so `update()` throws `std::invalid_argument` for w <= 0 and for NaN instead of
+returning a corrupted state. A caller that gives a measurement no weight skips the update.
+
+**Joseph form: derivation.** Let x be the true state on plane k, e_{k|k-1} = x_{k|k-1} - x the error of the prediction
+and eps = measured - h_k(x) the error of the measurement, with zero mean and
+
+```
+<e_{k|k-1} e_{k|k-1}^T> = C_{k|k-1},    <eps^2> = V,    <e_{k|k-1} eps> = 0     (prediction and measurement independent)
+```
+
+To first order, r = measured - h_k(x_{k|k-1}) = eps - H e_{k|k-1}, so the error of the updated state is
+
+```
+e_{k|k} = x_{k|k} - x = e_{k|k-1} + K (eps - H e_{k|k-1}) = (I - K H) e_{k|k-1} + K eps
+```
+
+and its covariance, the cross terms vanishing because e_{k|k-1} and eps are independent, is
+
+```
+C_{k|k} = <e_{k|k} e_{k|k}^T> = (I - K H) C_{k|k-1} (I - K H)^T + K V K^T          (Joseph form)
+```
+
+Nothing in this derivation uses the value of K: the Joseph form is the covariance of the updated state for any gain.
+
+**Why the Joseph form.** It is a sum of two positive semidefinite terms, so it is positive semidefinite for any gain,
+and a gain perturbed by rounding gives an error of second order in the perturbation. The short form loses symmetry and
+positive definiteness under rounding when the measurement is precise; the information form needs two 6 x 6 inversions
+and is fragile with an inflated prior. The result is symmetrised, as (C + C^T) / 2. The other forms and the conditions
+of their equivalence with the Joseph form are in appendix B.
+
+**Outputs.**
+
+```
+chi2           = r^2 / (H C_{k|k-1} H^T + V)      predicted chi2 increment, with the unweighted V
+residual       = r
+residual_after = r - (H K) r = r (V / w) / S
+```
+
+The chi2 increment uses the unweighted variance, so that it measures the compatibility of the measurement with the
+prediction independently of the weight; for w = 1 it is r^2 / S. The residual after the update is the linearised
+residual of the updated state: measured - predicted(x_{k|k}) to first order in x_{k|k} - x_{k|k-1}.
+
+**Implementation.** `filter.hpp`, `filter.cpp`: `update()` returns an `update_result` (`out`, `residual`, `chi2`,
+`residual_after`); the locals `S`, `K` and `IKH` are S, K and I - K H. The code follows the formulas in matrix form,
+with `ROOT::Math::TensorProd` for the outer products K H and K K^T. The covariance is symmetrised with
+`detail::symmetrize()`, which returns (C + C^T) / 2. The formulas are those of references [1] and [2]; the pulls of
+the toy fits (section 5.3) check the update.
+
+**Approximations.** The measurement model is linearised around x_{k|k-1} (extended Kalman filter): the update is
+exact for a linear model, such as `wire_position`, and for the non-linear `wire_time` the residual after the update is
+first order (section 2.5, "Two measurement models").
+
+### 2.9 Smoother
+
+**Definition.** `smooth(steps)` is a Rauch-Tung-Striebel smoother (reference [1]) over the steps of a forward filter
+pass: it gives on every plane the estimate that uses all the measurements of the track, upstream and downstream.
+
+**Formula.** With x_{k|k} the filtered state on plane k, x_{k+1|k} the state predicted on plane k+1 from plane k,
+F_{k+1} the transport Jacobian from plane k to plane k+1 and N the last plane:
+
+```
+G_k     = C_{k|k} F_{k+1}^T (C_{k+1|k})^-1
+x_{k|N} = x_{k|k} + G_k (x_{k+1|N} - x_{k+1|k})
+C_{k|N} = C_{k|k} + G_k (C_{k+1|N} - C_{k+1|k}) G_k^T
+```
+
+starting from x_{N|N}, C_{N|N} (the last filtered state) and going backwards.
+
+**What `filter_step` stores.** Each `filter_step` stores what the smoother needs at its plane: `predicted`
+(x_{k|k-1}, C_{k|k-1}), `filtered` (x_{k|k}, C_{k|k}) and `F` (F_k, the Jacobian from the previous plane; unused for
+the first step). Since the predicted covariance is stored as it was used by the filter, process noise added to it in
+the prediction is included automatically.
+
+**Implementation.** `smooth()` in `filter.cpp`; the gain is the local `Gk`, the difference C_{k+1|N} - C_{k+1|k}
+the local `dC`, and the smoothed covariance is symmetrised with `detail::symmetrize()`, as in the update (section
+2.8). The function returns nothing if a predicted covariance cannot be inverted. The smoothed pulls on the first plane
+of the toy fits (section 5.3) check it.
+
+**Approximations.** Those of the filter: the smoother uses the Jacobians of the forward pass, linearised around the
+filtered states.
+
+## 3. Engine and session
+
+### 3.1 Engine and session
+
+The seeder, the combinatorial track finder, the fit and smoother and the vertex fit all need the same magnetic field,
+reconstruction calibration and propagation settings. Two objects hold them.
+
+**Engine.** Header `engine.hpp`, target `sand_tracker_kalman_engine`. `sand::tracker::kalman::engine` is a global,
+unique complex data object: configured once per job, and every module sees the same instance. It owns the
+configuration (`calibration()`, `propagator_settings()`) and a pointer to the field of `sand::geoinfo`, which it gets
+from the context in its constructor. It has no field of its own. If `sand::geoinfo` has no field, the construction
+fails with a message that says to configure its `"field"` key.
+
+The engine is immutable after construction, so many modules and threads can read it at once. For this reason it holds
+no lookup state: no field probe. It makes sessions with `make_session()`.
+
+**Session.** Header `session.hpp`, target `sand_tracker_kalman` (the core). `sand::tracker::kalman::session` is the
+working instance of the fit for one caller. It holds its own `sand::field_probe`, a copy of the calibration and a copy
+of the propagation settings, and does the operations that use them: `propagate(state, z_target, hyp)` and
+`wire_time(state, wire, side)`, which call the free functions with these arguments. A future material probe will be
+held next to the field probe. The rules:
+
+- one per module and per thread, kept as a member of the module, made at the first event; it does not pass between
+  modules;
+- movable, not copyable, as `sand::field_probe`;
+- it must not outlive the engine and `sand::geoinfo`, both global data of the job;
+- a default-constructed or moved-from session is unbound: `operator bool` is false, and `propagate()`, `wire_time()`,
+  `calibration()` and `propagator_settings()` throw `std::logic_error`.
+
+A session can also be built directly, `session(probe, propagator_config, reco_calibration)`, with any bound probe:
+this is what the standalone tests do, without geometry.
+
+The operations that use neither the field nor the calibration stay free functions: `wire_position()`, `update()`,
+`smooth()`. The free `propagate()` and `wire_time()` stay available with explicit arguments.
+
+Since the library is compiled once, every module runs the same code, instead of its own copy of header-only functions
+(which could give slightly different numerical results).
+
+### 3.2 Configuration
+
+The engine is configured in the `"globals"` section of the job. It needs `sand::geoinfo` with a field, and
+`sand::root_tgeomanager` for the geometry; modules that call `hypothesis_from_pdg()` need `sand::particle_table` too,
+with the extra table for the light nuclei. Every key of the engine is required:
 
 ```json
 "globals" : {
+  "sand::root_tgeomanager" : { "geometry" : "..." },
+  "sand::geoinfo" : { "field" : { "type" : "uniform", "value" : [0.6, 0.0, 0.0] } },
+  "sand::particle_table" : { "extra_table" : "particle_table/light_nuclei.json" },
   "sand::tracker::kalman::engine" : {
-    "field" : [0.6, 0.0, 0.0],
     "calibration" : { "drift_velocity" : 0.05, "wire_velocity" : 200.0,
-                      "tdc_resolution" : 3.5, "t0_offset" : 0.0 },
+                      "time_resolution" : 3.5, "t0_offset" : 0.0 },
     "propagator" : { "max_step" : 50.0, "max_slope" : 1000.0 }
   }
 }
 ```
 
-| Parameter Name               | Type        | Unit  | Required/Default | Description                                     |
-|------------------------------|-------------|-------|------------------|-------------------------------------------------|
-| `field`                      | `double[3]` | T     | Required         | Uniform magnetic field (Bx, By, Bz).            |
-| `calibration.drift_velocity` | `double`    | mm/ns | 0.05             | Drift velocity assumed by the reconstruction.   |
-| `calibration.wire_velocity`  | `double`    | mm/ns | 200              | Signal propagation speed along the wire.        |
-| `calibration.tdc_resolution` | `double`    | ns    | 3.5              | TDC time resolution.                            |
-| `calibration.t0_offset`      | `double`    | ns    | 0                | Fixed electronics offset.                       |
-| `propagator.max_step`        | `double`    | mm    | 50               | Maximum Runge-Kutta step.                       |
-| `propagator.max_slope`       | `double`    |       | 1000             | Propagation fails if \|tx\| or \|ty\| exceed it.  |
+| Parameter Name                | Type        | Unit  | Required/Default | Description                                                     |
+|-------------------------------|-------------|-------|------------------|-----------------------------------------------------------------|
+| `calibration.drift_velocity`  | `double`    | mm/ns | Required         | Drift velocity assumed by the reconstruction.                   |
+| `calibration.wire_velocity`   | `double`    | mm/ns | Required         | Signal propagation speed along the wire.                        |
+| `calibration.time_resolution` | `double`    | ns    | Required         | Total resolution sigma_t on the measured time (section 2.7).    |
+| `calibration.t0_offset`       | `double`    | ns    | Required         | Fixed electronics offset.                                       |
+| `propagator.max_step`         | `double`    | mm    | Required         | Maximum Runge-Kutta step.                                       |
+| `propagator.max_slope`        | `double`    |       | Required         | Propagation fails if \|tx\| or \|ty\| exceed it.                  |
 
-`calibration` and `propagator` are optional, and so is each of their keys; the defaults are those of
-`reco_calibration` and `propagator_config`. Velocities, resolution, step and slope must be positive. Unknown keys are
-rejected, so a misspelt key is an error and not a silent default.
+Velocities, resolution, step and slope must be positive. The engine has no `"field"` key: the field is configured in
+`sand::geoinfo` (`docs/geoinfo.md`), and a `"field"` key in the engine is an unknown key.
 
-The field is uniform for now. It is owned by the engine through a pointer to the `field` interface, so the field map
-read from the GDML will replace it without changing the modules.
+The parameters of `reco_calibration` (drift velocity, wire velocity, time resolution, time offset) are what the
+reconstruction assumes. They are kept separate from the parameters of the digitization, even when they have the
+same values.
 
-A process gets the engine with `instance<sand::tracker::kalman::engine>()` and links `sand_tracker_kalman` in its
-CMakeLists. The engine exposes
+**No defaults in the code.** The structs that carry the parameters (`reco_calibration`, `propagator_config`) have no
+default member values, `propagate()` has no default settings argument (it throws if `max_step` or `max_slope` is not
+positive, as in a value-initialised `propagator_config`), and every key of the configuration is required: a missing
+key is an error that names it (`missing required key 'calibration.drift_velocity'`), and unknown keys are rejected, so
+a misspelt key is an error and not a silent default. Code that builds the structs directly (tests, standalone tools)
+sets every member. The rule applies to configuration parameters, not to function arguments: the weight of `update()`
+defaults to 1 (section 2.8). Physical constants come from CLHEP (section 0.2), masses and charges from the particle
+table (`hypothesis_from_pdg`); the only fixed number is `s_wire_plane_tolerance` (section 2.5).
 
-- `field()`, `calibration()`, `propagator_settings()`: the shared state;
-- `propagate(state, z_target, mass)`: `propagate` with the field and settings of the engine;
-- `propagate(state, z_target, mass, material)`: the material overload of `propagate`, with the field and settings of
-  the engine and the material budget given by the caller;
-- `wire_time(state, wire, side)`: `wire_time` with the calibration of the engine.
+### 3.3 How a process uses it
 
-The free functions stay available with explicit arguments (the engine calls them), for tests and for code that needs
-a different field or calibration.
-
-## Example
-
-One step of a forward fit, as a reconstruction module would write it:
+A process links `sand_tracker_kalman_engine` in its CMakeLists, keeps a session as a member and makes it at the
+first event. One step of a forward fit, as a reconstruction module would write it (steps 1 to 3 of section 1):
 
 ```cpp
+#include <kalman/engine.hpp>
+#include <kalman/hypothesis.hpp>
+
 using namespace sand::tracker::kalman;
 
-auto const& kf  = instance<engine>();
-auto const& cal = kf.calibration();
+session m_kf; // member of the process, unbound until the first event
 
-wire_geometry w;       // filled from the wire description of the geometry service
-double tdc;            // from the digit
-int side;              // left-right hypothesis
+// in run()
+if (!m_kf) {
+  m_kf = instance<engine>().make_session();
+}
+auto const& cal = m_kf.calibration();
+auto const hyp  = hypothesis_from_pdg(instance<sand::particle_table>(), 13); // muon: mass and |q| = 1
 
-fixed_material_budget const material(layers); // or a budget built from the geometry
+wire_geometry const w(head, tail);   // ends from the wire description of the geometry service
+double tdc;                          // from the digit
+int side;                            // left-right hypothesis
 
-auto prop = kf.propagate(current, w.z(), 105.66, material);
+auto prop = m_kf.propagate(current, w.z(), hyp);
 if (!prop) {
   // track lost
 }
-auto const pred = kf.wire_time(prop->out, w, side);
-auto const upd  = update(prop->out, pred, tdc, cal.tdc_resolution * cal.tdc_resolution);
+auto const pred = m_kf.wire_time(prop->out, w, side);
+auto const upd  = update(prop->out, pred, tdc, cal.time_resolution * cal.time_resolution);
 steps.push_back({prop->out, upd.out, prop->F});
 current = upd.out;
 ```
 
-## Tests
+After the last plane, `smooth(steps)` gives the smoothed states (step 4). The hypothesis is an argument of
+`propagate()` for now; it will be part of the track when the fit is added.
 
-The standalone tests are in `tests/standalone/kalman/`:
+### 3.4 Public interface and namespace detail
 
-- `kalman_propagator`: helix in a uniform field against the analytic solution, round trip forward and back,
-  Jacobian against finite differences in both directions, particle moving towards smaller z;
-- `kalman_material`: Highland and Bethe-Bloch reference values (Bethe-Bloch against the PDG table), density effect
-  parametrisation, process noise, interval convention of the material budget, round trip with layers on the end
-  planes, direction of the energy loss, stopping particle, empty budget identical to the field-only propagation,
-  Jacobian with field and material against finite differences, pulls of a toy Monte Carlo with scattering and
-  energy loss, `engine.propagate` with material identical to the free function with the field and settings of the
-  engine;
-- `kalman_filter`: closest approach distance, derivatives of the time model against finite differences, pulls of
-  the fitted parameters on toy tracks;
-- `kalman_engine`: engine built from a JSON configuration, defaults and configured values, rejection of invalid
-  configurations, `engine.propagate` and `engine.wire_time` identical to the free functions with the same field,
-  settings and calibration.
+Everything in `sand::tracker::kalman` is the public interface, used by the reconstruction modules.
 
-The tests link `sand_tracker_kalman`.
+The nested namespace `sand::tracker::kalman::detail` holds helpers that are not part of that interface:
+
+- `detail::derivatives()`: right-hand side of the equations of motion and its Jacobian, used by `propagate()`;
+- `detail::wire_distance()`: distance of closest approach and position along the wire, used by `wire_time()`;
+- `detail::symmetrize()`: symmetric part (C + C^T) / 2 of a general matrix, used by `update()` and `smooth()` to store
+  the new covariance (section 2.8).
+
+Modules should not call them. They are declared in the headers, rather than hidden in the `.cpp` files, only because
+the standalone tests check them directly against analytic results, finite differences and exact expectations.
+
+## 4. Extensions
+
+These parts of the track fit are planned but not part of this version; later merge requests fill them in place.
+
+### 4.1 Deterministic annealing filter
+
+The deterministic annealing filter will resolve the left-right ambiguity (section 2.5) by treating the two sides of
+each wire as competing measurements, each entering `update()` with its own weight (section 2.8; reference [5]).
+
+### 4.2 Material effects
+
+The material model will add multiple scattering and energy-loss fluctuations to the process noise Q (section 2.4) and
+the mean energy loss to the propagator (section 2.2), using the path length.
+
+### 4.3 Field map
+
+The field already comes from `sand::geoinfo` (section 3.1). A non-uniform map will be another type of
+`sand::magnetic_field`, read through the same `sand::field_probe`.
+
+## 5. Tests and validation
+
+### 5.1 Tests
+
+All are run by ctest. The table lists them by the section they check.
+
+- Core, `tests/standalone/kalman/`, executables `kalman_propagator`, `kalman_filter` and `kalman_session`. They link
+  only `sand_tracker_kalman`: no geometry, no particle table. The field is a `sand::uniform_field` (or, for
+  `fourth_order_in_non_uniform_field`, a test class derived from `sand::magnetic_field`) read through a
+  `sand::field_probe`; the hypotheses are built by hand in `kalman_test_helpers.hpp` (muon mass from the PDG 2024
+  review, proton from CLHEP, alpha from CODATA 2022).
+- Engine layer, standalone, `tests/standalone/kalman_engine/`, executables `kalman_engine` and
+  `kalman_engine_no_field`: the cases that stop a job (configuration errors, `sand::geoinfo` without a field). Each
+  builds a ufw context with the test geometry of the image.
+- Engine layer in a job: the framework test `042_kalman_engine` (`tests/framework/042_kalman_engine.json`, module
+  `sand::test::kalman_engine` in `042_modules/`), with `sand::geoinfo` (uniform 0.6 T along x), `sand::particle_table`
+  with the light nuclei and the engine. The session is a member of the module, kept across the events.
+
+| Section | Test | Executable | What it checks |
+|---------|------|------------|----------------|
+| 2.1 | `check_hypotheses` | `042_kalman_engine` | `hypothesis_from_pdg` against `sand::particle_table`: mass, \|q\| = 1 for the charged leptons, pions, kaons and protons, the alpha of the extra table (\|q\| = 2, CODATA mass); exception for an unknown code and for neutral particles. |
+| 2.1 | `hypothesis_is_checked` | `kalman_propagator` | `propagate()` rejects a particle hypothesis with \|q\| <= 0, negative mass or NaN. |
+| 2.2 | `helix_in_uniform_field` | `kalman_propagator` | Helix in a uniform field against the analytic solution: radius R = p_{perp} / (kappa \|q\| B), time of flight with the muon mass. |
+| 2.2 | `alpha_time_of_flight_and_momentum` | `kalman_propagator` | An alpha (\|q\| = 2) against the exact kinematics: radius, time of flight with 1/beta = sqrt(1 + m^2/p^2), momentum \|q\| / \|q/p\| (section 2.1), and the same time of flight as a unit charge of mass m/2. |
+| 2.2 | `round_trip` | `kalman_propagator` | Propagation forward and back to the start plane. |
+| 2.2 | `backward_moving_particle` | `kalman_propagator` | A particle moving towards smaller z (direction -1, section 2.1). |
+| 2.2 | `fourth_order_in_non_uniform_field` | `kalman_propagator` | Fourth-order convergence in a non-uniform field (a test class derived from `sand::magnetic_field`): the error ratio when the step is halved is about 16; it is 4 if stage 3 reuses the field of stage 2. |
+| 2.2 | `straight_track_time_independent_of_mass` | `kalman_propagator` | Straight track (q/p = 0, section 2.1) with a time of flight independent of the mass. |
+| 2.2 | `settings_are_required` | `kalman_propagator` | Rejection of unset propagation settings (section 3.2). |
+| 2.3 | `derivatives_vs_finite_differences` | `kalman_propagator` | Every element of A = dphi/dx against central differences of phi, on 200 random states (general field, both directions, muon, alpha and proton), and the zero elements exactly zero. |
+| 2.3 | `jacobian_vs_finite_differences` | `kalman_propagator` | The integrated F against finite differences, in both directions. |
+| 2.5 | `distance_to_wire` | `kalman_filter` | Distance of closest approach d and position along the wire L. |
+| 2.5 | `wire_geometry_checks` | `kalman_filter` | Checks of the `wire_geometry` constructor. |
+| 2.5 | `wire_position_is_linear` | `kalman_filter` | The row H of `wire_position` independent of the state, and h(x + dx) = h(x) + H dx for large changes of the position and of the slopes. |
+| 2.6 | `time_derivatives` | `kalman_filter` | dt_{TDC}/dt = 1, dt_{TDC}/d(q/p) = 0, and the derivative across the wire equal to side / (rho v_d) up to the small term from L. |
+| 2.6 | `time_derivatives_vs_finite_differences` | `kalman_filter` | The whole row of the time model against Richardson-extrapolated central differences of the same model, on 2000 random states and wires (straight and stereo, both sides); relative tolerance 1e-6 plus the rounding bound of the differences, which only matters for derivatives close to zero. |
+| 2.8 | `update_rejects_non_positive_weight` | `kalman_filter` | A weight that is zero, negative or NaN rejected; the default weight equal to 1; a small weight pulls less, a weight above 1 is accepted and pulls more; chi2 independent of the weight. |
+| 2.8 | `symmetrize_takes_symmetric_part` | `kalman_filter` | `detail::symmetrize()` equal to (C + C^T) / 2 element by element, and an exactly symmetric matrix returned unchanged, bit for bit. |
+| 2.9 | `pulls_on_toy_tracks` | `kalman_filter` | Pulls of the fitted parameters on toy tracks: filtered on the last plane (section 2.8) and smoothed on the first (section 5.3). |
+| 3 | `unbound`, `bound`, `move` | `kalman_session` | Unbound session (operations throw, no session from an unbound probe), copies of the settings, move leaving the source unbound; not copyable (`static_assert`). |
+| 3 | `propagate_matches_free_function` | `kalman_session` | `session.propagate` identical to `propagate()` with a probe of the same field and the same settings, in both directions; another field gives another result. |
+| 3 | `wire_time_matches_free_function` | `kalman_session` | `session.wire_time` identical to `wire_time()` with the same calibration. |
+| 3 | `missing_keys` | `kalman_engine` | An error naming each missing key. |
+| 3 | `configured_values` | `kalman_engine` | Configured values; a session of the engine propagates with the field of `sand::geoinfo` (three components, each of them used). |
+| 3 | `invalid_configurations`, `field_key_rejected` | `kalman_engine` | Rejection of invalid configurations; a `"field"` key is unknown and the message points to `sand::geoinfo`. |
+| 3 | `geoinfo_without_field` | `kalman_engine_no_field` | Without a field in `sand::geoinfo` the engine is not built, and the message says how to configure it. |
+| 3 | `042_kalman_engine` | `042_kalman_engine` | In a job: `make_session()` bound, settings of the engine in the session; propagation identical to `propagate()` with a probe of the same field; the helix of `helix_in_uniform_field` with the same numbers and tolerances; `max_step`, `max_slope` and `t0_offset` of the engine used. |
+| A | `helix_parametrisation` | `kalman_propagator` | State built from the helix parameters (both charge signs, positive, negative and zero dip, four values of phi_h, a unit charge and an alpha), propagated with the Runge-Kutta propagator to another point of the helix and compared with it: position within 10 nm, slopes within 1e-8, path length within 1e-4 relative; also \|v\|, the momentum and the inverse relations. |
+| B | `covariance_forms_agree` | `kalman_filter` | The Joseph form computed by `update()`, the short form and the information form equal for the optimal gain, with and without a weight. |
 
 `gun_propagation_check.cpp` is not run by ctest. It compares the propagator with edep-sim trajectories of a particle
-gun and needs an edep-sim file; build it against `sand_tracker_kalman` (include path `src/data/tracker`) and the
-edep-sim I/O library.
+gun (section 5.2) and needs an edep-sim file; build it against `sand_tracker_kalman`, `sand_magnetic_field`,
+`sand_particle_table` and ufw (include paths `src/data/tracker`, `src/data/common`, `include` and the Geant4 include
+directory for CLHEP), ROOT and the edep-sim I/O library.
 
-## Validation so far
+### 5.2 Propagator against the edep-sim truth
 
-- Propagator against edep-sim truth (1 GeV μ⁻ in the tracker): the mean deviation is a few μm with the field on,
-  against about 1 mm with the field off. The spread, about 0.2 mm, is multiple scattering. The time of flight agrees
-  within 0.1 ps. This comparison predates the material model and used the field-only propagation.
-- Toy fits: pull means within ±0.12 and widths between 0.99 and 1.09 for all parameters.
-- Material toy (2000 muons at 1 GeV/c, ten 4 mm graphite layers, 0.6 T): pulls of x, y, tx, ty at the end with means
-  within ±0.03 and widths between 0.96 and 1.00.
+`gun_propagation_check` compares the propagator with the trajectories of a full simulation, in which the particle also
+crosses material: the particle-gun samples simulated with the geometry `nd_hall_with_lar_tms_sand_drift1` (uniform
+0.6 T along x inside the magnet). Each sample has 1000 events of one particle shot along +z from the centre of SAND,
+with the kinetic energy given in the tables. For each pair of consecutive true trajectory points of the primary inside
+the tracker (a cylinder of radius 1.5 m around the SAND axis, |x| < 1.5 m), the true state at the first point is
+propagated to the z of the second and compared with the true state there (propagated minus true). The momentum of the
+start state is the true momentum at the first point. The field is a `sand::uniform_field` of 0.6 T along x, read
+through a `sand::field_probe`. The particle hypothesis comes from a `sand::particle_table` built by the program: m =
+`particle_table::mass()`, |q| = |`particle_table::charge()`|, and q/p = sign(q) |q| / p.
+
+Reference sample, μ⁻ of 1 GeV kinetic energy: 13231 pairs of points. The propagation distance between the two points of
+a pair is 106.8 mm on average in z (rms 60.2 mm), 107.8 mm along the track (rms 60.8 mm). The statistical error on a
+mean is rms / sqrt(13231), about 1.9 μm for dx and dy (an underestimate, since the pairs of the same track are
+correlated).
+
+| Propagator field | dx mean [μm] | dx rms [μm] | dy mean [μm] | dy rms [μm] | dty mean | dty rms | dt mean, rms [ps] |
+|------------------|--------------|-------------|--------------|-------------|----------|---------|-------------------|
+| 0.6 T (on)       | +1.4 ± 1.9   | 213         | -6.3 ± 1.9   | 222         | +0.00006 | 0.0027  | below 0.1, 0.1    |
+| 0 (off)          | +1.4 ± 1.9   | 213         | +1280 ± 8    | 966         | +0.0184  | 0.0104  | -0.5, 0.5         |
+
+"Field off" means the propagator run without field (B = 0) on the same truth, which was simulated with the field: it
+shows the size of the bending over the steps (y is the bending coordinate), which the propagation with the field
+removes. x is not bent, so dx is the same in the two rows. The rms of dx and dy with the field on is multiple
+scattering and energy-loss fluctuations, which are not modelled (section 2.4).
+
+All 20 samples, field on (dx, dy in μm; the error on the mean is rms / sqrt(pairs)):
+
+| Sample        | Pairs | dx mean | dx rms | dy mean | dy rms |
+|---------------|-------|---------|--------|---------|--------|
+| μ⁻ 500 MeV    | 12859 | -2.1    | 347    | -11.9   | 337    |
+| μ⁻ 1 GeV      | 13231 | +1.4    | 213    | -6.3    | 222    |
+| μ⁻ 1.5 GeV    | 13320 | +0.4    | 186    | -6.9    | 192    |
+| μ⁻ 2 GeV      | 10635 | +1.4    | 198    | -2.9    | 188    |
+| μ⁺ 500 MeV    | 12684 | -1.9    | 328    | +14.3   | 355    |
+| μ⁺ 1 GeV      | 13250 | +2.7    | 216    | +9.7    | 274    |
+| μ⁺ 1.5 GeV    | 12663 | -0.6    | 190    | +3.9    | 196    |
+| μ⁺ 2 GeV      | 11581 | +0.2    | 175    | -1.2    | 178    |
+| π⁻ 500 MeV    | 10285 | -7.7    | 742    | -21.8   | 1133   |
+| π⁻ 1 GeV      | 8807  | +1.9    | 235    | -3.1    | 232    |
+| π⁻ 1.5 GeV    | 6302  | -6.0    | 269    | -11.0   | 268    |
+| π⁻ 2 GeV      | 5212  | -3.1    | 268    | -5.9    | 354    |
+| π⁺ 500 MeV    | 10558 | +18.4   | 1383   | -5.5    | 1605   |
+| π⁺ 1 GeV      | 8637  | -1.5    | 415    | -3.7    | 1071   |
+| π⁺ 1.5 GeV    | 6305  | -1.5    | 303    | +1.1    | 414    |
+| π⁺ 2 GeV      | 5245  | -2.9    | 253    | +2.2    | 258    |
+| p 100 MeV     | 6459  | -25.3   | 867    | +43.1   | 1016   |
+| p 200 MeV     | 12060 | +4.7    | 618    | +30.9   | 784    |
+| p 500 MeV     | 9463  | -3.0    | 330    | +15.5   | 361    |
+| p 750 MeV     | 8333  | +0.5    | 254    | +10.3   | 260    |
+
+The pion samples have a larger rms, from a few pairs with large deviations (probably hadronic interactions of the
+primary; not investigated).
+
+**Open: the dy bias.** The mean dy is not zero within its statistical error for several samples: its sign follows the
+charge and it decreases with the momentum roughly like the bending itself, about 0.5% of the bending over a step for
+the muons (-6.3 μm against the +1280 μm of the field-off row at 1 GeV). This is the behaviour of a field slightly
+lower on average than the uniform 0.6 T of the propagator along the selected points; energy loss, which the
+propagator ignores, would give the opposite sign. It is not yet understood and will be revisited with a field map (section 4.3).
+
+The time of flight agrees within 0.1 ps (rms) for all samples.
+
+### 5.3 Toy fits
+
+The toy fits check the whole filter and smoother, including the covariances, through the pulls of the fitted
+parameters.
+
+`pulls_on_toy_tracks` in `kalman_filter`: tracks generated with the same propagator (no material) in a uniform 0.6 T
+field, 120 planes every 10 mm in three views (0, +5 and -5 degrees), wire pitch 10 mm, TDC time from the `wire_time`
+model smeared with a Gaussian of width `time_resolution` = 3.5 ns, momentum 600 MeV plus a half-Gaussian of 400 MeV,
+alternating charge, the true side for every hit (so there is no left-right ambiguity). The pull of a parameter is
+(fitted - true) / sqrt(C_{ii}). With `n_toys` toy tracks the statistical error is `1/sqrt(n_toys)` on the mean of a pull
+and about `1/sqrt(2 n_toys)` on its width.
+
+In ctest, with `n_toys` = 300 (errors 0.058 on the mean and 0.041 on the width), all the means and widths are within
+2.3 standard deviations of their expected values; the largest deviation is the width of the smoothed x, 1.094.
+
+The same study with `n_toys` = 3000 (run outside ctest, which keeps 300 for its run time; errors 0.018 on the mean,
+0.013 on the width):
+
+| Parameter | Filtered, last plane: mean | width | Smoothed, first plane: mean | width |
+|-----------|----------------------------|-------|-----------------------------|-------|
+| x         | -0.037                     | 1.018 | +0.035                      | 0.995 |
+| y         | -0.038                     | 1.005 | -0.017                      | 1.001 |
+| tx        | -0.041                     | 1.004 | -0.041                      | 1.004 |
+| ty        | -0.040                     | 0.995 | +0.034                      | 1.005 |
+| q/p       | -0.038                     | 0.995 | -0.038                      | 0.995 |
+| t         | +0.000                     | 1.001 | +0.001                      | 1.001 |
+
+In both runs the q/p pulls are the same on the two planes: without material q/p is constant along the track, and the
+smoothed value on the first plane is the filtered value on the last.
+
+All widths are within 1.5 standard deviations of 1, so the 1.094 of the ctest run is a fluctuation. The means are
+within 2.3 standard deviations of 0; the pulls of the parameters of one track are strongly correlated, so the twelve
+entries are not independent tests.
+
+## Appendix A. Relation to the helix parametrisation
+
+Other SAND track fits describe a track in a uniform field along x by the helix parameters (x, y, 1/R~,
+tan lambda_dip, phi_h) (phi_h is called phi in those fits; the subscript keeps it apart from the right-hand side phi of
+section 2.2). Below are their relations to the state of section 2.1.
+
+**Helix.** Take the field B = (Bx, 0, 0) with Bx > 0, as in SAND. The bending plane is (z, y). From the equation of
+motion of section 2.2, dtau/ds = kappa (q/p) (tau x B) with tau x B = (0, tau_z Bx, -tau_y Bx): the transverse
+direction (tau_z, tau_y) rotates in the (z, y) plane, from z towards y when q > 0 (counterclockwise) and the other way
+when q < 0, with radius R = p_{perp} / (kappa |q| Bx), p_{perp} = p cos lambda_dip the momentum component
+perpendicular to the field. The component along the field is constant: p_x = p sin lambda_dip, which defines the dip
+angle lambda_dip from the bending plane. With phi_h the azimuth of the track point around the axis of the helix
+(zc, yc), and phi_{h0} its value at x = x0, the helix is
+
+```
+z = zc + R cos phi_h
+y = yc + R sin phi_h
+x = x0 + sign(q) R tan(lambda_dip) (phi_h - phi_{h0})
+```
+
+The particle moves towards increasing phi_h for q > 0 and decreasing phi_h for q < 0: its transverse arc length grows
+as R dphi_h sign(q), and x grows by tan(lambda_dip) per unit of transverse arc length. The direction of motion is
+
+```
+(p_x, p_y, p_z) = p ( sin lambda_dip,  sign(q) cos lambda_dip cos phi_h,  -sign(q) cos lambda_dip sin phi_h )
+```
+
+and the signed curvature is 1/R~ = sign(q) / R. (For Bx < 0, replace sign(q) by sign(q Bx) everywhere and Bx by |Bx|
+in R.)
+
+**Slopes.** Differentiating the helix with respect to phi_h, dz/dphi_h = -R sin phi_h, dy/dphi_h = R cos phi_h and
+dx/dphi_h = sign(q) R tan(lambda_dip), so
+
+```
+ty = (dy/dphi_h) / (dz/dphi_h) = -cot phi_h
+tx = (dx/dphi_h) / (dz/dphi_h) = -sign(q) tan(lambda_dip) / sin phi_h
+```
+
+and the direction of the state is sigma = sign(p_z) = -sign(q) sign(sin phi_h). The state cannot represent the points
+with sin phi_h = 0, where the track is parallel to the planes (section 2.1).
+
+**Charge over momentum.** From p cos lambda_dip = kappa |q| Bx R, with q in units of e:
+
+```
+q/p = sign(q) |q| cos(lambda_dip) / (kappa |q| Bx R) = cos(lambda_dip) (1/R~) / (kappa Bx)
+```
+
+|q| cancels: the helix fixes q/p, not p, as the curvature of section 2.2 depends on q/p only. The momentum then needs
+the particle hypothesis, p = |q| / |q/p| (section 2.1).
+
+**Inverse relations.** From a state (with sign(q) = sign(q/p)):
+
+```
+tan(lambda_dip) = sigma tx / sqrt(1 + ty^2)
+phi_h           = atan2(-sign(q) sigma, sign(q) sigma ty)
+1/R~            = (q/p) kappa Bx / cos(lambda_dip)
+```
+
+**Path length in a layer.** Since ds/dz = sigma |v| (section 2.2), a layer of thickness Delta z (small enough for v to
+be constant across it) is crossed over the path length (Delta l in the helix fits)
+
+```
+Delta s = |Delta z| |v|,    |v| = sqrt(1 + tx^2 + ty^2) = 1 / (cos(lambda_dip) |sin phi_h|)
+```
+
+the last form from 1 + tan^2(lambda_dip) / sin^2(phi_h) + cot^2(phi_h) = (1 + tan^2(lambda_dip)) / sin^2(phi_h).
+Between two points of the helix the path length is R |phi_{h1} - phi_{h0}| / cos(lambda_dip).
+
+**Covariance update.** The helix fits update the covariance in the information form, equivalent to the Joseph form of
+this library for the optimal gain (appendix B).
+
+The relations above are checked by `helix_parametrisation` (section 5.1).
+
+## Appendix B. Equivalent forms of the covariance update
+
+With S = H C_{k|k-1} H^T + V and the optimal gain K = C_{k|k-1} H^T S^-1 (S is a scalar here, so S^-1 = 1/S), the
+Joseph form (section 2.8) reduces to two other forms in common use. Expanding it:
+
+```
+C_{k|k} = C_{k|k-1} - K H C_{k|k-1} - C_{k|k-1} H^T K^T + K (H C_{k|k-1} H^T + V) K^T
+        = C_{k|k-1} - K H C_{k|k-1} - C_{k|k-1} H^T K^T + K S K^T
+```
+
+and for the optimal gain K S K^T = C_{k|k-1} H^T S^-1 S K^T = C_{k|k-1} H^T K^T, so the last two terms cancel:
+
+```
+C_{k|k} = C_{k|k-1} - K H C_{k|k-1} = (I - K H) C_{k|k-1}                          (short form)
+```
+
+The short form is also the information form
+
+```
+C_{k|k} = [ C_{k|k-1}^-1 + H^T V^-1 H ]^-1                                         (information form)
+```
+
+To show it, multiply the bracket by the short form and use C_{k|k-1}^-1 K = H^T S^-1 and
+H K = H C_{k|k-1} H^T S^-1 = (S - V) S^-1 = I - V S^-1:
+
+```
+[ C_{k|k-1}^-1 + H^T V^-1 H ] (C_{k|k-1} - K H C_{k|k-1})
+  = I - H^T S^-1 H C_{k|k-1} + H^T V^-1 H C_{k|k-1} - H^T V^-1 (I - V S^-1) H C_{k|k-1}
+  = I - H^T S^-1 H C_{k|k-1} + H^T V^-1 H C_{k|k-1} - H^T V^-1 H C_{k|k-1} + H^T S^-1 H C_{k|k-1}
+  = I
+```
+
+This is the Woodbury identity, [P^-1 + H^T V^-1 H]^-1 = P - P H^T (V + H P H^T)^-1 H P, with P = C_{k|k-1}.
+
+**Conditions of the equivalence.** The three forms are equal when
+
+- the gain is the optimal one, K = C_{k|k-1} H^T S^-1 (the Joseph form holds for any K; the short and the information
+  forms only for this one);
+- for the information form, C_{k|k-1} and V are invertible;
+- the arithmetic is exact.
+
+With a weight, V becomes V / w everywhere: in S, in the second term of the Joseph form and in the information form
+(V^-1 becomes w V^-1).
+
+## 6. References
+
+1. Wikipedia, "Kalman filter", https://en.wikipedia.org/wiki/Kalman_filter, including the Rauch-Tung-Striebel
+   smoother (cited in sections 1, 2.8 and 2.9).
+2. R. Fruhwirth, "Application of Kalman filtering to track and vertex fitting", Nucl. Instrum. Meth. A 262 (1987)
+   444 (cited in sections 1 and 2.8).
+3. Wikipedia, "Runge-Kutta methods", https://en.wikipedia.org/wiki/Runge%E2%80%93Kutta_methods (cited in section
+   2.2).
+4. Particle Data Group, S. Navas et al., "Review of Particle Physics", Phys. Rev. D 110 (2024) 030001, chapter
+   "Passage of particles through matter", https://pdg.lbl.gov (cited in section 2.4, for the material effects).
+5. R. Fruhwirth and A. Strandlie, "Track fitting with ambiguities and noise: a study of elastic tracking and
+   nonlinear filters", Comput. Phys. Commun. 120 (1999) 197 (cited in section 4.1).

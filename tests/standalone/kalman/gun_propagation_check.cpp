@@ -6,13 +6,26 @@
 // option "midp" the momentum of the start state is the average of the two points, which removes most of the energy
 // loss and leaves the field and the equations.
 //
+// The particle hypothesis comes from a sand::particle_table built by the program: mass particle_table::mass(), |q| the
+// absolute value of particle_table::charge(), whose sign is the sign of the charge. q/p = sign(q) |q| / p, with q in
+// units of e.
+//
 // Not part of ctest: it needs a simulation file. Usage:
 //   gun_propagation_check <edep-sim file> [B_x in T, default 0.6] [max events, default all]
 //
 // The magnetic field is uniform inside the region used, as in the GDML of nd_hall_with_lar_tms_sand_drift1
-// (MagIntVol_volume, 0.6 T along global x).
+// (MagIntVol_volume, 0.6 T along global x): a sand::uniform_field along x, read through a sand::field_probe.
+//
+// Build against sand_tracker_kalman, sand_particle_table (and ufw), ROOT and the edep-sim I/O library; see
+// docs/kalman_filter.md, section 5.1.
 
+#include <kalman/particle.hpp>
 #include <kalman/propagator.hpp>
+
+#include <magnetic_field/magnetic_field.hpp>
+#include <particle_table/particle_table.hpp>
+
+#include <ufw/config.hpp>
 
 #include <TFile.h>
 #include <TG4Event.h>
@@ -45,34 +58,13 @@ namespace {
     double rms() const { return n ? std::sqrt(std::max(0., s2 / n - mean() * mean())) : 0; }
   };
 
-  double mass_of(int pdg) {
-    switch (std::abs(pdg)) {
-    case 13:
-      return 105.6583755;
-    case 211:
-      return 139.57039;
-    case 2212:
-      return 938.27208816;
-    case 11:
-      return 0.51099895;
-    default:
-      return 0.;
-    }
-  }
-  int charge_of(int pdg) {
-    switch (pdg) {
-    case 13:
-    case 11:
-    case -211:
-      return -1;
-    case -13:
-    case -11:
-    case 211:
-    case 2212:
-      return +1;
-    default:
+  /// Sign of the charge from the particle table; 0 for a neutral particle or an unknown code.
+  int charge_sign(const sand::particle_table& table, int pdg) {
+    if (!table.contains(pdg)) {
       return 0;
     }
+    double const q = table.charge(pdg);
+    return q > 0 ? +1 : (q < 0 ? -1 : 0);
   }
 } // namespace
 
@@ -87,10 +79,15 @@ int main(int argc, char** argv) {
   auto* t           = f->Get<TTree>("EDepSimEvents");
   TG4Event* ev      = nullptr;
   t->SetBranchAddress("Event", &ev);
-  uniform_field const bf({bx, 0., 0.});
+  sand::uniform_field const field(sand::dir_3d(bx, 0., 0.));
+  sand::field_probe bf(field);
+  // ROOT's particles; no extra table: the samples are muons, pions and protons
+  sand::particle_table const table(ufw::config(ufw::json::object()));
+  // Runge-Kutta settings of the check (the library has no defaults)
+  propagator_config const cfg{50., 1e3};
 
   // index 0: momentum at the start point, 1: average momentum of the two points
-  stats dx[2], dy[2], dt[2], dtx[2], dty[2], step;
+  stats dx[2], dy[2], dt[2], dtx[2], dty[2], step, path;
   long const n = max_ev > 0 ? std::min<long>(max_ev, t->GetEntries()) : t->GetEntries();
   for (long i = 0; i < n; ++i) {
     t->GetEntry(i);
@@ -98,11 +95,12 @@ int main(int argc, char** argv) {
       if (tr.ParentId != -1) {
         continue;
       }
-      int const q    = charge_of(tr.PDGCode);
-      double const m = mass_of(tr.PDGCode);
-      if (q == 0) {
-        continue;
+      int const sign = charge_sign(table, tr.PDGCode);
+      if (sign == 0) {
+        continue; // neutral or not in the table: no hypothesis
       }
+      particle_hypothesis const hyp{table.mass(tr.PDGCode), std::abs(table.charge(tr.PDGCode))};
+      double const q = sign * hyp.abs_charge;
       for (size_t k = 0; k + 1 < tr.Points.size(); ++k) {
         auto const& a = tr.Points[k];
         auto const& b = tr.Points[k + 1];
@@ -121,9 +119,12 @@ int main(int argc, char** argv) {
           s.par[TY]    = a.Momentum.Y() / a.Momentum.Z();
           s.par[QOP]   = q / p;
           s.par[T]     = a.Position.T();
-          auto const r = propagate(s, b.Position.Z(), m, bf);
+          auto const r = propagate(s, b.Position.Z(), hyp, bf, cfg);
           if (!r) {
             continue;
+          }
+          if (w == 0) {
+            path.add(r->path_length);
           }
           dx[w].add(r->out.par[X] - b.Position.X());
           dy[w].add(r->out.par[Y] - b.Position.Y());
@@ -134,7 +135,9 @@ int main(int argc, char** argv) {
       }
     }
   }
-  std::printf("pairs of points: %.0f, mean step in z %.1f mm (rms %.1f)\n", step.n, step.mean(), step.rms());
+  std::printf("events: %ld, pairs of points: %.0f, mean step in z %.1f mm (rms %.1f), mean path length %.1f mm (rms "
+              "%.1f)\n",
+              n, step.n, step.mean(), step.rms(), path.mean(), path.rms());
   char const* label[2] = {"p at start point", "average p of the two points"};
   for (int w = 0; w < 2; ++w) {
     std::printf("%s\n", label[w]);

@@ -17,6 +17,7 @@ build:
    paths:
      - install/include/*
      - install/lib64/*
+     - install/share/*
      - build/CTestTestfile.cmake
      - build/tests/*
      - build/docs/html
@@ -30,6 +31,7 @@ test:
  script:
    - cp -r install/include/* /usr/local/include/
    - cp -r install/lib64/* /usr/local/lib64/
+   - cp -r install/share/* /usr/local/share/
    #ensure we are not using incorrect files from previous dirs
    - rm -rf src/
    - rm -rf build/src/
