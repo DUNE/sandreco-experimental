@@ -988,7 +988,8 @@ used by no more than `convergence_threshold`, or `max_iterations` extra passes a
 
 **Schedule.** The schedule of the tests and of the example configuration is {81, 81, 9, 4, 1, 1}. The first
 temperature is repeated: the first pass uses the initial weights, not weights computed at 81 from a track. Without the
-second pass at 81 the toy loses 1-2% of left-right efficiency. With the variance annealed, the first passes are soft
+second pass at 81 the toy loses 0.5-2% of left-right efficiency with a 1 mm, 2 ns seed, and 17-30% with a 5 mm, 10 ns
+seed (section 5.4). With the variance annealed, the first passes are soft
 fits through the wire positions: sigma = 9 x 3.5 ns at T = 81, about 1.6 mm in drift distance. The following
 temperatures sharpen them. Without the variance annealing the first pass forces the track onto the wires (see "Seed
 requirements").
@@ -1000,15 +1001,15 @@ requirements").
 - `prediction` propagates the seed to each site without updates and computes the weights at the first temperature
   with r_i^2 / (T V + H C H^T), C the covariance of the prediction. Sites far from the seed get nearly equal weights.
 
-In the toy, `prediction` loses about 1% of left-right efficiency, both with a 5 mm, 10 ns seed and with a 1 mm, 2 ns
-seed. The tests use `equal`.
+In the toy, `prediction` gives the same left-right efficiency as `equal` with a 5 mm, 10 ns seed, and 2-2.6% less
+with a 1 mm, 2 ns seed (section 5.4). The tests use `equal`.
 
 **Final pass.** Then one more forward filter and smoother at T = 1, with the converged weights fixed and the
 covariance of the seed multiplied by `final_prior_scale` (10^4 in the tests). The states, residuals, chi2 and ndf of
 the result come from this pass. The reason: in the reconstruction the track finder builds the seed from the same
 digits that the fit uses, so the seed is not an independent measurement. Keeping its covariance would count those
 digits twice. The covariance of the result would be too small, and chi2/ndf would be above 1: about
-sum w / (sum w - 6), 1.23 in the toy. Inflating it keeps the seed only as the starting point of the linearisation,
+sum w / (sum w - 6), 1.23-1.25 in the toy (section 5.4). Inflating it keeps the seed only as the starting point of the linearisation,
 which in the final pass is the converged track anyway, and chi2 has mean ndf. With `final_prior_scale = 1` there is
 no final pass. The result is the last pass of the annealing, with the seed counted as a measurement. Use it when the
 seed is independent of the digits, for example a vertex or a track from another detector.
@@ -1079,38 +1080,26 @@ weights are still recomputed after the pass, so it can come back.
 of the time at the wire (t + L / v_w = t_{TDC}, late by the drift time) and of a track through the wire (d = 0). A
 shift of the track time moves all the drift distances together. If the seed leaves the time free by more than a few
 ns, the annealing can settle on a late time, with the track pulled towards the wires and the sides wrong. The position
-of the seed matters much less. Fraction of sites where the true side gets weight above 0.5, by drift distance, in the
-toy of section 5.4 (500 forward tracks per line, the settings of the tests), with the mean of the time pull on the
-first site and the RMS of the q/p pull:
-
-| sigma(x, y) | sigma(tx, ty) | sigma(t) | 0.5-1 mm | 1-2 mm | 2-3 mm | 3-5 mm | t pull mean | q/p pull RMS |
-|-------------|---------------|----------|----------|--------|--------|--------|-------------|--------------|
-| 10 mm       | 0.05          | 20 ns    | 77%      | 77%    | 83%    | 84%    | 5.9         | 1.36         |
-| 5 mm        | 0.05          | 10 ns    | 97.1%    | 96.7%  | 98.0%  | 98.2%  | 0.78        | 1.04         |
-| 1 mm        | 0.01          | 10 ns    | 96.2%    | 97.1%  | 97.7%  | 98.3%  | 0.68        | 1.02         |
-| 2 mm        | 0.02          | 5 ns     | 98.7%    | 99.3%  | 99.4%  | 99.3%  | 0.30        | 1.00         |
-| 5 mm        | 0.05          | 2 ns     | 99.2%    | 99.6%  | 99.6%  | 99.5%  | 0.24        | 1.00         |
-| 2 mm        | 0.02          | 2 ns     | 99.0%    | 99.5%  | 99.5%  | 99.5%  | 0.24        | 1.00         |
-| 1 mm        | 0.01          | 2 ns     | 98.7%    | 99.4%  | 99.6%  | 99.6%  | 0.24        | 1.00         |
-| 0.5 mm      | 0.005         | 1 ns     | 99.1%    | 99.5%  | 99.6%  | 99.7%  | 0.24        | 1.00         |
-
-sigma(q/p) is 25% of q/p in the lines with 0.05 on the slopes, 10% in the others. With the true side given, the same
-fit reaches 99.85%: a true hit with a 3 sigma fluctuation has its chi2 above the cutoff, and weight below 0.5 by
-construction. Without the variance annealing, the 5 mm, 10 ns seed gives 70-80%. With the 1 mm, 2 ns seed the variance
-annealing makes no difference to the efficiency (98.8-99.8% without it). The track finder must therefore give the time
+of the seed matters much less. In the toy (section 5.4), the fraction of sites beyond 0.5 mm where the true side gets
+weight above 0.5 is 76-85% with a 10 mm, 20 ns seed, 95-99% with 10 ns on the time, and 98.7-99.9% with 5 ns or less.
+With the true side given, the same fit reaches 99.8%: a true hit with a 3 sigma fluctuation has its chi2 above the
+cutoff, and weight below 0.5 by construction. The variance annealing matters with a loose seed: without it, a 5 mm,
+10 ns seed gives 72-82%; with a 1 mm, 2 ns seed it makes no difference. The track finder must therefore give the time
 to about 2-5 ns: from the ECAL, or from a fit of the drift times of the seed hits with their sides.
 
 **Approximations and known limitations.**
 
 - the measurements and the propagation are linearised around the track of the previous pass, as above;
 - sites close to the wire, where the two sides keep similar weights, pull the time late by about |d| / v_d: the time
-  pull has a mean of +0.2 to +0.3 (0.15-0.22 ns) with a good seed;
+  pull has a mean of +0.1 to +0.3 (0.1-0.2 ns) with a seed time within 2 ns (section 5.4);
 - with small stereo angles, x is measured through the stereo views only. Flipping the sides in a few u and v planes
   and moving x is a nearby local minimum. A few tracks in a thousand end in one; they give the tails of the y and ty
   pulls (0.4-0.8% beyond 5);
 - the covariance of the result does not include the uncertainty of the assignment;
 - a digit far outside the drift window (hundreds of ns) on a site with few candidates distorts the first pass, which
-  gives it weight 1/n. The module that builds the sites should not offer such digits.
+  gives it weight 1/n. The module that builds the sites should not offer such digits;
+- with a loose seed (5 mm, 10 ns) and without the variance annealing, or with `prediction` weights, a few fits in 500
+  fail after 12-17 passes with a smoothed covariance that is not positive definite (section 5.4).
 
 ## 3. Engine and session
 
@@ -1386,7 +1375,7 @@ All are run by ctest. The table lists them by the section they check.
 | 2.11 | `candidate_order` | `kalman_daf` | The order of the candidates in a site does not change the result. |
 | 2.11 | `prior_off_the_first_site` | `kalman_daf` | A seed upstream of the first site gives the same weights and states. |
 | 2.11, 3 | `session_fit_matches_free_function` | `kalman_daf` | `session.fit` identical to `daf_fit()` with a probe of the same field and the same settings, bit for bit; copies of the DAF settings in the session; other settings give another result; a second fit overwrites the result; an unbound session throws. |
-| 2.11, 3 | `hypothesis_from_track` | `kalman_daf` | One session fits 1 GeV/c protons and muons, each track with its own hypothesis, identical to `daf_fit()` with that hypothesis; protons fitted as muons have a larger chi2/ndf and a late track time (section 5.4). |
+| 2.11, 3 | `hypothesis_from_track` | `kalman_daf` | One session fits the same proton track with `track.hypothesis` = proton and = muon: each fit identical, bit for bit, to `daf_fit()` with that hypothesis; the fits differ, the proton is earlier on the first site and later on the last, and the elapsed time differs by the difference of the times of flight from the fitted momenta, within 0.1% (section 5.4). |
 | 3 | `unbound`, `bound`, `move` | `kalman_session` | Unbound session (operations throw, no session from an unbound probe), copies of the settings (DAF settings included), move leaving the source unbound; not copyable (`static_assert`). |
 | 3 | `propagate_matches_free_function` | `kalman_session` | `session.propagate` identical to `propagate()` with a probe of the same field and the same settings, in both directions; another field gives another result. |
 | 3 | `session_propagate_with_material` | `kalman_material` | `session.propagate` with a material identical to `propagate()` with a probe of the same field and the same settings, in both directions; the material and the step of the session used; an unbound session throws. |
@@ -1505,24 +1494,24 @@ entries are not independent tests.
 
 ### 5.4 Deterministic annealing filter on toy tracks
 
-The toy of `kalman_daf`. Detector: 30 wire planes 50 mm apart, 10 mm pitch, a 4 mm graphite layer every three planes,
-0.6 T along x. Calibration: `time_resolution` = 3.5 ns, `drift_velocity` = 0.05 mm/ns, `wire_velocity` = 200 mm/ns,
-no offset; `max_step` = 50 mm. The wires are oriented as in `sand::geoinfo::drift_info`: in the 0 degree view (X) they
-run along x and measure y, the bending coordinate; the U and V views are rotated by -5 and +5 degrees; the readout end
-is at smaller x. Tracks: 1 GeV/c muons generated with the library, with random scattering at each layer. On each plane
-the closest wire, with its TDC time smeared by the resolution. Seed: the true state on the first site smeared with,
-and carrying, the covariance sigma(x, y) = 1 mm, sigma(tx, ty) = 0.01, sigma(q/p) = 10%, sigma(t) = 2 ns. DAF
-settings `standard_daf()` (section 2.11, final pass included), both sides of each wire as candidates. 250 forward,
-200 backward and 250 noise tracks, as in ctest.
+**Toy.** The toy of `kalman_daf`. Detector: 30 wire planes 50 mm apart, 10 mm pitch, a 4 mm graphite layer every
+three planes, 0.6 T along x. Calibration: `time_resolution` = 3.5 ns, `drift_velocity` = 0.05 mm/ns,
+`wire_velocity` = 200 mm/ns, no offset; `max_step` = 50 mm. The wires are oriented as in `sand::geoinfo::drift_info`:
+in the 0 degree view (X) they run along x and measure y, the bending coordinate; the U and V views are rotated by -5
+and +5 degrees; the readout end is at smaller x. Tracks: 1 GeV/c muons generated with the library, with random
+scattering at each layer. On each plane the closest wire, with its TDC time smeared by the resolution; the drift
+distance is at most half the pitch, 5 mm. Seed: the true state on the first site smeared with, and carrying, a
+diagonal covariance; unless stated, sigma(x, y) = 1 mm, sigma(tx, ty) = 0.01, sigma(q/p) = 10%, sigma(t) = 2 ns. DAF
+settings `standard_daf()` (section 2.11, final pass included), both sides of each wire as candidates.
 
-The numbers below are those of the ctest run of this version. Before the move to the core API they were the same to
-four significant digits; the differences, at most 1e-5 on a pull mean or width, come from the constants and the muon mass now
-taken from CLHEP and the PDG (section 0.2). The seed table of section 2.11 and the runs with 1000 tracks were made with
-the same algorithm before the move, and were not repeated.
+All the numbers come from the current code. The samples of 200-250 tracks are those of the ctest run of `kalman_daf`.
+The larger samples (1000 tracks, the seed table and the variants) were run outside ctest, with the same toy and other
+random seeds; with 500 tracks the statistical error of an efficiency of 97-99% in one drift bin is 0.2-0.4%.
 
-Fraction of sites where the true side gets weight above 0.5, by drift distance:
+**ctest samples.** 250 forward, 200 backward and 250 noise tracks. Fraction of sites where the true side gets weight
+above 0.5, by drift distance:
 
-| Drift [mm] | 0-0.1 | 0.1-0.25 | 0.25-0.5 | 0.5-1 | 1-2   | 2-3   | 3-10  |
+| Drift [mm] | 0-0.1 | 0.1-0.25 | 0.25-0.5 | 0.5-1 | 1-2   | 2-3   | 3-5   |
 |------------|-------|----------|----------|-------|-------|-------|-------|
 | forward    | 52%   | 80%      | 94%      | 98.9% | 99.8% | 99.7% | 99.5% |
 | backward   | 56%   | 81%      | 98%      | 99.5% | 99.8% | 99.7% | 99.3% |
@@ -1543,25 +1532,63 @@ error of the means is about 0.065.
 | noise: core width    | 0.98  | 1.15  | 0.95  | 1.09  | 1.05  | 1.10 |
 | noise: RMS           | 0.98  | 1.44  | 1.09  | 1.18  | 1.05  | 1.10 |
 
-With 1000 forward tracks the core widths are 0.98-1.03 and the means within ±0.04, except the time (+0.19).
-
 - Time on the first site, fitted minus true: +0.16 ns (forward), +0.14 ns (backward), +0.22 ns (noise), for an RMS of
   0.76-0.99 ns.
 - chi2/ndf: mean 0.91 (forward), 0.93 (backward), 0.98 (noise); with the smoothed residuals 0.79-0.84. Sites close to
   the wire, where the two sides share the weight, count as one measurement in ndf and contribute little to chi2.
-- With the true sides given and weights 1 (`final_pass_chi2`, 60 tracks): chi2/ndf 0.96 with the final pass, 1.23
-  without it, 0.96 with a seed that is diffuse to begin with; 0.81 with the smoothed residuals. With 1000 tracks: 1.00
-  with the final pass, 1.25 without.
 - Noise (another wire one or two cells away, random TDC time in the drift window, on 20% of the planes): mean weight
   of the noise candidates 0.0009.
 - Passes: 9.7-10.4 on average, final pass included. 97% (forward), 94.5% (backward) and 94% (noise) of the fits
   converge within the 10 extra passes.
 - A TDC time shifted by 20 sigma gets weight below 1e-61 on both sides in 50 tracks out of 50, and the tracks are
   fitted.
-- Particle hypothesis (`hypothesis_from_track`, 40 protons of 1 GeV/c, beta = 0.73, true sides, weights 1): chi2/ndf
-  1.11 with the proton hypothesis and 1.31 with the muon one; time on the first site, fitted minus true, +0.06 ns and
-  +0.98 ns. The muon hypothesis has a shorter time of flight and a smaller energy loss. Muons fitted by the same
-  session between the protons: chi2/ndf 0.96.
+- With the true sides given and weights 1 (`final_pass_chi2`, 60 tracks): chi2/ndf 0.96 with the final pass, 1.23
+  without it, 0.96 with a seed that is diffuse to begin with; 0.81 with the smoothed residuals.
+
+**1000 forward tracks.** Efficiency 98.8%, 99.4%, 99.5% and 99.5% in the bins 0.5-1, 1-2, 2-3 and 3-5 mm. Pull means
+within ±0.04, except the time (+0.19); core widths 0.99-1.05; beyond 5: 0.7% of the y pulls, 0.4% of the ty pulls,
+none for the others. Time on the first site +0.15 ns (RMS 0.76 ns). chi2/ndf 0.92, 0.80 with the smoothed residuals.
+10.2 passes on average, 95.7% converged. With the true sides given and weights 1 (1000 tracks): chi2/ndf 1.00 with the
+final pass, 1.25 without it, 1.00 with a diffuse seed; 0.83 with the smoothed residuals.
+
+**Seed.** 500 forward tracks per line, `standard_daf()`. Fraction of sites where the true side gets weight above 0.5,
+by drift distance, with the mean of the time pull on the first site and the RMS of the q/p pull. sigma(q/p) is 25% of
+q/p in the lines with 0.05 on the slopes, 10% in the others.
+
+| sigma(x, y) | sigma(tx, ty) | sigma(t) | 0.5-1 mm | 1-2 mm | 2-3 mm | 3-5 mm | t pull mean | q/p pull RMS |
+|-------------|---------------|----------|----------|--------|--------|--------|-------------|--------------|
+| 10 mm       | 0.05          | 20 ns    | 76.1%    | 77.4%  | 83.7%  | 85.0%  | 5.70        | 1.37         |
+| 5 mm        | 0.05          | 10 ns    | 95.4%    | 96.5%  | 97.6%  | 97.4%  | 0.82        | 1.08         |
+| 1 mm        | 0.01          | 10 ns    | 97.2%    | 98.0%  | 98.3%  | 98.8%  | 0.36        | 1.02         |
+| 2 mm        | 0.02          | 5 ns     | 98.7%    | 99.3%  | 99.5%  | 99.1%  | 0.23        | 0.94         |
+| 5 mm        | 0.05          | 2 ns     | 99.3%    | 99.7%  | 99.6%  | 99.6%  | 0.21        | 1.04         |
+| 2 mm        | 0.02          | 2 ns     | 99.1%    | 99.4%  | 99.5%  | 99.6%  | 0.21        | 1.04         |
+| 1 mm        | 0.01          | 2 ns     | 99.5%    | 99.6%  | 99.6%  | 99.6%  | 0.13        | 1.00         |
+| 0.5 mm      | 0.005         | 1 ns     | 99.5%    | 99.7%  | 99.9%  | 99.8%  | 0.15        | 1.02         |
+
+**Variants.** 500 forward tracks per line; for each seed the variants use the same tracks. Same efficiency as above.
+
+| Seed           | Settings                              | 0.5-1 mm | 1-2 mm | 2-3 mm | 3-5 mm | Failed fits |
+|----------------|---------------------------------------|----------|--------|--------|--------|-------------|
+| 5 mm, 10 ns    | `standard_daf()`                      | 96.3%    | 97.6%  | 98.1%  | 98.3%  | 0           |
+| 5 mm, 10 ns    | no variance annealing                 | 71.9%    | 73.5%  | 80.1%  | 82.4%  | 3           |
+| 5 mm, 10 ns    | `prediction` initial weights          | 96.7%    | 97.3%  | 97.9%  | 98.1%  | 1           |
+| 5 mm, 10 ns    | one pass at 81: {81, 9, 4, 1, 1}      | 66.7%    | 72.8%  | 79.5%  | 81.0%  | 0           |
+| 1 mm, 2 ns     | `standard_daf()`                      | 99.5%    | 99.5%  | 99.4%  | 99.6%  | 0           |
+| 1 mm, 2 ns     | no variance annealing                 | 99.5%    | 99.1%  | 99.3%  | 99.7%  | 0           |
+| 1 mm, 2 ns     | `prediction` initial weights          | 97.5%    | 96.9%  | 97.3%  | 97.0%  | 0           |
+| 1 mm, 2 ns     | one pass at 81: {81, 9, 4, 1, 1}      | 97.6%    | 98.3%  | 99.0%  | 98.4%  | 0           |
+| 1 mm, 2 ns     | true side only (one candidate a site) | 99.7%    | 99.9%  | 99.8%  | 99.8%  | 0           |
+
+The failed fits end with a smoothed covariance that is not positive definite, after 12-17 passes. With the true side
+given, 99.83% of all the sites have weight above 0.5.
+
+**Particle hypothesis** (`hypothesis_from_track`). One 1 GeV/c proton track, fitted by the same session with the
+proton and the muon hypothesis: the time on the first site is 0.90 ns earlier with the proton, the time on the last
+site 0.87 ns later. The elapsed time from the first to the last site differs by 1.7717 ns between the two fits,
+against 1.7718 ns from the fitted momenta and 1/beta of the two masses, and 1.79 ns at the true momentum of the
+start. Over 40 such tracks, chi2/ndf is 1.06 with the proton hypothesis and 1.25 with the muon one (printed by the
+test, not checked).
 
 ## Appendix A. Relation to the helix parametrisation
 
