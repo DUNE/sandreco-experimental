@@ -1322,7 +1322,8 @@ All are run by ctest. The table lists them by the section they check.
   read through a `sand::field_probe`. The material is a `fixed_material_budget` of graphite layers, with the PDG
   properties and Sternheimer parameters of graphite. The hypotheses are built by hand in `kalman_test_helpers.hpp`
   (muon mass from the PDG 2024 review, proton from CLHEP, alpha from CODATA 2022), and so is the full `daf_config`
-  of the tests (`standard_daf()`).
+  of the tests (`standard_daf()`). The toy of `kalman_daf` (detector, tracks, seeds, statistics of a sample) is in
+  `kalman_daf_toy.hpp`, shared with the manual study `daf_toy_study`.
 - Engine layer, standalone, `tests/standalone/kalman_engine/`, executables `kalman_engine` and
   `kalman_engine_no_field`: the cases that stop a job (configuration errors, `sand::geoinfo` without a field). Each
   builds a ufw context with the test geometry of the image.
@@ -1387,6 +1388,9 @@ All are run by ctest. The table lists them by the section they check.
 | 3 | `042_kalman_engine` | `042_kalman_engine` | In a job: `make_session()` bound, settings of the engine in the session, the DAF settings included; propagation identical to `propagate()` with a probe of the same field; the helix of `helix_in_uniform_field` with the same numbers and tolerances; `max_step`, `max_slope` and `t0_offset` of the engine used; a simple fit with `session::fit()` (12 planes, both sides, exact times) succeeds, with the true side above 0.5 beyond 0.5 mm of drift and the q/p pull within 3. |
 | A | `helix_parametrisation` | `kalman_propagator` | State built from the helix parameters (both charge signs, positive, negative and zero dip, four values of phi_h, a unit charge and an alpha), propagated with the Runge-Kutta propagator to another point of the helix and compared with it: position within 10 nm, slopes within 1e-8, path length within 1e-4 relative; also \|v\|, the momentum and the inverse relations. |
 | B | `covariance_forms_agree` | `kalman_filter` | The Joseph form computed by `update()`, the short form and the information form equal for the optimal gain, with and without a weight. |
+
+`daf_toy_study` is not run by ctest: it is the manual study of the deterministic annealing filter on the
+toy of `kalman_daf` (section 5.4), built with the tests and run by hand.
 
 `gun_propagation_check.cpp` is not run by ctest. It compares the propagator with edep-sim trajectories of a particle
 gun (section 5.2) and needs an edep-sim file; build it against `sand_tracker_kalman`, `sand_magnetic_field`,
@@ -1504,9 +1508,17 @@ distance is at most half the pitch, 5 mm. Seed: the true state on the first site
 diagonal covariance; unless stated, sigma(x, y) = 1 mm, sigma(tx, ty) = 0.01, sigma(q/p) = 10%, sigma(t) = 2 ns. DAF
 settings `standard_daf()` (section 2.11, final pass included), both sides of each wire as candidates.
 
-All the numbers come from the current code. The samples of 200-250 tracks are those of the ctest run of `kalman_daf`.
-The larger samples (1000 tracks, the seed table and the variants) were run outside ctest, with the same toy and other
-random seeds; with 500 tracks the statistical error of an efficiency of 97-99% in one drift bin is 0.2-0.4%.
+All the numbers come from the current code. The samples of 200-250 tracks are those of `kalman_daf`, which prints
+them with `--log_level=message`. The larger samples (1000 tracks, the seed table and the variants) come from the
+manual study `daf_toy_study` (`tests/standalone/kalman/daf_toy_study.cpp`), with the same toy
+(`kalman_daf_toy.hpp`) and its own random seeds; it is built with the tests and run by hand:
+
+```
+build/tests/standalone/kalman/daf_toy_study --log_level=message
+```
+
+It takes about 9 minutes in a Debug build. With 500 tracks the statistical error of an efficiency of 97-99% in one
+drift bin is 0.2-0.4%.
 
 **ctest samples.** 250 forward, 200 backward and 250 noise tracks. Fraction of sites where the true side gets weight
 above 0.5, by drift distance:
