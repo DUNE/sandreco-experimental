@@ -16,6 +16,7 @@
 
 using namespace sand::tracker::kalman;
 using sand::tracker::kalman::test::mu;
+using sand::tracker::kalman::test::standard_daf;
 using sand::tracker::kalman::test::uniform_probe;
 
 // A session holds a field probe, which is lookup state for one caller: like the probe, it is moved and not copied.
@@ -76,30 +77,36 @@ BOOST_AUTO_TEST_CASE(unbound) {
   BOOST_CHECK_THROW(s.wire_time(make_state(), wire, +1), std::logic_error);
   BOOST_CHECK_THROW(s.calibration(), std::logic_error);
   BOOST_CHECK_THROW(s.propagator_settings(), std::logic_error);
+  BOOST_CHECK_THROW(s.daf_settings(), std::logic_error);
   // A session cannot be made with an unbound probe
-  BOOST_CHECK_THROW(session(sand::field_probe(), prop, cal), std::invalid_argument);
+  BOOST_CHECK_THROW(session(sand::field_probe(), prop, cal, standard_daf()), std::invalid_argument);
 }
 
 // A bound session keeps copies of the settings it was given.
 BOOST_AUTO_TEST_CASE(bound) {
   reco_calibration c  = cal;
   propagator_config p = prop;
-  session const s(sand::field_probe(field), p, c);
+  daf_config d        = standard_daf();
+  session const s(sand::field_probe(field), p, c, d);
   BOOST_CHECK(static_cast<bool>(s));
   c.t0_offset = 0.; // the session holds a copy
   p.max_step  = 1.;
+  d.chi2_cut  = 1.;
+  d.temperatures.clear();
   BOOST_CHECK_EQUAL(s.calibration().drift_velocity, 0.04);
   BOOST_CHECK_EQUAL(s.calibration().wire_velocity, 180.);
   BOOST_CHECK_EQUAL(s.calibration().time_resolution, 2.5);
   BOOST_CHECK_EQUAL(s.calibration().t0_offset, 12.);
   BOOST_CHECK_EQUAL(s.propagator_settings().max_step, 20.);
   BOOST_CHECK_EQUAL(s.propagator_settings().max_slope, 50.);
+  BOOST_CHECK_EQUAL(s.daf_settings().chi2_cut, 9.);
+  BOOST_CHECK(s.daf_settings().temperatures == standard_daf().temperatures);
 }
 
 // session.propagate must be the free propagate with a probe of the same field and the same settings: same code, so
 // identical results, in both directions.
 BOOST_AUTO_TEST_CASE(propagate_matches_free_function) {
-  session s(sand::field_probe(field), prop, cal);
+  session s(sand::field_probe(field), prop, cal, standard_daf());
   sand::field_probe probe(field);
   auto const in = make_state();
   for (double z : {1500., -800.}) {
@@ -115,7 +122,7 @@ BOOST_AUTO_TEST_CASE(propagate_matches_free_function) {
 
 // session.wire_time must be the free wire_time with the calibration of the session.
 BOOST_AUTO_TEST_CASE(wire_time_matches_free_function) {
-  session const s(sand::field_probe(field), prop, cal);
+  session const s(sand::field_probe(field), prop, cal, standard_daf());
   auto st = make_state();
   st.z    = 500.;
   for (int side : {+1, -1}) {
@@ -134,7 +141,7 @@ BOOST_AUTO_TEST_CASE(move) {
   auto const in  = make_state();
   auto const ref = propagate(in, 1500., mu, probe, prop);
 
-  session a(sand::field_probe(field), prop, cal);
+  session a(sand::field_probe(field), prop, cal, standard_daf());
   session b(std::move(a));
   BOOST_CHECK(!a);
   BOOST_CHECK(static_cast<bool>(b));
