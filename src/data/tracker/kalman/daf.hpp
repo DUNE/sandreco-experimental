@@ -1,0 +1,150 @@
+#pragma once
+
+#include <kalman/material.hpp>
+#include <kalman/measurement.hpp>
+#include <kalman/propagator.hpp>
+#include <kalman/state.hpp>
+#include <kalman/track.hpp>
+
+#include <magnetic_field/magnetic_field.hpp>
+
+#include <optional>
+#include <string>
+#include <vector>
+
+/**
+ * @file daf.hpp
+ * @brief Deterministic annealing filter (DAF) for the tracker: a track fit in which competing measurements (the two
+ * sides of a wire, other digits on the same plane) enter with weights that are annealed from a high temperature down
+ * to T = 1.
+ *
+ * Reference: R. Fruhwirth, A. Strandlie, Track fitting with ambiguities and noise: a study of elastic tracking and
+ * nonlinear filters, Comput. Phys. Commun. 120 (1999) 197.
+ *
+ * See docs/kalman_filter.md, section "2.11 Deterministic annealing filter".
+ */
+
+namespace sand::tracker::kalman {
+
+  /// How the weights of the first pass are chosen.
+  enum class daf_initial_weights {
+    equal,      ///< 1/n for the n candidates of each site
+    prediction, ///< From the prediction of the seed, propagated without updates, at the first temperature
+  };
+
+  /**
+   * @brief Settings of the deterministic annealing filter.
+   *
+   * No default values: every member comes from the configuration (key `daf` of the engine). Code that builds the
+   * struct directly sets every member. check() tells whether the values are valid.
+   */
+  struct daf_config {
+    /// Annealing schedule, one pass per temperature. The first pass uses the initial weights, so the first
+    /// temperature is repeated for a pass with weights computed from a track.
+    std::vector<double> temperatures;
+    double chi2_cut;                     ///< Cutoff chi2: a candidate with chi2 above it is suppressed (9: 3 sigma)
+    int max_iterations;                  ///< Maximum number of extra passes at T = 1 after the schedule
+    double convergence_threshold;        ///< Converged when no weight changes by more than this in a pass
+    double min_weight;                   ///< Candidates with a weight not above this are left out of the update
+    bool anneal_variance;                ///< Measurement variance T V / w in the update (false: V / w)
+    daf_initial_weights initial_weights; ///< Weights of the first pass
+    /// Factor on the seed covariance in the final pass at T = 1 with the converged weights fixed, which gives the
+    /// result; 1: no final pass, the result is the last pass of the annealing
+    double final_prior_scale;
+  };
+
+  /**
+   * @brief Check a DAF configuration.
+   * @param cfg The configuration
+   * @return An explanation of the first problem found, or nothing if the configuration is valid: temperatures not
+   *         empty and all positive, chi2_cut positive, max_iterations not negative, convergence_threshold positive,
+   *         min_weight in [0, 1), final_prior_scale at least 1.
+   */
+  std::optional<std::string> check(const daf_config& cfg);
+
+  /// Outcome of daf_fit().
+  enum class daf_status {
+    ok,                    ///< The fit succeeded
+    invalid_config,        ///< The daf_config (see check()), the calibration or the propagator settings are not valid
+    invalid_input,         ///< Invalid hypothesis, no sites, a site without candidates, sites not ordered, ...
+    propagation_failed,    ///< A propagation failed (track too steep, or stopped in the material)
+    not_positive_definite, ///< A covariance matrix lost positive definiteness
+    no_measurements,       ///< In a pass every candidate of every site had a weight below the minimum
+  };
+
+  /// What daf_fit() returns: the status and, on failure, an explanation.
+  struct daf_outcome {
+    daf_status status;  ///< What happened
+    std::string reason; ///< Explanation of a failure (with the site and pass), empty on success
+
+    /// Whether the fit succeeded; the result in track::fit is valid only then
+    bool ok() const { return status == daf_status::ok; }
+  };
+
+  /**
+   * @brief Fit a track with the deterministic annealing filter.
+   * @param trk      The track: hypothesis and sites are the input, fit is overwritten with the result. The sites are
+   *                 ordered along the motion of the particle (z increasing for direction +1, decreasing for
+   *                 direction -1), strictly.
+   * @param seed     Seed (prior) with its covariance, on any plane; it is the starting point of every forward pass.
+   *                 Its direction gives the direction of motion.
+   * @param probe    Field probe, used by every propagation. Not const: a probe keeps lookup state.
+   * @param material Material budget
+   * @param cal      Reconstruction calibration (drift and wire velocity, time resolution, offset)
+   * @param prop_cfg Runge-Kutta settings
+   * @param cfg      Annealing settings
+   * @return The outcome. If it is ok, trk.fit holds the smoothed states and the weights; otherwise trk.fit is empty
+   *         and the outcome has a status and a reason. Failures are reported in the outcome, not with exceptions.
+   * @throws ufw::exception if the probe is unbound (sand::field_probe::field_at()), as propagate()
+   *
+   * The particle hypothesis of the track (trk.hypothesis) enters every propagation: time of flight, energy loss and
+   * multiple scattering.
+   *
+   * For each temperature T of the schedule, one pass:
+   *  - weights at T from the smoothed states of the previous pass (first pass: the initial weights, see below):
+   *    chi2_i = r_i^2 / (T V)
+   *    with r_i the residual of wire_time and V = time_resolution^2, phi_i = exp(-chi2_i / 2),
+   *    w_i = phi_i / (sum_j phi_j + exp(-chi2_cut / (2T)));
+   *  - forward filter: propagate site by site (with material) and update with every candidate whose weight is above
+   *    the minimum, sequentially, with variance T V / w (V / w if anneal_variance is false);
+   *  - Rauch-Tung-Striebel smoother.
+   *
+   * After the schedule, passes at T = 1 are repeated until the weights computed from the last pass differ from those
+   * it used by no more than convergence_threshold, or max_iterations extra passes are done.
+   *
+   * Then, unless final_prior_scale is 1, a final pass at T = 1 with those weights fixed and the covariance of the
+   * seed multiplied by final_prior_scale gives the states, the residuals and chi2 of the result. In the
+   * reconstruction the seed is built from the same digits as the fit, so it is not an independent measurement:
+   * inflating its covariance removes its information, and chi2 has mean ndf = sum of the weights - 6.
+   *
+   * The first pass uses equal weights 1/n for the n candidates of each site, or, with initial_weights = prediction,
+   * the weights at the first temperature from the seed propagated to each site without updates, with the variance
+   * of the prediction added: r_i^2 / (T V + H C H^T).
+   *
+   * In the first pass propagation and measurements are linearised at the predicted state (an extended Kalman
+   * filter); in the following passes they are linearised around the smoothed track of the previous pass, while the
+   * seed stays the same. With a single candidate per site, T = {1}, equal initial weights and weights that stay at 1,
+   * the result is the plain filter and smoother.
+   *
+   * The candidates of a site are linearised at the same point, so the order in which they are applied does not
+   * matter. A site where all the weights are below the minimum is crossed without update and listed in
+   * skipped_sites; its weights are still recomputed after the pass.
+   *
+   * The time of the track is a parameter of the fit, nearly degenerate with the drift distances while the sides are
+   * unknown: the seed must give the track time to a few ns. See docs/kalman_filter.md, section "2.11 Deterministic
+   * annealing filter".
+   */
+  daf_outcome daf_fit(track& trk, const state& seed, sand::field_probe& probe, const material_budget& material,
+                      const reco_calibration& cal, const propagator_config& prop_cfg, const daf_config& cfg);
+
+  /**
+   * @brief DAF weights of the candidates of one site.
+   * @param chi2        chi2 of each candidate
+   * @param temperature Annealing temperature T
+   * @param chi2_cut    Cutoff chi2
+   * @return w_i = exp(-chi2_i / (2T)) / (sum_j exp(-chi2_j / (2T)) + exp(-chi2_cut / (2T))), computed with a common
+   *         scale factor so that large chi2 values do not underflow to 0 / 0. A non-finite chi2 gets weight 0.
+   */
+  std::vector<double> daf_weights(const std::vector<double>& chi2, double temperature, double chi2_cut);
+
+} // namespace sand::tracker::kalman
