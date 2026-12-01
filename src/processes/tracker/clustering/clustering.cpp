@@ -23,7 +23,7 @@ void clustering::configure(const ufw::config& cfg)
 }
 
 clustering::clustering()
-: process({{"digi", "sand::tracker::digi_container"}},
+: process({{"digi", "sand::tracker::digits"}},
           {{"clu",  "sand::tracker::cluster_container"}})
 {
     UFW_DEBUG("Creating clustering process at {}", fmt::ptr(this));
@@ -31,8 +31,6 @@ clustering::clustering()
     
 }
 
-
-channel_id digi_channel(const digi_container::digi& d) { return d.signals.front().channel(); }
 
 void clustering::run()
 {
@@ -47,24 +45,24 @@ void clustering::run()
 }
 
 std::map<const geoinfo::tracker_info::station*,
-         digi_container::digi_collection>
+         std::vector<digi>>
 clustering::group_digis_by_station()
 {
-    const auto& digi = get<sand::tracker::digi_container>("digi");
-    const auto& gi   = get<geoinfo>();
+    const auto& digits = get<sand::tracker::digits>("digi");
+    const auto& gi     = get<geoinfo>();
 
     std::map<const geoinfo::tracker_info::station*,
-             digi_container::digi_collection> digis_by_station;
+             std::vector<digi>> digis_by_station;
 
-    for (const auto& d : digi.digis)
+    for (const auto& d : digits)
     {
-        if (d.signals.empty()) {
-            UFW_WARN("Skipping a digi with no signals: its channel is unknown");
+        if (d.true_hits().empty()) {
+            UFW_WARN("Skipping a digi with no signals");
             continue;
         }
 
         const auto& wire =
-            gi.tracker().wire_at(digi_channel(d));
+            gi.tracker().wire_at(d.channel());
 
         digis_by_station[wire.parent].push_back(d);
     }
@@ -74,7 +72,7 @@ clustering::group_digis_by_station()
 
 
 void clustering::clusterize_digis(
-    const digi_container::digi_collection& digis)
+    const std::vector<digi>& digis)
 {
     if (digis.empty())
         return;
@@ -103,7 +101,7 @@ void clustering::clusterize_digis(
 
 void clustering::build_cluster(
     cluster_container::cluster& cluster,
-    const digi_container::digi_collection& digis,
+    const std::vector<digi>& digis,
     std::vector<char>& visited,
     size_t index,
     const geoinfo& gi)
@@ -113,7 +111,7 @@ void clustering::build_cluster(
     cluster.push_back(digis[index]);
 
     const auto& wire_i =
-        gi.tracker().wire_at(digi_channel(digis[index]));
+        gi.tracker().wire_at(digis[index].channel());
 
         UFW_DEBUG("Wire {} has {} adjacent wires",
           wire_i.daq_channel,
@@ -125,7 +123,7 @@ void clustering::build_cluster(
             continue;
 
         const auto& wire_j =
-            gi.tracker().wire_at(digi_channel(digis[j]));
+            gi.tracker().wire_at(digis[j].channel());
 
         if (wire_i.is_adjacent(&wire_j))
         build_cluster(cluster, digis, visited, j, gi);

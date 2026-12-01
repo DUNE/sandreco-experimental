@@ -3,59 +3,47 @@
 #include <common/digi.h>
 #include <common/sand.h>
 
-#include <vector>
-
 namespace sand::tracker {
 
-  struct digi_container : managed_data_base {
-    struct digi {
-      /**
-       * @brief A signal contributing to a digi: the raw arrival time (t()) and the deposited
-       * energy of one hit on a tracker channel.
-       */
-      struct signal : reco::digi<sand::truth_index> {
-        signal() {}
+  /// @brief A raw signal: one hit recorded on a tracker channel, wrapping its truth.
+  struct signal : sand::truth_index {
+    /// @brief Default constructor required by ROOT; channel, energy and arrival time are invalid.
+    signal() : sand::truth_index(), channel(), energy(NAN), arrival_time(NAN) {}
 
-        signal(channel_id ch, time t, double e) : reco::digi<sand::truth_index>(ch, t, source::sim), m_energy(e) {}
+    /// @param ch Readout channel receiving this signal.
+    /// @param idx Originating deposited-energy hit.
+    /// @param e Deposited energy of the hit.
+    /// @param t Raw arrival time at the readout [ns].
+    signal(channel_id ch, truth_index idx, double e, double t)
+      : truth_index(idx), channel(ch), energy(e), arrival_time(t) {}
 
-        /**
-         * @brief Deposited energy carried by the signal.
-         */
-        double energy() const { return m_energy; }
+    channel_id channel;
+    double energy;
+    double arrival_time;
+  };
 
-       private:
-        double m_energy = NAN;
-      };
+  /// @brief Digitized tracker signal with timing, charge and the truth of the contributing signals.
+  ///
+  /// Extends reco::digi with an ADC measurement; the inherited time is the TDC value and the
+  /// inherited truth is the combined set of the signals contributing to the digi.
+  struct digi : reco::digi<signal> {
+    using digi_base_type = reco::digi<signal>;
+    /// @brief Default constructor produces an invalid digi, required by ROOT, do not use
+    digi() : digi_base_type() {}
+    /// @brief Constructor for a simulation digi
+    digi(channel_id ch, time t, double a) : digi_base_type(ch, t, source::sim), m_adc(a) {}
 
-      using signal_collection = std::vector<signal>;
-      signal_collection signals;
+    /// @brief Analog-to-digital conversion value representing charge
+    double adc() const { return m_adc; }
 
-      /**
-       * @brief Time-to-digital converter (TDC) value of the digi.
-       * @unit ns
-       */
-      double tdc() const { return m_tdc; }
+    /// @brief The TDC time coincides with the best estimate for the digi time
+    double tdc() const { return t(); }
 
-      /**
-       * @brief Analog-to-digital converter (ADC) value of the digi.
-       * @unit ADC counts
-       */
-      double adc() const { return m_adc; }
-
-      void set_tdc(double tdc) { m_tdc = tdc; }
-      void set_adc(double adc) { m_adc = adc; }
-
-     private:
-      double m_tdc = NAN;
-      double m_adc = NAN;
-    };
-
-    /// @brief Vector container for digits
-    using digi_collection = std::vector<digi>;
-
-    /// @brief Collection of digits of the event
-    digi_collection digis;
+   private:
+    double m_adc = NAN;
   };
 } // namespace sand::tracker
 
-UFW_DECLARE_MANAGED_DATA(sand::tracker::digi_container)
+UFW_DECLARE_UNMANAGED_DATA(sand::truth<sand::tracker::signal>);
+UFW_DECLARE_UNMANAGED_DATA(sand::reco::digi<sand::tracker::signal>);
+SAND_DATA_COLLECTION(sand::tracker, digi, digits)

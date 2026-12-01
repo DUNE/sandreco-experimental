@@ -36,7 +36,7 @@ namespace sand::test {
     UFW_DEBUG("test_tracker_clustering configured at: {}", fmt::ptr(this));
   }
 
-  test_tracker_clustering::test_tracker_clustering() : process({{"clu", "sand::tracker::cluster_container"}, {"digi", "sand::tracker::digi_container"}}, {}) {
+  test_tracker_clustering::test_tracker_clustering() : process({{"clu", "sand::tracker::cluster_container"}, {"digi", "sand::tracker::digits"}}, {}) {
     UFW_INFO("Creating a test_tracker_clustering process at {}", fmt::ptr(this));
   }
 
@@ -47,10 +47,10 @@ namespace sand::test {
 
 void test_tracker_clustering::analyze_cluster_container()
     {
-        const auto& digi_in = get<sand::tracker::digi_container>("digi");
+        const auto& digi_in = get<sand::tracker::digits>("digi");
         const auto& clu = get<sand::tracker::cluster_container>("clu");
 
-        const size_t nDigis    = digi_in.digis.size();
+        const size_t nDigis    = digi_in.size();
         const size_t nClusters = clu.clusters.size();
 
         size_t nClusteredDigis = 0;
@@ -119,7 +119,7 @@ void test_tracker_clustering::log_clusters_distribution()
             for (const auto& d : c)
             {
                 const auto& wire =
-                    gi.tracker().wire_at(d.signals.front().channel());
+                    gi.tracker().wire_at(d.channel());
 
                 stations.insert(wire.parent->daq_link);
 
@@ -159,7 +159,7 @@ void test_tracker_clustering::log_clusters_topology()
             for (const auto& d : c)
             {
                 const auto& wire =
-                    gi.tracker().wire_at(d.signals.front().channel());
+                    gi.tracker().wire_at(d.channel());
 
                 wire_ids.push_back(
                     wire.daq_channel.channel & 0xFFFF

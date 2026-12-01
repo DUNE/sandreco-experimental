@@ -21,7 +21,7 @@ namespace sand::stt {
 
     double smear_time(double time);
 
-    tracker::digi_container::digi_collection process_hits_for_wire(const std::vector<EDEPHit>& hits,
+    std::vector<tracker::digi> process_hits_for_wire(const std::vector<EDEPHit>& hits,
                                                                    const sand::geoinfo::stt_info::wire& wire);
 
     std::pair<vec_4d, vec_4d> closest_points_hit_wire(const vec_4d& hit_start, const vec_4d& hit_stop, double v_drift,

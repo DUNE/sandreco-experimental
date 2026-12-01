@@ -64,7 +64,7 @@ namespace sand::drift {
    * \subsection Products
    * |  Name  | Type                  | Comment                |
    * |--------|-----------------------|------------------------|
-   * | `digi` | `sand::tracker::digi_container` | One digi per integration window per fired wire, one signal per contributing hit |
+   * | `digi` | `sand::tracker::digits` | One digi per integration window per fired wire, one signal per contributing hit |
    */
   /**
    * \brief Reads and stores the configuration parameters.
@@ -81,7 +81,7 @@ namespace sand::drift {
   }
 
   /// \brief Declares the process I/O: no requirements and a single product \c digi.
-  drift_fast_generic_digi::drift_fast_generic_digi() : process({}, {{"digi", "sand::tracker::digi_container"}}) {
+  drift_fast_generic_digi::drift_fast_generic_digi() : process({}, {{"digi", "sand::tracker::digits"}}) {
     UFW_DEBUG("Creating a drift_fast_generic_digi process at {}", fmt::ptr(this));
   }
 
@@ -488,7 +488,7 @@ namespace sand::drift {
    */
   void drift_fast_generic_digi::digitize_hits_in_wires(
       const std::map<const geoinfo::tracker_info::wire*, std::vector<EDEPHit>>& hits_by_wire) {
-    auto& digi_out       = set<sand::tracker::digi_container>("digi");
+    auto& digi_out       = set<sand::tracker::digits>("digi");
     std::size_t nsignals = 0;
 
     for (const auto& [wire, hits] : hits_by_wire) {
@@ -499,11 +499,11 @@ namespace sand::drift {
       auto wire_digis = process_hits_for_wire(hits, *wire);
       UFW_DEBUG(" Number of digis in wire: {}", wire_digis.size());
       for (auto& d : wire_digis) {
-        nsignals += d.signals.size();
-        digi_out.digis.emplace_back(std::move(d));
+        nsignals += d.true_hits().size();
+        digi_out.emplace_back(std::move(d));
       }
     }
-    UFW_INFO("Digitization complete. Created {} digis with {} signals in total.", digi_out.digis.size(), nsignals);
+    UFW_INFO("Digitization complete. Created {} digis with {} signals in total.", digi_out.size(), nsignals);
   }
 
   /**
@@ -533,7 +533,7 @@ namespace sand::drift {
    * \param wire The geometry of the wire.
    * \return The time-ordered digis of the wire; empty if it has no hits.
    */
-  tracker::digi_container::digi_collection
+  std::vector<tracker::digi>
   drift_fast_generic_digi::process_hits_for_wire(const std::vector<EDEPHit>& hits, const sand::geoinfo::generic_drift_info::wire& wire) {
     struct arrival {
       double time;
@@ -560,7 +560,7 @@ namespace sand::drift {
     std::stable_sort(arrivals.begin(), arrivals.end(),
                      [](const arrival& a, const arrival& b) { return a.time < b.time; });
 
-    tracker::digi_container::digi_collection wire_digis;
+    std::vector<tracker::digi> wire_digis;
     std::size_t i = 0;
     while (i < arrivals.size()) {
       const double window_start = arrivals[i].time;
@@ -568,22 +568,21 @@ namespace sand::drift {
       const double dead_end     = window_end + m_dead_time;
 
       // Signals: raw arrival time and deposited energy of every hit in [window_start, window_end).
-      auto& current      = wire_digis.emplace_back();
+      tracker::digi::truth_type signals;
       double digi_energy = 0.0;
       double digi_time   = std::numeric_limits<double>::max();
       for (; i < arrivals.size() && arrivals[i].time < window_end; ++i) {
-        tracker::digi_container::digi::signal signal(wire.daq_channel, arrivals[i].time, arrivals[i].edep);
-        signal.insert(arrivals[i].hit_id);
-        digi_energy += signal.energy();
-        digi_time = std::min(digi_time, signal.t());
-        current.signals.push_back(std::move(signal));
+        signals.emplace(tracker::signal(wire.daq_channel, arrivals[i].hit_id, arrivals[i].edep, arrivals[i].time));
+        digi_energy += arrivals[i].edep;
+        digi_time    = std::min(digi_time, arrivals[i].time);
       }
 
-      // Digi: TDC = earliest signal time (smeared by sigma_tdc), ADC = sum of the signal energies.
-      current.set_tdc(smear_time(digi_time));
-      current.set_adc(digi_energy);
-      UFW_DEBUG("  Digi in [{}, {}): TDC = {}, ADC = {}, {} signals.", window_start, window_end, current.tdc(),
-                current.adc(), current.signals.size());
+      // Digi: TDC = earliest signal time (smeared by sigma_tdc), ADC = sum of the signal energies;
+      // the signals are stored in its combined truth.
+      wire_digis.emplace_back(wire.daq_channel, smear_time(digi_time), digi_energy);
+      wire_digis.back().insert(signals.true_hits());
+      UFW_DEBUG("  Digi in [{}, {}): TDC = {}, ADC = {}, {} signals.", window_start, window_end,
+                wire_digis.back().tdc(), wire_digis.back().adc(), signals.size());
 
       // Dead time: discard every arrival in [window_end, dead_end).
       for (; i < arrivals.size() && arrivals[i].time < dead_end; ++i)

@@ -61,7 +61,7 @@ namespace sand::test {
    * \subsection Requirements
    * |  Name  | Type                  | Comment                           |
    * |--------|-----------------------|-----------------------------------|
-   * | `digi` | `sand::tracker::digi_container` | The digis to validate |
+   * | `digi` | `sand::tracker::digits` | The digis to validate |
    *
    * \subsection Products
    * None; this process only validates and produces no data.
@@ -100,7 +100,7 @@ namespace sand::test {
   }
 
   /// @brief Declares the process I/O: \c digi as the only requirement and no products.
-  test_stt_digi::test_stt_digi() : process({{"digi", "sand::tracker::digi_container"}}, {}) {
+  test_stt_digi::test_stt_digi() : process({{"digi", "sand::tracker::digits"}}, {}) {
     UFW_INFO("Creating a test_stt_digi process at {}", fmt::ptr(this));
   }
 
@@ -112,7 +112,7 @@ namespace sand::test {
 
   /// @brief Analyze the STT digis and check their structure and truth matching with the EDEPHit information.
   void test_stt_digi::analyze_stt_digi() {
-    const auto& digi_in = get<sand::tracker::digi_container>("digi");
+    const auto& digi_in = get<sand::tracker::digits>("digi");
     const auto& gi      = get<geoinfo>();
     const auto* stt     = dynamic_cast<const sand::geoinfo::stt_info*>(&gi.tracker());
 
@@ -122,13 +122,13 @@ namespace sand::test {
     }
 
     std::size_t nSignals = 0;
-    for (const auto& d : digi_in.digis)
-      nSignals += d.signals.size();
+    for (const auto& d : digi_in)
+      nSignals += d.true_hits().size();
 
     UFW_DEBUG("============== DIGI ANALYSIS ==============");
-    UFW_DEBUG("Total digis: {}, total signals: {}", digi_in.digis.size(), nSignals);
+    UFW_DEBUG("Total digis: {}, total signals: {}", digi_in.size(), nSignals);
 
-    if (digi_in.digis.empty()) {
+    if (digi_in.empty()) {
       UFW_DEBUG("No tracker digis found for this spill.");
       return;
     }
@@ -172,28 +172,28 @@ namespace sand::test {
   /// equals the sum of the signal energies and its TDC is the earliest signal time up to the TDC smearing.
   /// Per channel: consecutive digis start at least `integration_time + dead_time` apart.
   void test_stt_digi::check_digi_structure() {
-    const auto& digi_in       = get<sand::tracker::digi_container>("digi");
+    const auto& digi_in       = get<sand::tracker::digits>("digi");
     const double tdc_tolerance = 5 * m_sigma_tdc;
     std::map<uint64_t, std::vector<double>> window_starts_by_channel;
 
-    for (const auto& d : digi_in.digis) {
-      if (d.signals.empty()) {
+    for (const auto& d : digi_in) {
+      if (d.true_hits().empty()) {
         UFW_ERROR("Found a digi with no signals");
         continue;
       }
-      const auto channel = d.signals.front().channel();
+      const auto channel = d.channel();
       double earliest    = std::numeric_limits<double>::max();
       double energy_sum  = 0.0;
-      for (const auto& signal : d.signals) {
-        if (!(signal.channel() == channel))
+      for (const auto& signal : d.true_hits()) {
+        if (!(signal.channel == channel))
           UFW_ERROR("Signals of the same digi on different channels: {} vs {}", static_cast<int>(channel.channel),
-                    static_cast<int>(signal.channel().channel));
-        earliest = std::min(earliest, signal.t());
-        energy_sum += signal.energy();
+                    static_cast<int>(signal.channel.channel));
+        earliest = std::min(earliest, signal.arrival_time);
+        energy_sum += signal.energy;
       }
-      for (const auto& signal : d.signals)
-        if (signal.t() >= earliest + m_integration_time)
-          UFW_ERROR("Signal at {} is outside the integration window [{}, {})", signal.t(), earliest,
+      for (const auto& signal : d.true_hits())
+        if (signal.arrival_time >= earliest + m_integration_time)
+          UFW_ERROR("Signal at {} is outside the integration window [{}, {})", signal.arrival_time, earliest,
                     earliest + m_integration_time);
 
       if (std::abs(d.adc() - energy_sum) > 1e-7)
@@ -219,48 +219,43 @@ namespace sand::test {
   /// @param all_straw_hits Map of every STRAW hit id to its EDEPHit, used to resolve the true-hit indices carried by
   /// each signal.
   void test_stt_digi::check_truth_matching(const std::unordered_map<int, const EDEPHit*>& all_straw_hits) {
-    const auto& digi_in = get<sand::tracker::digi_container>("digi");
+    const auto& digi_in = get<sand::tracker::digits>("digi");
     const auto& gi      = get<geoinfo>();
     const auto* stt     = dynamic_cast<const sand::geoinfo::stt_info*>(&gi.tracker());
 
-    for (const auto& d : digi_in.digis) {
-      UFW_DEBUG("Digi: TDC = {}, ADC = {}, signals = {}", d.tdc(), d.adc(), d.signals.size());
+    for (const auto& d : digi_in) {
+      UFW_DEBUG("Digi: TDC = {}, ADC = {}, signals = {}", d.tdc(), d.adc(), d.true_hits().size());
 
-      for (const auto& signal : d.signals) {
-        UFW_DEBUG("Signal: Channel(subdetector {}, channel {}), time = {}, energy = {}, true hits = {}",
-                  static_cast<int>(signal.channel().subdetector), static_cast<int>(signal.channel().channel),
-                  signal.t(), signal.energy(), signal.true_hits().size());
+      for (const auto& signal : d.true_hits()) {
+        UFW_DEBUG("Signal: Channel(subdetector {}, channel {}), time = {}, energy = {}, true hit = {}",
+                  static_cast<int>(signal.channel.subdetector), static_cast<int>(signal.channel.channel),
+                  signal.arrival_time, signal.energy, signal.get());
 
-        if (signal.true_hits().size() != 1) {
-          UFW_ERROR("Signal references {} hits, expected exactly one", signal.true_hits().size());
-          continue;
-        }
-
-        const auto& true_hit = *signal.true_hits().begin();
-        auto it              = all_straw_hits.find(true_hit.get());
+        auto it = all_straw_hits.find(signal.get());
         if (it == all_straw_hits.end()) {
-          UFW_ERROR("No matching EDEPHit found for true hit index {}", true_hit.get());
+          UFW_ERROR("No matching EDEPHit found for true hit index {}", signal.get());
           continue;
         }
         const EDEPHit* hit = it->second;
         UFW_DEBUG("EDEPHit ID {}: Energy = {}, Start = {}, Stop = {}", hit->GetId(), hit->GetEnergyDeposit(),
                   vec_4d(hit->GetStart()), vec_4d(hit->GetStop()));
 
-        const auto channel_wire = stt->wire_at(signal.channel());
+        const auto channel_wire = stt->wire_at(signal.channel);
         const double dist =
             channel_wire.closest_approach_segment_distance(pos_3d(hit->GetStart()), pos_3d(hit->GetStop()));
         UFW_DEBUG("Distance from wire: {}", dist);
         if (dist > channel_wire.max_radius)
           UFW_ERROR("Hit is outside the maximum drift radius");
 
-        if (std::abs(hit->GetEnergyDeposit() - signal.energy()) > 1e-7)
-          UFW_ERROR("Energy mismatch: hit energy = {}, signal energy = {}", hit->GetEnergyDeposit(), signal.energy());
+        if (std::abs(hit->GetEnergyDeposit() - signal.energy) > 1e-7)
+          UFW_ERROR("Energy mismatch: hit energy = {}, signal energy = {}", hit->GetEnergyDeposit(), signal.energy);
 
         // The signal time is the raw arrival time: it cannot precede the hit and cannot lag it by more than the
         // maximum drift-plus-propagation time.
         const double earliest_hit_time = std::min(hit->GetStart().T(), hit->GetStop().T());
-        if (signal.t() < earliest_hit_time || signal.t() > earliest_hit_time + get_time_range(channel_wire))
-          UFW_ERROR("Signal time {} is outside the expected window [{}, {}]", signal.t(), earliest_hit_time,
+        if (signal.arrival_time < earliest_hit_time ||
+            signal.arrival_time > earliest_hit_time + get_time_range(channel_wire))
+          UFW_ERROR("Signal time {} is outside the expected window [{}, {}]", signal.arrival_time, earliest_hit_time,
                     earliest_hit_time + get_time_range(channel_wire));
       }
     }
