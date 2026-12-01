@@ -5,7 +5,7 @@
 #include <geoinfo/tracker_info.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
 #include <tracker/digi.h>
-#include <tracker/cluster_container.h>
+#include <tracker/cluster.h>
 
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>
@@ -25,7 +25,7 @@ namespace sand::tracker {
     private:
       std::map<const geoinfo::tracker_info::station *, std::vector<digi>> group_digis_by_station();
       void clusterize_digis(const std::vector<digi>& digis);
-      void build_cluster(cluster_container::cluster& cluster,
+      void build_cluster(cluster& cluster,
                    const std::vector<digi>& digis,
                    std::vector<char>& visited,
                    size_t index,

@@ -13,7 +13,7 @@
 #include <geoinfo/tracker_info.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
 #include <tracker/digi.h>
-#include <tracker/cluster_container.h>
+#include <tracker/cluster.h>
 
 namespace sand::tracker {
 
@@ -24,7 +24,7 @@ void clustering::configure(const ufw::config& cfg)
 
 clustering::clustering()
 : process({{"digi", "sand::tracker::digits"}},
-          {{"clu",  "sand::tracker::cluster_container"}})
+          {{"clu",  "sand::tracker::clusters"}})
 {
     UFW_DEBUG("Creating clustering process at {}", fmt::ptr(this));
     //cluster_analyzer_ = std::make_unique<ClusterAnalyzer>();
@@ -34,7 +34,7 @@ clustering::clustering()
 
 void clustering::run()
 {
-    auto& clu_out = set<sand::tracker::cluster_container>("clu");
+    auto& clu_out = set<sand::tracker::clusters>("clu");
 
     auto digis_by_station = group_digis_by_station();
 
@@ -77,7 +77,7 @@ void clustering::clusterize_digis(
     if (digis.empty())
         return;
 
-    auto& clu_out = set<sand::tracker::cluster_container>("clu");
+    auto& clu_out = set<sand::tracker::clusters>("clu");
 
     const auto& gi = get<geoinfo>();
 
@@ -89,18 +89,18 @@ void clustering::clusterize_digis(
         if (visited[i])
             continue;
 
-        cluster_container::cluster current_cluster;
+        cluster current_cluster;
 
         build_cluster(current_cluster, digis, visited, i, gi);
 
-        if (!current_cluster.empty())
-            clu_out.clusters.push_back(std::move(current_cluster));
+        if (!current_cluster.digis.empty())
+            clu_out.push_back(std::move(current_cluster));
     }
 }
 
 
 void clustering::build_cluster(
-    cluster_container::cluster& cluster,
+    cluster& cluster,
     const std::vector<digi>& digis,
     std::vector<char>& visited,
     size_t index,
@@ -108,7 +108,7 @@ void clustering::build_cluster(
 {
     visited[index] = true;
 
-    cluster.push_back(digis[index]);
+    cluster.digis.push_back(digis[index]);
 
     const auto& wire_i =
         gi.tracker().wire_at(digis[index].channel());

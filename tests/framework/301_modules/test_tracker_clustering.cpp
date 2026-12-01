@@ -11,14 +11,12 @@
 #include <geoinfo/tracker_info.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
 #include <tracker/digi.h>
-#include <tracker/cluster_container.h>
+#include <tracker/cluster.h>
 
 namespace sand::test {
 
   class test_tracker_clustering : public ufw::process {
    public:
-
-    using cluster_container = sand::tracker::cluster_container;
 
     test_tracker_clustering();
     void configure(const ufw::config& cfg) override;
@@ -36,7 +34,7 @@ namespace sand::test {
     UFW_DEBUG("test_tracker_clustering configured at: {}", fmt::ptr(this));
   }
 
-  test_tracker_clustering::test_tracker_clustering() : process({{"clu", "sand::tracker::cluster_container"}, {"digi", "sand::tracker::digits"}}, {}) {
+  test_tracker_clustering::test_tracker_clustering() : process({{"clu", "sand::tracker::clusters"}, {"digi", "sand::tracker::digits"}}, {}) {
     UFW_INFO("Creating a test_tracker_clustering process at {}", fmt::ptr(this));
   }
 
@@ -48,14 +46,14 @@ namespace sand::test {
 void test_tracker_clustering::analyze_cluster_container()
     {
         const auto& digi_in = get<sand::tracker::digits>("digi");
-        const auto& clu = get<sand::tracker::cluster_container>("clu");
+        const auto& clu = get<sand::tracker::clusters>("clu");
 
         const size_t nDigis    = digi_in.size();
-        const size_t nClusters = clu.clusters.size();
+        const size_t nClusters = clu.size();
 
         size_t nClusteredDigis = 0;
-        for (const auto& c : clu.clusters)
-            nClusteredDigis += c.size();
+        for (const auto& c : clu)
+            nClusteredDigis += c.digis.size();
 
         UFW_DEBUG("============== CLUSTER ANALYSIS ==============");
         UFW_DEBUG("Total digis    : {}", nDigis);
@@ -79,12 +77,12 @@ void test_tracker_clustering::analyze_cluster_container()
 
 void test_tracker_clustering::log_clusters_sizes()
     {
-        const auto& clu = get<sand::tracker::cluster_container>("clu");
+        const auto& clu = get<sand::tracker::clusters>("clu");
         std::vector<size_t> sizes;
-        sizes.reserve(clu.clusters.size());
+        sizes.reserve(clu.size());
 
-        for (const auto& c : clu.clusters)
-            sizes.push_back(c.size());
+        for (const auto& c : clu)
+            sizes.push_back(c.digis.size());
 
         auto minmax = std::minmax_element(sizes.begin(), sizes.end());
         double avg =
@@ -105,18 +103,18 @@ void test_tracker_clustering::log_clusters_sizes()
 
 void test_tracker_clustering::log_clusters_distribution()
     {
-        const auto& clu = get<sand::tracker::cluster_container>("clu");
+        const auto& clu = get<sand::tracker::clusters>("clu");
         const auto& gi   = get<geoinfo>();
 
         std::map<int,size_t> station_count;
         std::map<int,size_t> plane_count;
 
-        for (const auto& c : clu.clusters)
+        for (const auto& c : clu)
         {
             std::set<int> stations;
             std::set<int> planes;
 
-            for (const auto& d : c)
+            for (const auto& d : c.digis)
             {
                 const auto& wire =
                     gi.tracker().wire_at(d.channel());
@@ -145,18 +143,18 @@ void test_tracker_clustering::log_clusters_distribution()
 
 void test_tracker_clustering::log_clusters_topology()
     {
-        const auto& clu = get<sand::tracker::cluster_container>("clu");
+        const auto& clu = get<sand::tracker::clusters>("clu");
         const auto& gi   = get<geoinfo>();
 
         UFW_DEBUG("--- Cluster topology ---");
 
         size_t cid = 0;
 
-        for (const auto& c : clu.clusters)
+        for (const auto& c : clu)
         {
             std::vector<uint32_t> wire_ids;
 
-            for (const auto& d : c)
+            for (const auto& d : c.digis)
             {
                 const auto& wire =
                     gi.tracker().wire_at(d.channel());
@@ -174,7 +172,7 @@ void test_tracker_clustering::log_clusters_topology()
 
             UFW_DEBUG("Cluster {} : size={}, wire span={}",
                     cid,
-                    c.size(),
+                    c.digis.size(),
                     span);
 
             cid++;
@@ -183,20 +181,20 @@ void test_tracker_clustering::log_clusters_topology()
 
 void test_tracker_clustering::log_clusters_efficiency()
     {
-        const auto& clu = get<sand::tracker::cluster_container>("clu");
+        const auto& clu = get<sand::tracker::clusters>("clu");
         size_t single_hits = 0;
 
-        for (const auto& c : clu.clusters)
-            if (c.size() == 1)
+        for (const auto& c : clu)
+            if (c.digis.size() == 1)
                 single_hits++;
 
         UFW_DEBUG("Isolated clusters (size=1) : {}", single_hits);
 
-        if (!clu.clusters.empty())
+        if (!clu.empty())
         {
             UFW_DEBUG("Fraction isolated : {:.3f}",
                      double(single_hits) /
-                     clu.clusters.size());
+                     clu.size());
         }
     }
 } // namespace sand::test
