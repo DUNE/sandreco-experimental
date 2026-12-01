@@ -6,6 +6,7 @@ This software is based on [ufw](https://baltig.infn.it/dune/ufw), and it is mean
 
 A sandreco job is based on a `.json` configuration that specifies what [modules](docs/modules.md) to run and their configuration.
 The geometry, including the magnetic field, is described by [sand::geoinfo](docs/geoinfo.md); the field types are in [magnetic_field](src/data/common/magnetic_field/README.md).
+The material types (material properties, layers, the material budget and its probes) and the table of the properties of the materials of the geometry, with the ionisation parameters from Geant4, are in [material](src/data/common/material/README.md).
 
 The typical goal of a "production" job is to produce a CAF-like file, an analysis-oriented `.root` file whose content matches the SAND portion of [the full CAF format](https://github.com/DUNE/duneanaobj).
 You can find a description of the data fields filled at present in the [truth_filler](src/processes/common/truth_filler/README.md) and [fast_matching](src/processes/common/fast_matching/README.md) READMEs.
