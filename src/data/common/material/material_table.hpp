@@ -28,23 +28,36 @@ namespace sand {
    * @brief Read-only table of the properties of every material of the geometry, keyed by the material name.
    *
    * Built once, as a global of the job (`"sand::material_table" : {}` in "globals", with sand::root_tgeomanager), from
-   * the materials of the TGeoManager. Each quantity comes from the most faithful source:
-   *  - density, radiation length and <Z/A> from the TGeoMaterial, the values used by the simulation: the density from
-   *    the Geant4 internal units of the edep-sim geometries (`CLHEP::g / CLHEP::cm3`), X0 in mm, <Z/A> from the
-   *    components with their mass fractions;
-   *  - the mean excitation energy I and the Sternheimer parameters from Geant4 (G4IonisParamMat), computed for a
-   *    G4Material with the density of the geometry, built either from a NIST base material
-   *    (G4NistManager::BuildMaterialWithNewDensity()) when the geometry material has a NIST equivalent with the same
-   *    composition, or from the composition of the TGeoMaterial (see ionisation_origin).
+   * the materials of the geometry (sand::root_tgeomanager::materials()). The properties are those that Geant4 used in
+   * the simulation: the GDML of SAND defines every material by its composition, under its own name, so Geant4
+   * computed I and the Sternheimer parameters from that composition, and the table does the same.
+   *  - Density, radiation length and <Z/A> come from the TGeoMaterial: the density from the Geant4 internal units of
+   *    the edep-sim geometries (`CLHEP::g / CLHEP::cm3`), X0 in mm, <Z/A> from the components with their mass
+   *    fractions.
+   *  - I and the Sternheimer parameters come from Geant4 (G4IonisParamMat), for a G4Material built from the
+   *    composition of the TGeoMaterial:
+   *    - NIST elements of natural abundance (G4NistManager::FindOrBuildElement()), each with the sum of the mass
+   *      fractions of its isotopes;
+   *    - the density and the state of the TGeoMaterial;
+   *    - the temperature and pressure that the Geant4 GDML reader gives a material without them (STP).
    *
-   * No physical number is written in the code: the only table is that of the names of the NIST equivalents
-   * (nist_equivalents()).
+   * No physical number is written in the code. A material described badly is corrected in the GDML, for the
+   * simulation and the reconstruction together.
    *
    * \par Geant4 materials
    * The G4Materials built here are named `sand_material_table/<name>`, so that they do not collide with the materials
-   * of the same names that other parts of a job (the GRAIN Geant4 geometry) build from the GDML. The material
-   * registry of Geant4 is global to the process and a material cannot be built twice with the same name, so the table
-   * is built only once per process, when the global data is created; a second construction throws.
+   * of the same names that other parts of a job (the GRAIN Geant4 geometry) build from the GDML. Geant4 looks up
+   * tabulated density effect parameters and I by material name (G4DensityEffectData): no tabulated name starts with
+   * the prefix, so the material behaves as that of the GDML, whose names are not tabulated either. A geometry name
+   * that is tabulated would have used the table in the simulation: the table warns about it (none in SAND).
+   *
+   * The material registry of Geant4 is global to the process and a material cannot be built twice with the same
+   * name, so the table is built only once per process, when the global data is created; a second construction throws.
+   *
+   * \par Vacua
+   * For a gas of very low density (in SAND only Vac, 1.2e-11 g/cm3) Geant4 gives Sternheimer parameters with
+   * x0 >= x1, outside the range of its recipe; the table stores no density effect correction for it
+   * (density_effect{}, density_effect::enabled() false), as Geant4 does below beta gamma = 10^x0, and logs it.
    *
    * After construction the object is never modified, so it can be read from any process without locks.
    *
@@ -52,37 +65,13 @@ namespace sand {
    */
   class material_table : public ufw::data::base<ufw::data::complex_tag, ufw::data::unique_tag, ufw::data::global_tag> {
    public:
-    /// Where the mean excitation energy and the Sternheimer parameters of a material come from.
-    enum class ionisation_origin {
-      nist_base,  ///< A G4Material built from the NIST equivalent of nist_equivalents() with the geometry density
-      composition ///< A G4Material built from the elements of the TGeoMaterial with the geometry density
-    };
-
-    /// A name of the geometry and its NIST equivalent in Geant4.
-    struct nist_equivalent {
-      std::string_view geometry; ///< Name of the material in the geometry
-      std::string_view nist;     ///< Name of the NIST material in Geant4 (G4NistManager)
-    };
-
-    /// Thrown by at() and origin() for a name that is not in the table.
+    /// Thrown by at() for a name that is not in the table.
     class unknown_material : public ufw::exception {
      public:
       /// @param name The name that was not found
       explicit unknown_material(const std::string& name)
         : exception("Material '{}' is not in the material table (the materials of the geometry of the job).", name) {}
     };
-
-    /**
-     * @brief Absolute tolerance on each mass fraction when comparing the composition of a geometry material with its
-     * NIST equivalent.
-     *
-     * The NIST base is used only if both materials have the same elements (Z) and each mass fraction differs by at
-     * most this value; otherwise the table warns and uses the composition of the geometry. For a hydrocarbon a change
-     * w of the hydrogen fraction changes the Bragg-rule I by about 1.4 w (relative), so 0.005 keeps the difference
-     * below 1%, smaller than the uncertainty of the tabulated I values (ICRU Report 37 quotes several percent for
-     * compounds); its effect on dE/dx, through ln(I), is below 0.1%.
-     */
-    static constexpr double s_composition_tolerance = 0.005;
 
     /**
      * @brief Builds the table from the geometry of the job.
@@ -99,33 +88,17 @@ namespace sand {
     /// @return the properties of the material, or nullptr if it is not in the table.
     [[nodiscard]] const material_properties* find(const std::string& name) const;
 
-    /// @return where I and the Sternheimer parameters of the material come from; throws unknown_material if it is not
-    /// in the table.
-    [[nodiscard]] ionisation_origin origin(const std::string& name) const;
-
-    /// @return the number of materials, that of the TGeoManager of the job.
+    /// @return the number of materials, that of the geometry of the job.
     [[nodiscard]] std::size_t size() const noexcept { return m_entries.size(); }
 
-    /// @return the names of the materials, in the order of the TGeoManager.
+    /// @return the names of the materials, in the order of the geometry.
     [[nodiscard]] std::vector<std::string> names() const;
-
-    /// @return "nist_base" or "composition"
-    static std::string_view to_string(ionisation_origin o);
-
-    /// @return the names of the geometry materials that have a NIST equivalent, and that equivalent.
-    static const std::vector<nist_equivalent>& nist_equivalents();
 
     /// Prefix of the names of the G4Materials built by the table: "sand_material_table/"
     static constexpr std::string_view s_geant4_prefix = "sand_material_table/";
 
    private:
-    /// One material of the table
-    struct entry {
-      material_properties properties; ///< Properties
-      ionisation_origin origin;       ///< Where I and the Sternheimer parameters come from
-    };
-
-    std::vector<entry> m_entries;                         ///< In the order of the TGeoManager
+    std::vector<material_properties> m_entries;           ///< In the order of the geometry
     std::unordered_map<std::string, std::size_t> m_index; ///< Name to position in m_entries
   };
 

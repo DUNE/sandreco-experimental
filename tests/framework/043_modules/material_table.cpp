@@ -17,9 +17,10 @@ namespace sand::test {
    * sand::root_tgeomanager, read by a process at every event.
    *
    * The checks are a subset of those of tests/standalone/material/material_table.test.cpp, with the geometry of
-   * tests/framework/043_material_table.json: the number of materials, Graphite from its NIST base with the density of
-   * the geometry and I of G4_GRAPHITE, driftGas and Air from their composition, Vac without density effect, and the
-   * error for a missing name. The properties of a few materials are logged.
+   * tests/framework/043_material_table.json: the number of materials, Graphite with the density of the geometry and
+   * the I of carbon (the GDML builds it from carbon), driftGas with I between those of its elements, Vac with the I
+   * of Air and without density effect, and the error for a missing name. The properties of a few materials are
+   * logged.
    *
    * Configuration: none.
    */
@@ -34,8 +35,6 @@ namespace sand::test {
   };
 
   namespace {
-    using origin = sand::material_table::ionisation_origin;
-
     /// Number of materials of the geometry of the job
     std::size_t constexpr n_materials = 33;
 
@@ -46,10 +45,9 @@ namespace sand::test {
     void log(const sand::material_table& t, const std::string& name) {
       auto const& p = t.at(name);
       UFW_INFO("sand::test::material_table: {}: {:.6g} g/cm3, X0 {:.6g} mm, Z/A {:.6f}, I {:.4g} eV, C-bar {:.5g}, "
-               "x0 {:.5g}, x1 {:.5g}, a {:.5g}, k {:.5g}, delta0 {:.3g}, origin {}.",
+               "x0 {:.5g}, x1 {:.5g}, a {:.5g}, k {:.5g}, delta0 {:.3g}.",
                name, p.density, p.radiation_length, p.z_over_a, p.mean_excitation / CLHEP::eV, p.sternheimer.c_bar,
-               p.sternheimer.x0, p.sternheimer.x1, p.sternheimer.a, p.sternheimer.k, p.sternheimer.delta0,
-               sand::material_table::to_string(t.origin(name)));
+               p.sternheimer.x0, p.sternheimer.x1, p.sternheimer.a, p.sternheimer.k, p.sternheimer.delta0);
     }
   } // namespace
 
@@ -66,19 +64,20 @@ namespace sand::test {
     UFW_ASSERT(t.size() == n_materials, "{} materials, expected {}", t.size(), n_materials);
 
     auto const& g = t.at("Graphite");
-    UFW_ASSERT(t.origin("Graphite") == origin::nist_base, "Graphite is not from its NIST base");
     UFW_ASSERT(std::abs(g.density / 2.23 - 1.) < density_unit_tolerance, "Graphite density {} g/cm3", g.density);
-    UFW_ASSERT(g.mean_excitation == 78. * CLHEP::eV, "Graphite I = {} eV, expected 78 eV (G4_GRAPHITE)",
+    UFW_ASSERT(g.mean_excitation == 81. * CLHEP::eV, "Graphite I = {} eV, expected 81 eV (carbon)",
                g.mean_excitation / CLHEP::eV);
     UFW_ASSERT(g.sternheimer.enabled(), "Graphite without density effect");
 
     auto const& gas = t.at("driftGas");
-    UFW_ASSERT(t.origin("driftGas") == origin::composition, "driftGas is not from its composition");
     // Bragg rule between the I of carbon (81 eV) and argon (188 eV), the extremes of its elements
     UFW_ASSERT(gas.mean_excitation > 81. * CLHEP::eV && gas.mean_excitation < 188. * CLHEP::eV, "driftGas I = {} eV",
                gas.mean_excitation / CLHEP::eV);
 
-    UFW_ASSERT(t.origin("Air") == origin::composition, "Air of the geometry passed the composition check of G4_AIR");
+    // Same composition as Air: the same I, up to the rounding of the Bragg rule at another density
+    UFW_ASSERT(std::abs(t.at("Vac").mean_excitation / t.at("Air").mean_excitation - 1.) < 1e-12,
+               "Vac I = {} eV, Air I = {} eV", t.at("Vac").mean_excitation / CLHEP::eV,
+               t.at("Air").mean_excitation / CLHEP::eV);
     UFW_ASSERT(!t.at("Vac").sternheimer.enabled(), "Vac has a density effect");
 
     UFW_ASSERT(t.find("Unobtainium") == nullptr, "find() of a missing name");

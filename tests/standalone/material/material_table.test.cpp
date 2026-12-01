@@ -30,14 +30,12 @@
 #include <vector>
 
 // sand::material_table with the geometry of the sandreco data in the image (the file of the geoinfo tests): every
-// material of the TGeoManager, the quantities from the geometry against the computation of the tracker material
-// description of geoinfo (branch 155), and I and the Sternheimer parameters against Geant4 and against the table of
-// that branch for Graphite, C3H6 and Mylar.
+// material of the geometry, the quantities from the geometry against the computation of the tracker material
+// description of geoinfo (branch 155), and I and the Sternheimer parameters against those of a Geant4 material built
+// as the GDML reader of Geant4 builds it in the simulation, from the isotopes of the geometry.
 #ifndef SAND_IMAGE_DATA_DIR
 #  error "SAND_IMAGE_DATA_DIR must be defined"
 #endif
-
-using origin = sand::material_table::ionisation_origin;
 
 namespace {
   std::string const data_dir = SAND_IMAGE_DATA_DIR;
@@ -58,10 +56,8 @@ namespace {
   double constexpr e_si_2019 = 1.602176634e-19;
 
   /**
-   * Tolerance of the comparisons with the Geant4 rules recomputed in the test: absolute on the dimensionless
-   * Sternheimer parameters (order 0.01 to 30), relative on I. Geant4 applies its corrections with G4Log and G4Exp,
-   * fast approximations accurate to a few units in the last place, where the test uses std::log and std::exp, and in
-   * a different order: a few operations on numbers of order 10 differ by about 1e-15.
+   * Relative tolerance between two Geant4 computations of the same formula on the same composition at different
+   * densities (the Bragg rule of I, through the numbers of atoms per volume): a few roundings of order 1e-16 each.
    */
   double constexpr s_rounding = 1e-12;
 
@@ -134,77 +130,6 @@ namespace {
 
   double density_155(const TGeoMaterial& material) { return material.GetDensity() / (CLHEP::g / CLHEP::cm3); }
 
-  /// I and Sternheimer parameters of the table of branch 155 (I in eV)
-  struct table_155 {
-    double i_ev, a, k, x0, x1, c, delta0;
-  };
-
-  /// The entries of branch 155: Graphite, C3H6, Mylar (tracker_material.cpp, s_material_constants)
-  std::map<std::string, table_155> const values_155{
-      {"Graphite", {78.0, 0.26142, 2.8697, -0.0178, 2.3415, 2.8680, 0.12}},
-      {"C3H6", {56.5, 0.15045, 3.2855, 0.1534, 2.4822, 3.1252, 0.0}},
-      {"Mylar", {78.7, 0.12679, 3.3076, 0.1562, 2.6507, 3.3262, 0.0}},
-  };
-
-  // --------------------------------------------------------------------------------------------------------------
-  // Geant4 10.6.3 rules (G4IonisParamMat::ComputeDensityEffectParameters, SetMeanExcitationEnergy), written again
-
-  /// An entry of G4DensityEffectData (the Sternheimer, Berger and Seltzer 1984 table)
-  struct g4_entry {
-    double c, x0, x1, a, m, d0;
-  };
-
-  g4_entry entry(int idx) {
-    auto const* d = G4IonisParamMat::GetDensityEffectData();
-    BOOST_REQUIRE(d && idx >= 0);
-    return {d->GetCdensity(idx), d->GetX0density(idx), d->GetX1density(idx),
-            d->GetAdensity(idx), d->GetMdensity(idx),  d->GetDelta0density(idx)};
-  }
-
-  /**
-   * Parameters of a table entry moved by Geant4: by corr = ln(rho_ref / rho) for the density and by
-   * 2 ln(I / I0) for a mean excitation energy I set after construction (I0 that of the construction); C-bar moves by
-   * the sum, x0 and x1 by the sum / (2 ln 10). For insulators (delta0 = 0) a is recomputed from the moved C-bar, x0, x1
-   * before the I correction, which gives a = (C - 2 ln10 x0) / (x1 - x0)^m with the values of the entry.
-   */
-  sand::density_effect moved(const g4_entry& e, double corr, double i_shift) {
-    double const two_ln10 = 2. * std::log(10.);
-    sand::density_effect d;
-    d.c_bar  = e.c + corr + i_shift;
-    d.x0     = e.x0 + (corr + i_shift) / two_ln10;
-    d.x1     = e.x1 + (corr + i_shift) / two_ln10;
-    d.a      = e.d0 == 0. ? (e.c - two_ln10 * e.x0) / std::pow(e.x1 - e.x0, e.m) : e.a;
-    d.k      = e.m;
-    d.delta0 = e.d0;
-    return d;
-  }
-
-  /// Mean excitation energy of a NIST element [MeV]
-  double element_i(int z) {
-    return G4NistManager::Instance()->FindOrBuildElement(z)->GetIonisation()->GetMeanExcitationEnergy();
-  }
-
-  /// Bragg rule of Geant4: ln I = sum_i n_i Z_i ln I_i / sum_i n_i Z_i, n_i atoms per volume (w_i / A_i) [MeV]
-  double bragg_i(const std::map<int, double>& fractions) {
-    double num = 0., den = 0.;
-    for (auto const& [z, w] : fractions) {
-      auto const* el  = G4NistManager::Instance()->FindOrBuildElement(z);
-      double const nz = w / el->GetA() * el->GetZ();
-      num += nz * std::log(element_i(z));
-      den += nz;
-    }
-    return std::exp(num / den);
-  }
-
-  /// Bragg rule of Geant4 for the composition of a Geant4 material [MeV]
-  double bragg_i(const G4Material& m) {
-    std::map<int, double> f;
-    for (std::size_t i = 0; i != m.GetNumberOfElements(); ++i) {
-      f[m.GetElement(static_cast<int>(i))->GetZasInt()] += m.GetFractionVector()[i];
-    }
-    return bragg_i(f);
-  }
-
   /// Mass fractions of a geometry material by element (isotopes summed)
   std::map<int, double> fractions(const TGeoMaterial& m) {
     std::map<int, double> f;
@@ -214,38 +139,83 @@ namespace {
     return f;
   }
 
-  void check_close(const sand::density_effect& got, const sand::density_effect& want) {
-    BOOST_CHECK_SMALL(got.a - want.a, s_rounding);
-    BOOST_CHECK_SMALL(got.k - want.k, s_rounding);
-    BOOST_CHECK_SMALL(got.x0 - want.x0, s_rounding);
-    BOOST_CHECK_SMALL(got.x1 - want.x1, s_rounding);
-    BOOST_CHECK_SMALL(got.c_bar - want.c_bar, s_rounding);
-    BOOST_CHECK_SMALL(got.delta0 - want.delta0, s_rounding);
+  /**
+   * A Geant4 material built as the GDML reader of Geant4 (G4GDMLReadMaterials::MaterialRead()) builds the material of
+   * the simulation: under the name of the geometry, without prefix; the isotopes of the geometry as G4Isotopes, grouped
+   * by Z into G4Elements with their abundances (atom fractions, from the mass fractions divided by the isotope masses);
+   * the elements with their mass fractions; the density of the geometry; no state (Geant4 chooses it from the density)
+   * and the default temperature and pressure of the reader. The name is that of the GDML, so the test also checks
+   * that the prefix of the table changes nothing.
+   */
+  const G4Material& as_gdml(const TGeoMaterial& m) {
+    std::string const name = m.GetName();
+    if (auto const* done = G4Material::GetMaterial(name, false)) {
+      return *done;
+    }
+    std::map<int, std::vector<element_fraction>> by_z;
+    for (auto const& e : elements_155(m)) {
+      by_z[e.z].push_back(e);
+    }
+    auto* g4 = new G4Material(name, m.GetDensity(), static_cast<G4int>(by_z.size()), kStateUndefined,
+                              CLHEP::STP_Temperature, CLHEP::STP_Pressure);
+    for (auto const& [z, isotopes] : by_z) {
+      std::string const el_name = name + "_Z" + std::to_string(z);
+      auto* el                  = new G4Element(el_name, el_name, static_cast<G4int>(isotopes.size()));
+      double mass = 0., atoms = 0.;
+      for (auto const& i : isotopes) {
+        mass += i.fraction;
+        atoms += i.fraction / i.a;
+      }
+      for (std::size_t k = 0; k != isotopes.size(); ++k) {
+        auto const& i = isotopes[k];
+        auto* iso     = new G4Isotope(el_name + "_" + std::to_string(k), z, static_cast<G4int>(std::lround(i.a)),
+                                      i.a * CLHEP::g / CLHEP::mole);
+        el->AddIsotope(iso, i.fraction / i.a / atoms);
+      }
+      g4->AddElement(el, mass);
+    }
+    return *g4;
   }
 
-  /// Log the parameters of the table and those of branch 155 side by side.
-  void print_vs_155(const std::string& name, const sand::material_properties& p) {
-    auto const& t = values_155.at(name);
-    auto const& d = p.sternheimer;
-    BOOST_TEST_MESSAGE(name << ": I " << p.mean_excitation / CLHEP::eV << " eV (155: " << t.i_ev << "); a " << d.a
-                            << " (" << t.a << "), k " << d.k << " (" << t.k << "), x0 " << d.x0 << " (" << t.x0
-                            << "), x1 " << d.x1 << " (" << t.x1 << "), C " << d.c_bar << " (" << t.c << "), delta0 "
-                            << d.delta0 << " (" << t.delta0 << ")");
+  /**
+   * The material of as_gdml() with each element replaced by an element of the same Z and the mass of the NIST
+   * element, under the name of the geometry with a suffix: the construction of the GDML reader with the elements of
+   * the table.
+   */
+  const G4Material& as_gdml_nist_masses(const TGeoMaterial& m) {
+    std::string const name = std::string(m.GetName()) + "_nist_masses";
+    if (auto const* done = G4Material::GetMaterial(name, false)) {
+      return *done;
+    }
+    auto const f = fractions(m);
+    auto* g4     = new G4Material(name, m.GetDensity(), static_cast<G4int>(f.size()), kStateUndefined,
+                                  CLHEP::STP_Temperature, CLHEP::STP_Pressure);
+    for (auto const& [z, w] : f) {
+      std::string const el_name = name + "_Z" + std::to_string(z);
+      g4->AddElement(new G4Element(el_name, el_name, z, G4NistManager::Instance()->FindOrBuildElement(z)->GetA()), w);
+    }
+    return *g4;
   }
 
-  /// The table of branch 155 is the Geant4 entry of the NIST material, unchanged, with the I of the NIST material.
-  void check_155_is_entry(const std::string& name, const std::string& nist) {
-    auto const& t = values_155.at(name);
-    auto const e  = entry(G4IonisParamMat::GetDensityEffectData()->GetIndex(nist));
-    BOOST_CHECK_EQUAL(t.a, e.a);
-    BOOST_CHECK_EQUAL(t.k, e.m);
-    BOOST_CHECK_EQUAL(t.x0, e.x0);
-    BOOST_CHECK_EQUAL(t.x1, e.x1);
-    BOOST_CHECK_EQUAL(t.c, e.c);
-    BOOST_CHECK_EQUAL(t.delta0, e.d0);
-    auto const* base = G4NistManager::Instance()->FindOrBuildMaterial(nist);
-    BOOST_REQUIRE(base);
-    BOOST_CHECK_EQUAL(t.i_ev * CLHEP::eV, base->GetIonisation()->GetMeanExcitationEnergy());
+  /// Largest |ln(A / A_NIST)| over the elements of a Geant4 material
+  double largest_mass_difference(const G4Material& m) {
+    double d = 0.;
+    for (std::size_t i = 0; i != m.GetNumberOfElements(); ++i) {
+      auto const* el = m.GetElement(static_cast<G4int>(i));
+      d              = std::max(
+          d, std::abs(std::log(el->GetA() / G4NistManager::Instance()->FindOrBuildElement(el->GetZasInt())->GetA())));
+    }
+    return d;
+  }
+
+  /// Largest |ln(I_element / I)| over the elements of a Geant4 material, I that of the material
+  double largest_log_i_spread(const G4Material& m, double i) {
+    double s = 0.;
+    for (std::size_t k = 0; k != m.GetNumberOfElements(); ++k) {
+      s = std::max(
+          s, std::abs(std::log(m.GetElement(static_cast<G4int>(k))->GetIonisation()->GetMeanExcitationEnergy() / i)));
+    }
+    return s;
   }
 
   bool contains(const std::string& s, const std::string& what) { return s.find(what) != std::string::npos; }
@@ -269,13 +239,19 @@ BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE(table)
 
-// Every material of the TGeoManager is in the table, under its name and in the same order.
+// Every material of the geometry is in the table, under its name and in the same order: those of
+// sand::root_tgeomanager::materials(), the list the table is built from, which are those of the TGeoManager.
 BOOST_AUTO_TEST_CASE(all_materials) {
-  auto const& t = job_table();
+  auto const& t        = job_table();
+  auto const materials = ufw::context::current()->instance<sand::root_tgeomanager>().materials();
+  BOOST_CHECK_EQUAL(t.size(), materials.size());
   BOOST_CHECK_EQUAL(t.size(), static_cast<std::size_t>(gGeoManager->GetListOfMaterials()->GetSize()));
   BOOST_CHECK_EQUAL(t.size(), n_materials);
   auto const names = t.names();
   BOOST_REQUIRE_EQUAL(names.size(), t.size());
+  for (std::size_t k = 0; k != materials.size(); ++k) {
+    BOOST_CHECK_EQUAL(names[k], materials[k]->GetName());
+  }
   std::size_t i = 0;
   TIter next(gGeoManager->GetListOfMaterials());
   while (auto const* m = static_cast<const TGeoMaterial*>(next())) {
@@ -308,11 +284,15 @@ BOOST_AUTO_TEST_CASE(geometry_quantities_as_155) {
     BOOST_CHECK_EQUAL(p.radiation_length, m->GetRadLen());
     BOOST_CHECK_EQUAL(p.z_over_a, z_over_a_155(elements_155(*m)));
   }
+  // The density unit of the files: Graphite is 2.23 g/cm3 in the GDML
+  BOOST_CHECK_LT(std::abs(CLHEP::e_SI / e_si_2019 - 1.), s_density_unit_tolerance);
+  BOOST_CHECK_CLOSE_FRACTION(t.at("Graphite").density, 2.23, s_density_unit_tolerance);
 }
 
 // I and the Sternheimer parameters are those of the Geant4 material built by the table, for every material, except
 // that parameters with x0 >= x1 are replaced by no correction: only Vac (1.2e-11 g/cm3) in this geometry, see
-// material_table.cpp. The Geant4 materials have the density of the geometry and the prefixed name.
+// material_table.cpp. The Geant4 materials have the prefixed name, the density and the state of the geometry, the
+// temperature and pressure of the GDML reader (STP), and the NIST elements with the mass fractions of the geometry.
 BOOST_AUTO_TEST_CASE(ionisation_from_geant4) {
   auto const& t = job_table();
   int dropped   = 0;
@@ -323,6 +303,16 @@ BOOST_AUTO_TEST_CASE(ionisation_from_geant4) {
     auto const& g4         = g4_material(name);
     auto const& ion        = *g4.GetIonisation();
     BOOST_CHECK_EQUAL(g4.GetDensity(), m->GetDensity());
+    BOOST_CHECK_EQUAL(g4.GetTemperature(), CLHEP::STP_Temperature);
+    BOOST_CHECK_EQUAL(g4.GetPressure(), CLHEP::STP_Pressure);
+    BOOST_CHECK_EQUAL(g4.GetState(), m->GetState() == TGeoMaterial::kMatStateGas ? kStateGas : kStateSolid);
+    auto const f = fractions(*m);
+    BOOST_REQUIRE_EQUAL(g4.GetNumberOfElements(), f.size());
+    for (std::size_t k = 0; k != g4.GetNumberOfElements(); ++k) {
+      auto const* el = g4.GetElement(static_cast<G4int>(k));
+      BOOST_CHECK_EQUAL(el, G4NistManager::Instance()->FindOrBuildElement(el->GetZasInt()));
+      BOOST_CHECK_EQUAL(g4.GetFractionVector()[k], f.at(el->GetZasInt()));
+    }
     BOOST_CHECK_EQUAL(p.mean_excitation, ion.GetMeanExcitationEnergy());
     BOOST_CHECK_GT(p.mean_excitation, 0.);
     if (ion.GetX0density() < ion.GetX1density()) {
@@ -342,138 +332,112 @@ BOOST_AUTO_TEST_CASE(ionisation_from_geant4) {
   BOOST_CHECK_EQUAL(dropped, 1);
 }
 
-// Graphite: density 2.23 g/cm3 from the geometry, NIST base G4_GRAPHITE. Geant4 takes the Sternheimer parameters of a
-// single-element material from the entry of the element (carbon, 2.0 g/cm3), moved to the density of the geometry,
-// and then moves them again for the I of G4_GRAPHITE (78 eV) against the element I (81 eV). Branch 155 had the
-// G4_GRAPHITE entry unchanged: same I, different parameters.
-BOOST_AUTO_TEST_CASE(graphite) {
-  auto const& t  = job_table();
-  auto const& p  = t.at("Graphite");
-  auto const& gm = geo_material("Graphite");
-  BOOST_CHECK(t.origin("Graphite") == origin::nist_base);
-  BOOST_CHECK_LT(std::abs(CLHEP::e_SI / e_si_2019 - 1.), s_density_unit_tolerance);
-  BOOST_CHECK_CLOSE_FRACTION(p.density, 2.23, s_density_unit_tolerance);
-  check_155_is_entry("Graphite", "G4_GRAPHITE");
-  BOOST_CHECK_EQUAL(p.mean_excitation, values_155.at("Graphite").i_ev * CLHEP::eV);
-
-  auto* nist        = G4NistManager::Instance();
-  double const corr = std::log(nist->GetNominalDensity(6) / gm.GetDensity());
-  double const i0   = element_i(6);
-  auto const e      = entry(G4IonisParamMat::GetDensityEffectData()->GetElementIndex(6, kStateSolid));
-  check_close(p.sternheimer, moved(e, corr, 2. * std::log(p.mean_excitation / i0)));
-  BOOST_TEST_MESSAGE("Graphite: carbon entry moved by ln(rho_C/rho) = " << corr << " and 2 ln(I/I_C) = "
-                                                                        << 2. * std::log(p.mean_excitation / i0));
-  print_vs_155("Graphite", p);
-}
-
-// C3H6 and Mylar: NIST bases G4_POLYPROPYLENE and G4_MYLAR. Geant4 takes the entry of the base material, moved to
-// the density of the geometry, with a recomputed for these insulators, and then moves it for the I of the base
-// against the Bragg-rule I of the new material. Branch 155 had the entry unchanged.
-BOOST_AUTO_TEST_CASE(c3h6_and_mylar) {
-  auto const& t = job_table();
-  for (auto const& [name, nist] :
-       std::map<std::string, std::string>{{"C3H6", "G4_POLYPROPYLENE"}, {"Mylar", "G4_MYLAR"}}) {
-    BOOST_TEST_CONTEXT(name) {
-      auto const& p    = t.at(name);
-      auto const& gm   = geo_material(name);
-      auto const* base = G4NistManager::Instance()->FindOrBuildMaterial(nist);
-      BOOST_REQUIRE(base);
-      BOOST_CHECK(t.origin(name) == origin::nist_base);
-      check_155_is_entry(name, nist);
-      BOOST_CHECK_EQUAL(p.mean_excitation, values_155.at(name).i_ev * CLHEP::eV);
-      double const corr = std::log(base->GetDensity() / gm.GetDensity());
-      double const i0   = bragg_i(*base);
-      auto const e      = entry(G4IonisParamMat::GetDensityEffectData()->GetIndex(nist));
-      check_close(p.sternheimer, moved(e, corr, 2. * std::log(p.mean_excitation / i0)));
-      BOOST_TEST_MESSAGE(name << ": entry moved by ln(rho_base/rho) = " << corr
-                              << " and 2 ln(I/I_Bragg) = " << 2. * std::log(p.mean_excitation / i0));
-      print_vs_155(name, p);
-    }
+// The names: Geant4 looks up tabulated I and density effect parameters by material name (G4DensityEffectData, in
+// G4IonisParamMat::ComputeDensityEffectParameters() and FindMeanExcitationEnergy()), and I also by chemical formula.
+// No name of the geometry, with or without the prefix of the table, is tabulated, and the materials have no formula
+// (the GDML reader never sets one): the table and the simulation take the same path.
+BOOST_AUTO_TEST_CASE(names_not_tabulated) {
+  auto const& t     = job_table();
+  auto const* table = G4IonisParamMat::GetDensityEffectData();
+  BOOST_REQUIRE(table);
+  for (auto const& name : t.names()) {
+    BOOST_CHECK_MESSAGE(table->GetIndex(name) < 0, name << " is tabulated");
+    BOOST_CHECK_MESSAGE(table->GetIndex(std::string(sand::material_table::s_geant4_prefix) + name) < 0,
+                        name << " is tabulated with the prefix");
+    BOOST_CHECK(g4_material(name).GetChemicalFormula().empty());
   }
 }
 
-// A gas mixture and an alloy, with no NIST equivalent: Geant4 material from the composition, I from the Bragg rule of
-// Geant4 over the NIST elements, so between the smallest and the largest I of the elements; Z/A from the geometry.
-BOOST_AUTO_TEST_CASE(composition_materials) {
-  auto const& t = job_table();
-  for (auto const* name : {"driftGas", "SSteel304"}) {
+BOOST_AUTO_TEST_CASE(same_as_simulation) {
+  auto const& t         = job_table();
+  double const two_ln10 = 2. * std::log(10.);
+  double worst_i = 0., worst_c = 0., worst_x = 0., worst_a = 0.;
+  std::string worst_name;
+  TIter next(gGeoManager->GetListOfMaterials());
+  while (auto const* m = static_cast<const TGeoMaterial*>(next())) {
+    std::string const name = m->GetName();
     BOOST_TEST_CONTEXT(name) {
-      auto const& p  = t.at(name);
-      auto const& gm = geo_material(name);
-      BOOST_CHECK(t.origin(name) == origin::composition);
-      auto const f = fractions(gm);
-      BOOST_CHECK_CLOSE_FRACTION(p.mean_excitation, bragg_i(f), s_rounding);
-      double lo = 1e300, hi = 0.;
-      for (auto const& [z, w] : f) {
-        lo = std::min(lo, element_i(z));
-        hi = std::max(hi, element_i(z));
+      auto const& p   = t.at(name);
+      auto const& sim = as_gdml(*m);
+      auto const& ion = *sim.GetIonisation();
+      BOOST_CHECK_EQUAL(sim.GetState(), g4_material(name).GetState());
+
+      // The same construction with the masses of the NIST elements gives the table exactly
+      auto const& same = *as_gdml_nist_masses(*m).GetIonisation();
+      BOOST_CHECK_EQUAL(p.mean_excitation, same.GetMeanExcitationEnergy());
+      if (p.sternheimer.enabled()) {
+        BOOST_CHECK_EQUAL(p.sternheimer.a, same.GetAdensity());
+        BOOST_CHECK_EQUAL(p.sternheimer.k, same.GetMdensity());
+        BOOST_CHECK_EQUAL(p.sternheimer.x0, same.GetX0density());
+        BOOST_CHECK_EQUAL(p.sternheimer.x1, same.GetX1density());
+        BOOST_CHECK_EQUAL(p.sternheimer.c_bar, same.GetCdensity());
+        BOOST_CHECK_EQUAL(p.sternheimer.delta0, same.GetD0density());
       }
-      BOOST_CHECK_GT(p.mean_excitation, lo);
-      BOOST_CHECK_LT(p.mean_excitation, hi);
-      BOOST_CHECK_EQUAL(p.z_over_a, z_over_a_155(elements_155(gm)));
-      BOOST_CHECK(p.sternheimer.enabled());
-      BOOST_TEST_MESSAGE(name << ": I " << p.mean_excitation / CLHEP::eV << " eV, elements from " << lo / CLHEP::eV
-                              << " to " << hi / CLHEP::eV << " eV, Z/A " << p.z_over_a << ", C "
-                              << p.sternheimer.c_bar);
+
+      // With the isotopes of the geometry: within the bounds that follow from the element masses
+      double const delta = largest_mass_difference(sim);
+      double const tol_i = delta * largest_log_i_spread(sim, p.mean_excitation) + delta * delta;
+      double const tol_c = 2. * tol_i + delta;
+      double const tol_x = tol_c;
+      double const d_i   = std::abs(std::log(p.mean_excitation / ion.GetMeanExcitationEnergy()));
+      BOOST_CHECK_LE(d_i, tol_i);
+      worst_i = std::max(worst_i, d_i);
+      if (!p.sternheimer.enabled()) {
+        // Vac: the parameters of the simulation are out of range as well, no correction below beta gamma = 10^x0
+        BOOST_CHECK_GE(ion.GetX0density(), ion.GetX1density());
+        continue;
+      }
+      auto const& d      = p.sternheimer;
+      double const gap   = d.x1 - d.x0;
+      double const tol_a = (tol_c + two_ln10 * tol_x) / std::pow(gap, d.k) + std::abs(d.a) * d.k * 2. * tol_x / gap;
+      BOOST_CHECK_EQUAL(d.k, ion.GetMdensity());
+      BOOST_CHECK_EQUAL(d.delta0, ion.GetD0density());
+      BOOST_CHECK_LE(std::abs(d.c_bar - ion.GetCdensity()), tol_c);
+      BOOST_CHECK_LE(std::abs(d.x0 - ion.GetX0density()), tol_x);
+      BOOST_CHECK_LE(std::abs(d.x1 - ion.GetX1density()), tol_x);
+      BOOST_CHECK_LE(std::abs(d.a - ion.GetAdensity()), tol_a);
+      if (std::abs(d.c_bar - ion.GetCdensity()) > worst_c) {
+        worst_c    = std::abs(d.c_bar - ion.GetCdensity());
+        worst_name = name;
+      }
+      worst_x = std::max({worst_x, std::abs(d.x0 - ion.GetX0density()), std::abs(d.x1 - ion.GetX1density())});
+      worst_a = std::max(worst_a, std::abs(d.a - ion.GetAdensity()) / std::abs(d.a));
+      BOOST_TEST_MESSAGE(name << ": largest |ln(A/A_NIST)| " << delta << ", |ln(I/I_sim)| " << d_i << " (tolerance "
+                              << tol_i << "), |dC| " << std::abs(d.c_bar - ion.GetCdensity()) << " (" << tol_c
+                              << "), ln(n_e/n_e,sim) "
+                              << std::log(g4_material(name).GetElectronDensity() / sim.GetElectronDensity()));
     }
   }
+  BOOST_TEST_MESSAGE("largest differences from the simulation: |ln(I/I_sim)| "
+                     << worst_i << ", |dC| " << worst_c << " (" << worst_name << "), |dx| " << worst_x << ", |da/a| "
+                     << worst_a);
 }
 
-// The composition check: Air of the geometry has the fractions of N2, O2, Ar by volume used as mass fractions and no
-// carbon, so it differs from G4_AIR and gets its parameters from its composition; the scintillators differ from
-// G4_PLASTIC_SC_VINYLTOLUENE by less than the tolerance and use it.
-BOOST_AUTO_TEST_CASE(composition_check) {
-  auto const& t = job_table();
-  BOOST_CHECK(t.origin("Air") == origin::composition);
-  BOOST_CHECK_CLOSE_FRACTION(t.at("Air").mean_excitation, bragg_i(fractions(geo_material("Air"))), s_rounding);
-  for (auto const* name : {"Scintillator", "PVT"}) {
-    BOOST_CHECK(t.origin(name) == origin::nist_base);
-  }
-  // Every name of the NIST table that is in the geometry: same elements and fractions within the tolerance exactly
-  // when the origin is the NIST base
-  for (auto const& eq : sand::material_table::nist_equivalents()) {
-    std::string const name(eq.geometry);
-    if (!t.find(name)) {
-      continue;
-    }
-    auto const* base = G4NistManager::Instance()->FindOrBuildMaterial(std::string(eq.nist));
-    BOOST_REQUIRE(base);
-    std::map<int, double> fb;
-    for (std::size_t i = 0; i != base->GetNumberOfElements(); ++i) {
-      fb[base->GetElement(static_cast<int>(i))->GetZasInt()] += base->GetFractionVector()[i];
-    }
-    auto const fg = fractions(geo_material(name));
-    bool same     = fg.size() == fb.size();
-    for (auto const& [z, w] : fg) {
-      same = same && fb.count(z) && std::abs(fb.at(z) - w) <= sand::material_table::s_composition_tolerance;
-    }
-    BOOST_CHECK_MESSAGE((t.origin(name) == origin::nist_base) == same,
-                        name << ": origin " << sand::material_table::to_string(t.origin(name)));
-  }
-}
-
-// The vacua, made of air: composition and I from the Bragg rule. Vac (1.2e-11 g/cm3) has no density effect, since the
-// Geant4 parameters are out of range (x0 >= x1); Vacuum_cryo (1.15e-8 g/cm3) is just above the limit and keeps them.
+// The vacua, made of air at low density. Vac (1.2e-11 g/cm3) has no density effect, since the Geant4 parameters are
+// out of range (x0 >= x1); Vacuum_cryo (1.15e-8 g/cm3) is above the limit and keeps them. I does not depend on the
+// density: both have the I of Air, whose composition is the same.
 BOOST_AUTO_TEST_CASE(vacua) {
   auto const& t = job_table();
-  for (auto const* name : {"Vac", "Vacuum_cryo"}) {
-    auto const& p = t.at(name);
-    BOOST_CHECK(t.origin(name) == origin::composition);
-    BOOST_CHECK_CLOSE_FRACTION(p.mean_excitation, bragg_i(fractions(geo_material(name))), s_rounding);
-  }
+  BOOST_CHECK(fractions(geo_material("Vac")) == fractions(geo_material("Air")));
+  BOOST_CHECK(fractions(geo_material("Vacuum_cryo")) == fractions(geo_material("Air")));
+  BOOST_CHECK_CLOSE_FRACTION(t.at("Vac").mean_excitation, t.at("Air").mean_excitation, s_rounding);
+  BOOST_CHECK_CLOSE_FRACTION(t.at("Vacuum_cryo").mean_excitation, t.at("Air").mean_excitation, s_rounding);
   BOOST_CHECK(!t.at("Vac").sternheimer.enabled());
+  auto const& vac = *g4_material("Vac").GetIonisation();
+  BOOST_CHECK_GE(vac.GetX0density(), vac.GetX1density());
   auto const& cryo = t.at("Vacuum_cryo").sternheimer;
   BOOST_CHECK(cryo.enabled());
   BOOST_CHECK_LT(cryo.x0, cryo.x1);
-  BOOST_TEST_MESSAGE("Vacuum_cryo: C " << cryo.c_bar << ", x0 " << cryo.x0 << ", x1 " << cryo.x1);
+  BOOST_TEST_MESSAGE("Vac: Geant4 C " << vac.GetCdensity() << ", x0 " << vac.GetX0density() << ", x1 "
+                                      << vac.GetX1density() << "; Vacuum_cryo: C " << cryo.c_bar << ", x0 " << cryo.x0
+                                      << ", x1 " << cryo.x1);
 }
 
-// A name not in the table: at() and origin() throw with the name, find() returns nullptr.
+// A name not in the table: at() throws with the name, find() returns nullptr.
 BOOST_AUTO_TEST_CASE(unknown_name) {
   auto const& t = job_table();
   BOOST_CHECK(t.find("Unobtainium") == nullptr);
   BOOST_CHECK_THROW((void)t.at("Unobtainium"), sand::material_table::unknown_material);
-  BOOST_CHECK_THROW((void)t.origin("Unobtainium"), sand::material_table::unknown_material);
   try {
     (void)t.at("Unobtainium");
   } catch (const ufw::exception& e) {
@@ -490,8 +454,6 @@ BOOST_AUTO_TEST_CASE(built_once) {
   } catch (const ufw::exception& e) {
     BOOST_CHECK(contains(e.what(), "already exists"));
   }
-  BOOST_CHECK_EQUAL(sand::material_table::to_string(origin::nist_base), "nist_base");
-  BOOST_CHECK_EQUAL(sand::material_table::to_string(origin::composition), "composition");
 }
 
 BOOST_AUTO_TEST_SUITE_END()

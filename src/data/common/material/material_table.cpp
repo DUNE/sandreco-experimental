@@ -10,16 +10,15 @@
 
 #include <ufw/context.hpp>
 
+#include <G4DensityEffectData.hh>
 #include <G4IonisParamMat.hh>
 #include <G4Material.hh>
 #include <G4NistManager.hh>
 
+#include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
-#include <TGeoManager.h>
 #include <TGeoMaterial.h>
-#include <TGeoNode.h>
-#include <TGeoVolume.h>
 
 #include <cmath>
 #include <map>
@@ -69,41 +68,9 @@ namespace sand {
       return out;
     }
 
-    /// Mass fractions by element of a Geant4 material.
-    std::map<int, double> fractions_by_element(const G4Material& m) {
-      std::map<int, double> out;
-      for (std::size_t i = 0; i != m.GetNumberOfElements(); ++i) {
-        out[m.GetElement(static_cast<G4int>(i))->GetZasInt()] += m.GetFractionVector()[i];
-      }
-      return out;
-    }
-
-    /// "Z:w Z:w ..." for the log.
-    std::string format_fractions(const std::map<int, double>& f) {
-      std::string out;
-      for (auto const& [z, w] : f) {
-        out += fmt::format("{}{}:{:.6f}", out.empty() ? "" : " ", z, w);
-      }
-      return out;
-    }
-
-    /// Whether two compositions have the same elements and mass fractions within
-    /// material_table::s_composition_tolerance.
-    bool same_composition(const std::map<int, double>& a, const std::map<int, double>& b) {
-      if (a.size() != b.size()) {
-        return false;
-      }
-      for (auto ia = a.begin(), ib = b.begin(); ia != a.end(); ++ia, ++ib) {
-        if (ia->first != ib->first || std::abs(ia->second - ib->second) > material_table::s_composition_tolerance) {
-          return false;
-        }
-      }
-      return true;
-    }
-
     /// Geant4 state of a ROOT material, so that Geant4 picks the same density effect parametrisation (condensed or
-    /// gas) as for the material of the simulation. Undefined lets Geant4 choose from the density, as it does for a
-    /// GDML material without state.
+    /// gas) as for the material of the simulation: edep-sim writes the state of the Geant4 material. Undefined lets
+    /// Geant4 choose from the density, as it does for a GDML material without state.
     G4State geant4_state(const TGeoMaterial& m) {
       switch (m.GetState()) {
       case TGeoMaterial::kMatStateSolid:
@@ -123,13 +90,14 @@ namespace sand {
      * @param dropped Output: true if Geant4 gave parameters with x0 >= x1, replaced by no correction (see below)
      *
      * For a material that is not in the Sternheimer tables Geant4 computes the parameters with the Sternheimer and
-     * Peierls (1971) recipe. For gases with C-bar >= 13.804 the recipe sets x1 = 5 and x0 = 0.326 C-bar - 2.5, so
-     * x0 >= x1 when C-bar is above about 23, that is for air below about 5e-9 g/cm3: in the SAND geometry only Vac
-     * (1.2e-11 g/cm3, C-bar 29.0; Vacuum_cryo, 1.15e-8 g/cm3, has C-bar 22.1 and keeps its parameters). The
-     * intermediate region is then empty and the parameters are outside the range of the recipe: Geant4 returns
-     * delta = 0 for X < x0 and 2 ln(10) X - C-bar above, while the ordering of the PDG parametrisation (X >= x1 first)
-     * would give a negative delta between x1 and x0. The table stores no correction (density_effect{}), which is what
-     * Geant4 gives for X < x0, that is beta gamma < 10^x0 (about 1e7 for Vac). dE/dx there is negligible anyway.
+     * Peierls (1971) recipe. For gases with C-bar >= 13.804 the recipe sets x1 = 5 and x0 = 0.326 C-bar - 2.5 (both
+     * then moved for the density at STP), so x0 >= x1 when C-bar is above about 23, that is for air below about
+     * 5e-9 g/cm3: in the SAND geometry only Vac (1.2e-11 g/cm3, C-bar 28.9; Vacuum_cryo, 1.15e-8 g/cm3, has C-bar
+     * 22.07 and keeps its parameters). The intermediate region is then empty and the parameters are outside the range
+     * of the recipe: Geant4 returns delta = 0 for X < x0 and 2 ln(10) X - C-bar above, while the ordering of the PDG
+     * parametrisation (X >= x1 first) would give a negative delta between x1 and x0. The table stores no correction
+     * (density_effect{}), which is what Geant4 gives for X < x0, that is beta gamma < 10^x0 (about 1e7 for Vac).
+     * dE/dx there is negligible anyway.
      */
     density_effect sternheimer(const G4IonisParamMat& ion, bool& dropped) {
       density_effect d;
@@ -145,33 +113,6 @@ namespace sand {
 
   } // namespace
 
-  const std::vector<material_table::nist_equivalent>& material_table::nist_equivalents() {
-    // The only table of the component, of names only. A material is listed here when Geant4 has a NIST material of
-    // the same substance; the composition is checked at construction.
-    static const std::vector<nist_equivalent> table{
-        {"Graphite", "G4_GRAPHITE"},
-        {"C3H6", "G4_POLYPROPYLENE"},
-        {"Mylar", "G4_MYLAR"},
-        {"Aluminum", "G4_Al"},
-        {"Copper", "G4_Cu"},
-        {"Gold", "G4_Au"},
-        {"Iron", "G4_Fe"},
-        {"Lead", "G4_Pb"},
-        {"Silicon", "G4_Si"},
-        {"LAr", "G4_lAr"},
-        {"GAr", "G4_Ar"},
-        {"Air", "G4_AIR"},
-        {"NitrogenGas", "G4_N"},
-        {"Scintillator", "G4_PLASTIC_SC_VINYLTOLUENE"},
-        {"PVT", "G4_PLASTIC_SC_VINYLTOLUENE"},
-    };
-    return table;
-  }
-
-  std::string_view material_table::to_string(ionisation_origin o) {
-    return o == ionisation_origin::nist_base ? "nist_base" : "composition";
-  }
-
   material_table::material_table(const ufw::config& cfg) {
     // No keys for now: the configuration is an empty object
     if (!cfg.is_object()) {
@@ -183,22 +124,17 @@ namespace sand {
                 item.key(), "{}", cfg.dump());
     }
 
-    // The TGeoManager of the job, reached through a volume of the navigator: root_tgeomanager gives navigators only
-    auto& tgm              = ufw::context::current()->instance<root_tgeomanager>();
-    auto const* node       = tgm.navigator()->GetCurrentNode();
-    TGeoManager const* geo = node ? node->GetVolume()->GetGeoManager() : nullptr;
-    if (!geo) {
-      UFW_ERROR("sand::material_table: no geometry: the navigator of sand::root_tgeomanager has no current volume.");
-    }
-    auto* nist         = G4NistManager::Instance();
-    double const g_cm3 = CLHEP::g / CLHEP::cm3; // Geant4 internal units of the edep-sim densities
+    auto const materials  = ufw::context::current()->instance<root_tgeomanager>().materials();
+    auto* nist            = G4NistManager::Instance();
+    auto const* tabulated = G4IonisParamMat::GetDensityEffectData();
+    double const g_cm3    = CLHEP::g / CLHEP::cm3; // Geant4 internal units of the edep-sim densities
 
     UFW_INFO("sand::material_table: {} materials in the geometry; I and density effect from Geant4 materials named "
-             "'{}<name>'.",
-             geo->GetListOfMaterials()->GetSize(), s_geant4_prefix);
+             "'{}<name>', built from their composition.",
+             materials.size(), s_geant4_prefix);
 
-    TIter next(geo->GetListOfMaterials());
-    while (auto const* m = static_cast<const TGeoMaterial*>(next())) {
+    m_entries.reserve(materials.size());
+    for (auto const* m : materials) {
       std::string const name   = m->GetName();
       std::string const g4name = std::string(s_geant4_prefix) + name;
       if (m_index.count(name)) {
@@ -230,55 +166,38 @@ namespace sand {
                   m->GetDensity());
       }
 
-      entry e;
-      e.properties.name             = name;
-      e.properties.density          = m->GetDensity() / g_cm3;
-      e.properties.radiation_length = m->GetRadLen();
-      e.properties.z_over_a         = z_over_a(comps);
+      material_properties p;
+      p.name             = name;
+      p.density          = m->GetDensity() / g_cm3;
+      p.radiation_length = m->GetRadLen();
+      p.z_over_a         = z_over_a(comps);
 
-      // The Geant4 material: from the NIST equivalent if the composition is the same, otherwise from the elements.
-      // The density of the TGeoMaterial is already in Geant4 internal units, so it is passed as it is.
-      auto const elements    = fractions_by_element(comps);
-      G4Material* g4material = nullptr;
-      std::string nist_name;
-      for (auto const& eq : nist_equivalents()) {
-        if (eq.geometry == name) {
-          nist_name = eq.nist;
-        }
+      // Geant4 looks up tabulated density effect parameters and I by material name; the prefixed name is never
+      // tabulated, the name of the GDML would have been in the simulation.
+      if (tabulated && tabulated->GetIndex(name) >= 0) {
+        UFW_WARN("sand::material_table: '{}' is the name of a material of the Geant4 density effect table: the "
+                 "simulation used the tabulated I and density effect parameters, the table those of the composition.",
+                 name);
       }
-      if (!nist_name.empty()) {
-        auto const* base = nist->FindOrBuildMaterial(nist_name);
-        if (!base) {
-          UFW_ERROR("sand::material_table: Geant4 has no NIST material '{}', the equivalent of '{}'.", nist_name, name);
-        }
-        auto const nist_f = fractions_by_element(*base);
-        if (same_composition(elements, nist_f)) {
-          g4material = nist->BuildMaterialWithNewDensity(g4name, nist_name, m->GetDensity());
-          e.origin   = ionisation_origin::nist_base;
-        } else {
-          UFW_WARN("sand::material_table: '{}' differs from its NIST equivalent '{}' (elements Z:w {} in the geometry, "
-                   "{} in Geant4; tolerance {} on each fraction): I and density effect from its composition.",
-                   name, nist_name, format_fractions(elements), format_fractions(nist_f), s_composition_tolerance);
-        }
-      }
-      if (!g4material) {
-        g4material = new G4Material(g4name, m->GetDensity(), static_cast<G4int>(elements.size()), geant4_state(*m));
-        for (auto const& [z, w] : elements) {
-          g4material->AddElement(nist->FindOrBuildElement(z), w);
-        }
-        e.origin = ionisation_origin::composition;
+
+      // The Geant4 material from the composition, as the GDML reader builds it: elements with their mass fractions,
+      // the density of the geometry (already in Geant4 internal units), the state of the geometry, and the
+      // temperature and pressure that the reader gives a material without them.
+      auto const elements = fractions_by_element(comps);
+      auto* g4material = new G4Material(g4name, m->GetDensity(), static_cast<G4int>(elements.size()), geant4_state(*m),
+                                        CLHEP::STP_Temperature, CLHEP::STP_Pressure);
+      for (auto const& [z, w] : elements) {
+        g4material->AddElement(nist->FindOrBuildElement(z), w);
       }
       // The G4Material belongs to the global material table of Geant4, which deletes it at the end of the process.
 
-      auto const& ion              = *g4material->GetIonisation();
-      bool dropped                 = false;
-      e.properties.mean_excitation = ion.GetMeanExcitationEnergy() / CLHEP::MeV;
-      e.properties.sternheimer     = sternheimer(ion, dropped);
-      auto const& p                = e.properties;
+      auto const& ion   = *g4material->GetIonisation();
+      bool dropped      = false;
+      p.mean_excitation = ion.GetMeanExcitationEnergy() / CLHEP::MeV;
+      p.sternheimer     = sternheimer(ion, dropped);
       UFW_INFO("sand::material_table: {}: density {:.6g} g/cm3, X0 {:.6g} mm, Z/A {:.6f} mol/g, I {:.4g} eV, "
-               "C-bar {:.5g}, origin {}{}.",
-               name, p.density, p.radiation_length, p.z_over_a, p.mean_excitation / CLHEP::eV, p.sternheimer.c_bar,
-               to_string(e.origin), e.origin == ionisation_origin::nist_base ? " (" + nist_name + ")" : "");
+               "C-bar {:.5g}.",
+               name, p.density, p.radiation_length, p.z_over_a, p.mean_excitation / CLHEP::eV, p.sternheimer.c_bar);
       if (dropped) {
         UFW_INFO("sand::material_table: {}: Geant4 density effect parameters out of range (x0 = {:.5g} >= x1 = {:.5g}, "
                  "C-bar = {:.5g}): no density effect correction.",
@@ -286,7 +205,7 @@ namespace sand {
       }
 
       m_index.emplace(name, m_entries.size());
-      m_entries.push_back(std::move(e));
+      m_entries.push_back(std::move(p));
     }
   }
 
@@ -300,22 +219,14 @@ namespace sand {
 
   const material_properties* material_table::find(const std::string& name) const {
     auto const it = m_index.find(name);
-    return it == m_index.end() ? nullptr : &m_entries[it->second].properties;
-  }
-
-  material_table::ionisation_origin material_table::origin(const std::string& name) const {
-    auto const it = m_index.find(name);
-    if (it == m_index.end()) {
-      UFW_EXCEPT(unknown_material, name);
-    }
-    return m_entries[it->second].origin;
+    return it == m_index.end() ? nullptr : &m_entries[it->second];
   }
 
   std::vector<std::string> material_table::names() const {
     std::vector<std::string> out;
     out.reserve(m_entries.size());
     for (auto const& e : m_entries) {
-      out.push_back(e.properties.name);
+      out.push_back(e.name);
     }
     return out;
   }
