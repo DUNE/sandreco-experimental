@@ -44,6 +44,10 @@ namespace sand::tracker {
   };
 } // namespace sand::tracker
 
-UFW_DECLARE_UNMANAGED_DATA(sand::truth<sand::tracker::signal>);
-UFW_DECLARE_UNMANAGED_DATA(sand::reco::digi<sand::tracker::signal>);
+// Each of these gets a ROOT streamer only when declared: without the signal declaration its
+// TClass is not loadable and the set inside sand::truth is lost; without the base declarations
+// the digi's channel, time and source are lost when writing to ROOT files. See tests 402/403.
+UFW_DECLARE_UNMANAGED_DATA(sand::tracker::signal)
+UFW_DECLARE_UNMANAGED_DATA(sand::truth<sand::tracker::signal>)
+UFW_DECLARE_UNMANAGED_DATA(sand::reco::digi<sand::tracker::signal>)
 SAND_DATA_COLLECTION(sand::tracker, digi, digits)
