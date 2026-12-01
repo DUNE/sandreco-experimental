@@ -837,8 +837,9 @@ The density and <Z/A> keep the units of the PDG tables (reference [7]). This is 
 CLHEP internal values are not readable numbers (`CLHEP::g` is about 6.2e21 MeV ns^2/mm^2). Only their product enters
 dE/dx, where the mass unit cancels. `sand::density_effect{}` (all zero, `c_bar` = 0) means no density effect
 correction. It is an explicit choice of whoever builds the layer. A layer is data, not configuration. In a job the
-properties of the materials of the geometry come from `sand::material_table` (I and the Sternheimer parameters from
-Geant4, see the README of the component); the core does not use it.
+properties of the materials of the geometry come from `sand::material_table` (I and the Sternheimer parameters that
+Geant4 used in the simulation, computed from the composition of each material; see the README of the component); the
+core does not use it.
 
 **Material budget and probe.** `sand::material_budget` is the source of the layers, shared by its callers and
 immutable; each caller keeps a `sand::material_probe` bound to it, as it keeps a `sand::field_probe` for the field. The

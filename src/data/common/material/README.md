@@ -107,113 +107,112 @@ value that is not an object.
 |---|---|
 | `const material_properties& at(const std::string& name) const` | the properties; throws `material_table::unknown_material`, with the name, if missing |
 | `const material_properties* find(const std::string& name) const` | the properties, or nullptr |
-| `ionisation_origin origin(const std::string& name) const` | `nist_base` or `composition`, see below; throws if missing |
-| `std::size_t size() const`, `std::vector<std::string> names() const` | the materials, in the order of the TGeoManager |
-| `static std::string_view to_string(ionisation_origin)` | `"nist_base"`, `"composition"` |
-| `static const std::vector<nist_equivalent>& nist_equivalents()` | the table of names below |
+| `std::size_t size() const`, `std::vector<std::string> names() const` | the materials, in the order of the geometry |
 
-**Sources.** The constructor takes the geometry from `sand::root_tgeomanager` and goes through every material of the
-TGeoManager. Each quantity comes from the most faithful source, and no physical number is written in the code:
+**Principle: the parameters of the simulation.** The GDML of SAND defines every material by its composition, under
+its own name, not as a NIST material. In the simulation Geant4 therefore computed I and the Sternheimer parameters from
+that composition, not from its NIST entries (G4_GRAPHITE, G4_POLYPROPYLENE, G4_MYLAR, ...). The table does the same,
+so that the reconstruction uses the description of the simulation: one description of each material for both. A
+material described badly (Air below, for example) is corrected in the GDML, for the simulation and the reconstruction
+together; the table has no table of its own.
+
+**Sources.** The constructor takes the materials of the geometry from `sand::root_tgeomanager::materials()`. No
+physical number is written in the code:
 
 | Quantity | Source |
 |---|---|
 | density | `TGeoMaterial::GetDensity()`, in the Geant4 internal units of the edep-sim geometries, divided by `CLHEP::g / CLHEP::cm3` |
 | X0 | `TGeoMaterial::GetRadLen()`, in mm |
 | <Z/A> | sum over the components of the `TGeoMaterial` of w Z / A (mass fraction w, A in g/mol) |
-| I and Sternheimer parameters | `G4IonisParamMat` of a `G4Material` with the density of the geometry, built as below |
+| I and Sternheimer parameters | `G4IonisParamMat` of a `G4Material` built from the composition of the `TGeoMaterial`, as below |
 
-Density, X0 and <Z/A> are those used by the simulation, computed as in the material description of the tracker
-stations of `sand::geoinfo` (merge request 155). The components of the edep-sim `TGeoMixture`s are isotopes
-(Graphite has 2, Iron 4, Air 8): they enter <Z/A> as they are, and are summed by Z for Geant4.
+Density, X0 and <Z/A> are those of the geometry, computed as in the material description of the tracker stations of
+`sand::geoinfo` (merge request 155). The components of the edep-sim `TGeoMixture`s are isotopes (Graphite has 2, Iron
+4, Air 8): they enter <Z/A> as they are.
 
-**The Geant4 material.**
+**The Geant4 material** of each geometry material, built as the GDML reader of Geant4
+(`G4GDMLReadMaterials::MaterialRead()`) built it in the simulation:
 
-- Materials with a NIST equivalent: `G4NistManager::BuildMaterialWithNewDensity("sand_material_table/<name>", base,
-  density of the geometry)`, with the base of the table below, the only table of the component:
+- one element per Z, the NIST element of natural abundance (`G4NistManager::FindOrBuildElement(Z)`), with the sum of
+  the mass fractions of the isotopes of that Z;
+- the density of the geometry, passed as it is in Geant4 units;
+- the state of the `TGeoMaterial`: edep-sim writes the state of the Geant4 material, which the GDML reader chose from
+  the density (the GDML of SAND gives no state: gas below `kGasThreshold`, 10 mg/cm3, solid above);
+- the temperature and pressure that the GDML reader gives a material without them, `CLHEP::STP_Temperature`
+  (273.15 K) and `CLHEP::STP_Pressure`, not the defaults of the `G4Material` constructor (NTP temperature, 293.15 K).
+  For gases Geant4 moves the parameters for the density at STP, so this matters: with the reader's temperature C-bar
+  is lower by ln(293.15 / 273.15) = 0.0707 than with the constructor defaults, and x0, x1 by 0.0307;
+- the name `sand_material_table/<name>` (see below).
 
-  | Geometry | NIST | | Geometry | NIST |
-  |---|---|---|---|---|
-  | Graphite | G4_GRAPHITE | | LAr | G4_lAr |
-  | C3H6 | G4_POLYPROPYLENE | | GAr | G4_Ar |
-  | Mylar | G4_MYLAR | | Air | G4_AIR |
-  | Aluminum | G4_Al | | NitrogenGas | G4_N |
-  | Copper | G4_Cu | | Scintillator | G4_PLASTIC_SC_VINYLTOLUENE |
-  | Gold | G4_Au | | PVT | G4_PLASTIC_SC_VINYLTOLUENE |
-  | Iron | G4_Fe | | | |
-  | Lead | G4_Pb | | | |
-  | Silicon | G4_Si | | | |
+Geant4 computes I with the Bragg rule over the elements (or takes the I of the element for a single element), and the
+Sternheimer parameters with the rules of Geant4 10.6.3 (`G4IonisParamMat::ComputeDensityEffectParameters()`): a
+single-element material takes the entry of its element in `G4DensityEffectData` if the state matches, moved for the
+density; a compound where one element has more than 90% of the atoms takes the entry of that element; otherwise the
+recipe of Sternheimer and Peierls (1971), from I and the plasma energy, for condensed materials and gases.
 
-  Before using the base, the table checks that the composition is the same: the same elements (Z), and each mass
-  fraction within `material_table::s_composition_tolerance` = 0.005. For a hydrocarbon a change w of the hydrogen
-  fraction changes the Bragg-rule I by about 1.4 w (relative), so 0.005 keeps the difference below 1%, less than the
-  uncertainty of the tabulated values (ICRU Report 37 quotes several percent for compounds), and below 0.1% on dE/dx.
-  If the composition differs, the table writes a warning with both compositions and uses the composition. In the SAND
-  geometry this happens for Air, whose N2, O2 and Ar fractions by volume are used as mass fractions and which has no
-  carbon (N 0.781, O 0.209, Ar 0.009 against N 0.755, O 0.232, Ar 0.013, C 0.0001 of G4_AIR). The scintillators differ
-  from G4_PLASTIC_SC_VINYLTOLUENE by at most 0.0013 in the hydrogen fraction and use it;
-- other materials, and those that fail the check: a `G4Material` named `sand_material_table/<name>` with the density
-  of the geometry, the state of the `TGeoMaterial` (solid, liquid, gas, or undefined, for which Geant4 chooses from
-  the density as it does for a GDML material) and one element per Z, the NIST element of natural abundance
-  (`G4NistManager::FindOrBuildElement(Z)`) with the sum of the mass fractions of the isotopes. Geant4 computes I with
-  the Bragg rule over the elements, and the Sternheimer parameters as below.
+**Names and tabulated values.** Geant4 looks up tabulated values by material name: in
+`ComputeDensityEffectParameters()` the Sternheimer parameters (`G4DensityEffectData::GetIndex(name)`), in
+`FindMeanExcitationEnergy()` I, from the same table by name and from a table of chemical formulas. Checked in the
+sources of Geant4 10.6.3:
 
-The temperature and the pressure are the Geant4 defaults (NTP temperature, STP pressure), those with which Geant4 read
-the GDML of the simulation, which gives none. The `TGeoMaterial` values (273.15 K) are the ROOT defaults.
+- the 278 names of `G4DensityEffectData` are NIST names (`G4_...`, and one `N-PROPYL_ALCOHOL`); none of the 101
+  material names of the GDML of the validation samples is among them, nor any name with the prefix
+  `sand_material_table/`. So the material of the table and that of the simulation take the same path;
+- the GDML reader never sets a chemical formula (it reads only the name, Z and state attributes of a material, and
+  ignores `formula`), and neither does the table: the lookup by formula does not apply;
+- the element lookups (I of the element, `GetElementIndex(Z, state)`) depend on Z and the state only, not on names.
 
-**What Geant4 10.6.3 does with the parameters** (`G4IonisParamMat::ComputeDensityEffectParameters()` and
-`SetMeanExcitationEnergy()`, `G4Material` built from a base), which explains the values of the table:
+If a geometry material had the name of a tabulated material, the simulation would have used the tabulated values and
+the table would not: the table writes a warning for it (none in SAND), and the standalone test checks every name.
 
-- a single-element material takes the entry of the element in `G4DensityEffectData` (if its state matches), moved by
-  corr = ln(rho_nominal(Z) / rho): C-bar + corr, x0 + corr / (2 ln 10), x1 + corr / (2 ln 10). Otherwise a material
-  with a base takes the entry of the base, moved by ln(rho_base / rho). Otherwise a material where one element has
-  more than 90% of the atoms takes the entry of that element. A correction larger than 1 in absolute value discards
-  the entry;
-- without an entry, the parameters are computed with the recipe of Sternheimer and Peierls (1971) from I and the
-  plasma energy, separately for condensed materials and gases;
-- for gases the parameters are moved for the density at STP (a null correction at NTP temperature and STP pressure);
-- for insulators (delta0 = 0) a is recomputed, a = (C-bar - 2 ln(10) x0) / (x1 - x0)^k, so that delta is zero at
-  x0, as below it;
-- a material built from a base gets the I of the base after construction; C-bar, x0 and x1 are then moved by
-  2 ln(I_base / I0), with I0 the Bragg-rule value of the construction (a is not recomputed).
+**Agreement with the simulation**, with `material_gdml_check` (a manual check, below) on the geometry of the
+validation samples: Geant4 reads the GDML with `G4GDMLParser` and its materials are compared with the table.
 
-So for Graphite (a single element) Geant4 uses the entry of carbon (amorphous, 2.0 g/cm3), not that of G4_GRAPHITE,
-moved to 2.23 g/cm3 (corr = -0.1089) and to the I of G4_GRAPHITE, 78 eV, against 81 eV of carbon (-0.0755). For
-C3H6 and Mylar it uses the entry of the base, moved to the density of the geometry (C3H6 0.946 against 0.900 g/cm3,
-corr = -0.0498; Mylar 1.39 against 1.40, +0.0072), with a recomputed, and moved for the I of the base against the
-Bragg value (-0.0006 and +0.0707).
+- k and delta0 are equal for all 30 materials. The materials that take a tabulated element entry (the single elements
+  Iron, Aluminum, Copper, Lead, Graphite, Gold, Carbon_fiber, Silicon, NitrogenGas and GAr, and SteelTMS, where iron
+  has more than 90% of the atoms) have the same I and parameters up to 9.2e-8 on C-bar, the density unit below.
+- The other differences come from the masses of the elements: the GDML gives its own (nitrogen 14.0671 g/mol against
+  14.0067 of the natural element; zinc as Zn-64 only, 63.93 against 65.38; boron as B-11 only), where the table uses
+  the NIST elements. The mass enters the number of atoms per volume, so the electron density and the weights of the
+  Bragg rule. Largest differences: ln I 1.6e-3 (G10 and FR4, zinc and boron), C-bar 3.6e-3 (Air and the vacua,
+  nitrogen), x0 1.2e-3, a 8e-3 relative (Vacuum_cryo, where x1 - x0 is small). On the Bethe-Bloch dE/dx of a muon
+  between 0.1 and 10 GeV/c (the formula of the Kalman library) they are at most 1.9e-4 (G10, FR4), 4e-5 for Air.
+- The standalone test makes the same comparison without the GDML, with a material built from the isotopes that
+  edep-sim wrote in the geometry. Their masses keep the single isotopes of zinc and boron, but not the nitrogen mass of
+  the GDML (an element given by Z and A gets the natural isotopes in Geant4, and the file has those). With the masses
+  of the NIST elements instead, the result is the table bit for bit.
 
-**Comparison with the table of merge request 155**, which had the `G4DensityEffectData` entry of the NIST material
-unchanged (the standalone test checks that it is that entry, and the relations above to 1e-12):
+**Differences from the NIST entries**, for whoever maintains the geometry: the table (the GDML composition) against the
+NIST material of Geant4 with the density of the geometry (`G4NistManager::BuildMaterialWithNewDensity()`, which moves
+the parameters of the entry for the density, and for the I of the entry). The dE/dx column is the Bethe-Bloch formula
+of the Kalman library for a muon between 0.1 and 10 GeV/c, with I and the Sternheimer parameters of the table against
+those of the NIST material, density and <Z/A> of the geometry in both:
 
-| Material | | I [eV] | a | k | x0 | x1 | C-bar | delta0 |
-|---|---|---|---|---|---|---|---|---|
-| Graphite | table | 78 | 0.2024 | 3.0036 | -0.07513 | 2.44597 | 2.80817 | 0.10 |
-| | 155 | 78 | 0.26142 | 2.8697 | -0.0178 | 2.3415 | 2.8680 | 0.12 |
-| C3H6 | table | 56.5 | 0.150446 | 3.2855 | 0.142435 | 2.47124 | 3.07470 | 0 |
-| | 155 | 56.5 | 0.15045 | 3.2855 | 0.1534 | 2.4822 | 3.1252 | 0 |
-| Mylar | table | 78.7 | 0.126782 | 3.3076 | 0.173105 | 2.66760 | 3.40405 | 0 |
-| | 155 | 78.7 | 0.12679 | 3.3076 | 0.1562 | 2.6507 | 3.3262 | 0 |
+| Material | NIST | I table [eV] | I NIST [eV] | C-bar table | C-bar NIST | dE/dx table / NIST - 1 |
+|---|---|---|---|---|---|---|
+| Graphite | G4_GRAPHITE | 81 | 78 | 2.884 | 2.808 | -0.35% to -0.01% |
+| C3H6 | G4_POLYPROPYLENE | 56.52 | 56.5 | 2.964 | 3.075 | -0.33% to +0.48% |
+| Mylar | G4_MYLAR | 75.97 | 78.7 | 3.263 | 3.404 | -0.12% to +1.06% |
+| Air | G4_AIR | 85.16 | 85.7 | 10.496 | 10.580 | -0.13% to +0.07% |
 
-I is the same. The effect on the Bethe-Bloch dE/dx of a muon (the formula of the Kalman library), table against 155:
-
-| p [MeV/c] | 100 | 300 | 1000 | 3000 | 10000 |
-|---|---|---|---|---|---|
-| Graphite | -0.14% | -0.22% | -0.27% | -0.28% | -0.23% |
-| C3H6 | 0.00% | -0.11% | -0.15% | -0.17% | -0.17% |
-| Mylar | 0.00% | +0.16% | +0.23% | +0.25% | +0.26% |
-
-For Graphite the difference is mostly the choice of the entry (amorphous carbon instead of graphite), which Geant4
-makes for any single-element material built from a base, as for the Graphite of the simulation, which is built from
-its composition in the GDML (with I = 81 eV, the element value).
+- Graphite: the GDML builds it from carbon, so it has the I of the carbon element, 81 eV, against 78 eV of
+  G4_GRAPHITE, and the Sternheimer parameters of amorphous carbon moved to 2.23 g/cm3. Geant4 would use the carbon
+  entry for G4_GRAPHITE at another density too (a single element), so the C-bar difference is mostly the I.
+- C3H6 and Mylar: the Bragg-rule I of the composition and the Sternheimer-Peierls recipe, instead of the I and the
+  fitted parameters of the NIST entry.
+- Air: the GDML uses the fractions of N2, O2 and Ar by volume (0.781, 0.209, 0.009) as mass fractions, and has no
+  carbon (G4_AIR: N 0.755, O 0.232, Ar 0.013, C 0.0001 by mass); its density, 1.225 mg/cm3, is that of 15 C, and
+  nitrogen has the mass 14.0671 g/mol (above). Its <Z/A> from the geometry, 0.49935 mol/g, against 0.49919 of G4_AIR,
+  is not part of the dE/dx column.
 
 **The vacua.** For gases with C-bar >= 13.804 the Sternheimer-Peierls recipe sets x1 = 5 and x0 = 0.326 C-bar - 2.5,
 so x0 >= x1 above C-bar of about 23, that is for air below about 5e-9 g/cm3. In the SAND geometry this is Vac
-(1.2e-11 g/cm3, C-bar 29.0, x0 6.95); Vacuum_cryo (1.15e-8 g/cm3) has C-bar 22.1, x0 4.72 < x1 = 5 and keeps its
-parameters. With x0 >= x1 the intermediate region is empty and the parameters are outside the range of the recipe:
-Geant4 gives delta = 0 for X < x0 and 2 ln(10) X - C-bar above, while the ordering of the PDG formula (X >= x1 first)
-would give a negative delta between x1 and x0. The table stores no correction, `density_effect{}`, which is what
-Geant4 gives for beta gamma < 10^x0 (about 1e7), and writes it in the log. The energy loss in these materials is
-negligible anyway.
+(1.2e-11 g/cm3, C-bar 28.9, x0 6.93); Vacuum_cryo (1.15e-8 g/cm3) has C-bar 22.07, x0 4.70 < x1 = 4.98 and keeps
+its parameters. With x0 >= x1 the intermediate region is empty and the parameters are outside the range of the
+recipe: Geant4 gives delta = 0 for X < x0 and 2 ln(10) X - C-bar above, while the ordering of the PDG formula
+(X >= x1 first) would give a negative delta between x1 and x0. The table stores no correction, `density_effect{}`
+(`enabled()` false), which is what Geant4 gives for beta gamma < 10^x0 (about 1e7), and writes it in the log. The
+energy loss in these materials is negligible anyway. No other mark distinguishes the vacua.
 
 **Correspondence with Geant4** (`G4IonisParamMat`, Geant4 10.6.3; parameters dimensionless, I in Geant4 internal
 units, MeV = 1):
@@ -230,19 +229,18 @@ units, MeV = 1):
 
 **Names and lifetime in Geant4.** The Geant4 materials of the table are named `sand_material_table/<name>`, so that
 they do not collide with the materials of the same names that the GRAIN part of a job (`geant_gdml_parser`) builds in
-the same process from the GDML. The prefix also keeps Geant4 from finding them in its tables by name, so the rules
-above apply as described. The material registry of Geant4 is global to the process and a name cannot be used twice,
-so the table is built only once per process, when the global data is created; a second construction throws. The
-Geant4 materials belong to the Geant4 material table, which deletes them at the end of the process.
+the same process from the GDML. The material registry of Geant4 is global to the process and a name cannot be used
+twice, so the table is built only once per process, when the global data is created; a second construction throws.
+The Geant4 materials belong to the Geant4 material table, which deletes them at the end of the process.
 
-**Geant4 data files.** Building NIST elements and materials does not need the external data files of Geant4 (the
-`G4*DATA` variables): the standalone test passes with all of them removed from the environment.
+**Geant4 data files.** Building NIST elements does not need the external data files of Geant4 (the `G4*DATA`
+variables): the standalone test passes with all of them removed from the environment.
 
-**Log.** One line per material, with name, density, X0, <Z/A>, I, C-bar and origin (and the NIST base), a warning for
-each material that fails the composition check and a line for each material whose density effect is dropped:
+**Log.** One line per material, with name, density, X0, <Z/A>, I and C-bar, and a line for each material whose
+density effect is dropped:
 
 ```
-sand::material_table: Graphite: density 2.23 g/cm3, X0 191.466 mm, Z/A 0.499587 mol/g, I 78 eV, C-bar 2.8082, origin nist_base (G4_GRAPHITE).
+sand::material_table: Graphite: density 2.23 g/cm3, X0 191.466 mm, Z/A 0.499587 mol/g, I 81 eV, C-bar 2.8836.
 ```
 
 **Densities of the files and CLHEP.** The edep-sim geometries store densities in the internal units of the Geant4
@@ -258,45 +256,45 @@ The 30 materials of `sand_drift1_v2026.03.06_geometry.root` (the geometry of the
 table (I in eV; the test geometry of the image, an older version, has 33 materials, among which no SteelTMS but
 HP_ArCH4, NomexHoneycomb, PVF and KevlarPrepreg):
 
-| Material | Origin | rho [g/cm3] | X0 [mm] | Z/A [mol/g] | I [eV] | C-bar |
-|---|---|---|---|---|---|---|
-| Vac | composition | 1.225e-11 | 3.0155e13 | 0.499349 | 85.16 | none |
-| Rock | composition | 2.82 | 90.14 | 0.495227 | 130.1 | 3.680 |
-| Air | composition | 0.001225 | 301550 | 0.499349 | 85.16 | 10.567 |
-| Iron | G4_Fe | 7.874 | 17.575 | 0.465613 | 286 | 4.291 |
-| Aluminum | G4_Al | 2.7 | 88.93 | 0.481812 | 166 | 4.239 |
-| Copper | G4_Cu | 8.96 | 14.356 | 0.456453 | 322 | 4.419 |
-| Scintillator | G4_PLASTIC_SC_VINYLTOLUENE | 1.05 | 417.97 | 0.540965 | 64.7 | 3.183 |
-| Lead | G4_Pb | 11.342 | 5.616 | 0.395728 | 823 | 6.203 |
-| Air35C | composition | 0.00115 | 321216 | 0.499349 | 85.16 | 10.630 |
-| Graphite | G4_GRAPHITE | 2.23 | 191.47 | 0.499587 | 78 | 2.808 |
-| Mylar | G4_MYLAR | 1.39 | 287.41 | 0.520405 | 78.7 | 3.404 |
-| driftGas | composition | 0.00182878 | 114817 | 0.458003 | 166.9 | 11.598 |
-| Gold | G4_Au | 19.3 | 3.348 | 0.401082 | 790 | 5.576 |
-| C3H6 | G4_POLYPROPYLENE | 0.946 | 473.29 | 0.570380 | 56.5 | 3.075 |
-| Carbon_fiber | composition | 1.6 | 266.86 | 0.499587 | 81 | 3.216 |
-| Vacuum_cryo | composition | 1.15e-8 | 3.2122e10 | 0.499349 | 85.16 | 22.143 |
-| Steel | composition | 7.93 | 17.551 | 0.465982 | 282.4 | 4.258 |
-| LAr | G4_lAr | 1.4 | 139.64 | 0.450607 | 188 | 5.212 |
-| SteelTMS | composition | 7.85 | 17.663 | 0.465775 | 285.2 | 4.294 |
-| LowDensityCarbonSteel | composition | 0.754 | 184.25 | 0.465709 | 284.1 | 6.624 |
-| SSteel304 | composition | 7.9 | 17.717 | 0.465944 | 280.3 | 4.247 |
-| NitrogenGas | G4_N | 0.0012 | 317931 | 0.499767 | 82 | 10.511 |
-| Polyurethane | composition | 0.065 | 6215.6 | 0.532301 | 70.9 | 6.165 |
-| G10 | composition | 1.85 | 140.83 | 0.500491 | 119.3 | 3.920 |
-| FR4 | composition | 1.85 | 140.83 | 0.500491 | 119.3 | 3.920 |
-| Silicon | G4_Si | 2.33 | 93.66 | 0.498575 | 173 | 4.435 |
-| EJ280WLS | composition | 1.023 | 429.18 | 0.541600 | 64.68 | 3.208 |
-| PSA | composition | 1.18 | 338.43 | 0.534356 | 70.96 | 3.264 |
-| PVT | G4_PLASTIC_SC_VINYLTOLUENE | 1.023 | 429.18 | 0.541600 | 64.7 | 3.209 |
-| GAr | G4_Ar | 0.001784 | 109579 | 0.450607 | 188 | 11.877 |
+| Material | rho [g/cm3] | X0 [mm] | Z/A [mol/g] | I [eV] | C-bar |
+|---|---|---|---|---|---|
+| Vac | 1.225e-11 | 3.0155e13 | 0.499349 | 85.16 | none |
+| Rock | 2.82 | 90.14 | 0.495227 | 130.1 | 3.680 |
+| Air | 0.001225 | 301550 | 0.499349 | 85.16 | 10.496 |
+| Iron | 7.874 | 17.575 | 0.465613 | 286 | 4.291 |
+| Aluminum | 2.7 | 88.93 | 0.481812 | 166 | 4.239 |
+| Copper | 8.96 | 14.356 | 0.456453 | 322 | 4.419 |
+| Scintillator | 1.05 | 417.97 | 0.540965 | 64.89 | 3.189 |
+| Lead | 11.342 | 5.616 | 0.395728 | 823 | 6.203 |
+| Air35C | 0.00115 | 321216 | 0.499349 | 85.16 | 10.559 |
+| Graphite | 2.23 | 191.47 | 0.499587 | 81 | 2.884 |
+| Mylar | 1.39 | 287.41 | 0.520405 | 75.97 | 3.263 |
+| driftGas | 0.00182878 | 114817 | 0.458003 | 166.9 | 11.528 |
+| Gold | 19.3 | 3.348 | 0.401082 | 790 | 5.576 |
+| C3H6 | 0.946 | 473.29 | 0.570380 | 56.52 | 2.964 |
+| Carbon_fiber | 1.6 | 266.86 | 0.499587 | 81 | 3.216 |
+| Vacuum_cryo | 1.15e-8 | 3.2122e10 | 0.499349 | 85.16 | 22.072 |
+| Steel | 7.93 | 17.551 | 0.465982 | 282.4 | 4.258 |
+| LAr | 1.4 | 139.64 | 0.450607 | 188 | 5.212 |
+| SteelTMS | 7.85 | 17.663 | 0.465775 | 285.2 | 4.294 |
+| LowDensityCarbonSteel | 0.754 | 184.25 | 0.465709 | 284.1 | 6.624 |
+| SSteel304 | 7.9 | 17.717 | 0.465944 | 280.3 | 4.247 |
+| NitrogenGas | 0.0012 | 317931 | 0.499767 | 82 | 10.440 |
+| Polyurethane | 0.065 | 6215.6 | 0.532301 | 70.9 | 6.165 |
+| G10 | 1.85 | 140.83 | 0.500491 | 119.3 | 3.919 |
+| FR4 | 1.85 | 140.83 | 0.500491 | 119.3 | 3.919 |
+| Silicon | 2.33 | 93.66 | 0.498575 | 173 | 4.435 |
+| EJ280WLS | 1.023 | 429.18 | 0.541600 | 64.68 | 3.208 |
+| PSA | 1.18 | 338.43 | 0.534356 | 70.96 | 3.264 |
+| PVT | 1.023 | 429.18 | 0.541600 | 64.68 | 3.208 |
+| GAr | 0.001784 | 109579 | 0.450607 | 188 | 11.807 |
 
 ## Plans
 
 - A `material_budget` from the layers of the stations of `tracker_info` (merge request 158), with the properties of
   `sand::material_table`, held by the Kalman engine, with its probe in the session.
 - A `material_budget` that walks the ROOT geometry, with its navigator in the lookup state of the probe.
-- The table could take keys later (for example other NIST equivalents); today it has none.
+- The table could take keys later; today it has none.
 
 ## CMake
 
@@ -310,14 +308,23 @@ the types). The Kalman core links `sand_material` `PUBLIC`.
   the slopes, unbound and moved probes, and a budget with lookup state (a counter) showing that two probes of the same
   const budget have separate states and that a moved probe carries its state.
 - `tests/standalone/material/material_table.test.cpp`: the table built in a ufw context with the geometry of the
-  image. All the materials of the TGeoManager, in order; density, X0 and Z/A equal, bit for bit, to the computation of
-  merge request 155; I and the Sternheimer parameters equal to those of the Geant4 materials, except for Vac; for
-  Graphite, C3H6 and Mylar the origin, the density (2.23 g/cm3 for Graphite, within the 1e-7 of the unit difference
-  above), I equal to that of 155, the 155 parameters equal to the `G4DensityEffectData` entry, and the table
-  parameters equal to the Geant4 rules above recomputed in the test (tolerance 1e-12, the rounding of G4Log and
-  G4Exp against std::log and std::exp); driftGas and SSteel304 from their composition, with I from the Bragg rule
-  and between the I of their elements; the composition check for every name of the NIST table (Air rejected, the
-  scintillators accepted); the vacua; `at()` of a missing name; a configuration with a key; a second construction.
+  image. All the materials, in the order of `root_tgeomanager::materials()` and of the TGeoManager; density, X0 and
+  Z/A equal, bit for bit, to the computation of merge request 155 (and the Graphite density 2.23 g/cm3, within the
+  1e-7 of the unit difference above); I and the Sternheimer parameters equal to those of the Geant4 materials of the
+  table, except for Vac, with the NIST elements, the mass fractions, the state and the STP temperature and pressure;
+  no name tabulated in Geant4, with or without the prefix, and no chemical formula; the comparison with the
+  simulation: for every material a Geant4 material built as the GDML reader builds it (isotopes of the geometry
+  grouped into elements, the name of the geometry, no state, the reader's temperature and pressure), equal to the
+  table bit for bit with the masses of the NIST elements, and within a tolerance derived from the element masses
+  with the isotopes (delta = largest |ln(A / A_NIST)| of its elements: ln I within delta times the largest
+  |ln(I_element / I)| plus delta^2, C-bar, x0, x1 within twice that plus delta, a within the propagation of those
+  through its formula; the largest differences found are ln I 1.6e-3, C-bar 1.9e-3 for FR4 and G10, a 6e-4
+  relative); the vacua; `at()` of a missing name; a configuration with a key; a second construction.
+- `tests/standalone/material/material_gdml_check.cpp`: a manual check, built with the tests but not run by ctest:
+  `material_gdml_check <geometry.gdml> <edep-sim geometry.root>` builds the table from the ROOT geometry, reads the
+  GDML with `G4GDMLParser` and prints I and the Sternheimer parameters of both for every material, with the largest
+  differences (the numbers of "Agreement with the simulation" above; reading the GDML of the validation samples takes
+  a few seconds).
 - `tests/framework/043_material_table.json` (module `sand::test::material_table` in `043_modules/`): the table in a
   job, the same object at every event, and a subset of the checks, with the properties of a few materials in the log.
 
