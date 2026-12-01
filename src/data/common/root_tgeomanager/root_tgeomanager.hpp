@@ -5,6 +5,10 @@
 #include <TGeoManager.h>
 #include <TGeoNavigator.h>
 
+#include <vector>
+
+class TGeoMaterial;
+
 namespace sand {
 
   /**
@@ -75,6 +79,15 @@ namespace sand {
     using navigator_ptr = std::unique_ptr<tgeonav, geonav_deleter>;
 
     navigator_ptr navigator();
+
+    /**
+     * @brief Materials of the loaded geometry, in the order of the TGeoManager.
+     *
+     * Read-only access for components that need the material list (for example the material table), without going
+     * through a navigator. The pointers stay valid as long as this object. No other access to the TGeoManager is
+     * exposed.
+     */
+    std::vector<const TGeoMaterial*> materials() const;
 
    private:
     TGeoManager* m_geomanager;
