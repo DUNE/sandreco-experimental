@@ -24,7 +24,8 @@ namespace sand::test {
     UFW_DEBUG("test_grain_volumereco configured at: {}", fmt::ptr(this));
   }
 
-  test_grain_volumereco::test_grain_volumereco() : process({{"photon_amplitudes", "sand::grain::voxels"}}, {}) {
+  test_grain_volumereco::test_grain_volumereco()
+    : process({{"photon_amplitudes", "sand::grain::voxels"}, {"slices", "sand::reco::timeranges"}}, {}) {
     UFW_INFO("Creating a test_grain_volumereco process at {}", fmt::ptr(this));
   }
 
@@ -33,22 +34,42 @@ namespace sand::test {
     dir_3d voxel_sizes(m_voxel_size, m_voxel_size, m_voxel_size);
     auto fiducial_voxels            = gi.grain().fiducial_voxels(voxel_sizes);
     const auto& photon_amplitude_in = get<sand::grain::voxels>("photon_amplitudes");
-    for (const auto& evt_voxels : photon_amplitude_in.voxels) {
-      UFW_ASSERT(evt_voxels.size() == fiducial_voxels.size(),
-                 "Mismatched size between reconstruction and voxelization with configured voxel size");
-      UFW_INFO("Total reconstructed amplitude {}", std::accumulate(evt_voxels.begin(), evt_voxels.end(), 0.0));
-      UFW_ASSERT(
-          true || !(std::any_of(evt_voxels.begin(), evt_voxels.end(), [](const auto& voxel) { return std::isnan(voxel); })),
-          "Reconstructed photon distribution has NaN values");
+    const auto& slices_in           = get<reco::timeranges>("slices");
 
-      fiducial_voxels.for_each([&evt_voxels](const sand::grain::index_3d& idx, auto& fid_val) {
+    UFW_ASSERT(photon_amplitude_in.size() <= slices_in.size(), "More voxel slices ({}) than input time slices ({})",
+               photon_amplitude_in.size(), slices_in.size());
+    auto same_range = [](const reco::timerange& a, const reco::timerange& b) {
+      return a.earliest() == b.earliest() && a.best() == b.best() && a.latest() == b.latest();
+    };
+
+    auto next_slice = slices_in.begin();
+    for (const auto& evt_voxels : photon_amplitude_in) {
+      
+      UFW_ASSERT(!std::isnan(evt_voxels.t()), "Voxel slice has no time range");
+      next_slice = std::find_if(next_slice, slices_in.end(),
+                                [&](const reco::timerange& s) { return same_range(s, evt_voxels.range); });
+      UFW_ASSERT(next_slice != slices_in.end(),
+                 "Voxel slice time range {} does not match any input slice, or slices are out of order",
+                 evt_voxels.range);
+      ++next_slice;
+
+      const auto& amplitudes = evt_voxels.amplitudes;
+      UFW_ASSERT(amplitudes.size() == fiducial_voxels.size(),
+                 "Mismatched size between reconstruction and voxelization with configured voxel size");
+      UFW_INFO("Total reconstructed amplitude {}", std::accumulate(amplitudes.begin(), amplitudes.end(), 0.0));
+      UFW_ASSERT(true
+                     || !(std::any_of(amplitudes.begin(), amplitudes.end(),
+                                      [](const auto& voxel) { return std::isnan(voxel); })),
+                 "Reconstructed photon distribution has NaN values");
+
+      fiducial_voxels.for_each([&amplitudes](const sand::grain::index_3d& idx, auto& fid_val) {
         if (fid_val) {
-          UFW_ASSERT(evt_voxels.at(idx) >= 0, "Invalid value in fiducial volume: {} at index {}", evt_voxels.at(idx),
+          UFW_ASSERT(amplitudes.at(idx) >= 0, "Invalid value in fiducial volume: {} at index {}", amplitudes.at(idx),
                      idx);
         } else {
-          UFW_ASSERT(evt_voxels.at(idx) == 0.,
+          UFW_ASSERT(amplitudes.at(idx) == 0.,
                      "Non-zero reconstructed photon amplitude in voxel outside of fiducial volume: {} at index {}",
-                     evt_voxels.at(idx), idx);
+                     amplitudes.at(idx), idx);
         }
       });
     }
