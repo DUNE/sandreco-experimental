@@ -5,6 +5,7 @@
 #include <kalman/state.hpp>
 
 #include <magnetic_field/magnetic_field.hpp>
+#include <material/material_budget.hpp>
 
 #include <array>
 #include <optional>
@@ -39,8 +40,8 @@
  * The derivation of these equations and of the Jacobian is in docs/kalman_filter.md, sections "2.2 Propagator f" and
  * "2.3 Propagation matrix F".
  *
- * A second overload of propagate() crosses the layers of a material_budget: energy loss and multiple scattering are
- * applied at the centre of each layer (material.hpp; docs/kalman_filter.md, section "2.10 Material effects").
+ * A second overload of propagate() crosses the layers given by a sand::material_probe: energy loss and multiple
+ * scattering are applied at the centre of each layer (material.hpp; docs/kalman_filter.md, section "2.10 Material effects").
  */
 
 namespace sand::tracker::kalman {
@@ -113,10 +114,13 @@ namespace sand::tracker::kalman {
    * @param hyp      Particle hypothesis (mass and |q|): time of flight, momentum p = |q| / |q/p|, energy loss and
    *                 scattering angle.
    * @param probe    Field probe, as in the field-only propagate().
-   * @param material Material budget, queried once for the layers between in.z and z_target.
+   * @param material Material probe, queried once for the layers between in.z and z_target, with the position
+   *                 (x, y, z), the slopes and the direction of in. Not const: a probe may keep lookup state (see
+   *                 sand::material_probe).
    * @param cfg      Runge-Kutta settings (no default: from the configuration).
    * @return The propagated state and Jacobian, or nothing if the track becomes too steep or stops in the material.
-   * @throws std::invalid_argument and ufw::exception as the field-only propagate().
+   * @throws std::invalid_argument and ufw::exception as the field-only propagate(); ufw::exception if the material
+   *         probe is unbound (sand::material_probe::crossed_layers()).
    *
    * For each crossed layer, in order: propagate in the field (field-only propagate()) to the layer centre, apply the
    * energy loss to q/p and add the scattering noise (material_step()); then propagate to z_target. The energy is lost
@@ -130,7 +134,7 @@ namespace sand::tracker::kalman {
    * See docs/kalman_filter.md, section "2.10 Material effects".
    */
   std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
-                                              sand::field_probe& probe, const material_budget& material,
+                                              sand::field_probe& probe, sand::material_probe& material,
                                               const propagator_config& cfg);
 
 } // namespace sand::tracker::kalman

@@ -37,7 +37,7 @@ namespace {
 
   /// Plain forward filter with the given candidate of each site, and smoother.
   std::vector<state> plain_fit(const state& prior, const std::vector<site>& sites, sand::field_probe& probe,
-                               const material_budget& mb) {
+                               sand::material_probe& mb) {
     std::vector<filter_step> steps;
     state cur = prior;
     for (auto const& s : sites) {
@@ -106,14 +106,14 @@ namespace {
   /// A short track with both sides per site, for the checks that do not need statistics.
   struct small_case {
     uniform_probe bf{B, 0., 0.};
-    fixed_material_budget mb{toy_layers()};
+    fixed_material mb{toy_layers()};
     std::vector<toy_hit> hits;
     std::vector<site> sites;
     state prior;
 
     explicit small_case(unsigned int seed, int direction = +1) {
       std::mt19937 rng(seed);
-      hits  = make_track(random_start(direction, rng), bf.probe, mb, rng);
+      hits  = make_track(random_start(direction, rng), bf.probe, mb.probe, rng);
       sites = ambiguous_sites(hits, 0., rng);
       prior = make_prior(hits.front().truth, rng);
     }
@@ -188,14 +188,14 @@ BOOST_AUTO_TEST_CASE(weights) {
 // 1. With the true side only and T = {1}, the DAF is the plain filter and smoother.
 BOOST_AUTO_TEST_CASE(known_sides_equal_plain_fit) {
   uniform_probe bf(B, 0., 0.);
-  fixed_material_budget const mb(toy_layers());
+  fixed_material mb(toy_layers());
   std::mt19937 rng(101);
   for (int direction : {+1, -1}) {
     for (int k = 0; k < 10; ++k) {
-      auto const hits  = make_track(random_start(direction, rng), bf.probe, mb, rng);
+      auto const hits  = make_track(random_start(direction, rng), bf.probe, mb.probe, rng);
       auto const sites = known_side_sites(hits);
       auto const prior = make_prior(hits.front().truth, rng);
-      auto const ref   = plain_fit(prior, sites, bf.probe, mb);
+      auto const ref   = plain_fit(prior, sites, bf.probe, mb.probe);
 
       // One pass, no extra iteration: the weights of the pass are all 1.
       // No final pass with an inflated prior: the plain filter uses the prior as it is.
@@ -212,7 +212,7 @@ BOOST_AUTO_TEST_CASE(known_sides_equal_plain_fit) {
       daf_config predicted      = nocut;
       predicted.initial_weights = daf_initial_weights::prediction;
       for (auto const* cfg : {&one, &nocut, &predicted}) {
-        auto const f = fit_sites(prior, sites, bf.probe, mb, *cfg);
+        auto const f = fit_sites(prior, sites, bf.probe, mb.probe, *cfg);
         BOOST_REQUIRE_MESSAGE(f.ok(), f.outcome.reason);
         auto const& res = f.fit;
         BOOST_CHECK_EQUAL(res.iterations, 1);
@@ -228,7 +228,7 @@ BOOST_AUTO_TEST_CASE(known_sides_equal_plain_fit) {
           }
         }
       }
-      auto const f    = fit_sites(prior, sites, bf.probe, mb, nocut);
+      auto const f    = fit_sites(prior, sites, bf.probe, mb.probe, nocut);
       auto const& res = f.fit;
       BOOST_CHECK(res.converged);
       for (auto const& w : res.weights) {
@@ -260,7 +260,7 @@ BOOST_AUTO_TEST_CASE(noise) {
 // sum(w) / (sum(w) - 6). With a seed that is diffuse to begin with, the final pass changes nothing on average.
 BOOST_AUTO_TEST_CASE(final_pass_chi2) {
   uniform_probe bf(B, 0., 0.);
-  fixed_material_budget const mb(toy_layers());
+  fixed_material mb(toy_layers());
   std::mt19937 rng(6066);
   moments with_final, without_final, diffuse_seed, smoothed;
   daf_config cfg             = standard_daf();
@@ -268,12 +268,12 @@ BOOST_AUTO_TEST_CASE(final_pass_chi2) {
   daf_config no_final        = cfg;
   no_final.final_prior_scale = 1.;
   for (int k = 0; k < N_FINAL; ++k) {
-    auto const hits  = make_track(random_start(+1, rng), bf.probe, mb, rng);
+    auto const hits  = make_track(random_start(+1, rng), bf.probe, mb.probe, rng);
     auto const sites = known_side_sites(hits);
     auto const prior = make_prior(hits.front().truth, rng);
-    auto const fa    = fit_sites(prior, sites, bf.probe, mb, cfg);
-    auto const fb    = fit_sites(prior, sites, bf.probe, mb, no_final);
-    auto const fc    = fit_sites(make_prior(hits.front().truth, rng, 1e4), sites, bf.probe, mb, no_final);
+    auto const fa    = fit_sites(prior, sites, bf.probe, mb.probe, cfg);
+    auto const fb    = fit_sites(prior, sites, bf.probe, mb.probe, no_final);
+    auto const fc    = fit_sites(make_prior(hits.front().truth, rng, 1e4), sites, bf.probe, mb.probe, no_final);
     BOOST_REQUIRE_MESSAGE(fa.ok() && fb.ok() && fc.ok(), fa.outcome.reason << fb.outcome.reason << fc.outcome.reason);
     auto const& a = fa.fit;
     auto const& b = fb.fit;
@@ -300,7 +300,7 @@ BOOST_AUTO_TEST_CASE(final_pass_chi2) {
 // 4. One TDC shifted by 20 sigma gets no weight, and the track is still fitted.
 BOOST_AUTO_TEST_CASE(outlier) {
   uniform_probe bf(B, 0., 0.);
-  fixed_material_budget const mb(toy_layers());
+  fixed_material mb(toy_layers());
   std::mt19937 rng(4044);
   std::size_t const shifted = n_planes / 2;
   moments w_true, w_other;
@@ -308,11 +308,11 @@ BOOST_AUTO_TEST_CASE(outlier) {
   int n_ok           = 0;
   int const n_tracks = N_OUTLIER;
   for (int k = 0; k < n_tracks; ++k) {
-    auto hits = make_track(random_start(+1, rng), bf.probe, mb, rng);
+    auto hits = make_track(random_start(+1, rng), bf.probe, mb.probe, rng);
     hits[shifted].tdc += 20. * cal.time_resolution;
     auto const sites = ambiguous_sites(hits, 0., rng);
     auto const prior = make_prior(hits.front().truth, rng);
-    auto const f     = fit_sites(prior, sites, bf.probe, mb, standard_daf());
+    auto const f     = fit_sites(prior, sites, bf.probe, mb.probe, standard_daf());
     BOOST_CHECK_MESSAGE(f.ok(), f.outcome.reason);
     if (!f.ok()) {
       continue;
@@ -344,7 +344,9 @@ BOOST_AUTO_TEST_CASE(backward_track) {
 BOOST_AUTO_TEST_CASE(failures) {
   small_case c(606);
   auto fit = [&](const state& prior, const std::vector<site>& sites, const daf_config& cfg = standard_daf(),
-                 const propagator_config& pc = prop) { return fit_sites(prior, sites, c.bf.probe, c.mb, cfg, pc); };
+                 const propagator_config& pc = prop) {
+    return fit_sites(prior, sites, c.bf.probe, c.mb.probe, cfg, pc);
+  };
   auto const good = fit(c.prior, c.sites);
   BOOST_REQUIRE_MESSAGE(good.ok(), good.outcome.reason);
   BOOST_CHECK(good.outcome.status == daf_status::ok);
@@ -370,9 +372,10 @@ BOOST_AUTO_TEST_CASE(failures) {
   BOOST_CHECK(check(daf_config{}));
   // Calibration and propagator settings without values (value-initialised, zero) are an invalid configuration too,
   // reported in the outcome
-  for (auto const& r : {fit_sites(c.prior, c.sites, c.bf.probe, c.mb, standard_daf(), propagator_config{}), [&] {
+  for (auto const& r : {fit_sites(c.prior, c.sites, c.bf.probe, c.mb.probe, standard_daf(), propagator_config{}), [&] {
                           track trk{mu, c.sites, {}};
-                          auto out = daf_fit(trk, c.prior, c.bf.probe, c.mb, reco_calibration{}, prop, standard_daf());
+                          auto out =
+                              daf_fit(trk, c.prior, c.bf.probe, c.mb.probe, reco_calibration{}, prop, standard_daf());
                           return fitted{std::move(out), std::move(trk.fit)};
                         }()}) {
     BOOST_CHECK(r.outcome.status == daf_status::invalid_config);
@@ -406,7 +409,7 @@ BOOST_AUTO_TEST_CASE(failures) {
   // A particle hypothesis without charge, or with a negative mass, is invalid input of the track (propagate() would
   // throw)
   for (auto const& hyp : {particle_hypothesis{mu.mass, 0.}, particle_hypothesis{-1., 1.}}) {
-    auto const r = fit_sites(c.prior, c.sites, c.bf.probe, c.mb, standard_daf(), prop, hyp);
+    auto const r = fit_sites(c.prior, c.sites, c.bf.probe, c.mb.probe, standard_daf(), prop, hyp);
     BOOST_CHECK(r.outcome.status == daf_status::invalid_input);
     BOOST_TEST_MESSAGE("invalid hypothesis: " << r.outcome.reason);
   }
@@ -468,8 +471,8 @@ BOOST_AUTO_TEST_CASE(candidate_order) {
   for (auto& s : swapped) {
     std::reverse(s.candidates.begin(), s.candidates.end());
   }
-  auto const fa = fit_sites(c.prior, c.sites, c.bf.probe, c.mb, standard_daf());
-  auto const fb = fit_sites(c.prior, swapped, c.bf.probe, c.mb, standard_daf());
+  auto const fa = fit_sites(c.prior, c.sites, c.bf.probe, c.mb.probe, standard_daf());
+  auto const fb = fit_sites(c.prior, swapped, c.bf.probe, c.mb.probe, standard_daf());
   BOOST_REQUIRE(fa.ok() && fb.ok());
   auto const& a = fa.fit;
   auto const& b = fb.fit;
@@ -485,10 +488,10 @@ BOOST_AUTO_TEST_CASE(candidate_order) {
 // A prior upstream of the first site: the reference is propagated back to the initial plane.
 BOOST_AUTO_TEST_CASE(prior_off_the_first_site) {
   small_case c(808);
-  auto const fat = fit_sites(c.prior, c.sites, c.bf.probe, c.mb, standard_daf());
-  auto const up  = propagate(c.prior, c.prior.z - 30., mu, c.bf.probe, c.mb, prop);
+  auto const fat = fit_sites(c.prior, c.sites, c.bf.probe, c.mb.probe, standard_daf());
+  auto const up  = propagate(c.prior, c.prior.z - 30., mu, c.bf.probe, c.mb.probe, prop);
   BOOST_REQUIRE(up);
-  auto const fbefore = fit_sites(up->out, c.sites, c.bf.probe, c.mb, standard_daf());
+  auto const fbefore = fit_sites(up->out, c.sites, c.bf.probe, c.mb.probe, standard_daf());
   BOOST_REQUIRE(fat.ok() && fbefore.ok());
   auto const& at_site = fat.fit;
   auto const& before  = fbefore.fit;
@@ -528,26 +531,26 @@ BOOST_AUTO_TEST_CASE(session_fit_matches_free_function) {
   BOOST_CHECK_EQUAL(ds.final_prior_scale, 100.);
 
   track trk{mu, c.sites, {}};
-  auto const out = s.fit(trk, c.prior, c.mb);
+  auto const out = s.fit(trk, c.prior, c.mb.probe);
   track ref{mu, c.sites, {}};
   sand::field_probe probe(c.bf.field);
-  auto const ref_out = daf_fit(ref, c.prior, probe, c.mb, scal, sprop, sdaf);
+  auto const ref_out = daf_fit(ref, c.prior, probe, c.mb.probe, scal, sprop, sdaf);
   fitted const a{out, trk.fit};
   fitted const b{ref_out, ref.fit};
   check_identical(a, b);
 
   // The settings are used: with those of the toy the result differs.
-  auto const other = fit_sites(c.prior, c.sites, c.bf.probe, c.mb, standard_daf());
+  auto const other = fit_sites(c.prior, c.sites, c.bf.probe, c.mb.probe, standard_daf());
   BOOST_REQUIRE(other.ok());
   BOOST_CHECK_NE(a.fit.chi2, other.fit.chi2);
 
   // A second fit of the same track overwrites the result: same input, same result
-  auto const again = s.fit(trk, c.prior, c.mb);
+  auto const again = s.fit(trk, c.prior, c.mb.probe);
   check_same(fitted{again, trk.fit}, b);
 
   // An unbound session throws
   session unbound;
-  BOOST_CHECK_THROW(unbound.fit(trk, c.prior, c.mb), std::logic_error);
+  BOOST_CHECK_THROW(unbound.fit(trk, c.prior, c.mb.probe), std::logic_error);
   BOOST_CHECK_THROW(unbound.daf_settings(), std::logic_error);
 }
 
@@ -561,26 +564,26 @@ BOOST_AUTO_TEST_CASE(session_fit_matches_free_function) {
 //    difference of the times of flight, L (1/beta_p - 1/beta_mu) / c, computed here from the masses and the momentum.
 BOOST_AUTO_TEST_CASE(hypothesis_from_track) {
   uniform_probe bf(B, 0., 0.);
-  fixed_material_budget const mb(toy_layers());
+  fixed_material mb(toy_layers());
   daf_config cfg = standard_daf();
   cfg.chi2_cut   = std::numeric_limits<double>::infinity(); // weights 1: the plain filter, iterated
   session s(sand::field_probe(bf.field), prop, cal, cfg);
   std::mt19937 rng(1212);
-  auto const hits  = make_track(random_start(+1, rng), bf.probe, mb, rng, proton);
+  auto const hits  = make_track(random_start(+1, rng), bf.probe, mb.probe, rng, proton);
   auto const sites = known_side_sites(hits);
   auto const prior = make_prior(hits.front().truth, rng);
 
   track as_proton{proton, sites, {}};
   track as_muon{mu, sites, {}};
-  auto const op = s.fit(as_proton, prior, mb);
-  auto const om = s.fit(as_muon, prior, mb);
+  auto const op = s.fit(as_proton, prior, mb.probe);
+  auto const om = s.fit(as_muon, prior, mb.probe);
   BOOST_REQUIRE_MESSAGE(op.ok() && om.ok(), op.reason << om.reason);
 
   // Identical to the free function with the hypothesis of the track
   sand::field_probe probe(bf.field);
   for (auto const* t : {&as_proton, &as_muon}) {
     track ref{t->hypothesis, sites, {}};
-    auto const out = daf_fit(ref, prior, probe, mb, cal, prop, cfg);
+    auto const out = daf_fit(ref, prior, probe, mb.probe, cal, prop, cfg);
     check_identical(fitted{daf_outcome{daf_status::ok, {}}, t->fit}, fitted{out, ref.fit});
   }
 
@@ -638,12 +641,12 @@ BOOST_AUTO_TEST_CASE(hypothesis_from_track) {
   // chi2/ndf of protons fitted as protons and as muons, printed for information
   moments chi2_proton, chi2_muon;
   for (int k = 0; k < N_HYPOTHESIS; ++k) {
-    auto const h  = make_track(random_start(+1, rng), bf.probe, mb, rng, proton);
+    auto const h  = make_track(random_start(+1, rng), bf.probe, mb.probe, rng, proton);
     auto const st = known_side_sites(h);
     auto const pr = make_prior(h.front().truth, rng);
     track tp{proton, st, {}};
     track tm{mu, st, {}};
-    if (s.fit(tp, pr, mb).ok() && s.fit(tm, pr, mb).ok()) {
+    if (s.fit(tp, pr, mb.probe).ok() && s.fit(tm, pr, mb.probe).ok()) {
       chi2_proton.add(tp.fit.chi2 / tp.fit.ndf);
       chi2_muon.add(tm.fit.chi2 / tm.fit.ndf);
     }

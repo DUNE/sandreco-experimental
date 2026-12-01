@@ -37,12 +37,12 @@ namespace sand::tracker::kalman {
   }
 
   std::optional<propagation_result> session::propagate(const state& in, double z_target, const particle_hypothesis& hyp,
-                                                       const material_budget& material) {
+                                                       sand::material_probe& material) {
     check_bound();
     return kalman::propagate(in, z_target, hyp, m_probe, material, m_propagator);
   }
 
-  daf_outcome session::fit(track& trk, const state& seed, const material_budget& material) {
+  daf_outcome session::fit(track& trk, const state& seed, sand::material_probe& material) {
     check_bound();
     return daf_fit(trk, seed, m_probe, material, m_calibration, m_propagator, m_daf);
   }

@@ -43,7 +43,7 @@ namespace sand::tracker::kalman {
       const std::vector<site>& sites;
       const particle_hypothesis& hyp;
       sand::field_probe& probe;
-      const material_budget& material;
+      sand::material_probe& material;
       const reco_calibration& cal;
       const propagator_config& prop_cfg;
       const daf_config& cfg;
@@ -334,7 +334,7 @@ namespace sand::tracker::kalman {
     return w;
   }
 
-  daf_outcome daf_fit(track& trk, const state& seed, sand::field_probe& probe, const material_budget& material,
+  daf_outcome daf_fit(track& trk, const state& seed, sand::field_probe& probe, sand::material_probe& material,
                       const reco_calibration& cal, const propagator_config& prop_cfg, const daf_config& cfg) {
     // The result is rebuilt at each call; on failure it is left empty.
     trk.fit         = daf_result{};

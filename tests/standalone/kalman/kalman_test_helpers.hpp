@@ -4,13 +4,18 @@
 #include <kalman/particle.hpp>
 
 #include <magnetic_field/magnetic_field.hpp>
+#include <material/material_budget.hpp>
+#include <material/material_properties.hpp>
 
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
-// Helpers of the standalone tests of the core of the Kalman library. The core takes the field as a sand::field_probe
-// and the particle hypothesis as a value, and depends neither on the geometry nor on the particle table: the tests
-// build both by hand. hypothesis_from_pdg() of the engine layer is tested in tests/framework/042_kalman_engine.json.
+#include <utility>
+#include <vector>
+
+// Helpers of the standalone tests of the core of the Kalman library. The core takes the field as a sand::field_probe,
+// the material as a sand::material_probe and the particle hypothesis as a value, and depends neither on the geometry
+// nor on the particle table: the tests build all of them by hand. hypothesis_from_pdg() of the engine layer is tested in tests/framework/042_kalman_engine.json.
 
 namespace sand::tracker::kalman::test {
 
@@ -52,6 +57,16 @@ namespace sand::tracker::kalman::test {
     uniform_probe(double bx, double by, double bz) : field(sand::dir_3d(bx, by, bz)), probe(field) {}
     uniform_probe(const uniform_probe&)             = delete;
     uniform_probe& operator= (const uniform_probe&) = delete;
+  };
+
+  /// A fixed list of layers (sand::fixed_material_budget) and a probe bound to it, as a caller keeps them. The probe
+  /// refers to the budget, so the two are kept together; not copyable or movable, as uniform_probe.
+  struct fixed_material {
+    sand::fixed_material_budget budget;
+    sand::material_probe probe;
+    explicit fixed_material(std::vector<sand::material_layer> layers) : budget(std::move(layers)), probe(budget) {}
+    fixed_material(const fixed_material&)             = delete;
+    fixed_material& operator= (const fixed_material&) = delete;
   };
 
 } // namespace sand::tracker::kalman::test

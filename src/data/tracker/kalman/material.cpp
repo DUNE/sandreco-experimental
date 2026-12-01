@@ -5,39 +5,11 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iterator>
 #include <stdexcept>
-#include <utility>
 
 namespace sand::tracker::kalman {
 
-  material_budget::~material_budget() = default;
-
-  bool layer_in_interval(double z_layer, double z_from, double z_to, int direction) {
-    if (z_from == z_to) {
-      return false;
-    }
-    double const lo = std::min(z_from, z_to);
-    double const hi = std::max(z_from, z_to);
-    return direction > 0 ? (z_layer > lo && z_layer <= hi) : (z_layer >= lo && z_layer < hi);
-  }
-
-  fixed_material_budget::fixed_material_budget(std::vector<layer> layers) : m_layers(std::move(layers)) {
-    std::sort(m_layers.begin(), m_layers.end(), [](const layer& a, const layer& b) { return a.z < b.z; });
-  }
-
-  std::vector<layer> fixed_material_budget::crossed_layers(const state& s, double z_target) const {
-    std::vector<layer> out;
-    auto const in = [&](const layer& l) { return layer_in_interval(l.z, s.z, z_target, s.direction); };
-    if (z_target >= s.z) {
-      std::copy_if(m_layers.begin(), m_layers.end(), std::back_inserter(out), in);
-    } else {
-      std::copy_if(m_layers.rbegin(), m_layers.rend(), std::back_inserter(out), in);
-    }
-    return out;
-  }
-
-  double layer_path_length(const layer& l, double tx, double ty) {
+  double layer_path_length(const sand::material_layer& l, double tx, double ty) {
     return l.thickness * std::sqrt(1. + tx * tx + ty * ty);
   }
 
@@ -62,7 +34,7 @@ namespace sand::tracker::kalman {
     return q;
   }
 
-  double density_effect_delta(double beta_gamma, const density_effect& d) {
+  double density_effect_delta(double beta_gamma, const sand::density_effect& d) {
     if (!d.enabled() || beta_gamma <= 0.) {
       return 0.;
     }
@@ -77,7 +49,7 @@ namespace sand::tracker::kalman {
     return d.delta0 * std::pow(10., 2. * (x - d.x0));
   }
 
-  double bethe_bloch(double p, const particle_hypothesis& hyp, const layer& l) {
+  double bethe_bloch(double p, const particle_hypothesis& hyp, const sand::material_layer& l) {
     double const me    = CLHEP::electron_mass_c2;
     double const mass  = hyp.mass;
     double const z2    = hyp.abs_charge * hyp.abs_charge;
@@ -87,10 +59,10 @@ namespace sand::tracker::kalman {
     double const gamma = e / mass;
     double const r     = me / mass;
     double const tmax  = 2. * me * bg2 / (1. + 2. * gamma * r + r * r);
-    double const arg   = 2. * me * bg2 * tmax / (l.mean_excitation * l.mean_excitation);
-    double const delta = density_effect_delta(p / mass, l.sternheimer);
+    double const arg   = 2. * me * bg2 * tmax / (l.material.mean_excitation * l.material.mean_excitation);
+    double const delta = density_effect_delta(p / mass, l.material.sternheimer);
     // K [MeV mm2/mol] * Z/A [mol/g] * rho [g/cm3] is in MeV mm2/cm3: dividing by CLHEP::cm3 (mm3 per cm3) gives MeV/mm.
-    double const k_rho = s_bethe_k * l.z_over_a * l.density / CLHEP::cm3;
+    double const k_rho = s_bethe_k * l.material.z_over_a * l.material.density / CLHEP::cm3;
     return k_rho * z2 / beta2 * (0.5 * std::log(arg) - beta2 - 0.5 * delta);
   }
 
@@ -99,8 +71,8 @@ namespace sand::tracker::kalman {
     return dz == direction ? +1 : -1;
   }
 
-  std::optional<material_effects> material_step(const vector_t& par, const layer& l, const particle_hypothesis& hyp,
-                                                int loss_sign) {
+  std::optional<material_effects> material_step(const vector_t& par, const sand::material_layer& l,
+                                                const particle_hypothesis& hyp, int loss_sign) {
     // Same check as propagate(): written with ! so that NaN is rejected too
     if (!(hyp.abs_charge > 0.) || !(hyp.mass >= 0.)) {
       throw std::invalid_argument("sand::tracker::kalman::material_step: the particle hypothesis needs abs_charge > 0 "
@@ -175,7 +147,7 @@ namespace sand::tracker::kalman {
     res.energy_change = e1 - e0;
 
     double const pm    = std::sqrt(em * em - mass * mass);
-    double const theta = highland_theta0(pm, hyp, len, l.radiation_length);
+    double const theta = highland_theta0(pm, hyp, len, l.material.radiation_length);
     res.noise          = scattering_noise(theta, tx, ty);
     return res;
   }

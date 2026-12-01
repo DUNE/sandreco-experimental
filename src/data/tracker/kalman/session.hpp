@@ -33,9 +33,11 @@ namespace sand::tracker::kalman {
    * (track::hypothesis). The same session fits tracks with different hypotheses.
    *
    * \par Material
-   * The material is given by the caller: propagate() has an overload that takes a material_budget, and fit() takes
-   * one too. A material_budget has no lookup state (crossed_layers() is const) and is not held by the session. When the material comes from the geometry, its
-   * lookup state (a material probe) will be held by the session next to the field probe.
+   * The material is given by the caller: propagate() has an overload that takes a sand::material_probe, and fit()
+   * takes one too. The caller keeps the probe, bound to a sand::material_budget, with the same rules as the session
+   * (one per caller and per thread, not outliving the budget). The session will hold its own material probe, next to
+   * the field probe, when the engine has a material of its own (the material from the tracker stations of
+   * sand::geoinfo); until then it holds none.
    *
    * In a job, sessions are made by sand::tracker::kalman::engine::make_session(), with the field of sand::geoinfo and
    * the configuration of the engine. Without the engine, for instance in a standalone test, a session can be built
@@ -71,7 +73,7 @@ namespace sand::tracker::kalman {
    * sand::tracker::kalman::track trk;
    * trk.hypothesis    = hyp;
    * trk.sites         = ...; // candidates on each wire plane, ordered along the motion
-   * auto const result = m_kf.fit(trk, seed, material);
+   * auto const result = m_kf.fit(trk, seed, material); // material: a sand::material_probe kept by the process
    * if (result.ok()) {
    *   ... // trk.fit: smoothed states, weights, chi2, ndf
    * }
@@ -124,7 +126,7 @@ namespace sand::tracker::kalman {
      * @throws std::logic_error if the session is unbound; otherwise as sand::tracker::kalman::propagate()
      */
     std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
-                                                const material_budget& material);
+                                                sand::material_probe& material);
 
     /**
      * @brief Fit a track with the deterministic annealing filter, with the probe and the settings of the session.
@@ -136,7 +138,7 @@ namespace sand::tracker::kalman {
      *
      * Not const: the probe of the session keeps lookup state. The particle hypothesis is the one of the track.
      */
-    daf_outcome fit(track& trk, const state& seed, const material_budget& material);
+    daf_outcome fit(track& trk, const state& seed, sand::material_probe& material);
 
     /**
      * @brief Predicted TDC time for a wire, with the calibration of the session.
@@ -173,8 +175,8 @@ namespace sand::tracker::kalman {
     /// Throw std::logic_error if the session is unbound
     void check_bound() const;
 
-    // Lookup state of this session. The material is given by the caller as a material_budget, which has no lookup
-    // state; when the material comes from the geometry, its probe will be held here, next to the field probe.
+    // Lookup state of this session. The material is given by the caller as a sand::material_probe; when the engine
+    // has a material of its own, the material probe of the session will be held here, next to the field probe.
     sand::field_probe m_probe; ///< Field lookup of this session
 
     propagator_config m_propagator; ///< Runge-Kutta settings (copy)

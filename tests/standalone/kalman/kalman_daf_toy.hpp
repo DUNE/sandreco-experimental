@@ -61,12 +61,12 @@ namespace sand::tracker::kalman::test {
   }
 
   /// Sternheimer parameters and properties of graphite (as in kalman_material).
-  inline layer graphite(double z) {
-    return {z, 4., 193.2, 2.21, 0.49955, 78e-6, {0.2076, 2.9532, -0.0090, 2.4817, 2.8926, 0.14}};
+  inline sand::material_layer graphite(double z) {
+    return {z, 4., {"Graphite", 2.21, 193.2, 0.49955, 78e-6, {0.2076, 2.9532, -0.0090, 2.4817, 2.8926, 0.14}}};
   }
 
-  inline std::vector<layer> toy_layers() {
-    std::vector<layer> v;
+  inline std::vector<sand::material_layer> toy_layers() {
+    std::vector<sand::material_layer> v;
     for (int k = 1; k < n_planes / 3; ++k) {
       v.push_back(graphite(plane_z(3 * k) - 0.5 * plane_pitch));
     }
@@ -104,7 +104,7 @@ namespace sand::tracker::kalman::test {
    * True track with multiple scattering and mean energy loss at each layer, in the order of the motion (planes
    * 0..29 for direction +1, 29..0 for direction -1).
    */
-  inline std::vector<toy_hit> make_track(const state& start, sand::field_probe& probe, const material_budget& mb,
+  inline std::vector<toy_hit> make_track(const state& start, sand::field_probe& probe, sand::material_probe& mb,
                                          std::mt19937& rng, const particle_hypothesis& hyp = mu) {
     std::normal_distribution<double> g(0., 1.);
     std::vector<toy_hit> hits;
@@ -113,7 +113,8 @@ namespace sand::tracker::kalman::test {
       int const i    = start.direction > 0 ? j : n_planes - 1 - j;
       double const z = plane_z(i);
       if (j > 0) {
-        for (auto const& l : mb.crossed_layers(truth, z)) {
+        sand::pos_3d const position(truth.par[X], truth.par[Y], truth.z);
+        for (auto const& l : mb.crossed_layers(position, truth.par[TX], truth.par[TY], truth.direction, z)) {
           auto const r = propagate(truth, l.z, hyp, probe, prop);
           BOOST_REQUIRE(r);
           auto const m = material_step(r->out.par, l, hyp, +1);
@@ -223,7 +224,7 @@ namespace sand::tracker::kalman::test {
 
   /// Fit the sites with daf_fit() on a track with hypothesis hyp, with the settings of the toy unless given.
   inline fitted fit_sites(const state& seed, const std::vector<site>& sites, sand::field_probe& probe,
-                          const material_budget& mb, const daf_config& cfg, const propagator_config& pc = prop,
+                          sand::material_probe& mb, const daf_config& cfg, const propagator_config& pc = prop,
                           const particle_hypothesis& hyp = mu) {
     track trk{hyp, sites, {}};
     auto outcome = daf_fit(trk, seed, probe, mb, cal, pc, cfg);
@@ -326,14 +327,14 @@ namespace sand::tracker::kalman::test {
   daf_stats run_sample_with(int direction, double noise_fraction, int n, unsigned int seed, const daf_config& cfg,
                             MakeSeed make_seed, bool true_side_only = false) {
     uniform_probe bf(B, 0., 0.);
-    fixed_material_budget const mb(toy_layers());
+    fixed_material mb(toy_layers());
     std::mt19937 rng(seed);
     daf_stats st;
     for (int k = 0; k < n; ++k) {
-      auto const hits    = make_track(random_start(direction, rng), bf.probe, mb, rng);
+      auto const hits    = make_track(random_start(direction, rng), bf.probe, mb.probe, rng);
       auto const sites   = true_side_only ? known_side_sites(hits) : ambiguous_sites(hits, noise_fraction, rng);
       auto const prior   = make_seed(hits.front().truth, rng);
-      auto const fitted_ = fit_sites(prior, sites, bf.probe, mb, cfg);
+      auto const fitted_ = fit_sites(prior, sites, bf.probe, mb.probe, cfg);
       auto const& res    = fitted_.fit;
       ++st.fits;
       if (!fitted_.ok()) {
