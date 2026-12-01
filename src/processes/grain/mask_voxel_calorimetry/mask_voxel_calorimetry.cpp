@@ -2,6 +2,7 @@
 #include <common/sand.h>
 #include <grain/grain.h>
 #include <grain/voxels.h>
+#include <grain/energy.h>
 
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>
@@ -49,18 +50,18 @@ namespace sand::grain {
   }
 
   mask_voxel_calorimetry::mask_voxel_calorimetry()
-    : process({{"photon_amplitudes", "sand::grain::voxels"}}, {{"total_deposited_energy", "sand::array<double>"}}) {
+    : process({{"photon_amplitudes", "sand::grain::voxels"}}, {{"total_deposited_energy", "sand::grain::deposited_energies"}}) {
     UFW_INFO("Creating a mask_voxel_calorimetry process at {}", fmt::ptr(this));
   }
 
   void mask_voxel_calorimetry::run() {
     const auto& photon_amplitude_in  = get<voxels>("photon_amplitudes");
-    auto& total_deposited_energy_out = set<array<double>>("total_deposited_energy").values;
+    auto& total_deposited_energy_out = set<deposited_energies>("total_deposited_energy");
     m_stat_events_processed          = 0;
-    for (const auto& evt_voxels : photon_amplitude_in) {
-      const auto& amplitudes = evt_voxels.amplitudes;
+    for (const auto& slice : photon_amplitude_in) {
+      const auto& amplitudes = slice.amplitudes;
       double total_amplitude = std::accumulate(amplitudes.begin(), amplitudes.end(), 0.);
-      total_deposited_energy_out.emplace_back(m_calib_m * total_amplitude + m_calib_q);
+      total_deposited_energy_out.emplace_back(deposited_energy{slice.range, m_calib_m * total_amplitude + m_calib_q});
       m_stat_events_processed++;
     }
     UFW_DEBUG("Processed {} events in spill", m_stat_events_processed);
