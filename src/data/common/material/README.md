@@ -290,10 +290,15 @@ HP_ArCH4, NomexHoneycomb, PVF and KevlarPrepreg):
 | PVT | 1.023 | 429.18 | 0.541600 | 64.68 | 3.208 |
 | GAr | 0.001784 | 109579 | 0.450607 | 188 | 11.807 |
 
+## Implementations outside the component
+
+- `sand::tracker::kalman::station_material_budget` (`src/data/tracker/kalman/station_material.hpp`): the layers of the
+  stations of `tracker_info`, with the properties of `sand::material_table`, held by the Kalman engine
+  (`"material_model" : { "type" : "stations" }`), with its probe in each session. See docs/kalman_filter.md,
+  section 2.10.
+
 ## Plans
 
-- A `material_budget` from the layers of the stations of `tracker_info` (merge request 158), with the properties of
-  `sand::material_table`, held by the Kalman engine, with its probe in the session.
 - A `material_budget` that walks the ROOT geometry, with its navigator in the lookup state of the probe.
 - The table could take keys later; today it has none.
 

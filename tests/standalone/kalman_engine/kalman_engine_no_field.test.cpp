@@ -47,7 +47,8 @@ BOOST_AUTO_TEST_CASE(geoinfo_without_field) {
     "propagator" : { "max_step" : 20.0, "max_slope" : 50.0 },
     "daf" : { "temperatures" : [81, 81, 9, 4, 1, 1], "chi2_cut" : 9.0, "max_iterations" : 10,
               "convergence_threshold" : 0.001, "min_weight" : 0.001, "anneal_variance" : true,
-              "initial_weights" : "equal", "final_prior_scale" : 1e4 }
+              "initial_weights" : "equal", "final_prior_scale" : 1e4 },
+    "material_model" : { "type" : "none" }
   })");
   std::string what;
   try {

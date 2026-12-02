@@ -1,11 +1,14 @@
 #include <kalman/engine.hpp>
+#include <kalman/station_material.hpp>
 
 #include <geoinfo/geoinfo.hpp>
+#include <material/material_table.hpp>
 
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>
 
 #include <initializer_list>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -123,10 +126,35 @@ namespace sand::tracker::kalman {
       return v;
     }
 
+    /**
+     * The material budget of the "material_model" configuration, built from the global data of the current context;
+     * nullptr for no material. One branch per type, which checks the keys of that type: a new type is one more branch
+     * here.
+     */
+    std::unique_ptr<const sand::material_budget> make_material_budget(const ufw::json& cfg) {
+      if (!cfg.is_object()) {
+        UFW_ERROR("The material_model configuration of sand::tracker::kalman::engine must be an object, got {}.",
+                  cfg.dump());
+      }
+      auto const& type = required_value(cfg, "material_model", "type");
+      if (type == "none") {
+        check_keys(cfg, "material_model", {"type"});
+        return nullptr;
+      }
+      if (type == "stations") {
+        check_keys(cfg, "material_model", {"type"});
+        auto& ctx = *ufw::context::current();
+        return std::make_unique<station_material_budget>(ctx.instance<sand::geoinfo>().tracker(),
+                                                         ctx.instance<sand::material_table>());
+      }
+      UFW_ERROR("sand::tracker::kalman::engine: 'material_model.type' must be \"stations\" or \"none\", got {}.",
+                type.dump());
+    }
+
   } // namespace
 
   engine::engine(const ufw::config& cfg) : m_field(nullptr) {
-    check_keys(cfg, "top level", {"calibration", "propagator", "daf"});
+    check_keys(cfg, "top level", {"calibration", "propagator", "daf", "material_model"});
 
     // Every tunable parameter is required: neither the engine nor the structs have default values.
     auto const& c = required_object(cfg, "calibration");
@@ -156,6 +184,8 @@ namespace sand::tracker::kalman {
       UFW_ERROR("sand::tracker::kalman::engine: invalid 'daf' configuration: {}.", *problem);
     }
 
+    auto const& material_model = required_object(cfg, "material_model");
+
     // The field of the job is the one of sand::geoinfo (field in tesla, see state.hpp)
     auto const& gi = ufw::context::current()->instance<sand::geoinfo>();
     if (!gi.has_field()) {
@@ -165,10 +195,14 @@ namespace sand::tracker::kalman {
     }
     m_field = &gi.field();
 
-    UFW_INFO("sand::tracker::kalman::engine: field of sand::geoinfo: {}; drift velocity {} mm/ns, wire velocity {} "
-             "mm/ns, time resolution {} ns, t0 offset {} ns, max step {} mm, max slope {}.",
-             m_field->description(), m_calibration.drift_velocity, m_calibration.wire_velocity,
-             m_calibration.time_resolution, m_calibration.t0_offset, m_propagator.max_step, m_propagator.max_slope);
+    // After the field: the material of the stations needs sand::geoinfo too
+    m_material = make_material_budget(material_model);
+
+    UFW_INFO("sand::tracker::kalman::engine: field of sand::geoinfo: {}; material: {}; drift velocity {} mm/ns, wire "
+             "velocity {} mm/ns, time resolution {} ns, t0 offset {} ns, max step {} mm, max slope {}.",
+             m_field->description(), m_material ? m_material->description() : "none", m_calibration.drift_velocity,
+             m_calibration.wire_velocity, m_calibration.time_resolution, m_calibration.t0_offset, m_propagator.max_step,
+             m_propagator.max_slope);
     std::string schedule;
     for (double t : m_daf.temperatures) {
       schedule += (schedule.empty() ? "" : ", ") + fmt::format("{}", t);
@@ -185,6 +219,10 @@ namespace sand::tracker::kalman {
   engine::~engine() = default;
 
   session engine::make_session() const {
+    if (m_material) {
+      return session(sand::field_probe(*m_field), sand::material_probe(*m_material), m_propagator, m_calibration,
+                     m_daf);
+    }
     return session(sand::field_probe(*m_field), m_propagator, m_calibration, m_daf);
   }
 
