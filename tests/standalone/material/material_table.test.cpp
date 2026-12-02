@@ -30,8 +30,9 @@
 #include <vector>
 
 // sand::material_table with the geometry of the sandreco data in the image (the file of the geoinfo tests): every
-// material of the geometry, the quantities from the geometry against the computation of the tracker material
-// description of geoinfo (branch 155), and I and the Sternheimer parameters against those of a Geant4 material built
+// material of the geometry, the quantities from the geometry against a reference computation written in this test
+// (the conversions of the geometric description of the tracker stations), and I and the Sternheimer parameters
+// against those of a Geant4 material built
 // as the GDML reader of Geant4 builds it in the simulation, from the isotopes of the geometry.
 #ifndef SAND_IMAGE_DATA_DIR
 #  error "SAND_IMAGE_DATA_DIR must be defined"
@@ -99,7 +100,11 @@ namespace {
   }
 
   // --------------------------------------------------------------------------------------------------------------
-  // The computation of the tracker material description of geoinfo (branch 155, tracker_material.cpp), written again
+  // Reference computation of density, X0 and Z/A from a TGeoMaterial, written here independently of material_table:
+  // density from the Geant4 internal units with CLHEP::g / CLHEP::cm3, Z/A as sum_i w_i Z_i / A_i over the components
+  // of the TGeoMaterial (isotopes as separate components), X0 from GetRadLen(). The same conversions are used by the
+  // geometric description of the tracker stations (geoinfo::tracker_info). The "_155" suffix of the names marks this
+  // reference computation.
 
   struct element_fraction {
     int z;
@@ -274,7 +279,8 @@ BOOST_AUTO_TEST_CASE(all_materials) {
   }
 }
 
-// Density, X0 and Z/A are those of the geometry, computed as in branch 155 (bit for bit), for every material.
+// Density, X0 and Z/A are those of the geometry, equal bit for bit to the reference computation above, for every
+// material.
 BOOST_AUTO_TEST_CASE(geometry_quantities_as_155) {
   auto const& t = job_table();
   TIter next(gGeoManager->GetListOfMaterials());
