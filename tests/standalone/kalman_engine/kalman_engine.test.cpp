@@ -43,7 +43,7 @@ namespace {
       ctx.init(ufw::json{
           {"globals",
            {{"sand::root_tgeomanager", {{"geometry", edep}}},
-            {"sand::geoinfo", {{"field", {{"type", "uniform"}, {"value", ufw::json::array({bx, by, bz})}}}}}}},
+            {"sand::geoinfo", {{"field_model", {{"type", "uniform"}, {"value", ufw::json::array({bx, by, bz})}}}}}}},
           {"contexts", {{"keys", 1}}}});
       ctx.before_run();
       return true;
@@ -260,7 +260,8 @@ BOOST_AUTO_TEST_CASE(field_key_rejected) {
     cfg["field"]    = value;
     auto const what = error_of(cfg);
     BOOST_CHECK_MESSAGE(contains(what, "Unknown key 'field'"), "unexpected error: '" << what << "'");
-    BOOST_CHECK_MESSAGE(contains(what, "sand::geoinfo"), "the error does not point to sand::geoinfo: " << what);
+    BOOST_CHECK_MESSAGE(contains(what, R"("field_model" key of sand::geoinfo)"),
+                        "the error does not point to the \"field_model\" key of sand::geoinfo: " << what);
   }
 }
 

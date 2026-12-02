@@ -27,7 +27,7 @@ namespace sand::tracker::kalman {
         }
         if (!known) {
           // The engine had a "field" key before the field moved to sand::geoinfo: say where it goes now
-          char const* const hint = item.key() == "field" ? " The field is configured by the \"field\" key of "
+          char const* const hint = item.key() == "field" ? " The field is configured by the \"field_model\" key of "
                                                            "sand::geoinfo."
                                                          : "";
           UFW_ERROR("Unknown key '{}' in the {} configuration of sand::tracker::kalman::engine.{}", item.key(), where,
@@ -159,8 +159,8 @@ namespace sand::tracker::kalman {
     // The field of the job is the one of sand::geoinfo (field in tesla, see state.hpp)
     auto const& gi = ufw::context::current()->instance<sand::geoinfo>();
     if (!gi.has_field()) {
-      UFW_ERROR("sand::tracker::kalman::engine: sand::geoinfo has no magnetic field. Configure the \"field\" key of "
-                "sand::geoinfo, e.g. \"field\" : {}.",
+      UFW_ERROR("sand::tracker::kalman::engine: sand::geoinfo has no magnetic field. Configure the \"field_model\" "
+                "key of sand::geoinfo, e.g. \"field_model\" : {}.",
                 R"({ "type" : "uniform", "value" : [0.6, 0.0, 0.0] })");
     }
     m_field = &gi.field();

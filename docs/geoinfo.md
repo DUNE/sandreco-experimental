@@ -8,7 +8,7 @@ job:
 ```json
 "globals" : {
   "sand::root_tgeomanager" : { "geometry" : "test/SAND_opt3_DRIFT1.sand-events-in-sand_inner_volume.2.edep.root" },
-  "sand::geoinfo" : { "field" : { "type" : "uniform", "value" : [0.6, 0.0, 0.0] } }
+  "sand::geoinfo" : { "field_model" : { "type" : "uniform", "value" : [0.6, 0.0, 0.0] } }
 }
 ```
 
@@ -16,9 +16,9 @@ Units: lengths in mm in the global frame of the loaded geometry, as written by e
 
 ## Magnetic field
 
-`geoinfo` owns the magnetic field of the job, built from its `"field"` key. The field types (`sand::magnetic_field`,
-`sand::uniform_field`, `sand::field_probe`) are in their own library, `sand_magnetic_field`, which does not depend on
-the geometry: they, the probes and their thread and lifetime rules are described in
+`geoinfo` owns the magnetic field of the job, built from its `"field_model"` key. The field types
+(`sand::magnetic_field`, `sand::uniform_field`, `sand::field_probe`) are in their own library, `sand_magnetic_field`,
+which does not depend on the geometry: they, the probes and their thread and lifetime rules are described in
 [its README](../src/data/common/magnetic_field/README.md).
 
 ### Interface
@@ -33,7 +33,7 @@ Declared in `geoinfo/geoinfo.hpp`, which includes `magnetic_field/magnetic_field
 | `const magnetic_field& field() const`    | the field description, today always a `uniform_field`                        |
 
 `field_at`, `make_field_probe` and `field` throw `geoinfo::field_not_configured` when the configuration has no
-`"field"` key; the message says how to add one.
+`"field_model"` key; the message says how to add one.
 
 ```cpp
 #include <geoinfo/geoinfo.hpp>
@@ -47,11 +47,11 @@ A caller doing repeated lookups keeps a `sand::field_probe` from `make_field_pro
 
 ### Configuration
 
-The `"field"` key of the `sand::geoinfo` configuration is an object whose `type` key names the kind of field; the
-other keys depend on the type. The only type today is `"uniform"` (`sand::uniform_field`):
+The `"field_model"` key of the `sand::geoinfo` configuration is an object whose `type` key names the kind of field;
+the other keys depend on the type. The only type today is `"uniform"` (`sand::uniform_field`):
 
 ```json
-"field" : { "type" : "uniform", "value" : [0.6, 0.0, 0.0] }
+"field_model" : { "type" : "uniform", "value" : [0.6, 0.0, 0.0] }
 ```
 
 | Key     | Type                   | Description                                   |
@@ -67,11 +67,16 @@ Without the key there is no field, and jobs that do not ask for it behave as bef
 error (the checks and their order are listed in the README of `magnetic_field`, under `create()`). The field is built
 when `geoinfo` is constructed, so these errors are reported when the job starts.
 
+The key was called `"field"` before it was renamed `"field_model"`. A configuration that still uses `"field"` is
+rejected when `geoinfo` is constructed, with an unknown-key error that names `"field_model"`; it is neither accepted
+as an alias nor ignored. This applies to `"field"` only: `geoinfo` does not check its other keys.
+
 ### Tests
 
-- `tests/standalone/geoinfo/geoinfo_field`: the `"field"` key reaches the field (value, description, the same value
-  at points in SAND, outside it and outside the world, from `field_at` and a probe); missing `"field"` key; an
-  invalid `"field"` stops the construction; probe against `field_at` on random points and lines.
+- `tests/standalone/geoinfo/geoinfo_field`: the `"field_model"` key reaches the field (value, description, the same
+  value at points in SAND, outside it and outside the world, from `field_at` and a probe); missing `"field_model"`
+  key; an invalid `"field_model"` stops the construction; the former key `"field"` is rejected, alone and next to a
+  valid `"field_model"`; probe against `field_at` on random points and lines.
 - `tests/standalone/magnetic_field/magnetic_field`: the field types without the geometry (see the README of
   `magnetic_field`).
 - `tests/framework/041_geoinfo_field.json`: a job with a uniform field, checking points in the tracker, in the

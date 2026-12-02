@@ -24,12 +24,12 @@ namespace sand {
     class stt_info;
     class position_info;
 
-    /// Thrown by field(), field_at() and make_field_probe() when the configuration has no "field" key.
+    /// Thrown by field(), field_at() and make_field_probe() when the configuration has no "field_model" key.
     class field_not_configured : public ufw::exception {
      public:
       field_not_configured()
-        : ufw::exception("sand::geoinfo: no magnetic field configured. Add \"field\" : {{ \"type\" : \"uniform\", "
-                         "\"value\" : [Bx, By, Bz] }} (T) to the sand::geoinfo configuration.") {}
+        : ufw::exception("sand::geoinfo: no magnetic field configured. Add \"field_model\" : {{ \"type\" : "
+                         "\"uniform\", \"value\" : [Bx, By, Bz] }} (T) to the sand::geoinfo configuration.") {}
     };
 
    private:
@@ -69,10 +69,11 @@ namespace sand {
     /**
      * @name Magnetic field
      *
-     * geoinfo owns the magnetic field of the job, a sand::magnetic_field configured by the "field" key of the geoinfo
-     * configuration (see magnetic_field::create() and docs/geoinfo.md): `{ "type" : "uniform", "value" : [Bx, By,
-     * Bz] }`, a uniform field in T. Without the key there is no field and field(), field_at() and make_field_probe()
-     * throw field_not_configured; nothing else changes.
+     * geoinfo owns the magnetic field of the job, a sand::magnetic_field configured by the "field_model" key of the
+     * geoinfo configuration (see magnetic_field::create() and docs/geoinfo.md): `{ "type" : "uniform", "value" : [Bx,
+     * By, Bz] }`, a uniform field in T. Without the key there is no field and field(), field_at() and
+     * make_field_probe() throw field_not_configured; nothing else changes. The former name of the key, "field", is
+     * rejected as an unknown key when geoinfo is built.
      *
      * Positions are in mm in the global frame of the geometry loaded by sand::root_tgeomanager; fields are in tesla.
      * The field types (sand::magnetic_field, sand::uniform_field, sand::field_probe) are in the sand_magnetic_field
@@ -89,20 +90,20 @@ namespace sand {
 
     /**
      * @brief The configured field.
-     * @throws field_not_configured if there is no "field" key
+     * @throws field_not_configured if there is no "field_model" key
      */
     const magnetic_field& field() const;
 
     /**
      * @brief Magnetic field [T] at a global position [mm].
      *
-     * @throws field_not_configured if there is no "field" key
+     * @throws field_not_configured if there is no "field_model" key
      */
     dir_3d field_at(const pos_3d& p) const;
 
     /**
      * @brief A new probe for fast field lookups, to be kept by the caller (see field_probe).
-     * @throws field_not_configured if there is no "field" key
+     * @throws field_not_configured if there is no "field_model" key
      */
     field_probe make_field_probe() const;
     /// @}

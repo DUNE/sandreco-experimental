@@ -68,7 +68,7 @@ All positions, directions and field values are in the global frame of the geomet
 the tracker measures the trajectory on planes of constant z, and z is the independent variable of the track
 description (section 2.1).
 
-The magnetic field of a job is owned by `sand::geoinfo` and configured by its `"field"` key; its types
+The magnetic field of a job is owned by `sand::geoinfo` and configured by its `"field_model"` key; its types
 (`sand::magnetic_field`, `sand::uniform_field`, `sand::field_probe`) are in `sand_magnetic_field`
 (`src/data/common/magnetic_field/README.md`). The core reads it through a `sand::field_probe`. The field is a number
 in tesla everywhere, as the probe returns it; it is not converted to the CLHEP internal unit (where `CLHEP::tesla` =
@@ -1133,7 +1133,7 @@ track, is what the session fits.
 unique complex data object: configured once per job, and every module sees the same instance. It owns the
 configuration (`calibration()`, `propagator_settings()`, `daf_settings()`) and a pointer to the field of `sand::geoinfo`, which it gets
 from the context in its constructor. It has no field of its own. If `sand::geoinfo` has no field, the construction
-fails with a message that says to configure its `"field"` key.
+fails with a message that says to configure its `"field_model"` key.
 
 The engine is immutable after construction, so many modules and threads can read it at once. For this reason it holds
 no lookup state: no field probe. It neither propagates nor fits. It makes sessions with `make_session()`, which copies
@@ -1193,7 +1193,7 @@ with the extra table for the light nuclei. Every key of the engine is required:
 ```json
 "globals" : {
   "sand::root_tgeomanager" : { "geometry" : "..." },
-  "sand::geoinfo" : { "field" : { "type" : "uniform", "value" : [0.6, 0.0, 0.0] } },
+  "sand::geoinfo" : { "field_model" : { "type" : "uniform", "value" : [0.6, 0.0, 0.0] } },
   "sand::particle_table" : { "extra_table" : "particle_table/light_nuclei.json" },
   "sand::tracker::kalman::engine" : {
     "calibration" : { "drift_velocity" : 0.05, "wire_velocity" : 200.0,
@@ -1225,8 +1225,8 @@ with the extra table for the light nuclei. Every key of the engine is required:
 
 Velocities, resolution, step and slope must be positive. The temperatures, the cutoff, the convergence threshold and
 the final prior scale must be positive, `max_iterations` a non-negative integer and `anneal_variance` a boolean. The
-DAF settings must also pass `check()` (section 2.11): `min_weight` in [0, 1), `final_prior_scale` at least 1. The engine has no `"field"` key: the field is configured in
-`sand::geoinfo` (`docs/geoinfo.md`), and a `"field"` key in the engine is an unknown key.
+DAF settings must also pass `check()` (section 2.11): `min_weight` in [0, 1), `final_prior_scale` at least 1. The engine has no `"field"` key: the field is configured by
+the `"field_model"` key of `sand::geoinfo` (`docs/geoinfo.md`), and a `"field"` key in the engine is an unknown key.
 
 The parameters of `reco_calibration` (drift velocity, wire velocity, time resolution, time offset) are what the
 reconstruction assumes. They are kept separate from the parameters of the digitization, even when they have the
@@ -1418,7 +1418,7 @@ All are run by ctest. The table lists them by the section they check.
 | 3 | `wire_time_matches_free_function` | `kalman_session` | `session.wire_time` identical to `wire_time()` with the same calibration. |
 | 3 | `missing_keys` | `kalman_engine` | An error naming each missing key, the `"daf"` section and each of its keys included. |
 | 3 | `configured_values` | `kalman_engine` | Configured values, the DAF settings included, and their copies in a session of the engine; the session propagates with the field of `sand::geoinfo` (three components, each of them used). |
-| 3 | `invalid_configurations`, `field_key_rejected`, `daf_unknown_key` | `kalman_engine` | Rejection of invalid configurations, invalid DAF values included; a `"field"` key is unknown and the message points to `sand::geoinfo`; an unknown key in `"daf"` is rejected and named. |
+| 3 | `invalid_configurations`, `field_key_rejected`, `daf_unknown_key` | `kalman_engine` | Rejection of invalid configurations, invalid DAF values included; a `"field"` key is unknown and the message points to the `"field_model"` key of `sand::geoinfo`; an unknown key in `"daf"` is rejected and named. |
 | 3 | `geoinfo_without_field` | `kalman_engine_no_field` | Without a field in `sand::geoinfo` the engine is not built, and the message says how to configure it. |
 | 3 | `042_kalman_engine` | `042_kalman_engine` | In a job: `make_session()` bound, settings of the engine in the session, the DAF settings included; propagation identical to `propagate()` with a probe of the same field; the helix of `helix_in_uniform_field` with the same numbers and tolerances; `max_step`, `max_slope` and `t0_offset` of the engine used; a simple fit with `session::fit()` (12 planes, both sides, exact times) succeeds, with the true side above 0.5 beyond 0.5 mm of drift and the q/p pull within 3. |
 | A | `helix_parametrisation` | `kalman_propagator` | State built from the helix parameters (both charge signs, positive, negative and zero dip, four values of phi_h, a unit charge and an alpha), propagated with the Runge-Kutta propagator to another point of the helix and compared with it: position within 10 nm, slopes within 1e-8, path length within 1e-4 relative; also \|v\|, the momentum and the inverse relations. |
