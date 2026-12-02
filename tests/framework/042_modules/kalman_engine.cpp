@@ -35,7 +35,9 @@ namespace sand::test {
    * module keeps it. The checks are those of the standalone tests of the core with the same numbers and tolerances:
    * the session against the free functions with a probe of the same field, the analytic helix, the settings and the
    * calibration of the engine, and hypothesis_from_pdg(). The DAF settings of the engine reach the session, and a
-   * simple fit with session::fit() succeeds.
+   * simple fit with session::fit() succeeds. The engine has the "none" material model: no material in the engine nor
+   * in the session, and session::fit() without a material probe gives the same result, bit for bit, as with an empty
+   * sand::fixed_material_budget passed by hand.
    *
    * The expected values are those of tests/framework/042_kalman_engine.json.
    *
@@ -106,6 +108,9 @@ namespace sand::test {
       m_kf = kf.make_session();
     }
     UFW_ASSERT(static_cast<bool>(m_kf), "make_session() gave an unbound session");
+    UFW_ASSERT(kf.material() == nullptr, "the engine has a material with the \"none\" material model: {}",
+               kf.material() ? kf.material()->description() : "");
+    UFW_ASSERT(!m_kf.has_material(), "a session of an engine without material has a material");
     // A second session from the same engine is bound too, and independent of the first
     {
       session other = kf.make_session();
@@ -248,7 +253,8 @@ namespace sand::test {
   // A simple fit through the session: a 1 GeV/c muon crossing 12 planes of wires along x, 100 mm apart, without
   // material, with exact TDC times and both sides of each wire as candidates. The seed is the true state on the first
   // plane with a loose covariance. The fit must succeed, choose the true side where the track is not close to the
-  // wire, and find the momentum.
+  // wire, and find the momentum. The session has no material ("none"): the fit is the same, bit for bit, as with an
+  // empty material budget passed by hand.
   void kalman_engine::check_fit(const particle_hypothesis& mu) {
     state truth;
     truth.z                   = 100.;
@@ -286,10 +292,27 @@ namespace sand::test {
       trk.sites.push_back({z, {{w, tdc, +1, 2u * k + 1u}, {w, tdc, -1, 2u * k}}});
     }
 
+    track by_hand      = trk;
+    auto const outcome = m_kf.fit(trk, seed);
+    UFW_ASSERT(outcome.ok(), "fit through the session failed: {}", outcome.reason);
     sand::fixed_material_budget const no_material({});
     sand::material_probe no_material_probe(no_material);
-    auto const outcome = m_kf.fit(trk, seed, no_material_probe);
-    UFW_ASSERT(outcome.ok(), "fit through the session failed: {}", outcome.reason);
+    auto const outcome_by_hand = m_kf.fit(by_hand, seed, no_material_probe);
+    UFW_ASSERT(outcome_by_hand.ok(), "fit with an empty material budget failed: {}", outcome_by_hand.reason);
+    UFW_ASSERT(trk.fit.chi2 == by_hand.fit.chi2 && trk.fit.ndf == by_hand.fit.ndf
+                   && trk.fit.iterations == by_hand.fit.iterations && trk.fit.weights == by_hand.fit.weights,
+               "fit without material: chi2 {} ndf {}, with an empty budget: chi2 {} ndf {}", trk.fit.chi2, trk.fit.ndf,
+               by_hand.fit.chi2, by_hand.fit.ndf);
+    for (std::size_t k = 0; k < trk.fit.states.size(); ++k) {
+      for (unsigned int i = 0; i < s_dim; ++i) {
+        UFW_ASSERT(trk.fit.states[k].par[i] == by_hand.fit.states[k].par[i], "site {}, parameter {}: {} and {}", k, i,
+                   trk.fit.states[k].par[i], by_hand.fit.states[k].par[i]);
+        for (unsigned int j = 0; j < s_dim; ++j) {
+          UFW_ASSERT(trk.fit.states[k].cov(i, j) == by_hand.fit.states[k].cov(i, j),
+                     "site {}, covariance ({}, {}) differs", k, i, j);
+        }
+      }
+    }
     UFW_ASSERT(trk.fit.states.size() == trk.sites.size() && trk.fit.weights.size() == trk.sites.size(),
                "fit result with {} states and {} weights for {} sites", trk.fit.states.size(), trk.fit.weights.size(),
                trk.sites.size());

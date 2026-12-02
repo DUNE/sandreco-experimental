@@ -554,6 +554,48 @@ BOOST_AUTO_TEST_CASE(session_fit_matches_free_function) {
   BOOST_CHECK_THROW(unbound.daf_settings(), std::logic_error);
 }
 
+// session.fit(trk, seed) uses the material of the session: identical, bit for bit, to daf_fit() with a probe of the
+// same budget; without material, to daf_fit() with an empty fixed_material_budget (the "none" material model). The
+// overload with a probe uses that probe and ignores the material of the session.
+BOOST_AUTO_TEST_CASE(session_fit_with_own_material) {
+  small_case c(911);
+  sand::field_probe probe(c.bf.field);
+  auto const reference = [&](sand::material_probe& material) {
+    track ref{mu, c.sites, {}};
+    auto const out = daf_fit(ref, c.prior, probe, material, cal, prop, standard_daf());
+    return fitted{out, ref.fit};
+  };
+  auto const fit_with = [&](session& s) {
+    track trk{mu, c.sites, {}};
+    auto const out = s.fit(trk, c.prior);
+    return fitted{out, trk.fit};
+  };
+
+  // The toy material, held by the session
+  session with(sand::field_probe(c.bf.field), sand::material_probe(c.mb.budget), prop, cal, standard_daf());
+  BOOST_CHECK(with.has_material());
+  auto const a = fit_with(with);
+  check_identical(a, reference(c.mb.probe));
+
+  // No material: as an empty budget passed by hand
+  session without(sand::field_probe(c.bf.field), prop, cal, standard_daf());
+  BOOST_CHECK(!without.has_material());
+  fixed_material empty({});
+  auto const b = fit_with(without);
+  check_identical(b, reference(empty.probe));
+  // and the material matters: the two fits differ
+  BOOST_CHECK_NE(a.fit.chi2, b.fit.chi2);
+
+  // An explicit probe replaces the material of the session
+  track trk{mu, c.sites, {}};
+  auto const out = with.fit(trk, c.prior, empty.probe);
+  check_identical(fitted{out, trk.fit}, b);
+
+  // An unbound session throws, without an explicit probe too
+  session unbound;
+  BOOST_CHECK_THROW(unbound.fit(trk, c.prior), std::logic_error);
+}
+
 // The particle hypothesis comes from the track. One session fits the same proton track (1 GeV/c, true sides, weights
 // 1) with track.hypothesis = proton and = muon:
 //  - each fit is identical, bit for bit, to daf_fit() with that hypothesis, a probe of the same field and the same
