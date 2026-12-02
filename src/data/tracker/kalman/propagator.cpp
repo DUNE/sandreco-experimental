@@ -127,9 +127,10 @@ namespace sand::tracker::kalman {
   }
 
   std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
-                                              sand::field_probe& probe, const material_budget& material,
+                                              sand::field_probe& probe, sand::material_probe& material,
                                               const propagator_config& cfg) {
-    auto const layers = material.crossed_layers(in, z_target);
+    auto const layers = material.crossed_layers(sand::pos_3d(in.par[X], in.par[Y], in.z), in.par[TX], in.par[TY],
+                                                in.direction, z_target);
     if (layers.empty()) {
       return propagate(in, z_target, hyp, probe, cfg);
     }

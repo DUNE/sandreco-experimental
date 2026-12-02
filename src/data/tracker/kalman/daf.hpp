@@ -89,13 +89,13 @@ namespace sand::tracker::kalman {
    * @param seed     Seed (prior) with its covariance, on any plane; it is the starting point of every forward pass.
    *                 Its direction gives the direction of motion.
    * @param probe    Field probe, used by every propagation. Not const: a probe keeps lookup state.
-   * @param material Material budget
+   * @param material Material probe, used by every propagation. Not const: a probe may keep lookup state.
    * @param cal      Reconstruction calibration (drift and wire velocity, time resolution, offset)
    * @param prop_cfg Runge-Kutta settings
    * @param cfg      Annealing settings
    * @return The outcome. If it is ok, trk.fit holds the smoothed states and the weights; otherwise trk.fit is empty
    *         and the outcome has a status and a reason. Failures are reported in the outcome, not with exceptions.
-   * @throws ufw::exception if the probe is unbound (sand::field_probe::field_at()), as propagate()
+   * @throws ufw::exception if the field probe or the material probe is unbound, as propagate()
    *
    * The particle hypothesis of the track (trk.hypothesis) enters every propagation: time of flight, energy loss and
    * multiple scattering.
@@ -134,7 +134,7 @@ namespace sand::tracker::kalman {
    * unknown: the seed must give the track time to a few ns. See docs/kalman_filter.md, section "2.11 Deterministic
    * annealing filter".
    */
-  daf_outcome daf_fit(track& trk, const state& seed, sand::field_probe& probe, const material_budget& material,
+  daf_outcome daf_fit(track& trk, const state& seed, sand::field_probe& probe, sand::material_probe& material,
                       const reco_calibration& cal, const propagator_config& prop_cfg, const daf_config& cfg);
 
   /**

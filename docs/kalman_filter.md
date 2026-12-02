@@ -30,10 +30,13 @@ What the library does not do:
 The library is two targets in `src/data/tracker/kalman/`, with headers included as `<kalman/...>`:
 
 - the core, `sand_tracker_kalman`: `state.hpp`, `particle.hpp`, `propagator.hpp`, `material.hpp`, `measurement.hpp`,
-  `filter.hpp`, `track.hpp`, `daf.hpp` and `session.hpp`. It takes the field as a `sand::field_probe`, the material as a `material_budget`, the
-  wire as a `wire_geometry`, the particle as a `particle_hypothesis`, and the calibration and settings as values. It
-  depends on ROOT `SMatrix` (`ROOT::MathCore`), on the CLHEP units and constants of the Geant4 installation (header
-  only) and on `sand_magnetic_field`; not on the geometry nor on the particle table, so its tests load no geometry;
+  `filter.hpp`, `track.hpp`, `daf.hpp` and `session.hpp`. It takes the field as a `sand::field_probe`, the material as
+  a `sand::material_probe`, the wire as a `wire_geometry`, the particle as a `particle_hypothesis`, and the calibration
+  and settings as values. It depends on ROOT `SMatrix` (`ROOT::MathCore`), on the CLHEP units and constants of the
+  Geant4 installation (header only), on `sand_magnetic_field` and on the types of the material component,
+  `sand_material` ([src/data/common/material](../src/data/common/material/README.md)); not on the geometry, nor on
+  the material table (`sand_material_table`, which links the geometry and the Geant4 materials library), nor on the
+  particle table, so its tests load no geometry;
 - the engine layer, `sand_tracker_kalman_engine`: `engine.hpp` (the complex data object) and `hypothesis.hpp`
   (`hypothesis_from_pdg()`). It depends on the core, on `sand_geoinfo` and on `sand_particle_table`.
 
@@ -78,8 +81,8 @@ kappa = CLHEP::c_light * CLHEP::tesla = 0.299792458   [MeV / (mm T)]
 p [MeV] = kappa * |q| * B [T] * R [mm]        (q in units of e)
 ```
 
-The material model has one more exception: the density and <Z/A> of a layer are in g/cm3 and mol/g, as in the PDG
-tables (section 2.10).
+The material model has one more exception: the density and <Z/A> of a material (`sand::material_properties`) are in
+g/cm3 and mol/g, as in the PDG tables (section 2.10).
 
 ### 0.3 Notation
 
@@ -114,8 +117,8 @@ the others are defined where they appear.
 | v, \|v\| | track direction (tx, ty, 1), not normalised; its norm sqrt(1 + tx^2 + ty^2) | | 3 | \|v\|: `nv` (`detail::derivatives()`) |
 | tau | unit tangent to the track, sigma v / \|v\| | | 3 | `state::direction_cosines()` |
 | s | path length along the track | mm | | `propagation_result::path_length` |
-| Delta z, Delta s | thickness of a layer along z; path length of the track in it, Delta s = Delta z \|v\| | mm | | `layer::thickness`; `layer_path_length()` |
-| X0 | radiation length of a layer | mm | | `layer::radiation_length` |
+| Delta z, Delta s | thickness of a layer along z; path length of the track in it, Delta s = Delta z \|v\| | mm | | `sand::material_layer::thickness`; `layer_path_length()` |
+| X0 | radiation length of a layer | mm | | `sand::material_properties::radiation_length` (`material_layer::material`) |
 | theta0 | rms of the projected multiple scattering angle in a layer | rad | | `highland_theta0()` |
 | dE/dx | mean energy loss per unit length | MeV/mm | | `bethe_bloch()` |
 | P, P0 | point on the track; track point on the wire plane | mm | 3 | P0: (`par[X]`, `par[Y]`, `z`) |
@@ -377,7 +380,7 @@ the material step takes the path in each layer from its thickness and the slopes
 throws `std::invalid_argument` if `max_step` or `max_slope` is not positive (section 3.2). The comparison with the
 edep-sim truth is in section 5.2.
 
-**Approximations.** The field propagation has no material. The overload with a `material_budget` applies the mean
+**Approximations.** The field propagation has no material. The overload with a `sand::material_probe` applies the mean
 energy loss to q/p at the centre of each layer crossed, between field propagations (section 2.10).
 
 ### 2.3 Propagation matrix F
@@ -457,7 +460,7 @@ gradients) are neglected in A, which is exact for a uniform field.
 ### 2.4 Process noise matrix Q
 
 **Definition.** Q_k is the 6 x 6 covariance added to the predicted state on plane k for the material crossed from
-plane k - 1. It is the multiple scattering in the layers of the `material_budget` (section 2.10). Scattering spreads
+plane k - 1. It is the multiple scattering in the layers of the material (section 2.10). Scattering spreads
 the slopes, and through them the positions on the following planes. Without material, or with the field-only
 `propagate()`, Q_k = 0.
 
@@ -809,28 +812,45 @@ filtered states.
 each layer the mean energy loss changes q/p, and multiple scattering adds the noise Q of section 2.4.
 `session::propagate(state, z_target, hyp, material)` calls it with the probe and the settings of the session.
 
-**Layers.** Header `material.hpp`, struct `layer`:
+**Layers.** The types of the material are in the material component, `src/data/common/material`
+([README](../src/data/common/material/README.md)), library `sand_material`, which the core links; the core has no
+material types of its own. A layer is a `sand::material_layer` (`material/material_properties.hpp`):
 
 | Member | Meaning | Unit |
 |--------|---------|------|
 | `z` | centre of the layer | mm |
 | `thickness` | Delta z | mm |
-| `radiation_length` | X0 | mm |
+| `material` | properties of the material, `sand::material_properties` (below) | |
+
+and its material a `sand::material_properties`:
+
+| Member | Meaning | Unit |
+|--------|---------|------|
+| `name` | name of the material (in the geometry) | |
 | `density` | rho | g/cm3 |
+| `radiation_length` | X0 | mm |
 | `z_over_a` | <Z/A> | mol/g |
 | `mean_excitation` | I | MeV |
-| `sternheimer` | density effect parameters, `density_effect` | |
+| `sternheimer` | density effect parameters, `sand::density_effect` | |
 
 The density and <Z/A> keep the units of the PDG tables (reference [7]). This is an exception to section 0.2: their
 CLHEP internal values are not readable numbers (`CLHEP::g` is about 6.2e21 MeV ns^2/mm^2). Only their product enters
-dE/dx, where the mass unit cancels. `density_effect{}` (all zero, `c_bar` = 0) means no density effect correction. It is
-an explicit choice of whoever builds the layer. A layer is data, not configuration.
+dE/dx, where the mass unit cancels. `sand::density_effect{}` (all zero, `c_bar` = 0) means no density effect
+correction. It is an explicit choice of whoever builds the layer. A layer is data, not configuration. In a job the
+properties of the materials of the geometry come from `sand::material_table` (I and the Sternheimer parameters that
+Geant4 used in the simulation, computed from the composition of each material; see the README of the component); the
+core does not use it.
 
-**Material budget.** `material_budget` is an interface of the core, as `sand::field_probe` is for the field.
-`crossed_layers(state, z_target)` returns the layers crossed, ordered from the plane of the state towards z_target. It
-takes the state, and not only z, because an implementation that steps through the geometry needs the position and the
-direction. `crossed_layers()` is `const`: a budget has no lookup state, so the session does not hold it and the caller
-passes it. `fixed_material_budget` is a fixed list of layers, independent of x and y, used by the tests.
+**Material budget and probe.** `sand::material_budget` is the source of the layers, shared by its callers and
+immutable; each caller keeps a `sand::material_probe` bound to it, as it keeps a `sand::field_probe` for the field. The
+probe holds the lookup state of the caller (made by `material_budget::make_lookup_state()`): an implementation that
+walks the geometry will keep its navigator there, while for a fixed list of layers the probe simply forwards the
+query. `material_probe::crossed_layers(position, tx, ty, direction, z_target)` returns the layers crossed, ordered
+from `position.z()` towards z_target. The material does not know the state of the fit: the propagator passes the
+position (x, y, z), the slopes and the direction sigma of the state, which an implementation that steps through the
+geometry needs. `sand::fixed_material_budget` is a fixed list of layers, independent of x, y and of the slopes, with
+no lookup state, used by the tests. The rules on threads and lifetime of the probe are those of `sand::field_probe`:
+one per caller and per thread, not outliving the budget; an unbound probe throws.
 
 **Interval of the layers.** With lo and hi the smaller and the larger of the two planes, a layer is crossed if its
 centre is in
@@ -840,7 +860,7 @@ centre is in
 [lo, hi)    for sigma = -1
 ```
 
-(`layer_in_interval()`). A layer on a plane belongs to the segment that reaches the plane along the motion, so a state
+(`sand::layer_in_interval()`). A layer on a plane belongs to the segment that reaches the plane along the motion, so a state
 on a plane is always downstream of the material on it. Along the motion (forward filter) a layer on the starting plane
 is excluded and one on the target plane included. Against the motion (backward fit, smoother) it is the other way
 round. A propagation and its reverse cross the same layers, and no layer is counted twice.
@@ -922,9 +942,9 @@ d(q/p)_1 / dty      = d(q/p)/dE (at E1) dE1/d(Delta s) Delta z ty / |v|
 
 The noise is not differentiated.
 
-**Implementation.** `material.hpp`, `material.cpp`: `layer`, `density_effect`, `material_budget`,
-`fixed_material_budget`, `layer_in_interval()`, `layer_path_length()`, `highland_theta0()`, `scattering_noise()`,
-`density_effect_delta()`, `bethe_bloch()`, `energy_loss_sign()` and `material_step()`, whose output is
+**Implementation.** `material.hpp`, `material.cpp`: `layer_path_length()`, `highland_theta0()`, `scattering_noise()`,
+`density_effect_delta()`, `bethe_bloch()`, `energy_loss_sign()` and `material_step()`, which take a
+`sand::material_layer`, and the constants `s_bethe_k` and `s_highland_*`; the output of `material_step()` is
 `material_effects` (`par`, `F`, `noise`, `energy_change`). The overload of `propagate()` is in `propagator.cpp`, the
 one of `session::propagate()` in `session.cpp`. `material_step()` throws `std::invalid_argument` for an invalid
 hypothesis, as `propagate()`.
@@ -1124,8 +1144,11 @@ working instance of the fit for one caller. It holds its own `sand::field_probe`
 propagation settings and of the settings of the deterministic annealing filter. It does the operations that use them:
 `propagate(state, z_target, hyp)`, `wire_time(state, wire, side)` and `fit(track, seed, material)`, which call the
 free functions `propagate()`, `wire_time()` and `daf_fit()` with these arguments.
-`propagate(state, z_target, hyp, material)` crosses a `material_budget` given by the caller (section 2.10). When the
-material comes from the geometry, its lookup state (a material probe) will be held next to the field probe. The rules:
+`propagate(state, z_target, hyp, material)` and `fit(track, seed, material)` take a `sand::material_probe` given by
+the caller (section 2.10): the caller keeps the probe, bound to a `sand::material_budget`, with the same rules as the
+session. The session holds no material until the engine has one of its own (the material from the stations of
+`tracker_info`, merge request 158, section 4.2); its material probe will then be held next to the field probe. The
+rules:
 
 - one per module and per thread, kept as a member of the module, made at the first event; it does not pass between
   modules;
@@ -1244,7 +1267,9 @@ wire_geometry const w(head, tail);   // ends from the wire description of the ge
 double tdc;                          // from the digit
 int side;                            // left-right hypothesis
 
-fixed_material_budget const material(layers); // the layers of the tracker (section 4.2)
+// The material, until the engine has its own (section 4.2): a budget and a probe bound to it, kept by the process
+sand::fixed_material_budget const budget(layers); // the layers of the tracker
+sand::material_probe material(budget);             // a member of the process, as the session
 
 auto prop = m_kf.propagate(current, w.z(), hyp, material);
 if (!prop) {
@@ -1302,8 +1327,13 @@ digits is not planned yet.
 
 ### 4.2 Material from the geometry
 
-The material model is in section 2.10. Planned: a `material_budget` from the stations of `tracker_info` (merge request
-158), and one that steps through the ROOT geometry.
+The material model is in section 2.10, its types in the material component
+([src/data/common/material](../src/data/common/material/README.md)). The properties of the materials of the geometry
+(density, X0, <Z/A> from the geometry, I and Sternheimer parameters from Geant4) are given by `sand::material_table`.
+Planned, as implementations of `sand::material_budget` used through the same `sand::material_probe`: one from the
+layers of the stations of `tracker_info` (merge request 158), with the properties of `sand::material_table`, held by
+the engine with its probe in the session; and one that walks the ROOT geometry, with its navigator in the lookup state
+of the probe.
 
 ### 4.3 Field map
 
@@ -1319,8 +1349,9 @@ All are run by ctest. The table lists them by the section they check.
 - Core, `tests/standalone/kalman/`, executables `kalman_propagator`, `kalman_material`, `kalman_filter`,
   `kalman_session` and `kalman_daf`. They link only `sand_tracker_kalman`: no geometry, no particle table. The field is a
   `sand::uniform_field` (or, for `fourth_order_in_non_uniform_field`, a test class derived from `sand::magnetic_field`)
-  read through a `sand::field_probe`. The material is a `fixed_material_budget` of graphite layers, with the PDG
-  properties and Sternheimer parameters of graphite. The hypotheses are built by hand in `kalman_test_helpers.hpp`
+  read through a `sand::field_probe`. The material is a `sand::fixed_material_budget` of graphite layers, with the PDG
+  properties and Sternheimer parameters of graphite, read through a `sand::material_probe` (both kept by the helper
+  `fixed_material` of `kalman_test_helpers.hpp`). The hypotheses are built by hand in `kalman_test_helpers.hpp`
   (muon mass from the PDG 2024 review, proton from CLHEP, alpha from CODATA 2022), and so is the full `daf_config`
   of the tests (`standard_daf()`). The toy of `kalman_daf` (detector, tracks, seeds, statistics of a sample) is in
   `kalman_daf_toy.hpp`, shared with the manual study `daf_toy_study`.
@@ -1330,6 +1361,9 @@ All are run by ctest. The table lists them by the section they check.
 - Engine layer in a job: the framework test `042_kalman_engine` (`tests/framework/042_kalman_engine.json`, module
   `sand::test::kalman_engine` in `042_modules/`), with `sand::geoinfo` (uniform 0.6 T along x), `sand::particle_table`
   with the light nuclei and the engine. The session is a member of the module, kept across the events.
+- Material types, `tests/standalone/material/`, executable `material_types` (links only `sand_material`): the
+  interval of the layers, the fixed budget and the probes. `material_table` and the framework test
+  `043_material_table` check `sand::material_table`; they are described in the README of the material component.
 
 | Section | Test | Executable | What it checks |
 |---------|------|------------|----------------|
@@ -1352,7 +1386,8 @@ All are run by ctest. The table lists them by the section they check.
 | 2.10 | `bethe_bloch_graphite` | `kalman_material` | Muon in graphite against the PDG table (0.2%) and, without density effect, against the formula evaluated independently (0.01%). |
 | 2.10 | `density_effect_parametrisation` | `kalman_material` | Sternheimer delta: zero when not set, continuous at x1, logarithmic above, positive below x0 for a conductor. |
 | 2.10 | `material_step_checks_hypothesis` | `kalman_material` | `material_step()` rejects a hypothesis with \|q\| <= 0, negative mass or NaN. |
-| 2.10 | `fixed_budget_interval` | `kalman_material` | Interval of the layers and their order, along and against the motion. |
+| 2.10 | `fixed_budget_interval` | `material_types` | Interval of the layers and their order, along and against the motion (moved to the tests of the material component, `tests/standalone/material/`, with the same cases). |
+| 2.10 | `separate_lookup_states` | `material_types` | Two probes of the same const budget have separate lookup states. The other tests of the material component are listed in its README. |
 | 2.10 | `round_trip_with_layers_on_planes` | `kalman_material` | Forward and back with layers on both end planes, both directions: the initial state again, and a layer on the starting plane not crossed. |
 | 2.10 | `energy_loss_direction` | `kalman_material` | Energy lost along the motion and gained against it, for both directions; charge sign kept. |
 | 2.10 | `stopping_particle` | `kalman_material` | A slow muon stops in a thick layer: no result. |

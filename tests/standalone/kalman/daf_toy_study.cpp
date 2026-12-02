@@ -42,7 +42,7 @@ BOOST_AUTO_TEST_CASE(forward_1000) { run_sample(+1, 0., 1000, 2024).print("forwa
 // final_pass_chi2 of kalman_daf (same random seed), with 1000 tracks
 BOOST_AUTO_TEST_CASE(final_pass_1000) {
   uniform_probe bf(B, 0., 0.);
-  fixed_material_budget const mb(toy_layers());
+  fixed_material mb(toy_layers());
   std::mt19937 rng(6066);
   moments with_final, without_final, diffuse_seed, smoothed;
   daf_config cfg             = standard_daf();
@@ -50,12 +50,12 @@ BOOST_AUTO_TEST_CASE(final_pass_1000) {
   daf_config no_final        = cfg;
   no_final.final_prior_scale = 1.;
   for (int k = 0; k < 1000; ++k) {
-    auto const hits  = make_track(random_start(+1, rng), bf.probe, mb, rng);
+    auto const hits  = make_track(random_start(+1, rng), bf.probe, mb.probe, rng);
     auto const sites = known_side_sites(hits);
     auto const prior = make_prior(hits.front().truth, rng);
-    auto const fa    = fit_sites(prior, sites, bf.probe, mb, cfg);
-    auto const fb    = fit_sites(prior, sites, bf.probe, mb, no_final);
-    auto const fc    = fit_sites(make_prior(hits.front().truth, rng, 1e4), sites, bf.probe, mb, no_final);
+    auto const fa    = fit_sites(prior, sites, bf.probe, mb.probe, cfg);
+    auto const fb    = fit_sites(prior, sites, bf.probe, mb.probe, no_final);
+    auto const fc    = fit_sites(make_prior(hits.front().truth, rng, 1e4), sites, bf.probe, mb.probe, no_final);
     if (!(fa.ok() && fb.ok() && fc.ok())) {
       BOOST_TEST_MESSAGE("fit " << k << " failed: " << fa.outcome.reason << fb.outcome.reason << fc.outcome.reason);
       continue;

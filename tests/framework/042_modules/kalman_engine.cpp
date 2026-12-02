@@ -9,6 +9,7 @@
 #include <kalman/track.hpp>
 
 #include <magnetic_field/magnetic_field.hpp>
+#include <material/material_budget.hpp>
 #include <particle_table/particle_table.hpp>
 
 #include <ufw/config.hpp>
@@ -285,8 +286,9 @@ namespace sand::test {
       trk.sites.push_back({z, {{w, tdc, +1, 2u * k + 1u}, {w, tdc, -1, 2u * k}}});
     }
 
-    fixed_material_budget const no_material({});
-    auto const outcome = m_kf.fit(trk, seed, no_material);
+    sand::fixed_material_budget const no_material({});
+    sand::material_probe no_material_probe(no_material);
+    auto const outcome = m_kf.fit(trk, seed, no_material_probe);
     UFW_ASSERT(outcome.ok(), "fit through the session failed: {}", outcome.reason);
     UFW_ASSERT(trk.fit.states.size() == trk.sites.size() && trk.fit.weights.size() == trk.sites.size(),
                "fit result with {} states and {} weights for {} sites", trk.fit.states.size(), trk.fit.weights.size(),
