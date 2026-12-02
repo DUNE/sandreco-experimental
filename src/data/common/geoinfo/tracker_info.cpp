@@ -6,7 +6,8 @@
 
 #include <BVH.hpp>
 #include <tracker_info.hpp>
-#include <tracker_material.hpp>
+
+#include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
 #include <TGeoBBox.h>
 #include <TGeoMaterial.h>
@@ -19,6 +20,17 @@
 #include <map>
 
 namespace sand {
+
+  namespace {
+
+    /**
+     * Density of 1 g/cm3 in the Geant4 internal units of the edep-sim geometries, from the CLHEP of the Geant4 that
+     * sandreco is built against. The files are written by another Geant4: see "Densities of the files and CLHEP" in
+     * src/data/common/material/README.md for the 9.2e-8 relative difference this leaves.
+     */
+    constexpr double geant4_g_per_cm3 = CLHEP::g / CLHEP::cm3;
+
+  } // namespace
 
   /**
    * @brief Corrects a measured point for wire sag (catenary) along this wire.
@@ -91,6 +103,8 @@ namespace sand {
    * in different volumes stay separate layers even if the material is the same, so that e.g. a target and an
    * adjacent foil of the same plastic remain distinct.
    * Steps in volumes of other stations (overlaps at the faces) and steps shorter than 1 pm are dropped.
+   * Each layer carries the name and the radiation length of its material, read from the TGeoMaterial; the other
+   * properties of the material come from sand::material_table by name (see @ref material_layer).
    *
    * The result describes the material along that line only. In the STT this is one particular sequence of straw
    * walls and gas, not an average over the straw plane; the STT passes a point halfway between two adjacent wires
@@ -131,7 +145,6 @@ namespace sand {
     const double z_begin = centre[2] - half_z;
     const double z_end   = centre[2] + half_z;
 
-    std::map<const TGeoMaterial*, material_layer> cache;
     std::vector<material_layer> layers;
     const TGeoVolume* last_volume = nullptr;
     nav.InitTrack(centre[0], centre[1], z_begin, 0.0, 0.0, 1.0);
@@ -159,14 +172,7 @@ namespace sand {
         if (!layers.empty() && vol == last_volume && std::abs(layers.back().z_max - z) < min_thickness) {
           layers.back().z_max = z_next;
         } else {
-          auto it = cache.find(mat);
-          if (it == cache.end()) {
-            it = cache.emplace(mat, tracker_material::properties(*mat)).first;
-          }
-          material_layer l = it->second;
-          l.z_min          = z;
-          l.z_max          = z_next;
-          layers.push_back(std::move(l));
+          layers.push_back(material_layer{z, z_next, mat->GetName(), mat->GetRadLen()});
         }
         last_volume = vol;
       }
@@ -191,8 +197,9 @@ namespace sand {
     double master[3];
     nav.LocalToMasterVect(half, master);
     // The rotation can flip the sign of the components, the size is positive.
-    stat.target_box     = 2.0 * dir_3d(std::abs(master[0]), std::abs(master[1]), std::abs(master[2]));
-    stat.target_density = tracker_material::density(*target.GetVolume()->GetMaterial());
+    stat.target_box = 2.0 * dir_3d(std::abs(master[0]), std::abs(master[1]), std::abs(master[2]));
+    // The edep-sim geometries store densities in Geant4 internal units, lengths in mm.
+    stat.target_density = target.GetVolume()->GetMaterial()->GetDensity() / geant4_g_per_cm3;
     if (!(stat.target_density > 0.1 && stat.target_density < 30.0)) {
       UFW_ERROR("Target '{}' has density {} g/cm3: the geometry densities are not in Geant4 units?", target.GetName(),
                 stat.target_density);

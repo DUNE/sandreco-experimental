@@ -94,39 +94,24 @@ namespace sand {
     };
 
     /**
-     * @brief Sternheimer parameters of the density-effect correction to the Bethe formula.
-     *
-     * Notation of Sternheimer, Berger and Seltzer, At. Data Nucl. Data Tables 30 (1984) 261:
-     * with x = log10(beta gamma), delta(x) = 2 ln(10) x - C + a (x1 - x)^k for x0 <= x < x1,
-     * 2 ln(10) x - C for x >= x1, and delta0 10^(2 (x - x0)) for x < x0 (conductors).
-     * The parameters are valid at @ref reference_density; they are not rescaled to the density in the geometry.
-     */
-    struct sternheimer_parameters {
-      double a;                 ///< Coefficient a (dimensionless)
-      double k;                 ///< Exponent k, also called m_s (dimensionless)
-      double x0;                ///< Lower limit x0 of the intermediate region, x = log10(beta gamma)
-      double x1;                ///< Upper limit x1 of the intermediate region, x = log10(beta gamma)
-      double C;                 ///< Constant C, written as -C in the tables (C is positive)
-      double delta0;            ///< Value of delta at x0 for conductors, 0 for insulators
-      double reference_density; ///< Density at which the parameters were computed [g/cm3]
-    };
-
-    /**
-     * @brief A slab of uniform material crossed by a track going along z through a station.
+     * @brief A slab of uniform material crossed by a track going along z through a station: its geometry only.
      *
      * Layers are obtained by walking the geometry along z at one (x, y) point of the station: the centre for the
      * drift chambers, halfway between two adjacent wires for the STT, see docs/geoinfo_tracker_materials.md.
-     * They describe the material along that line only.
+     * They describe the material along that line only: where each slab is, how thick it is and what it is made of.
+     *
+     * The physical properties of the material (density, <Z/A>, mean excitation energy, density effect) are not part
+     * of the layer: ask sand::material_table for them with the name in @ref material, which is the key of
+     * sand::material_table::at(), see src/data/common/material/README.md. geoinfo does not depend on the material
+     * table.
      */
     struct material_layer {
-      double z_min;                                      ///< Upstream face of the layer, global z [mm]
-      double z_max;                                      ///< Downstream face of the layer, global z [mm]
-      double radiation_length;                           ///< Radiation length X0 [mm]
-      double density;                                    ///< Density [g/cm3]
-      double z_over_a;                                   ///< Mean ratio <Z/A> of atomic number to atomic mass [mol/g]
-      double mean_excitation;                            ///< Mean excitation energy I [MeV]
-      std::string material;                              ///< Name of the material in the ROOT geometry
-      std::optional<sternheimer_parameters> sternheimer; ///< Density-effect parameters, empty when unknown
+      double z_min;         ///< Upstream face of the layer, global z [mm]
+      double z_max;         ///< Downstream face of the layer, global z [mm]
+      std::string material; ///< Name of the material in the ROOT geometry, the key of sand::material_table::at()
+      /// Radiation length X0 [mm], TGeoMaterial::GetRadLen() as it is. It is the same value that sand::material_table
+      /// gives for this material, because both read it from the same TGeoMaterial.
+      double radiation_length;
 
       /// Thickness of the layer along z [mm].
       double thickness() const { return z_max - z_min; }

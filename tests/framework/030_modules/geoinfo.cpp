@@ -2,16 +2,22 @@
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/grain_info.hpp>
 #include <geoinfo/tracker_info.hpp>
+#include <root_tgeomanager/root_tgeomanager.hpp>
 
 #include <ufw/config.hpp>
 #include <ufw/factory.hpp>
 #include <ufw/process.hpp>
+
+#include <Geant4/CLHEP/Units/SystemOfUnits.h>
+
+#include <TGeoMaterial.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <map>
 #include <optional>
+#include <string>
 
 namespace sand::test {
 
@@ -334,6 +340,15 @@ namespace sand::test {
     test_tracker_materials(tracker);
   }
 
+  /**
+   * @brief Checks the material layers of the tracker stations: geometry only.
+   *
+   * For every layer: positive thickness, ordering by z without overlaps, no wire material on the sampling line, a
+   * material name that is in root_tgeomanager::materials() (the key sand::material_table::at() is asked with), X0
+   * equal to TGeoMaterial::GetRadLen() of that material and x/X0 equal to thickness / X0. For the target stations:
+   * the target layer, its thickness against the target box, rho X0 of the target material and the target density
+   * against the density of the TGeoMaterial converted from Geant4 units with CLHEP.
+   */
   void geoinfo::test_tracker_materials(const sand::geoinfo::tracker_info& tracker) {
     using tracker_info   = sand::geoinfo::tracker_info;
     constexpr double tol = 1e-6; // mm
@@ -342,8 +357,15 @@ namespace sand::test {
     const std::map<std::string, double> x0_g_cm2 = {{"Graphite", 42.70}, {"C3H6", 44.77}};
     // Wire materials: the sampling line must not cross a wire head-on (in the STT it passes between wires).
     const std::array<std::string, 2> wire_materials = {"Gold", "Tungsten"};
-    bool printed[3]                                 = {false, false, false};
-    std::size_t n_layers                            = 0;
+    // The materials of the geometry by name: every layer must name one of them, so that sand::material_table::at()
+    // finds it.
+    std::map<std::string, const TGeoMaterial*> geometry_materials;
+    for (const TGeoMaterial* m : instance<sand::root_tgeomanager>().materials()) {
+      geometry_materials.emplace(m->GetName(), m);
+    }
+    bool printed[3]      = {false, false, false};
+    std::size_t n_layers = 0;
+    std::map<std::string, std::size_t> layer_materials;
     for (const auto& sptr : tracker.stations()) {
       const tracker_info::station& stat = *sptr;
       const auto& layers                = stat.layers;
@@ -353,13 +375,17 @@ namespace sand::test {
         const auto& l = layers[i];
         UFW_ASSERT(l.z_max > l.z_min, "Layer {} ({}) has thickness {} mm", i, l.material, l.thickness());
         UFW_ASSERT(i == 0 || l.z_min >= layers[i - 1].z_max - tol, "Layers {} and {} overlap in z", i - 1, i);
-        UFW_ASSERT(l.radiation_length > 0 && l.density > 0, "Layer {} ({}) has X0 {} mm and density {} g/cm3", i,
-                   l.material, l.radiation_length, l.density);
-        UFW_ASSERT(l.z_over_a > 0.3 && l.z_over_a < 1.0, "Layer {} ({}) has <Z/A> = {}", i, l.material, l.z_over_a);
-        UFW_ASSERT(l.mean_excitation > 10e-6 && l.mean_excitation < 1e-3, "Layer {} ({}) has I = {} MeV", i, l.material,
-                   l.mean_excitation);
         UFW_ASSERT(std::find(wire_materials.begin(), wire_materials.end(), l.material) == wire_materials.end(),
                    "Layer {} at z [{}, {}] mm is made of wire material {}", i, l.z_min, l.z_max, l.material);
+        auto gm = geometry_materials.find(l.material);
+        UFW_ASSERT(gm != geometry_materials.end(), "Layer {} at z [{}, {}] mm: material '{}' is not in the geometry", i,
+                   l.z_min, l.z_max, l.material);
+        UFW_ASSERT(l.radiation_length > 0 && l.radiation_length == gm->second->GetRadLen(),
+                   "Layer {} ({}) has X0 {} mm, the geometry {} mm", i, l.material, l.radiation_length,
+                   gm->second->GetRadLen());
+        UFW_ASSERT(l.x_over_x0() == l.thickness() / l.radiation_length, "Layer {} ({}) has x/X0 {}", i, l.material,
+                   l.x_over_x0());
+        ++layer_materials[l.material];
       }
       static const char* station_names[] = {"tracking", "C3H6", "graphite"};
       UFW_INFO("[TRACKER MATERIAL] station z [{:.2f}, {:.2f}] mm {:<8} {:3} layers, radiation_lengths() = {:.5f}",
@@ -380,11 +406,13 @@ namespace sand::test {
       UFW_ASSERT(std::abs(target->thickness() - stat.target_box.z()) < tol,
                  "{} layer is {} mm thick, the target box {} mm", target_name, target->thickness(),
                  stat.target_box.z());
-      UFW_ASSERT(std::abs(target->density - stat.target_density) < 1e-9, "Target density mismatch");
-      const double rho_x0 = target->density * target->radiation_length / 10.0; // g/cm2
+      // Same conversion as tracker_info, computed here independently from the TGeoMaterial: bit for bit.
+      const double geometry_density = geometry_materials.at(target_name)->GetDensity() / (CLHEP::g / CLHEP::cm3);
+      UFW_ASSERT(stat.target_density == geometry_density, "Target density {} g/cm3, the geometry {} g/cm3",
+                 stat.target_density, geometry_density);
+      const double rho_x0 = stat.target_density * target->radiation_length / 10.0; // g/cm2
       UFW_ASSERT(std::abs(rho_x0 / x0_g_cm2.at(target_name) - 1.0) < 0.01, "{} has rho X0 = {} g/cm2", target_name,
                  rho_x0);
-      UFW_ASSERT(target->sternheimer.has_value(), "{} has no Sternheimer parameters", target_name);
       const auto& expected_thickness = stat.target == tracker_info::CARBON ? m_carbon_thickness : m_c3h6_thickness;
       if (expected_thickness) {
         UFW_ASSERT(std::abs(target->thickness() - *expected_thickness) < tol, "{} target is {} mm thick, expected {}",
@@ -406,16 +434,19 @@ namespace sand::test {
       }
       if (!printed[stat.target]) {
         printed[stat.target] = true;
-        UFW_INFO("[TRACKER MATERIAL] {} station, {} layers, {} X0 in total:", target_name, layers.size(), budget);
+        UFW_INFO("[TRACKER MATERIAL] {} station, {} layers, {} X0 in total, target density {:.6g} g/cm3:", target_name,
+                 layers.size(), budget, stat.target_density);
         for (const auto& l : layers) {
-          UFW_INFO("[TRACKER MATERIAL]   z [{:.4f}, {:.4f}] mm {:9.4f} mm {:<16} X0 {:.1f} mm rho {:.4g} g/cm3 "
-                   "Z/A {:.4f} I {:.1f} eV x/X0 {:.3e}{}",
-                   l.z_min, l.z_max, l.thickness(), l.material, l.radiation_length, l.density, l.z_over_a,
-                   l.mean_excitation * 1e6, l.x_over_x0(), l.sternheimer ? " (density effect)" : "");
+          UFW_INFO("[TRACKER MATERIAL]   z [{:.4f}, {:.4f}] mm {:9.4f} mm {:<16} X0 {:.1f} mm x/X0 {:.3e}", l.z_min,
+                   l.z_max, l.thickness(), l.material, l.radiation_length, l.x_over_x0());
         }
       }
     }
-    UFW_INFO("[TRACKER MATERIAL] {} stations, {} layers checked", tracker.stations().size(), n_layers);
+    for (const auto& [name, n] : layer_materials) {
+      UFW_INFO("[TRACKER MATERIAL] material {:<16} {:6} layers, in the geometry", name, n);
+    }
+    UFW_INFO("[TRACKER MATERIAL] {} stations, {} layers checked, {} materials, all in the {} materials of the geometry",
+             tracker.stations().size(), n_layers, layer_materials.size(), geometry_materials.size());
   }
 
 }; // namespace sand::test
