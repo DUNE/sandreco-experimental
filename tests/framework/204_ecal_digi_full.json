@@ -13,7 +13,7 @@
     "sand::geoinfo": {}
     },
   "contexts": {
-    "keys": 2,
+    "keys": 100,
     "locals": {
       "sand::edep_reader": {
         "uri": "test/SAND_opt3_DRIFT1.sand-events-in-sand_inner_volume.2.edep.root"
@@ -35,14 +35,14 @@
         "int_time_window": 30.0,
         "dead_time_window": 0.0,
         "discri_threshold": 2.5,
-	"adc_conversion": 530.0,
+	"adc_conversion": 0.215,
 	"pmt_signal_length": 35.0,
 	"samples": 10000,
 	"pmt_sigma": 1.2,
 	"pmt_tau": 4.0,
         "time_offset": 5.0,
+	"scale_factor": 1.5,
         "saturation_level": 3200.0,
-	"p0Sat": 5.59,
 	"p1Sat": 0.04,
 	"p2Sat": 1.22e-3
       },

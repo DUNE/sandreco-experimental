@@ -41,9 +41,11 @@ namespace sand::ecal {
  /// @brief Time offset for calculation of the waveform
     double m_time_offset;
 
+ /// @brief Normalize factor for PMT signals
+     double m_scale_factor;
+
  /// @brief Saturation of PMT
     double m_saturation_level;
-    double m_p0Sat;
     double m_p1Sat;
     double m_p2Sat;
 
