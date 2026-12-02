@@ -140,10 +140,11 @@ EXAMPLE_PATTERNS       = *
 EXAMPLE_RECURSIVE      = NO
 IMAGE_PATH             =
 INPUT_FILTER           =
-FILTER_PATTERNS        =
+FILTER_PATTERNS        = "*/docs/kalman/README.md=sed -E -f @CMAKE_SOURCE_DIR@/docs/doxygen_kalman_subpages.sed -f @CMAKE_SOURCE_DIR@/docs/doxygen_anchor_links.sed" \
+                         "*.md=sed -E -f @CMAKE_SOURCE_DIR@/docs/doxygen_anchor_links.sed"
 FILTER_SOURCE_FILES    = NO
 FILTER_SOURCE_PATTERNS =
-USE_MDFILE_AS_MAINPAGE = README.md
+USE_MDFILE_AS_MAINPAGE = @CMAKE_SOURCE_DIR@/README.md
 FORTRAN_COMMENT_AFTER  = 72
 SOURCE_BROWSER         = NO
 INLINE_SOURCES         = NO
