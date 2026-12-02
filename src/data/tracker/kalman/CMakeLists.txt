@@ -4,8 +4,9 @@
 #    particle_hypothesis and the material as a sand::material_probe, and does not depend on the geometry nor on the
 #    particle table, so its tests load no geometry. Of the material component it links only the types
 #    (sand_material), not sand_material_table, which links the geometry and Geant4.
-#  - sand_tracker_kalman_engine, the engine layer: the complex data object engine, with the field of sand::geoinfo,
-#    and the conversion from PDG code to particle hypothesis with sand::particle_table.
+#  - sand_tracker_kalman_engine, the engine layer: the complex data object engine, with the field of sand::geoinfo
+#    and the material of the tracker stations (station_material_budget, from sand::geoinfo::tracker_info and
+#    sand::material_table), and the conversion from PDG code to particle hypothesis with sand::particle_table.
 
 set(CORE_HDRS state.hpp particle.hpp propagator.hpp material.hpp measurement.hpp filter.hpp track.hpp daf.hpp
               session.hpp)
@@ -21,10 +22,11 @@ target_include_directories(sand_tracker_kalman SYSTEM PUBLIC ${Geant4_INCLUDE_DI
 
 target_link_libraries(sand_tracker_kalman PUBLIC ROOT::MathCore sand_magnetic_field sand_material)
 
-set(ENGINE_HDRS engine.hpp hypothesis.hpp)
+set(ENGINE_HDRS engine.hpp hypothesis.hpp station_material.hpp)
 
 sandreco_add_complex_data(sand_tracker_kalman_engine EXPORT_HEADERS ${ENGINE_HDRS})
 
-target_sources(sand_tracker_kalman_engine PRIVATE engine.cpp hypothesis.cpp)
+target_sources(sand_tracker_kalman_engine PRIVATE engine.cpp hypothesis.cpp station_material.cpp)
 
-target_link_libraries(sand_tracker_kalman_engine PUBLIC sand_tracker_kalman sand_geoinfo sand_particle_table)
+target_link_libraries(sand_tracker_kalman_engine PUBLIC sand_tracker_kalman sand_geoinfo sand_particle_table
+                                                        sand_material_table)
