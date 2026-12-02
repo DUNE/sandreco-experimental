@@ -77,7 +77,8 @@ namespace {
       "propagator" : { "max_step" : 20.0, "max_slope" : 50.0 },
       "daf" : { "temperatures" : [50, 5, 1], "chi2_cut" : 12.0, "max_iterations" : 4, "convergence_threshold" : 0.01,
                 "min_weight" : 0.0001, "anneal_variance" : false, "initial_weights" : "prediction",
-                "final_prior_scale" : 100.0 }
+                "final_prior_scale" : 100.0 },
+      "material_model" : { "type" : "none" }
     })");
   }
 

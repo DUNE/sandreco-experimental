@@ -5,6 +5,15 @@
 
 namespace sand::tracker::kalman {
 
+  namespace {
+    /// The material of fit() for a session without material: no layers. Stateless and never modified, so one object
+    /// serves every session and thread; each fit() binds its own probe to it.
+    const sand::fixed_material_budget& no_material() {
+      static sand::fixed_material_budget const budget({});
+      return budget;
+    }
+  } // namespace
+
   // Unbound: the probe is unbound and the settings are zero (no temperatures for the DAF), which propagate() and
   // daf_fit() would reject anyway.
   session::session() : m_propagator{}, m_calibration{}, m_daf{} {}
@@ -17,9 +26,19 @@ namespace sand::tracker::kalman {
     }
   }
 
+  session::session(sand::field_probe probe, sand::material_probe material, const propagator_config& prop,
+                   const reco_calibration& cal, const daf_config& daf)
+    : session(std::move(probe), prop, cal, daf) {
+    if (!material) {
+      throw std::invalid_argument("sand::tracker::kalman::session: the material probe is unbound (for a session "
+                                  "without material use the constructor without it)");
+    }
+    m_material = std::move(material);
+  }
+
   session::~session() = default;
 
-  // The moved-from probe is unbound, so the source session is unbound too.
+  // The moved-from probes are unbound, so the source session is unbound and has no material.
   session::session(session&&) noexcept             = default;
   session& session::operator= (session&&) noexcept = default;
 
@@ -33,6 +52,9 @@ namespace sand::tracker::kalman {
   std::optional<propagation_result> session::propagate(const state& in, double z_target,
                                                        const particle_hypothesis& hyp) {
     check_bound();
+    if (m_material) {
+      return kalman::propagate(in, z_target, hyp, m_probe, m_material, m_propagator);
+    }
     return kalman::propagate(in, z_target, hyp, m_probe, m_propagator);
   }
 
@@ -40,6 +62,15 @@ namespace sand::tracker::kalman {
                                                        sand::material_probe& material) {
     check_bound();
     return kalman::propagate(in, z_target, hyp, m_probe, material, m_propagator);
+  }
+
+  daf_outcome session::fit(track& trk, const state& seed) {
+    check_bound();
+    if (m_material) {
+      return daf_fit(trk, seed, m_probe, m_material, m_calibration, m_propagator, m_daf);
+    }
+    sand::material_probe none(no_material());
+    return daf_fit(trk, seed, m_probe, none, m_calibration, m_propagator, m_daf);
   }
 
   daf_outcome session::fit(track& trk, const state& seed, sand::material_probe& material) {

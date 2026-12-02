@@ -17,7 +17,8 @@
         "temperatures" : [81.0, 81.0, 9.0, 4.0, 1.0, 1.0], "chi2_cut" : 9.0, "max_iterations" : 10,
         "convergence_threshold" : 0.001, "min_weight" : 0.001, "anneal_variance" : true,
         "initial_weights" : "prediction", "final_prior_scale" : 10000.0
-      }
+      },
+      "material_model" : { "type" : "none" }
     }
   },
   "contexts" : {
