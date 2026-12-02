@@ -25,8 +25,8 @@
  *
  *   kappa = CLHEP::c_light * CLHEP::tesla = 0.299792458 MeV / (mm T)
  *
- * so that p [MeV] = kappa * |q| * B [T] * R [mm], q in units of e. See docs/kalman_filter.md, section
- * "0.2 Units, frame and field".
+ * so that p [MeV] = kappa * |q| * B [T] * R [mm], q in units of e. See docs/kalman/conventions.md,
+ * section "Units, frame and field".
  *
  * The state vector is (x, y, tx, ty, q/p, t) at the reference plane z:
  *  - x, y   : position on the plane [mm]
@@ -44,7 +44,7 @@
  * Since z is the independent variable, a track is described on planes of fixed z only: a track parallel to the planes
  * (p_z = 0) cannot be represented, and the propagation stops when |tx| or |ty| exceed propagator_config::max_slope.
  *
- * See docs/kalman_filter.md, section "2.1 State x and covariance C".
+ * See docs/kalman/conventions.md, section "State x and covariance C".
  */
 
 /**
@@ -65,7 +65,8 @@
  * The functions in this namespace (detail::derivatives(), detail::wire_distance(), detail::symmetrize()) are building
  * blocks of the public functions propagate(), wire_time(), update() and smooth(). Reconstruction modules should not
  * call them. They are declared in the headers, and not hidden in the .cpp files, only because the standalone tests
- * check them directly against analytic results, finite differences and exact expectations. See docs/kalman_filter.md, section "3.4 Public interface and namespace detail".
+ * check them directly against analytic results, finite differences and exact expectations. See docs/kalman/usage.md,
+ * section "Public interface and namespace detail".
  */
 
 namespace sand::tracker::kalman {
@@ -83,7 +84,7 @@ namespace sand::tracker::kalman {
   /**
    * @brief Track state on the plane z: parameters, covariance and direction of motion.
    *
-   * See docs/kalman_filter.md, section "2.1 State x and covariance C", for the parameters, their units and the
+   * See docs/kalman/conventions.md, section "State x and covariance C", for the parameters, their units and the
    * covariance.
    */
   struct state {
@@ -110,7 +111,7 @@ namespace sand::tracker::kalman {
    * only q/p: the momentum needs the absolute charge, which is part of the hypothesis (an alpha has |q| = 2). The mass
    * of the hypothesis is not used.
    *
-   * See docs/kalman_filter.md, section "2.1 State x and covariance C".
+   * See docs/kalman/conventions.md, section "State x and covariance C".
    * @param s   State
    * @param hyp Particle hypothesis; only hyp.abs_charge is used
    * @return Momentum [MeV]; HUGE_VAL for q/p = 0 (straight track)

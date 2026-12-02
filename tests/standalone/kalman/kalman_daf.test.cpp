@@ -57,8 +57,7 @@ namespace {
   /**
    * Limits of the checks on a sample. The pull widths are core widths (RMS of the pulls within +-4): the tails come
    * from the few tracks where the annealing ends in a wrong left-right combination, which the efficiency measures.
-   * See docs/kalman_filter.md, sections "2.11 Deterministic annealing filter" and "5.4 Deterministic annealing filter on
-   * toy tracks".
+   * See docs/kalman/daf.md, and docs/kalman/validation.md, section "Deterministic annealing filter on toy tracks".
    */
   struct sample_limits {
     double min_efficiency;       ///< Fraction of sites beyond 0.5 mm with the true side at w > 0.5

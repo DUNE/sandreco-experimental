@@ -12,7 +12,7 @@
  * @brief The track that the core of the Kalman library fits: particle hypothesis, sites with competing candidates,
  * and the fit result.
  *
- * See docs/kalman_filter.md, sections "2.11 Deterministic annealing filter" and "3.1 Engine and session".
+ * See docs/kalman/daf.md, and docs/kalman/usage.md, section "Engine and session".
  */
 
 namespace sand::tracker::kalman {
@@ -78,7 +78,7 @@ namespace sand::tracker::kalman {
    *
    * No default values for the hypothesis, as for particle_hypothesis: code that builds a track sets it.
    *
-   * See docs/kalman_filter.md, section "3.1 Engine and session", paragraph "Track".
+   * See docs/kalman/usage.md, section "Engine and session", paragraph "Track".
    */
   struct track {
     particle_hypothesis hypothesis; ///< Input: particle hypothesis (mass and |q|)

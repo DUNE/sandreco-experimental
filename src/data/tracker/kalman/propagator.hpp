@@ -37,11 +37,12 @@
  * with A = dphi/dx. The derivatives of the field with respect to the position are neglected in A, which is exact for
  * a uniform field.
  *
- * The derivation of these equations and of the Jacobian is in docs/kalman_filter.md, sections "2.2 Propagator f" and
- * "2.3 Propagation matrix F".
+ * The derivation of these equations and of the Jacobian is in docs/kalman/propagation.md, sections "Propagator f"
+ * and "Propagation matrix F".
  *
  * A second overload of propagate() crosses the layers given by a sand::material_probe: energy loss and multiple
- * scattering are applied at the centre of each layer (material.hpp; docs/kalman_filter.md, section "2.10 Material effects").
+ * scattering are applied at the centre of each layer (material.hpp; docs/kalman/propagation.md, section "Material
+ * effects").
  */
 
 namespace sand::tracker::kalman {
@@ -72,7 +73,7 @@ namespace sand::tracker::kalman {
     /**
      * @brief Right-hand side phi (f in the code) and its Jacobian A = dphi/dx for the equations above.
      *
-     * See docs/kalman_filter.md, sections "2.2 Propagator f" and "2.3 Propagation matrix F".
+     * See docs/kalman/propagation.md, sections "Propagator f" and "Propagation matrix F".
      * @param s     State vector
      * @param sigma Sign of p_z
      * @param hyp   Particle hypothesis (mass and |q|), used only for the time of flight
@@ -102,7 +103,7 @@ namespace sand::tracker::kalman {
    * The direction of motion is a property of the particle (in.direction) and is not changed by propagating to a
    * plane on the other side: propagating a forward-going track to smaller z simply runs the equations backwards.
    *
-   * See docs/kalman_filter.md, section "2.2 Propagator f".
+   * See docs/kalman/propagation.md, section "Propagator f".
    */
   std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
                                               sand::field_probe& probe, const propagator_config& cfg);
@@ -131,7 +132,7 @@ namespace sand::tracker::kalman {
    * smoother expects. path_length is the total length in the field. With no layers crossed the result is the one of
    * the field-only propagate(), bit for bit.
    *
-   * See docs/kalman_filter.md, section "2.10 Material effects".
+   * See docs/kalman/propagation.md, section "Material effects".
    */
   std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
                                               sand::field_probe& probe, sand::material_probe& material,

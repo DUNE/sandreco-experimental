@@ -26,7 +26,7 @@
  * Units are those of the library (state.hpp), with two exceptions in sand::material_properties: the density in g/cm3
  * and <Z/A> in mol/g, the units of the PDG tables of atomic and nuclear properties.
  *
- * See docs/kalman_filter.md, sections "2.4 Process noise matrix Q" and "2.10 Material effects".
+ * See docs/kalman/propagation.md, sections "Process noise matrix Q" and "Material effects".
  */
 
 namespace sand::tracker::kalman {
@@ -65,7 +65,7 @@ namespace sand::tracker::kalman {
    *         zero for the (unphysically) thin layers where the bracket becomes negative; zero for L <= 0 or for a
    *         momentum that is not positive and finite.
    *
-   * See docs/kalman_filter.md, section "2.4 Process noise matrix Q".
+   * See docs/kalman/propagation.md, section "Process noise matrix Q".
    */
   double highland_theta0(double p, const particle_hypothesis& hyp, double length, double x0);
 
@@ -76,7 +76,7 @@ namespace sand::tracker::kalman {
    * @return Q with, for N^2 = 1 + tx^2 + ty^2, Q(tx,tx) = theta0^2 (1 + tx^2) N^2, Q(ty,ty) = theta0^2 (1 + ty^2) N^2,
    *         Q(tx,ty) = theta0^2 tx ty N^2 and all other elements zero.
    *
-   * See docs/kalman_filter.md, section "2.4 Process noise matrix Q".
+   * See docs/kalman/propagation.md, section "Process noise matrix Q".
    */
   sym_matrix_t scattering_noise(double theta0, double tx, double ty);
 
@@ -105,7 +105,7 @@ namespace sand::tracker::kalman {
    * neglected. Below the validity range of the formula the bracket can become negative; the value is returned as is
    * and the caller treats a non-positive result as a stopped particle.
    *
-   * See docs/kalman_filter.md, section "2.10 Material effects".
+   * See docs/kalman/propagation.md, section "Material effects".
    */
   double bethe_bloch(double p, const particle_hypothesis& hyp, const sand::material_layer& l);
 
@@ -147,7 +147,7 @@ namespace sand::tracker::kalman {
    *   dE1/dE0 = (1 - s L f'/2) / (1 + s L f'/2),  dE1/dL = -s f / (1 + s L f'/2),  f = dE/dx(Em), f' = df/dE,
    * then d(q/p)/dE = -q E / p^3 (q signed, so |q| cancels in d(q/p)_1/d(q/p)_0) and dL/dtx = thickness * tx / N.
    *
-   * See docs/kalman_filter.md, section "2.10 Material effects".
+   * See docs/kalman/propagation.md, section "Material effects".
    */
   std::optional<material_effects> material_step(const vector_t& par, const sand::material_layer& l,
                                                 const particle_hypothesis& hyp, int loss_sign);

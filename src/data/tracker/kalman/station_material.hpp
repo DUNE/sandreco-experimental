@@ -16,7 +16,7 @@
  *        sand::geoinfo::tracker_info and the properties of sand::material_table. Part of the engine layer
  *        (sand_tracker_kalman_engine).
  *
- * See docs/kalman_filter.md, section "2.10 Material effects", "Material of the tracker stations".
+ * See docs/kalman/propagation.md, section "Material models".
  */
 
 namespace sand::tracker::kalman {

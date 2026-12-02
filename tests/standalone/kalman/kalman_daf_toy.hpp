@@ -1,9 +1,9 @@
 #pragma once
 
 // Toy of the deterministic annealing filter: the detector, the tracks, the seeds and the statistics of a sample. Used
-// by the test kalman_daf and by the manual study daf_toy_study, which gives the numbers of docs/kalman_filter.md,
-// section 5.4. The functions use the Boost.Test macros (BOOST_REQUIRE, BOOST_TEST_MESSAGE): include
-// <boost/test/included/unit_test.hpp> first.
+// by the test kalman_daf and by the manual study daf_toy_study, which gives the numbers of docs/kalman/validation.md,
+// section "Deterministic annealing filter on toy tracks". The functions use the Boost.Test macros (BOOST_REQUIRE,
+// BOOST_TEST_MESSAGE): include <boost/test/included/unit_test.hpp> first.
 
 #include "kalman_test_helpers.hpp"
 #include <kalman/daf.hpp>
@@ -76,8 +76,7 @@ namespace sand::tracker::kalman::test {
   /**
    * Covariance of the prior, for 1 GeV/c tracks: loose compared with the resolution of the fit at the first site
    * (about 0.1 mm, 1 mrad, 2% and 0.8 ns), as a seed from the track finder would be. The left-right resolution of the
-   * DAF depends strongly on it, mostly through the time: see docs/kalman_filter.md, section "2.11 Deterministic
-   * annealing filter", "Seed requirements".
+   * DAF depends strongly on it, mostly through the time: see docs/kalman/daf.md, section "Seed requirements".
    */
   inline sym_matrix_t prior_cov() {
     sym_matrix_t c;

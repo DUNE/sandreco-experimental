@@ -17,7 +17,7 @@
 // (MagIntVol_volume, 0.6 T along global x): a sand::uniform_field along x, read through a sand::field_probe.
 //
 // Build against sand_tracker_kalman, sand_particle_table (and ufw), ROOT and the edep-sim I/O library; see
-// docs/kalman_filter.md, section 5.1.
+// docs/kalman/validation.md, section "Tests".
 
 #include <kalman/particle.hpp>
 #include <kalman/propagator.hpp>

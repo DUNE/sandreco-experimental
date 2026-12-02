@@ -41,7 +41,8 @@ namespace sand::tracker::kalman {
   namespace detail {
 
     void wire_distance(const vector_t& par, const wire_geometry& w, double& d, double& L) {
-      // Notation of the header and of docs/kalman_filter.md: Delta = P0 - W0, v = (tx, ty, 1), u = (ux, uy, 0)
+      // Notation of the header and of docs/kalman/measurement_update.md: Delta = P0 - W0, v = (tx, ty, 1),
+      // u = (ux, uy, 0)
       double ux, uy;
       w.along(ux, uy);
       double const nx = -uy, ny = ux;
@@ -65,8 +66,8 @@ namespace sand::tracker::kalman {
     p.value = s.par[T] + L / cal.wire_velocity + side * d / cal.drift_velocity + cal.t0_offset;
 
     // Analytic derivatives of the side-fixed model. In the frame of the wire, with a = Delta . u, b = Delta . n,
-    // t_u = u . (tx, ty), t_n = n . (tx, ty) and rho^2 = 1 + t_n^2 (see docs/kalman_filter.md, section
-    // "2.6 Projection matrix H"):
+    // t_u = u . (tx, ty), t_n = n . (tx, ty) and rho^2 = 1 + t_n^2 (see docs/kalman/measurement_update.md,
+    // section "Projection matrix H"):
     //   d = b / rho,   L = a - b t_n t_u / rho^2
     // (the second is the formula of wire_distance, using v . v = 1 + t_u^2 + t_n^2). x and y enter through a and b,
     // tx and ty through t_u and t_n; q/p does not enter.
