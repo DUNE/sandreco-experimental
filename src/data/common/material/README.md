@@ -126,8 +126,9 @@ physical number is written in the code:
 | <Z/A> | sum over the components of the `TGeoMaterial` of w Z / A (mass fraction w, A in g/mol) |
 | I and Sternheimer parameters | `G4IonisParamMat` of a `G4Material` built from the composition of the `TGeoMaterial`, as below |
 
-Density, X0 and <Z/A> are those of the geometry, computed as in the material description of the tracker stations of
-`sand::geoinfo` (merge request 155). The components of the edep-sim `TGeoMixture`s are isotopes (Graphite has 2, Iron
+Density, X0 and <Z/A> are those of the geometry, obtained from the `TGeoMaterial` with the same conversions used by
+the geometric description of the tracker stations in `sand::geoinfo`: the density with `CLHEP::g / CLHEP::cm3`, X0
+from `GetRadLen()`, <Z/A> from the components. The components of the edep-sim `TGeoMixture`s are isotopes (Graphite has 2, Iron
 4, Air 8): they enter <Z/A> as they are.
 
 **The Geant4 material** of each geometry material, built as the GDML reader of Geant4
@@ -309,8 +310,8 @@ the types). The Kalman core links `sand_material` `PUBLIC`.
   const budget have separate states and that a moved probe carries its state.
 - `tests/standalone/material/material_table.test.cpp`: the table built in a ufw context with the geometry of the
   image. All the materials, in the order of `root_tgeomanager::materials()` and of the TGeoManager; density, X0 and
-  Z/A equal, bit for bit, to the computation of merge request 155 (and the Graphite density 2.23 g/cm3, within the
-  1e-7 of the unit difference above); I and the Sternheimer parameters equal to those of the Geant4 materials of the
+  Z/A equal, bit for bit, to a reference computation written in the test with the same conversions (and the Graphite
+  density 2.23 g/cm3, within the 1e-7 of the unit difference above); I and the Sternheimer parameters equal to those of the Geant4 materials of the
   table, except for Vac, with the NIST elements, the mass fractions, the state and the STP temperature and pressure;
   no name tabulated in Geant4, with or without the prefix, and no chemical formula; the comparison with the
   simulation: for every material a Geant4 material built as the GDML reader builds it (isotopes of the geometry
