@@ -47,9 +47,9 @@ namespace sand::tracker::kalman {
    * \endcode
    *
    * \par Field
-   * The field is the one of sand::geoinfo, configured by its "field" key; the engine has no field of its own and keeps
-   * a pointer to it. The constructor gets sand::geoinfo from the context, so the job needs both in "globals". Without
-   * a field in sand::geoinfo the construction fails, with a message that says to configure it.
+   * The field is the one of sand::geoinfo, configured by its "field_model" key; the engine has no field of its own and
+   * keeps a pointer to it. The constructor gets sand::geoinfo from the context, so the job needs both in "globals".
+   * Without a field in sand::geoinfo the construction fails, with a message that says to configure it.
    *
    * \par Configuration
    * Key `"sand::tracker::kalman::engine"` in the `"globals"` section of the job.
@@ -80,13 +80,14 @@ namespace sand::tracker::kalman {
    * names it. Velocities, resolution, step, slope, temperatures, cutoff, convergence threshold and final prior scale
    * must be positive, max_iterations a non-negative integer and anneal_variance a boolean; the DAF settings must also
    * pass check() (min_weight in [0, 1), final_prior_scale at least 1). Unknown keys are rejected, so that a misspelt
-   * key is not silently ignored. A `"field"` key is unknown too: the field is configured in sand::geoinfo.
+   * key is not silently ignored. A `"field"` key is unknown too: the field is configured by the `"field_model"` key of
+   * sand::geoinfo.
    *
    * Example:
    * \code{.json}
    * "globals" : {
    *   "sand::root_tgeomanager" : { "geometry" : "..." },
-   *   "sand::geoinfo" : { "field" : { "type" : "uniform", "value" : [0.6, 0.0, 0.0] } },
+   *   "sand::geoinfo" : { "field_model" : { "type" : "uniform", "value" : [0.6, 0.0, 0.0] } },
    *   "sand::particle_table" : { "extra_table" : "particle_table/light_nuclei.json" },
    *   "sand::tracker::kalman::engine" : {
    *     "calibration" : { "drift_velocity" : 0.05, "wire_velocity" : 200.0, "time_resolution" : 3.5, "t0_offset" : 0.0 },

@@ -16,8 +16,8 @@
  * Units used throughout sand::tracker::kalman:
  *  - lengths in mm, times in ns, momenta and masses in MeV: the CLHEP internal units, so values from CLHEP (for
  *    example CLHEP::c_light in mm/ns) can be used directly;
- *  - magnetic field in T, as a plain number: as given by sand::field_probe, in the "field" key of sand::geoinfo and in
- *    the values of the GDML. It is not converted to CLHEP internal units (where 1 T = CLHEP::tesla = 0.001).
+ *  - magnetic field in T, as a plain number: as given by sand::field_probe, in the "field_model" key of sand::geoinfo
+ *    and in the values of the GDML. It is not converted to CLHEP internal units (where 1 T = CLHEP::tesla = 0.001).
  *
  * Physical constants come from CLHEP (Geant4/CLHEP/Units/PhysicalConstants.h and SystemOfUnits.h), with qualified
  * names; masses and charges come from the particle hypothesis (particle.hpp), which the engine layer gets from
