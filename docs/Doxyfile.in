@@ -130,7 +130,8 @@ FILE_PATTERNS          = *.c \
                          *.dox \
                          *.py
 RECURSIVE              = YES
-EXCLUDE                =
+EXCLUDE                = @CMAKE_SOURCE_DIR@/docs/kalman/diagram_job.md \
+                         @CMAKE_SOURCE_DIR@/docs/kalman/diagram_fit.md
 EXCLUDE_SYMLINKS       = NO
 EXCLUDE_PATTERNS       = */build/*
 EXCLUDE_PATTERNS      += */tests/*
