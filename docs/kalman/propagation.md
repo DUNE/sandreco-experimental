@@ -332,6 +332,22 @@ to the precision of the iteration, so a forward and a backward propagation are i
 sign(q) |q| / p1. theta0 ([Process noise matrix Q](#process-noise-matrix-q)) uses the momentum at Em. The time is not changed by the step. A straight track
 (q/p = 0) is unchanged and gets no noise.
 
+Accuracy: on the layers crossed by the simulated protons of 100 and 200 MeV
+([With the material of the stations](validation.md#with-the-material-of-the-stations)), the energy loss of one step is compared with a reference
+that integrates the same dE/dx along the path with 10^4 Runge-Kutta steps. The relative error of the loss, by the
+fraction of the kinetic energy lost in the layer:
+
+| Loss / kinetic energy | Median | Maximum |
+| --- | --- | --- |
+| below 1% | 1e-9 | 6e-7 |
+| 1% to 3% | 5e-6 | 1.3e-5 |
+| 3% to 10% | 4e-5 | 1.4e-4 |
+| 10% to 30% | 2e-4 | 1.7e-3 |
+| above 30% | 4e-3 | 0.14 |
+
+The largest errors are in the last layers before the proton stops. Losing and then gaining the energy in the same layer
+gives back the kinetic energy within 5e-5.
+
 **Charge.** |q| enters three times: in the momentum p = |q| / |q/p|, as the factor |q| of Highland (q^2 in its
 logarithm) and as the factor q^2 of Bethe-Bloch.
 
@@ -409,9 +425,10 @@ navigator in the lookup state of the probe, which would also describe the gaps b
 
 ## Known limits and planned extensions
 
-- Energy loss near the end of the range: low-energy protons (100 and 200 MeV) mostly fail with `"stations"`, because
-  the mean energy loss of a thin layer stops the proton in a layer that the simulated proton crosses (results in
-  [With the material of the stations](validation.md#with-the-material-of-the-stations)). Issue
+- Low-energy protons: protons of 100 and 200 MeV mostly fail with `"stations"`. In the first DAF pass the fitted
+  momentum drifts far below the true one, and the energy-loss step then stops the particle, correctly for that
+  energy; the energy-loss step itself is accurate ([Material effects](#material-effects)). Results in
+  [With the material of the stations](validation.md#with-the-material-of-the-stations). Under study in issue
   [169](https://baltig.infn.it/dune/sandreco/-/issues/169).
 - Energy-loss fluctuations: the material step applies the mean energy loss only, without straggling, and q/p gets no
   noise ([Process noise matrix Q](#process-noise-matrix-q), [Material effects](#material-effects)); the q/p pulls of the

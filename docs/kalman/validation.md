@@ -189,10 +189,13 @@ samples, with a uniform 0.6 T field and the station layers of the simulated geom
   1.18-1.29 for q/p (with `"none"`, 11-110 for ty and q/p); chi2/ndf 0.96-1.00 for the muons (1.5-2.1 with `"none"`).
   The q/p pulls are wider than 1: the fit uses the mean energy loss, without its fluctuations (issue
   [170](https://baltig.infn.it/dune/sandreco/-/issues/170)).
-- Low-energy protons (100 and 200 MeV) mostly fail with `"stations"` (about 30% of the fits succeed): near the end of
-  the range the mean energy loss of a thin layer, evaluated at the momentum on entry, stops the proton in a layer that
-  the simulated proton crosses. Not addressed yet: issue
-  [169](https://baltig.infn.it/dune/sandreco/-/issues/169).
+- Low-energy protons (100 and 200 MeV) mostly fail with `"stations"` (about 30% of the fits succeed; 71% and 56%
+  with the seed q/p smeared by 1%). The failures happen mostly in the first DAF pass (temperature 81, equal weights):
+  the fitted momentum drifts far below the true one (at the layer where the fit stops, the fitted kinetic energy is a
+  median 0.33 of the true one at 100 MeV and 0.18 at 200 MeV), and the energy-loss step then stops the particle, as it
+  would stop a real proton of that energy. The energy-loss step itself is accurate
+  ([Material effects](propagation.md#material-effects)): replacing it with a fine integration leaves the success rates
+  unchanged within 1%. Under study in issue [169](https://baltig.infn.it/dune/sandreco/-/issues/169).
 - Cost, Debug build: 206 ms per fit of a 1 GeV muon with `"none"`, 332 ms with `"stations"` (x1.6), with 2.68 layers
   crossed on average per propagation step.
 
