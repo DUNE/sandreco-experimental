@@ -425,11 +425,13 @@ navigator in the lookup state of the probe, which would also describe the gaps b
 
 ## Known limits and planned extensions
 
-- Low-energy protons: protons of 100 and 200 MeV mostly fail with `"stations"`. In the first DAF pass the fitted
-  momentum drifts far below the true one, and the energy-loss step then stops the particle, correctly for that
-  energy; the energy-loss step itself is accurate ([Material effects](#material-effects)). Results in
-  [With the material of the stations](validation.md#with-the-material-of-the-stations). Under study in issue
-  [169](https://baltig.infn.it/dune/sandreco/-/issues/169).
+- Tracks that stop in the tracker: fitted along the motion, the protons of 100 and 200 MeV mostly fail with
+  `"stations"`. The energy loss amplifies the q/p error of the seed, and when the momentum of the fit is slightly low
+  the energy-loss step stops the particle before the last site, correctly for that energy; the energy-loss step itself
+  is accurate ([Material effects](#material-effects)). Fitted against the motion, where the energy only grows, 99.6-99.7%
+  succeed ([Fit direction](daf.md#fit-direction), results in [Fit direction](validation.md#fit-direction)). The
+  direction is chosen by the caller; the q/p errors of these fits stay too small until issue
+  [170](https://baltig.infn.it/dune/sandreco/-/issues/170). Issue [169](https://baltig.infn.it/dune/sandreco/-/issues/169).
 - Energy-loss fluctuations: the material step applies the mean energy loss only, without straggling, and q/p gets no
   noise ([Process noise matrix Q](#process-noise-matrix-q), [Material effects](#material-effects)); the q/p pulls of the
   fits of the particle-gun samples are wider than 1. Issue [170](https://baltig.infn.it/dune/sandreco/-/issues/170).

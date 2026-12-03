@@ -10,15 +10,16 @@ with the probe and the settings of the session ([Engine and session](usage.md#en
 it is nearly degenerate with the drift distances: see [Seed requirements](#seed-requirements).
 
 The [fit flow diagram](https://baltig.infn.it/dune/sandreco/-/blob/main/docs/kalman/diagram_fit.md) (Mermaid, rendered
-by GitLab only) shows the steps of `daf_fit()` in the order of the code: checks, initial weights, one forward filter and
+by GitLab only) shows the steps of `daf_fit()` in the order of the code: checks, initial weights, one filter and
 smoother per temperature, the passes at T = 1 until the weights converge, the final pass and the `daf_status` of the
 outcome.
 
 ## Track, sites and candidates
 
 Header `track.hpp`. The fit works on a `kalman::track` ([Engine and session](usage.md#engine-and-session)). Its input is
-the particle hypothesis and a list of `site`s, ordered along the motion of the particle: z increasing for
-`direction = +1`, decreasing for `direction = -1`. A site is a wire plane (`z`) with its `measurement_candidate`s.
+the particle hypothesis and a list of `site`s, ordered along the motion of the particle (z increasing for
+`direction = +1`, decreasing for `direction = -1`) or, for a fit against the motion, in the reverse order: see
+[Fit direction](#fit-direction). A site is a wire plane (`z`) with its `measurement_candidate`s.
 Each candidate is a wire, a measured TDC time and a side (+1 or -1), plus an opaque `id` that the fit does not use
 (for example the index of the digit). A wire digit gives two candidates, one per side. Other digits on the same plane
 are more candidates. The wires of a site must lie on its plane, within 1 μm. The reconstruction module builds the
@@ -48,7 +49,7 @@ scale factor, so that candidates far above the cutoff get weight 0 instead of 0 
 One pass for each temperature T of the schedule (`temperatures`):
 
 1. weights at T from the smoothed states of the previous pass. The first pass uses the initial weights (see below);
-2. forward filter: propagate site by site, with the material. At each site, update with every candidate whose weight
+2. filter: propagate site by site in the order of the sites, with the material. At each site, update with every candidate whose weight
    is above `min_weight`, one after the other, with `update(..., weight)` and variance T V, that is T V / w ([Gain K and update](measurement_update.md#gain-k-and-update)). With `anneal_variance = false` the variance is V / w at every temperature; the weights are the same;
 3. Rauch-Tung-Striebel smoother over the pass ([Smoother](measurement_update.md#smoother)).
 
@@ -79,7 +80,7 @@ with a 1 mm, 2 ns seed ([toy results](validation.md#deterministic-annealing-filt
 
 ## Final pass
 
-Then one more forward filter and smoother at T = 1, with the converged weights fixed and the
+Then one more filter and smoother at T = 1, with the converged weights fixed and the
 covariance of the seed multiplied by `final_prior_scale` (10^4 in the tests). The states, residuals, chi2 and ndf of
 the result come from this pass. The reason: in the reconstruction the track finder builds the seed from the same
 digits that the fit uses, so the seed is not an independent measurement. Keeping its covariance would count those
@@ -91,7 +92,9 @@ seed is independent of the digits, for example a vertex or a track from another 
 
 ## Result
 
-`daf_result`, the member `fit` of the track. It holds the smoothed state on each site, the weight of each
+`daf_result`, the member `fit` of the track. Its vectors follow the order of the sites as given to the fit, whatever
+the direction, and `direction` records the direction of the fit ([Fit direction](#fit-direction)). It holds the
+smoothed state on each site, the weight of each
 candidate (`weights[site][candidate]`) and its residual on the smoothed state (`residuals[site][candidate]`, in ns),
 the sites skipped in the last pass, the number of passes (final pass included), the convergence flag, and:
 
@@ -115,8 +118,8 @@ pass and the site. Failures do not throw. The result is valid only if the outcom
 |----------|------|
 | `ok` | the fit succeeded |
 | `invalid_config` | the `daf_config` is not valid (`check()` explains why), or the calibration or the propagation settings are not positive (a value-initialised struct) |
-| `invalid_input` | a particle hypothesis with \|q\| <= 0 or a negative mass, a seed direction other than ±1, no sites, a site without candidates, a side other than ±1, a wire off the plane of its site, sites not strictly ordered along the motion |
-| `propagation_failed` | a propagation failed (track too steep, particle stopped in the material), in a pass or when propagating the seed for the initial weights |
+| `invalid_input` | a particle hypothesis with \|q\| <= 0 or a negative mass, a seed direction other than ±1, a fit direction other than the two values, no sites, a site without candidates, a side other than ±1, a wire off the plane of its site, sites not strictly monotonic in z in the order that the fit direction and the seed direction require ([Fit direction](#fit-direction)) |
+| `propagation_failed` | a propagation failed (track too steep; along the motion, particle stopped in the material), in a pass or when propagating the seed for the initial weights |
 | `not_positive_definite` | the seed, a filtered or a smoothed covariance is not positive definite, or the smoother could not invert a predicted covariance |
 | `no_measurements` | in a pass every candidate of every site was below `min_weight` |
 
@@ -161,6 +164,48 @@ linearised at the same point, so the order in which they are applied does not ch
 candidate is above `min_weight` is crossed without update and listed in `skipped_sites` (for the last pass). Its
 weights are still recomputed after the pass, so it can come back.
 
+## Fit direction
+
+The filter runs through the sites in the order they are given. The direction of the fit says how that order relates to
+the motion of the particle: `fit_direction::along_motion` (the default) or `fit_direction::against_motion`, the last
+argument of `daf_fit()` and of `session::fit()`. It is declared by the caller and checked, never inferred from the
+order of the sites.
+
+The direction of motion is the one of the seed, `state::direction` (the sign of p_z), as for `propagate()`
+([Propagator f](propagation.md#propagator-f)). The energy loss follows from it and from the order of the sites: a
+propagation along the motion loses energy, one against it gains the energy that the particle lost
+(`energy_loss_sign()`, [Material effects](propagation.md#material-effects)). The fit direction does not change the
+propagation; it states the order that the caller intends, so that a wrong seed direction or a reversed list of sites is
+reported instead of being fitted as a particle moving the other way.
+
+**Input order.** The sites must be strictly monotonic in z, in the direction of the filter:
+
+| Seed `direction` | Fit direction | z from site to site | Seed, usually on |
+|------------------|---------------|---------------------|------------------|
+| +1 | `along_motion` | increasing | the first site the particle crosses |
+| +1 | `against_motion` | decreasing | the last site the particle crosses |
+| -1 | `along_motion` | decreasing | the first site the particle crosses |
+| -1 | `against_motion` | increasing | the last site the particle crosses |
+
+Any other combination is `invalid_input`, with a reason that names the two sites, the seed direction and the rule. As
+along the motion, the seed may be on any plane; it is the starting point of every filter pass.
+
+**Result.** `daf_result::states`, `weights`, `residuals` and `skipped_sites` follow the order of the sites as given:
+against the motion, the state on the first site the particle crosses, the one for a vertex, is `states.back()`, and
+there the smoothed state is the filtered one. `daf_result::direction` records the direction. The library does not
+return a second copy of the states in the order of the motion: every vector of the result is indexed by the sites as
+given, and a second order for the states alone would make those indices ambiguous. A caller that needs the order of the
+motion reverses the vectors.
+
+**Why.** Along the motion, the energy loss amplifies the q/p error of the seed from layer to layer: for a particle
+that stops in the tracker, a momentum slightly low stops the fit before the last site (`propagation_failed`). Against
+the motion the energy only grows, the q/p error contracts along the fit and the fit cannot stop in the material. On the
+protons of 100 and 200 MeV of the particle guns, the success rate goes from 29-30% along the motion to 99.6-99.7%
+against it. For tracks that leave the tracker the two directions agree, but against the motion the state on the first
+site is worse for hadrons with a kink of more than 50 mrad. The numbers are in
+[Fit direction](validation.md#fit-direction). The direction is therefore chosen by the caller, per track; the
+recommended rule is in [Engine and session](usage.md#engine-and-session).
+
 ## Seed requirements
 
 With unknown sides, the two sides of a wire at similar weights act together as a measurement
@@ -183,6 +228,8 @@ to about 2-5 ns: from the ECAL, or from a fit of the drift times of the seed hit
   and moving x is a nearby local minimum. A few tracks in a thousand end in one; they give the tails of the y and ty
   pulls (0.4-0.8% beyond 5);
 - the covariance of the result does not include the uncertainty of the assignment;
+- along the motion, a track that stops in the tracker is lost when the momentum of the fit drifts low: fit it against
+  the motion ([Fit direction](#fit-direction));
 - a digit far outside the drift window (hundreds of ns) on a site with few candidates distorts the first pass, which
   gives it weight 1/n. The module that builds the sites should not offer such digits;
 - with a loose seed (5 mm, 10 ns) and without the variance annealing, or with `prediction` weights, a few fits in 500
