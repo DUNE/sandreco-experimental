@@ -11,7 +11,6 @@
 #include <utility>
 #include <vector>
 
-
 namespace sand {
 
   using managed_data_base = ufw::data::base<ufw::data::managed_tag, ufw::data::instanced_tag, ufw::data::context_tag>;
@@ -62,12 +61,12 @@ namespace sand {
 
     //insertion anywhere other than end invalidates other keys
     iterator insert(const_iterator pos, const T& v) = delete;
-    iterator insert(const_iterator pos, T&& v) = delete;
+    iterator insert(const_iterator pos, T&& v)      = delete;
 
     // Multi-element insertions cannot mint a single key and are disabled.
     iterator insert(const_iterator, size_type, const T&) = delete;
     template <class InputIt>
-    iterator insert(const_iterator, InputIt, InputIt) = delete;
+    iterator insert(const_iterator, InputIt, InputIt)         = delete;
     iterator insert(const_iterator, std::initializer_list<T>) = delete;
   };
 
@@ -148,28 +147,33 @@ UFW_DECLARE_UNMANAGED_DATA(sand::truth_index)
  * and registers the collection as managed data and the key as unmanaged data, so
  * both can be used as streamer variables.
  *
- * NAME also becomes the public id of the store variable (the name used in a
- * process's reqs/prods and as a branch name); the public id space is flat —
- * namespaces do not qualify it — so NAME must be unique across all stores.
+ * The store's public id (the name used in a process's reqs/prods and as a branch
+ * name) is NAME with the "_store" suffix appended, matching the NS::NAME_store()
+ * accessor. The public id space is flat — namespaces do not qualify it — so NAME
+ * must be unique across all stores. The "_store" suffix is reserved for these
+ * shared-object stores: do not name any other variable or branch with a "_store"
+ * suffix, so a user variable can never collide with a store.
  */
-#define SAND_SHARED_COLLECTION(NS, T, NAME)                                                                              \
-  UFW_DECLARE_UNMANAGED_DATA(NS::T)                                                                                      \
-  namespace NS {                                                                                                         \
-    struct NAME;                                                                                                         \
-    inline NAME& NAME##_store();                                                                                         \
-    class NAME##_index;                                                                                                  \
-    struct NAME : public sand::keyed_store<T, NAME##_index> {};                                                          \
-    class NAME##_index final : public ufw::data::index<ufw::data::sequential_adapter<NAME, &NAME##_store>, std::size_t> {\
-      friend sand::keyed_store<T, NAME##_index>;                                                                         \
-      explicit NAME##_index(std::size_t i)                                                                               \
-        : ufw::data::index<ufw::data::sequential_adapter<NAME, &NAME##_store>, std::size_t>(i) {}                        \
-     public:                                                                                                             \
-      NAME##_index() = default;                                                                                          \
-      void reset(std::size_t) = delete;                                                                                  \
-    };                                                                                                                   \
-    static_assert(ufw::data::is_sequential_container<NAME>,                                                             \
-                  "SAND_SHARED_COLLECTION requires a collection with the sequential (at/size) interface");               \
-    inline NAME& NAME##_store() { return ufw::context::current()->instance<NAME>(#NAME); }                               \
-  }                                                                                                                      \
-  UFW_DECLARE_MANAGED_DATA(NS::NAME)                                                                                     \
+#define SAND_SHARED_COLLECTION(NS, T, NAME)                                                                            \
+  UFW_DECLARE_UNMANAGED_DATA(NS::T)                                                                                    \
+  namespace NS {                                                                                                       \
+    struct NAME;                                                                                                       \
+    inline NAME& NAME##_store();                                                                                       \
+    class NAME##_index;                                                                                                \
+    struct NAME : public sand::keyed_store<T, NAME##_index> {};                                                        \
+    class NAME##_index final                                                                                           \
+      : public ufw::data::index<ufw::data::sequential_adapter<NAME, &NAME##_store>, std::size_t> {                     \
+      friend sand::keyed_store<T, NAME##_index>;                                                                       \
+      explicit NAME##_index(std::size_t i)                                                                             \
+        : ufw::data::index<ufw::data::sequential_adapter<NAME, &NAME##_store>, std::size_t>(i) {}                      \
+                                                                                                                       \
+     public:                                                                                                           \
+      NAME##_index()          = default;                                                                               \
+      void reset(std::size_t) = delete;                                                                                \
+    };                                                                                                                 \
+    static_assert(ufw::data::is_sequential_container<NAME>,                                                            \
+                  "SAND_SHARED_COLLECTION requires a collection with the sequential (at/size) interface");             \
+    inline NAME& NAME##_store() { return ufw::context::current()->instance<NAME>(#NAME "_store"); }                    \
+  }                                                                                                                    \
+  UFW_DECLARE_MANAGED_DATA(NS::NAME)                                                                                   \
   UFW_DECLARE_UNMANAGED_DATA(NS::NAME##_index)

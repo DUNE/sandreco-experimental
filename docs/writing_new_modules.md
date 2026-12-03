@@ -103,11 +103,15 @@ exercised by the framework tests `016_store_write.json` / `017_store_read.json`.
    - `sand::vertices_store()` — accessor for the current context's store;
    - `sand::vertices_index` — the typed key for that store, registered as unmanaged data.
 
-   `NAME` also becomes the public id of the store variable (the name used in a
-   process's `reqs`/`prods` and as the streamer branch name). The public id space is
-   flat — namespaces do not qualify it — so `NAME` must be **unique across all stores**;
-   choose it to disambiguate stores that would otherwise share a name in different
-   namespaces (e.g. `grain_hits` rather than `hits`, see below).
+   The store's public id (the name used in a process's `reqs`/`prods` and as the
+   streamer branch name) is `NAME` with the `_store` suffix appended (e.g.
+   `vertices_store`), matching the `sand::vertices_store()` accessor. The public id
+   space is flat — namespaces do not qualify it — so `NAME` must be **unique across
+   all stores**; choose it to disambiguate stores that would otherwise share a name
+   in different namespaces (e.g. `grain_hits` rather than `hits`, see below). The
+   `_store` suffix is **reserved** for these shared-object stores: never give any
+   other variable or branch a `_store` suffix, so a user variable can never collide
+   with a store.
 
    The element type is registered as unmanaged data by the macro as well, so it is
    ROOT-streamable. Declare one store per object class you share; each gets its own name and

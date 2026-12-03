@@ -5,11 +5,11 @@
   "run": [
     {
       "sand::root::tree_streamer": { "uri": "test/store_roundtrip.root", "tree": "vars" },
-      "read": ["record", "shared"]
+      "read": ["record", "shared_store"]
     },
     {
       "sand::test::shared_store_resolve": {},
-      "reqs": { "record": "record", "store": "shared" },
+      "reqs": { "record": "record", "store": "shared_store" },
       "prods": {}
     }
   ]

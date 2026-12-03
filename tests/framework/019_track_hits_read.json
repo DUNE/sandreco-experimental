@@ -5,11 +5,11 @@
   "run": [
     {
       "sand::root::tree_streamer": { "uri": "test/track_hits_roundtrip.root", "tree": "vars" },
-      "read": ["track", "grain_hits", "tracker_hits", "ecal_hits"]
+      "read": ["track", "grain_hits_store", "tracker_hits_store", "ecal_hits_store"]
     },
     {
       "sand::test::track_hits_resolve": {},
-      "reqs": { "track": "track", "grain_hits": "grain_hits", "tracker_hits": "tracker_hits", "ecal_hits": "ecal_hits" },
+      "reqs": { "track": "track", "grain_hits": "grain_hits_store", "tracker_hits": "tracker_hits_store", "ecal_hits": "ecal_hits_store" },
       "prods": {}
     }
   ]

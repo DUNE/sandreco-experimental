@@ -36,6 +36,7 @@ Each algorithm, data type, or streamer is its own module (shared library). Use t
 - Namespace: `sand::` for general things, otherwise `sand::<subdetector>::` (e.g. `sand::grain::`, `sand::tracker::`)
 - Module/library name: fully qualified class name with `::` replaced by `_` (e.g. `sand_grain_detector_response_fast`)
 - Folder structure mirrors the namespace hierarchy under `src/processes/<subdetector>/`, `src/filters/<subdetector>/`, etc.
+- Store public ids: a shared-object store declared with `SAND_SHARED_COLLECTION(NS, T, NAME)` registers the public id `NAME`+`_store` (e.g. `grain_hits_store`); the `_store` suffix is reserved for these stores — never use it for any other variable or branch name.
 
 ## Code Style
 - **Indent**: 2 spaces, no tabs

@@ -6,11 +6,11 @@
     {
       "sand::test::shared_store_fill": {},
       "reqs": {},
-      "prods": { "record": "record", "store": "shared" }
+      "prods": { "record": "record", "store": "shared_store" }
     },
     {
       "sand::root::tree_streamer": { "uri": "test/store_roundtrip.root", "tree": "vars" },
-      "write": ["record", "shared"]
+      "write": ["record", "shared_store"]
     }
   ]
 }
