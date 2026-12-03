@@ -188,8 +188,9 @@ and its store.
 Objects of several related stores may need to be consumed together, polymorphically, through a
 common base. The convention in this codebase is one store per concrete type (here: one per
 subdetector hit type — `SAND_SHARED_COLLECTION(sand::grain, hit, grain_hits)` and
-equivalents for `sand::tracker` and `sand::ecal`; the element types currently stub `sand::reco::hit`, whose accessors are
-virtual precisely so this works). A record that spans the stores holds **one vector of typed
+equivalents for `sand::tracker` and `sand::ecal`; the element types derive from `sand::reco::hit`, whose accessors are
+virtual precisely so this works; the grain and ECAL ones are still stubs, the tracker one is filled by the module
+`sand::tracker::tracker_hit_builder`, one hit per digit). A record that spans the stores holds **one vector of typed
 keys per store** and exposes a facade that iterates over them as if they were a single container
 of the base type. `sand::reco::track` is the reference example:
 
