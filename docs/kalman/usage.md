@@ -162,11 +162,10 @@ The material models:
 | `"none"` | no material: propagation in the field only | |
 
 `"material_model"` accepts no other key than `"type"`. A missing `"material_model"`, a missing or unknown `"type"`,
-or another key inside it is an error, with the messages of the other keys (`missing required key 'material_model'`,
-`'material_model.type' must be "stations" or "none"`, `Unknown key '...' in the material_model configuration`).
-
-A new type (a material that walks the ROOT geometry, [Material models](propagation.md#material-models)) is one
-more branch of `make_material_budget()` in `engine.cpp`.
+or another key inside it is an error, with messages like those of the other keys: the error for a missing key names
+that key, the error for an unknown `"type"` lists the two accepted values, and the error for another key names that
+key and the `material_model` configuration. A new type (a material that walks the ROOT geometry,
+[Material models](propagation.md#material-models)) is one more branch of `make_material_budget()` in `engine.cpp`.
 
 Velocities, resolution, step and slope must be positive. The temperatures, the cutoff, the convergence threshold and
 the final prior scale must be positive, `max_iterations` a non-negative integer and `anneal_variance` a boolean. The
