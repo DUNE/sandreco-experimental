@@ -13,7 +13,7 @@ The directory has two libraries, both with headers included as `<material/...>`:
 | `sand_material_table` | the global complex data `sand::material_table` | `sand_material`; privately `sand_root_tgeomanager`, `ROOT::Geom` and the Geant4 materials library (`Geant4::G4materials`, which brings `G4global`, `G4intercoms` and `G4clhep`) |
 
 The core of the tracker Kalman filter (`sand_tracker_kalman`, [docs/kalman](../../../../docs/kalman/README.md),
-[Material effects](../../../../docs/kalman/propagation.md#kalman-material)) links `sand_material` only, so it loads
+[Material effects](../../../../docs/kalman/propagation.md#material-effects)) links `sand_material` only, so it loads
 neither a geometry nor Geant4. The physics of the material effects (Highland, Bethe-Bloch, the material step) stays in
 the Kalman library.
 
@@ -296,7 +296,7 @@ HP_ArCH4, NomexHoneycomb, PVF and KevlarPrepreg):
 - `sand::tracker::kalman::station_material_budget` (`src/data/tracker/kalman/station_material.hpp`): the layers of the
   stations of `tracker_info`, with the properties of `sand::material_table`, held by the Kalman engine
   (`"material_model" : { "type" : "stations" }`), with its probe in each session. See
-  [Material models](../../../../docs/kalman/propagation.md#kalman-material-models).
+  [Material models](../../../../docs/kalman/propagation.md#material-models).
 
 ## Plans
 

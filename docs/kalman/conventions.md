@@ -1,10 +1,10 @@
-# Kalman filter: conventions {#kalman_conventions}
+# Kalman filter: conventions
 
 The conventions shared by all the pages of the Kalman filter library: units, frame and field, the notation and its
 symbols, the state vector with its covariance, and the relation of the state to the helix parametrisation of other
 SAND track fits. The other pages link here instead of repeating them.
 
-## Units, frame and field {#kalman-units}
+## Units, frame and field
 
 | Quantity | Unit |
 |----------|------|
@@ -21,7 +21,7 @@ from `<Geant4/CLHEP/Units/PhysicalConstants.h>` and `<Geant4/CLHEP/Units/SystemO
 
 All positions, directions and field values are in the global frame of the geometry. The z axis plays a special role:
 the tracker measures the trajectory on planes of constant z, and z is the independent variable of the track
-description ([State x and covariance C](#kalman-state)).
+description ([State x and covariance C](#state-x-and-covariance-c)).
 
 The magnetic field of a job is owned by `sand::geoinfo` and configured by its `"field_model"` key; its types
 (`sand::magnetic_field`, `sand::uniform_field`, `sand::field_probe`) are in `sand_magnetic_field`
@@ -37,9 +37,9 @@ p [MeV] = kappa * |q| * B [T] * R [mm]        (q in units of e)
 ```
 
 The material model has one more exception: the density and <Z/A> of a material (`sand::material_properties`) are in
-g/cm3 and mol/g, as in the PDG tables ([Material effects](propagation.md#kalman-material)).
+g/cm3 and mol/g, as in the PDG tables ([Material effects](propagation.md#material-effects)).
 
-## Notation {#kalman-notation}
+## Notation
 
 The formulas are plain text, so that they read the same in GitLab and in Doxygen: `a . b` is the scalar product,
 `a x b` the vector product, `|a|` the norm, `M^T` the transpose, `M^-1` the inverse. Each symbol has one meaning in the
@@ -101,7 +101,7 @@ the others are defined where they appear.
 | chi2_cut | cutoff chi2 of the weights of the deterministic annealing filter | | | `daf_config::chi2_cut` |
 | ndf | number of degrees of freedom of a fitted track: the sum of the weights minus 6 | | | `daf_result::ndf` |
 
-## State x and covariance C {#kalman-state}
+## State x and covariance C
 
 **Definition.** The state is defined on a plane of constant `z` (header `state.hpp`, struct `state`):
 
@@ -119,7 +119,7 @@ x = (x, y, tx, ty, q/p, t)        at the plane z
 The time is part of the state, so the fit determines the track time together with the trajectory. This is needed
 inside the 10 μs spill, where the time of each track is not known in advance. For the same reason the measurement
 of the final fit is the raw TDC time and not a drift distance computed before the fit, which would need the track time
-from outside ([Measurement prediction h](measurement_update.md#kalman-measurement-prediction), "Two measurement models"). The track t0, in the sense used by the reconstruction, is the
+from outside ([Measurement prediction h](measurement_update.md#measurement-prediction-h), "Two measurement models"). The track t0, in the sense used by the reconstruction, is the
 value of t on the first (or vertex) plane.
 
 The covariance `C` is the symmetric 6 x 6 matrix of the same parameters, in the same order and units
@@ -137,7 +137,7 @@ crossings of planes at fixed z, which is where the tracker measures it. Conseque
   runs the equations backwards and keeps `direction`.
 
 **Charge and momentum.** The state carries q/p, with q the signed charge in units of e, and not p: the curvature
-depends on q/p only ([Propagator f](propagation.md#kalman-propagator)), so the state describes the trajectory of a particle of any charge. The momentum
+depends on q/p only ([Propagator f](propagation.md#propagator-f)), so the state describes the trajectory of a particle of any charge. The momentum
 needs the absolute charge |q|, which is part of the particle hypothesis (below):
 
 ```
@@ -151,7 +151,7 @@ alone does not know |q|: an alpha (|q| = 2) and a unit charge with the same q/p 
 
 **Particle hypothesis.** The struct `particle_hypothesis` (`particle.hpp`) holds the mass m [MeV] and the absolute
 charge |q| [e] of the particle assumed by the fit. The core takes it as a value and does not know where it comes from:
-it is an argument of `propagate()` and `session::propagate()`, and `momentum()` and the material functions ([Material effects](propagation.md#kalman-material)) take it too. `propagate()` throws
+it is an argument of `propagate()` and `session::propagate()`, and `momentum()` and the material functions ([Material effects](propagation.md#material-effects)) take it too. `propagate()` throws
 `std::invalid_argument` if |q| is not positive or m is negative (or either is NaN).
 
 In a job the hypothesis of a species comes from the engine layer: `hypothesis_from_pdg(particle_table, pdg)`
@@ -162,21 +162,21 @@ light nuclei come from the extra table `particle_table/light_nuclei.json` (key `
 `sand::particle_table`). Tests and standalone tools build the `particle_hypothesis` directly.
 
 **Straight tracks.** A straight track has q/p = 0. `momentum()` returns `HUGE_VAL` for it and `state::charge()`
-returns 0; its time of flight is described in [Propagator f](propagation.md#kalman-propagator).
+returns 0; its time of flight is described in [Propagator f](propagation.md#propagator-f).
 
 **Implementation.** `state.hpp`: struct `state` (`z`, `par`, `cov`, `direction`, and the helpers `charge()`,
 `direction_cosines()`), the free function `momentum()`, the index enum `par` and the matrix types `vector_t`,
 `matrix_t`, `sym_matrix_t`, `row_t`. `particle.hpp`: `particle_hypothesis`. Engine layer: `hypothesis.hpp`,
 `hypothesis.cpp`: `hypothesis_from_pdg()`.
 
-## Relation to the helix parametrisation {#kalman-helix}
+## Relation to the helix parametrisation
 
 Other SAND track fits describe a track in a uniform field along x by the helix parameters (x, y, 1/R~,
 tan lambda_dip, phi_h) (phi_h is called phi in those fits; the subscript keeps it apart from the right-hand side phi of
-[Propagator f](propagation.md#kalman-propagator)). Below are their relations to the [state](#kalman-state).
+[Propagator f](propagation.md#propagator-f)). Below are their relations to the [state](#state-x-and-covariance-c).
 
 **Helix.** Take the field B = (Bx, 0, 0) with Bx > 0, as in SAND. The bending plane is (z, y). From the equation of
-motion of [Propagator f](propagation.md#kalman-propagator), dtau/ds = kappa (q/p) (tau x B) with tau x B = (0, tau_z Bx, -tau_y Bx): the transverse
+motion of [Propagator f](propagation.md#propagator-f), dtau/ds = kappa (q/p) (tau x B) with tau x B = (0, tau_z Bx, -tau_y Bx): the transverse
 direction (tau_z, tau_y) rotates in the (z, y) plane, from z towards y when q > 0 (counterclockwise) and the other way
 when q < 0, with radius R = p_{perp} / (kappa |q| Bx), p_{perp} = p cos lambda_dip the momentum component
 perpendicular to the field. The component along the field is constant: p_x = p sin lambda_dip, which defines the dip
@@ -208,7 +208,7 @@ tx = (dx/dphi_h) / (dz/dphi_h) = -sign(q) tan(lambda_dip) / sin phi_h
 ```
 
 and the direction of the state is sigma = sign(p_z) = -sign(q) sign(sin phi_h). The state cannot represent the points
-with sin phi_h = 0, where the track is parallel to the planes ([State x and covariance C](#kalman-state)).
+with sin phi_h = 0, where the track is parallel to the planes ([State x and covariance C](#state-x-and-covariance-c)).
 
 **Charge over momentum.** From p cos lambda_dip = kappa |q| Bx R, with q in units of e:
 
@@ -216,8 +216,8 @@ with sin phi_h = 0, where the track is parallel to the planes ([State x and cova
 q/p = sign(q) |q| cos(lambda_dip) / (kappa |q| Bx R) = cos(lambda_dip) (1/R~) / (kappa Bx)
 ```
 
-|q| cancels: the helix fixes q/p, not p, as the curvature of [Propagator f](propagation.md#kalman-propagator) depends on q/p only. The momentum then needs
-the particle hypothesis, p = |q| / |q/p| ([State x and covariance C](#kalman-state)).
+|q| cancels: the helix fixes q/p, not p, as the curvature of [Propagator f](propagation.md#propagator-f) depends on q/p only. The momentum then needs
+the particle hypothesis, p = |q| / |q/p| ([State x and covariance C](#state-x-and-covariance-c)).
 
 **Inverse relations.** From a state (with sign(q) = sign(q/p)):
 
@@ -227,7 +227,7 @@ phi_h           = atan2(-sign(q) sigma, sign(q) sigma ty)
 1/R~            = (q/p) kappa Bx / cos(lambda_dip)
 ```
 
-**Path length in a layer.** Since ds/dz = sigma |v| ([Propagator f](propagation.md#kalman-propagator)), a layer of thickness Delta z (small enough for v to
+**Path length in a layer.** Since ds/dz = sigma |v| ([Propagator f](propagation.md#propagator-f)), a layer of thickness Delta z (small enough for v to
 be constant across it) is crossed over the path length (Delta l in the helix fits)
 
 ```
@@ -238,6 +238,6 @@ the last form from 1 + tan^2(lambda_dip) / sin^2(phi_h) + cot^2(phi_h) = (1 + ta
 Between two points of the helix the path length is R |phi_{h1} - phi_{h0}| / cos(lambda_dip).
 
 **Covariance update.** The helix fits update the covariance in the information form, equivalent to the Joseph form of
-this library for the optimal gain ([Equivalent forms of the covariance update](measurement_update.md#kalman-covariance-forms)).
+this library for the optimal gain ([Equivalent forms of the covariance update](measurement_update.md#equivalent-forms-of-the-covariance-update)).
 
-The relations above are checked by `helix_parametrisation` ([Tests](validation.md#kalman-tests)).
+The relations above are checked by `helix_parametrisation` ([Tests](validation.md#tests)).

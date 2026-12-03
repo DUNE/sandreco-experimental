@@ -1,10 +1,10 @@
-# Kalman filter: measurement model and update {#kalman_measurement_update}
+# Kalman filter: measurement model and update
 
 The measurement side of the filter: the drift-time and coordinate models of a single wire, their derivative row H,
 the measurement variance V, the Kalman update with its weight, the smoother, and the equivalent forms of the
-covariance update. The symbols are those of [Notation](conventions.md#kalman-notation).
+covariance update. The symbols are those of [Notation](conventions.md#notation).
 
-## Measurement prediction h {#kalman-measurement-prediction}
+## Measurement prediction h
 
 **Definition.** The measurement prediction h_k gives the value that the wire of plane k should measure for a given
 state on its plane. Two models are provided (header `measurement.hpp`):
@@ -13,7 +13,7 @@ state on its plane. Two models are provided (header `measurement.hpp`):
 - `wire_position`: the coordinate of the track across the wire, used in track finding.
 
 Both need the state on the wire plane (`state.z == wire.z()`) and return a `prediction`: the predicted value and its
-derivative row `H` = d(value)/d(state) ([Projection matrix H](#kalman-projection-matrix)).
+derivative row `H` = d(value)/d(state) ([Projection matrix H](#projection-matrix-h)).
 
 **Two measurement models.** The two models measure different quantities of the same wire hit (formulas below):
 
@@ -22,24 +22,24 @@ derivative row `H` = d(value)/d(state) ([Projection matrix H](#kalman-projection
 | Measured value | the TDC time of the digit | 0: the track passes on the wire |
 | Prediction | t_{TDC} = t + L / v_w + side * d / v_d + t0_offset | n . Delta |
 | Units of the residual | ns | mm |
-| Variance V ([Measurement noise V](#kalman-measurement-noise)) | sigma_t^2, with sigma_t = `time_resolution` | flat over the cell |
+| Variance V ([Measurement noise V](#measurement-noise-v)) | sigma_t^2, with sigma_t = `time_resolution` | flat over the cell |
 | Needs the track time | yes: t enters the prediction | no |
 | Used in | final fit | track finding |
 
-`update()` ([Gain K and update](#kalman-update)) uses only the measured value, the prediction h with its row H, and V. The gain
+`update()` ([Gain K and update](#gain-k-and-update)) uses only the measured value, the prediction h with its row H, and V. The gain
 K = C H^T / S converts the units of the measurement (ns or mm) into those of the parameters, so the same `update()`
 serves both models.
 
 *Why the raw TDC time is the measurement.* An alternative is to convert the TDC time into a distance from the wire (a
 drift radius) before the fit, and to fit the radii. The conversion needs the track time, to subtract it from the TDC
 time, and the position along the wire, to subtract the propagation time of the signal L / v_w. Neither is known in
-advance in the spill ([State x and covariance C](conventions.md#kalman-state)). In the `wire_time` model they are the state parameter t and the quantity L
+advance in the spill ([State x and covariance C](conventions.md#state-x-and-covariance-c)). In the `wire_time` model they are the state parameter t and the quantity L
 computed from the state, so the fit estimates them together with the trajectory instead of taking them from outside.
 
 *Linear and non-linear model.* `wire_position` is exactly linear in the state, n . Delta = nx (x - W0x) + ny (y - W0y):
 its H is exact for any state, and the update with it is a true linear Kalman filter, with no linearisation error.
 `wire_time` is non-linear in the slopes (through rho and the product t_n t_u in d and L) and is linearised around the
-predicted state: the update with it is an extended Kalman filter ([Gain K and update](#kalman-update)).
+predicted state: the update with it is an extended Kalman filter ([Gain K and update](#gain-k-and-update)).
 
 **Wire geometry.** A wire is described by `wire_geometry`, built from its two ends in the global frame: `head` is the
 readout end W0 and `tail` the far end. The models assume that the wire lies in a plane of constant z, so the
@@ -104,7 +104,7 @@ Since v.v = 1 + t_u^2 + t_n^2, u.v = t_u and Delta.v = (Delta.u) t_u + (n.Delta)
 L = Delta.u - (n.Delta) t_n t_u / rho^2
 ```
 
-the form used for the derivatives ([Projection matrix H](#kalman-projection-matrix)). The denominator rho^2 = 1 + t_n^2 is at least 1.
+the form used for the derivatives ([Projection matrix H](#projection-matrix-h)). The denominator rho^2 = 1 + t_n^2 is at least 1.
 
 **TDC time model (`wire_time`).** The TDC time is predicted as
 
@@ -133,7 +133,7 @@ The model is smooth across the wire for each hypothesis, which is what the annea
 value = n . Delta,    H = (nx, ny, 0, 0, 0, 0)
 ```
 
-Used in track finding, with the wire position as measurement (value 0) and a flat error ([Measurement noise V](#kalman-measurement-noise)).
+Used in track finding, with the wire position as measurement (value 0) and a flat error ([Measurement noise V](#measurement-noise-v)).
 
 **Implementation.** `measurement.hpp`, `measurement.cpp`: `wire_geometry`, `reco_calibration`, `prediction`,
 `wire_time()`, `wire_position()`; `detail::wire_distance()` computes d and L. `session::wire_time()` calls
@@ -143,14 +143,14 @@ Used in track finding, with the wire position as measurement (value 0) and a fla
 the drift is linear in the distance (constant drift velocity); the time of flight from the plane to the closest
 approach point is neglected.
 
-## Projection matrix H {#kalman-projection-matrix}
+## Projection matrix H
 
 **Definition.** H_k = dh_k/dx is the 1 x 6 derivative row of the measurement model with respect to the state on the
 wire plane: it projects a change of the state onto a change of the predicted measurement. It is returned with the
 predicted value in `prediction::H`.
 
-**Formula and derivation.** H is computed analytically from the side-fixed model of [Measurement prediction h](#kalman-measurement-prediction). With Delta, t_u and
-t_n as in [Measurement prediction h](#kalman-measurement-prediction), a = u . Delta, b = n . Delta and rho = sqrt(1 + t_n^2):
+**Formula and derivation.** H is computed analytically from the side-fixed model of [Measurement prediction h](#measurement-prediction-h). With Delta, t_u and
+t_n as in [Measurement prediction h](#measurement-prediction-h), a = u . Delta, b = n . Delta and rho = sqrt(1 + t_n^2):
 
 ```
 d = b / rho                          L = a - b t_n t_u / rho^2
@@ -173,15 +173,15 @@ dt_{TDC}/d(q/p) = 0
 dt_{TDC}/dt     = 1
 ```
 
-For `wire_position` the row is H = (nx, ny, 0, 0, 0, 0) ([Measurement prediction h](#kalman-measurement-prediction)).
+For `wire_position` the row is H = (nx, ny, 0, 0, 0, 0) ([Measurement prediction h](#measurement-prediction-h)).
 
 **Implementation.** `wire_time()` and `wire_position()` in `measurement.cpp` fill `prediction::H` (`row_t`, a
 6-vector used as a row).
 
-**Approximations.** Those of the model ([Measurement prediction h](#kalman-measurement-prediction)): H is exact for the side-fixed straight-line model; the side is
+**Approximations.** Those of the model ([Measurement prediction h](#measurement-prediction-h)): H is exact for the side-fixed straight-line model; the side is
 not a differentiable parameter and stays fixed.
 
-## Measurement noise V {#kalman-measurement-noise}
+## Measurement noise V
 
 **Definition.** V is the variance of the measured value, a scalar (1 x 1) for the single-wire measurements of this
 library. It is an argument of `update()`: the caller supplies it.
@@ -201,13 +201,13 @@ so with them sigma_t = sigma_{TDC}. A separate spatial term sigma_x will be adde
 cell, is chosen by the caller: pitch^2 / 12 is the variance of a flat distribution over a cell of width pitch, and
 max_radius^2 / 3 that of a flat distribution over a cell of radius max_radius.
 
-**Implementation.** `reco_calibration::time_resolution`, configured in the engine ([Configuration](usage.md#kalman-configuration)); the caller passes
-`cal.time_resolution * cal.time_resolution` as the `variance` argument of `update()` ([How a module uses it](usage.md#kalman-module-usage)). The pulls of the
-[toy fits](validation.md#kalman-toy-fits), which smear the TDC time with sigma_t and fit with V = sigma_t^2, check it.
+**Implementation.** `reco_calibration::time_resolution`, configured in the engine ([Configuration](usage.md#configuration)); the caller passes
+`cal.time_resolution * cal.time_resolution` as the `variance` argument of `update()` ([How a module uses it](usage.md#how-a-module-uses-it)). The pulls of the
+[toy fits](validation.md#toy-fits), which smear the TDC time with sigma_t and fit with V = sigma_t^2, check it.
 
 **Approximations.** sigma_t is the same for every wire and does not depend on the distance from the wire.
 
-## Gain K and update {#kalman-update}
+## Gain K and update
 
 **Definition.** `update(state, prediction, measured, variance, weight)` adds one scalar measurement with variance V to
 the predicted state (x_{k|k-1}, C_{k|k-1}) on the measurement plane k. The prediction gives the predicted value,
@@ -257,7 +257,7 @@ Nothing in this derivation uses the value of K: the Joseph form is the covarianc
 and a gain perturbed by rounding gives an error of second order in the perturbation. The short form loses symmetry and
 positive definiteness under rounding when the measurement is precise; the information form needs two 6 x 6 inversions
 and is fragile with an inflated prior. The result is symmetrised, as (C + C^T) / 2. The other forms and the conditions
-of their equivalence with the Joseph form are in [Equivalent forms of the covariance update](#kalman-covariance-forms).
+of their equivalence with the Joseph form are in [Equivalent forms of the covariance update](#equivalent-forms-of-the-covariance-update).
 
 **Outputs.**
 
@@ -275,13 +275,13 @@ residual of the updated state: measured - predicted(x_{k|k}) to first order in x
 `residual_after`); the locals `S`, `K` and `IKH` are S, K and I - K H. The code follows the formulas in matrix form,
 with `ROOT::Math::TensorProd` for the outer products K H and K K^T. The covariance is symmetrised with
 `detail::symmetrize()`, which returns (C + C^T) / 2. The formulas are those of references [1] and [2]; the pulls of
-the [toy fits](validation.md#kalman-toy-fits) check the update.
+the [toy fits](validation.md#toy-fits) check the update.
 
 **Approximations.** The measurement model is linearised around x_{k|k-1} (extended Kalman filter): the update is
 exact for a linear model, such as `wire_position`, and for the non-linear `wire_time` the residual after the update is
-first order ([Measurement prediction h](#kalman-measurement-prediction), "Two measurement models").
+first order ([Measurement prediction h](#measurement-prediction-h), "Two measurement models").
 
-## Smoother {#kalman-smoother}
+## Smoother
 
 **Definition.** `smooth(steps)` is a Rauch-Tung-Striebel smoother (reference [1]) over the steps of a forward filter
 pass: it gives on every plane the estimate that uses all the measurements of the track, upstream and downstream.
@@ -303,16 +303,16 @@ the first step). Since the predicted covariance is stored as it was used by the 
 the prediction is included automatically.
 
 **Implementation.** `smooth()` in `filter.cpp`; the gain is the local `Gk`, the difference C_{k+1|N} - C_{k+1|k}
-the local `dC`, and the smoothed covariance is symmetrised with `detail::symmetrize()`, as in the update ([Gain K and update](#kalman-update)). The function returns nothing if a predicted covariance cannot be inverted. The smoothed pulls on the first plane
-of the [toy fits](validation.md#kalman-toy-fits) check it.
+the local `dC`, and the smoothed covariance is symmetrised with `detail::symmetrize()`, as in the update ([Gain K and update](#gain-k-and-update)). The function returns nothing if a predicted covariance cannot be inverted. The smoothed pulls on the first plane
+of the [toy fits](validation.md#toy-fits) check it.
 
 **Approximations.** Those of the filter: the smoother uses the Jacobians of the forward pass, linearised around the
 filtered states.
 
-## Equivalent forms of the covariance update {#kalman-covariance-forms}
+## Equivalent forms of the covariance update
 
 With S = H C_{k|k-1} H^T + V and the optimal gain K = C_{k|k-1} H^T S^-1 (S is a scalar here, so S^-1 = 1/S), the
-Joseph form ([Gain K and update](#kalman-update)) reduces to two other forms in common use. Expanding it:
+Joseph form ([Gain K and update](#gain-k-and-update)) reduces to two other forms in common use. Expanding it:
 
 ```
 C_{k|k} = C_{k|k-1} - K H C_{k|k-1} - C_{k|k-1} H^T K^T + K (H C_{k|k-1} H^T + V) K^T
@@ -353,4 +353,4 @@ This is the Woodbury identity, [P^-1 + H^T V^-1 H]^-1 = P - P H^T (V + H P H^T)^
 With a weight, V becomes V / w everywhere: in S, in the second term of the Joseph form and in the information form
 (V^-1 becomes w V^-1).
 
-References [1] and [2] are listed in [References](README.md#kalman-references).
+References [1] and [2] are listed in [References](README.md#references).

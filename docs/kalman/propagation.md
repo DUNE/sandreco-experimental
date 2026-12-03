@@ -1,14 +1,14 @@
-# Kalman filter: propagation and material {#kalman_propagation}
+# Kalman filter: propagation and material
 
 How the library carries a state from one plane to another: the propagator f in the magnetic field, its Jacobian F,
 the process noise Q of the multiple scattering, the material step with the mean energy loss, and the material models
-of the engine. The symbols are those of [Notation](conventions.md#kalman-notation).
+of the engine. The symbols are those of [Notation](conventions.md#notation).
 
-## Propagator f {#kalman-propagator}
+## Propagator f
 
 **Definition.** The propagator f_k gives the state on plane k from the state on plane k - 1 by integrating the
 equations of motion of a charged particle in the magnetic field. `propagate(state, z_target, hyp, probe, config)`
-moves a state to another plane with a fourth-order Runge-Kutta in z and transports its covariance ([Propagation matrix F](#kalman-propagation-matrix)).
+moves a state to another plane with a fourth-order Runge-Kutta in z and transports its covariance ([Propagation matrix F](#propagation-matrix-f)).
 
 **Equations of motion.** For a particle of charge q (in units of e) and momentum p in a static magnetic field, with s
 the path length, P the position and `tau = dP/ds` the unit tangent, the Lorentz force gives
@@ -51,7 +51,7 @@ dqop/dz = 0                                         (no energy loss in the field
 dt/dz   = (ds/dz) / (beta c) = sigma * |v| * sqrt(1 + (m/|q|)^2 (q/p)^2) / c
 ```
 
-where m and |q| are the mass and the absolute charge of the particle hypothesis ([State x and covariance C](conventions.md#kalman-state)), and
+where m and |q| are the mass and the absolute charge of the particle hypothesis ([State x and covariance C](conventions.md#state-x-and-covariance-c)), and
 
 ```
 1/beta = E/p = sqrt(1 + m^2/p^2),    p = |q| / |q/p|    =>    1/beta = sqrt(1 + m^2 (q/p)^2 / q^2)
@@ -91,18 +91,18 @@ path_length += |step| * (|v(z)| + |v(z + step)|) / 2
 ```
 
 It is exact for a straight track. It is returned in `propagation_result::path_length` and is not used by the library:
-the material step takes the path in each layer from its thickness and the slopes ([Material effects](#kalman-material)).
+the material step takes the path in each layer from its thickness and the slopes ([Material effects](#material-effects)).
 
 **Implementation.** `propagator.hpp`, `propagator.cpp`: `propagate()` does the Runge-Kutta loop and returns a
 `propagation_result` (`out`, `F`, `path_length`), or nothing if the track becomes too steep (|tx| or |ty| above
 `max_slope`); `detail::derivatives()` computes phi (output `f`) and A, with m/|q| in the local `mq`. `propagate()`
-throws `std::invalid_argument` if `max_step` or `max_slope` is not positive ([Configuration](usage.md#kalman-configuration)). The comparison with the
-edep-sim truth is in [Propagator against the edep-sim truth](validation.md#kalman-gun-check).
+throws `std::invalid_argument` if `max_step` or `max_slope` is not positive ([Configuration](usage.md#configuration)). The comparison with the
+edep-sim truth is in [Propagator against the edep-sim truth](validation.md#propagator-against-the-edep-sim-truth).
 
 **Approximations.** The field propagation has no material. The overload with a `sand::material_probe` applies the mean
-energy loss to q/p at the centre of each layer crossed, between field propagations ([Material effects](#kalman-material)).
+energy loss to q/p at the centre of each layer crossed, between field propagations ([Material effects](#material-effects)).
 
-## Propagation matrix F {#kalman-propagation-matrix}
+## Propagation matrix F
 
 **Definition.** F_k = df_k/dx is the 6 x 6 Jacobian of the state on plane k with respect to the state on plane
 k - 1, the transport Jacobian. It carries the covariance from one plane to the next and links the planes in the
@@ -114,7 +114,7 @@ smoother.
 dF/dz = A(x(z), z) F,    F(z0) = I,    A = dphi/dx
 ```
 
-and is integrated with the same Runge-Kutta stages ([Propagator f](#kalman-propagator)), using the A_i of each stage (computed with the field
+and is integrated with the same Runge-Kutta stages ([Propagator f](#propagator-f)), using the A_i of each stage (computed with the field
 B_i of that stage); J_i is stage i of the Jacobian:
 
 ```
@@ -132,7 +132,7 @@ a_x = tx ty Bx - (1 + tx^2) By + ty Bz
 a_y = (1 + ty^2) Bx - tx ty By - tx Bz
 ```
 
-and the components of phi ([Propagator f](#kalman-propagator))
+and the components of phi ([Propagator f](#propagator-f))
 
 ```
 phi_tx = sigma kappa (q/p) |v| a_x
@@ -162,7 +162,7 @@ dphi_t/d(q/p)  = sigma |v| (m/|q|)^2 (q/p) / (c sqrt(1 + (m/|q|)^2 (q/p)^2))
 
 All the other elements are zero: q/p is constant in the field, so its row is zero, and phi does not depend on x, y and
 t once the field gradients are neglected, so their columns are zero. Through material, F also contains the Jacobian of
-each layer ([Material effects](#kalman-material)). In the code, `ax`, `ay` are a_x, a_y, `nv`
+each layer ([Material effects](#material-effects)). In the code, `ax`, `ay` are a_x, a_y, `nv`
 is |v|, `kq` is sigma kappa (q/p) and `g` is the square root; the terms in parentheses are `dax_dtx`, `dax_dty`,
 `day_dtx`, `day_dty`.
 
@@ -170,27 +170,27 @@ F transports the covariance as in step 1 of [The Kalman filter in brief](kalman_
 
 **Implementation.** `propagate()` integrates F together with the state and returns it in `propagation_result::F`;
 the transported covariance is `propagation_result::out.cov`. `A` is computed analytically by `detail::derivatives()`.
-The caller keeps F in `filter_step::F` for the smoother. The pulls of the [toy fits](validation.md#kalman-toy-fits) check the transported
+The caller keeps F in `filter_step::F` for the smoother. The pulls of the [toy fits](validation.md#toy-fits) check the transported
 covariance as a whole.
 
 **Approximations.** The field is read at every stage, but its derivatives with respect to the position (the field
 gradients) are neglected in A, which is exact for a uniform field.
 
-## Process noise matrix Q {#kalman-process-noise}
+## Process noise matrix Q
 
 **Definition.** Q_k is the 6 x 6 covariance added to the predicted state on plane k for the material crossed from
-plane k - 1. It is the multiple scattering in the layers of the material ([Material effects](#kalman-material)). Scattering spreads
+plane k - 1. It is the multiple scattering in the layers of the material ([Material effects](#material-effects)). Scattering spreads
 the slopes, and through them the positions on the following planes. Without material, or with the field-only
 `propagate()`, Q_k = 0.
 
-**Formula.** In a layer of radiation length X0, crossed over the path Delta s = Delta z |v| ([Relation to the helix parametrisation](conventions.md#kalman-helix)), the rms of the
+**Formula.** In a layer of radiation length X0, crossed over the path Delta s = Delta z |v| ([Relation to the helix parametrisation](conventions.md#relation-to-the-helix-parametrisation)), the rms of the
 projected scattering angle is the Highland formula (reference [4]):
 
 ```
 theta0 = 13.6 MeV / (beta p) * |q| * sqrt(Delta s / X0) * [ 1 + 0.038 ln( Delta s q^2 / (X0 beta^2) ) ]
 ```
 
-with p = |q| / |q/p| and beta = p / E for the particle hypothesis ([State x and covariance C](conventions.md#kalman-state)). The two projected angles are
+with p = |q| / |q/p| and beta = p / E for the particle hypothesis ([State x and covariance C](conventions.md#state-x-and-covariance-c)). The two projected angles are
 independent, each with rms theta0. On the slopes they give the noise of a thin scatterer:
 
 ```
@@ -200,11 +200,11 @@ Q(tx, ty) = theta0^2 tx ty |v|^2
 ```
 
 All the other elements are zero. The noise of a layer is added after the layer and transported to the target plane by
-the field propagation that follows ([Material effects](#kalman-material)).
+the field propagation that follows ([Material effects](#material-effects)).
 
 **Implementation.** `material.hpp`, `material.cpp`: `highland_theta0(p, hyp, length, x0)` gives theta0 and
 `scattering_noise(theta0, tx, ty)` the matrix. `material_step()` evaluates them at the centre of the layer with the
-midpoint momentum ([Material effects](#kalman-material)). The empirical constants are `s_highland_e0` (13.6 MeV) and
+midpoint momentum ([Material effects](#material-effects)). The empirical constants are `s_highland_e0` (13.6 MeV) and
 `s_highland_log_coefficient` (0.038). theta0 is set to zero where the bracket is negative (Delta s / X0 below about
 4e-12).
 
@@ -218,11 +218,11 @@ midpoint momentum ([Material effects](#kalman-material)). The empirical constant
 - Q has only the slope elements. Energy-loss fluctuations (straggling) are not included, so q/p gets no noise;
 - the Highland formula is accurate to 11% or better for 1e-3 < Delta s / X0 < 100 (reference [4]).
 
-## Material effects {#kalman-material}
+## Material effects
 
 **Definition.** The material is a sequence of thin layers perpendicular to z. The overload
 `propagate(state, z_target, hyp, probe, material, config)` crosses the layers between the two planes. At the centre of
-each layer the mean energy loss changes q/p, and multiple scattering adds the noise Q of [Process noise matrix Q](#kalman-process-noise).
+each layer the mean energy loss changes q/p, and multiple scattering adds the noise Q of [Process noise matrix Q](#process-noise-matrix-q).
 `session::propagate(state, z_target, hyp, material)` calls it with the probe and the settings of the session.
 
 **Layers.** The types of the material are in the material component, `src/data/common/material`
@@ -246,7 +246,7 @@ and its material a `sand::material_properties`:
 | `mean_excitation` | I | MeV |
 | `sternheimer` | density effect parameters, `sand::density_effect` | |
 
-The density and <Z/A> keep the units of the PDG tables (reference [7]). This is an exception to [Units, frame and field](conventions.md#kalman-units): their
+The density and <Z/A> keep the units of the PDG tables (reference [7]). This is an exception to [Units, frame and field](conventions.md#units-frame-and-field): their
 CLHEP internal values are not readable numbers (`CLHEP::g` is about 6.2e21 MeV ns^2/mm^2). Only their product enters
 dE/dx, where the mass unit cancels. `sand::density_effect{}` (all zero, `c_bar` = 0) means no density effect
 correction. It is an explicit choice of whoever builds the layer. A layer is data, not configuration. In a job the
@@ -278,7 +278,7 @@ on a plane is always downstream of the material on it. Along the motion (forward
 is excluded and one on the target plane included. Against the motion (backward fit, smoother) it is the other way
 round. A propagation and its reverse cross the same layers, and no layer is counted twice.
 
-**Algorithm.** For each layer, in order: field propagation to the centre of the layer ([Propagator f](#kalman-propagator)), then
+**Algorithm.** For each layer, in order: field propagation to the centre of the layer ([Propagator f](#propagator-f)), then
 `material_step()`. After the last layer, field propagation to z_target. With F_f the Jacobian of a field step and F_m
 the one of a material step:
 
@@ -287,7 +287,7 @@ C <- F_m (F_f C F_f^T) F_m^T + Q                 at each layer
 F  = F_f,last F_m,n F_f,n ... F_m,1 F_f,1
 ```
 
-F has no noise. It is the derivative of the propagated state, which the smoother needs ([Smoother](measurement_update.md#kalman-smoother)). The noise is in
+F has no noise. It is the derivative of the propagated state, which the smoother needs ([Smoother](measurement_update.md#smoother)). The noise is in
 the predicted covariance that the filter stores. With no layer crossed the result is the one of the field-only
 `propagate()`, bit for bit. The function returns nothing if the particle stops in a layer.
 
@@ -329,7 +329,7 @@ E1 = E0 - eta Delta s dE/dx(Em),    Em = (E0 + E1) / 2
 
 by fixed-point iteration. The scheme is symmetric: losing and then gaining the energy in the same layer gives back E0
 to the precision of the iteration, so a forward and a backward propagation are inverse to each other. The new q/p is
-sign(q) |q| / p1. theta0 ([Process noise matrix Q](#kalman-process-noise)) uses the momentum at Em. The time is not changed by the step. A straight track
+sign(q) |q| / p1. theta0 ([Process noise matrix Q](#process-noise-matrix-q)) uses the momentum at Em. The time is not changed by the step. A straight track
 (q/p = 0) is unchanged and gets no noise.
 
 **Charge.** |q| enters three times: in the momentum p = |q| / |q/p|, as the factor |q| of Highland (q^2 in its
@@ -372,14 +372,14 @@ hypothesis, as `propagate()`.
   beta gamma = 1);
 - below the validity range of the formula the bracket can be negative. A non-positive dE/dx is a stopped particle.
 
-## Material models {#kalman-material-models}
+## Material models
 
-The `"material_model"` key of the engine ([Configuration](usage.md#kalman-configuration)) chooses the material that
+The `"material_model"` key of the engine ([Configuration](usage.md#configuration)) chooses the material that
 the sessions propagate through: `"stations"`, the layers of the tracker stations described below, or `"none"`, no
 material, so that the sessions propagate in the field only.
 
 **Material of the tracker stations.** `station_material_budget` (`station_material.hpp`, engine layer) is the material
-of the engine with `"material_model" : { "type" : "stations" }` ([Configuration](usage.md#kalman-configuration)). It is built once from the layers of
+of the engine with `"material_model" : { "type" : "stations" }` ([Configuration](usage.md#configuration)). It is built once from the layers of
 every station of `geoinfo::tracker_info` (`docs/geoinfo_tracker_materials.md`) and the properties of
 `sand::material_table`: each layer becomes a `sand::material_layer` with
 
@@ -391,7 +391,7 @@ material  = sand::material_table::at(material name of the layer)
 
 taken as they are (the table and the layers agree on units). The layers of all stations are kept in one list sorted
 by z; `crossed_layers()` finds those of an interval by binary search on the centres and applies the interval rule
-of [Material effects](#kalman-material). A layer is a thin scatterer at its centre, so a layer whose slab contains an end of the interval is crossed
+of [Material effects](#material-effects). A layer is a thin scatterer at its centre, so a layer whose slab contains an end of the interval is crossed
 whole if its centre is in the interval, and not at all otherwise. Only z, the direction and z_target are used: the
 layers cover the whole plane, also outside the transverse extent of the station. The construction stops the job for
 a material that is not in the table (the message names it), a layer without thickness, or a radiation length that
@@ -402,24 +402,24 @@ two different geometries). The budget has no lookup state and is immutable: one 
   there is no layer between two stations (nor before the first or after the last). Describing them is outside this
   budget.
 - The layers are those of `tracker_info`, not merged or simplified: 645 in the drift chambers of the test geometry,
-  about 230 per STT radiator station. See [Propagator against the edep-sim truth](validation.md#kalman-gun-check) for the cost.
+  about 230 per STT radiator station. See [Propagator against the edep-sim truth](validation.md#propagator-against-the-edep-sim-truth) for the cost.
 
 Planned: a `"geometry"` type, an implementation of `sand::material_budget` that walks the ROOT geometry, with its
 navigator in the lookup state of the probe, which would also describe the gaps between the stations.
 
-## Known limits and planned extensions {#kalman-propagation-limits}
+## Known limits and planned extensions
 
 - Energy loss near the end of the range: low-energy protons (100 and 200 MeV) mostly fail with `"stations"`, because
   the mean energy loss of a thin layer stops the proton in a layer that the simulated proton crosses (results in
-  [With the material of the stations](validation.md#kalman-gun-stations)). Issue
+  [With the material of the stations](validation.md#with-the-material-of-the-stations)). Issue
   [169](https://baltig.infn.it/dune/sandreco/-/issues/169).
 - Energy-loss fluctuations: the material step applies the mean energy loss only, without straggling, and q/p gets no
-  noise ([Process noise matrix Q](#kalman-process-noise), [Material effects](#kalman-material)); the q/p pulls of the
+  noise ([Process noise matrix Q](#process-noise-matrix-q), [Material effects](#material-effects)); the q/p pulls of the
   fits of the particle-gun samples are wider than 1. Issue [170](https://baltig.infn.it/dune/sandreco/-/issues/170).
-- Field map: the field comes from `sand::geoinfo` ([Units, frame and field](conventions.md#kalman-units)). A
+- Field map: the field comes from `sand::geoinfo` ([Units, frame and field](conventions.md#units-frame-and-field)). A
   non-uniform map will be another type of `sand::magnetic_field`, read through the same `sand::field_probe`. The
-  bias of dy in the comparison with the edep-sim truth ([Open: the dy bias](validation.md#kalman-dy-bias)) will be
+  bias of dy in the comparison with the edep-sim truth ([Open: the dy bias](validation.md#open-the-dy-bias)) will be
   revisited with it.
-- Material between the stations: not described by `"stations"` ([Material models](#kalman-material-models)).
+- Material between the stations: not described by `"stations"` ([Material models](#material-models)).
 
-References [3], [4], [6] and [7] are listed in [References](README.md#kalman-references).
+References [3], [4], [6] and [7] are listed in [References](README.md#references).

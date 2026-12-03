@@ -1,4 +1,4 @@
-# Kalman filter: using the library {#kalman_usage}
+# Kalman filter: using the library
 
 How a reconstruction module uses the library: the two targets, the engine and the session, the configuration of the
 engine, an example of a fit in a module, and what is public interface. The physics is described in the other pages
@@ -8,7 +8,7 @@ The [job flow diagram](https://baltig.infn.it/dune/sandreco/-/blob/main/docs/kal
 by GitLab only) shows what a job builds before a module fits a track: the geometry, `sand::geoinfo`,
 `sand::material_table`, the engine with its material, one session per module and thread, and the fit of each track.
 
-## Library structure {#kalman-library}
+## Library structure
 
 What the library does not do:
 
@@ -21,7 +21,7 @@ What the library does not do:
 - no configuration in the functions: they take field, material, calibration and settings as arguments. The shared
   configuration (reconstruction calibration, propagation settings, settings of the deterministic annealing filter) is
   held by the engine, a complex data object configured once per job; the field is the one of `sand::geoinfo`, and the
-  material is chosen by the `"material_model"` key of the engine ([Engine and session](#kalman-engine-session)).
+  material is chosen by the `"material_model"` key of the engine ([Engine and session](#engine-and-session)).
 
 The library is two targets in `src/data/tracker/kalman/`, with headers included as `<kalman/...>`:
 
@@ -34,13 +34,13 @@ The library is two targets in `src/data/tracker/kalman/`, with headers included 
   the material table (`sand_material_table`, which links the geometry and the Geant4 materials library), nor on the
   particle table, so its tests load no geometry;
 - the engine layer, `sand_tracker_kalman_engine`: `engine.hpp` (the complex data object), `hypothesis.hpp`
-  (`hypothesis_from_pdg()`) and `station_material.hpp` (`station_material_budget`, [Material models](propagation.md#kalman-material-models)). It depends on the
+  (`hypothesis_from_pdg()`) and `station_material.hpp` (`station_material_budget`, [Material models](propagation.md#material-models)). It depends on the
   core, on `sand_geoinfo`, on `sand_particle_table` and on `sand_material_table`.
 
 Both use ufw, through the helper that declares the complex data libraries. A reconstruction module links
 `sand_tracker_kalman_engine`, which brings the core.
 
-## Engine and session {#kalman-engine-session}
+## Engine and session
 
 The seeder, the combinatorial track finder, the fit and smoother and the vertex fit all need the same magnetic field,
 reconstruction calibration and propagation settings. Two objects hold them: the engine and the session. A third, the
@@ -52,7 +52,7 @@ configuration (`calibration()`, `propagator_settings()`, `daf_settings()`) and a
 `sand::geoinfo`, which it gets from the context in its constructor. It has no field of its own. If `sand::geoinfo` has
 no field, the construction fails with a message that says to configure its `"field_model"` key.
 
-The engine also owns the material description chosen by its `"material_model"` key ([Configuration](#kalman-configuration)), built at
+The engine also owns the material description chosen by its `"material_model"` key ([Configuration](#configuration)), built at
 construction: a `station_material_budget` for `"stations"`, nothing for `"none"`. `material()` returns it (null for
 `"none"`).
 
@@ -71,7 +71,7 @@ session without material (`"none"`) propagates in the field only, exactly as the
 `daf_fit()` with an empty `sand::fixed_material_budget`.
 
 The overloads `propagate(state, z_target, hyp, material)` and `fit(track, seed, material)` take a
-`sand::material_probe` given by the caller ([Material effects](propagation.md#kalman-material)) and ignore the material of the session: the tests and the
+`sand::material_probe` given by the caller ([Material effects](propagation.md#material-effects)) and ignore the material of the session: the tests and the
 studies use them with a `sand::fixed_material_budget`. The caller keeps that probe, bound to a
 `sand::material_budget`, with the same rules as the session. The rules:
 
@@ -93,7 +93,7 @@ module that fits converts it to its own output type (`tracker::track`, in a late
 
 | Member | Input or result | Content |
 |--------|-----------------|---------|
-| `hypothesis` | input | particle hypothesis, `particle_hypothesis` (mass and \|q\|, [State x and covariance C](conventions.md#kalman-state)) |
+| `hypothesis` | input | particle hypothesis, `particle_hypothesis` (mass and \|q\|, [State x and covariance C](conventions.md#state-x-and-covariance-c)) |
 | `sites` | input | sites with their competing candidates, ordered along the motion ([Deterministic annealing filter](daf.md)) |
 | `fit` | result | `daf_result`: smoothed states, weights, residuals, skipped sites, chi2, smoothed chi2, ndf, passes, convergence |
 
@@ -111,7 +111,7 @@ The operations that use neither the field nor the calibration stay free function
 Since the library is compiled once, every module runs the same code, instead of its own copy of header-only functions
 (which could give slightly different numerical results).
 
-## Configuration {#kalman-configuration}
+## Configuration
 
 The engine is configured in the `"globals"` section of the job. It needs `sand::geoinfo` with a field, and
 `sand::root_tgeomanager` for the geometry; with the `"stations"` material model it needs `sand::material_table` too;
@@ -140,7 +140,7 @@ Every key of the engine is required:
 |-------------------------------|------------|-------|-------------------------------------------------------------------|
 | `calibration.drift_velocity`  | `double`   | mm/ns | Drift velocity assumed by the reconstruction.                     |
 | `calibration.wire_velocity`   | `double`   | mm/ns | Signal propagation speed along the wire.                          |
-| `calibration.time_resolution` | `double`   | ns    | Total resolution sigma_t on the measured time ([Measurement noise V](measurement_update.md#kalman-measurement-noise)).      |
+| `calibration.time_resolution` | `double`   | ns    | Total resolution sigma_t on the measured time ([Measurement noise V](measurement_update.md#measurement-noise-v)).      |
 | `calibration.t0_offset`       | `double`   | ns    | Fixed electronics offset.                                         |
 | `propagator.max_step`         | `double`   | mm    | Maximum Runge-Kutta step.                                         |
 | `propagator.max_slope`        | `double`   |       | Propagation fails if \|tx\| or \|ty\| exceed it.                    |
@@ -158,19 +158,19 @@ The material models:
 
 | `type` | Material of the sessions | Needs |
 |--------|--------------------------|-------|
-| `"stations"` | the layers of the tracker stations, `station_material_budget` ([Material models](propagation.md#kalman-material-models)) | `sand::material_table` in `"globals"` |
+| `"stations"` | the layers of the tracker stations, `station_material_budget` ([Material models](propagation.md#material-models)) | `sand::material_table` in `"globals"` |
 | `"none"` | no material: propagation in the field only | |
 
 `"material_model"` accepts no other key than `"type"`. A missing `"material_model"`, a missing or unknown `"type"`,
 or another key inside it is an error, with the messages of the other keys (`missing required key 'material_model'`,
 `'material_model.type' must be "stations" or "none"`, `Unknown key '...' in the material_model configuration`).
 
-A new type (a material that walks the ROOT geometry, [Material models](propagation.md#kalman-material-models)) is one
+A new type (a material that walks the ROOT geometry, [Material models](propagation.md#material-models)) is one
 more branch of `make_material_budget()` in `engine.cpp`.
 
 Velocities, resolution, step and slope must be positive. The temperatures, the cutoff, the convergence threshold and
 the final prior scale must be positive, `max_iterations` a non-negative integer and `anneal_variance` a boolean. The
-DAF settings must also pass `check()` ([Settings](daf.md#kalman-daf-settings)): `min_weight` in [0, 1), `final_prior_scale` at least 1. The engine has no `"field"` key: the field is configured by
+DAF settings must also pass `check()` ([Settings](daf.md#settings)): `min_weight` in [0, 1), `final_prior_scale` at least 1. The engine has no `"field"` key: the field is configured by
 the `"field_model"` key of `sand::geoinfo` (`docs/geoinfo.md`), and a `"field"` key in the engine is an unknown key.
 
 The parameters of `reco_calibration` (drift velocity, wire velocity, time resolution, time offset) are what the
@@ -183,11 +183,11 @@ positive, as in a value-initialised `propagator_config`), and every key of the c
 key is an error that names it (`missing required key 'calibration.drift_velocity'`), and unknown keys are rejected, so
 a misspelt key is an error and not a silent default. Code that builds the structs directly (tests, standalone tools)
 sets every member. The rule applies to configuration parameters, not to function arguments: the weight of `update()`
-defaults to 1 ([Gain K and update](measurement_update.md#kalman-update)). Physical constants come from CLHEP ([Units, frame and field](conventions.md#kalman-units)), masses and charges from the particle
-table (`hypothesis_from_pdg`). The only fixed numbers are `s_wire_plane_tolerance` ([Measurement prediction h](measurement_update.md#kalman-measurement-prediction)) and the empirical
-constants of the Highland formula, `s_highland_e0` and `s_highland_log_coefficient` ([Process noise matrix Q](propagation.md#kalman-process-noise)).
+defaults to 1 ([Gain K and update](measurement_update.md#gain-k-and-update)). Physical constants come from CLHEP ([Units, frame and field](conventions.md#units-frame-and-field)), masses and charges from the particle
+table (`hypothesis_from_pdg`). The only fixed numbers are `s_wire_plane_tolerance` ([Measurement prediction h](measurement_update.md#measurement-prediction-h)) and the empirical
+constants of the Highland formula, `s_highland_e0` and `s_highland_log_coefficient` ([Process noise matrix Q](propagation.md#process-noise-matrix-q)).
 
-## How a module uses it {#kalman-module-usage}
+## How a module uses it
 
 A process links `sand_tracker_kalman_engine` in its CMakeLists, keeps a session as a member and makes it at the
 first event. One step of a forward fit, as a reconstruction module would write it (steps 1 to 3 of [The Kalman filter in brief](kalman_in_brief.md)), and
@@ -242,14 +242,14 @@ if (!outcome.ok()) {
 After the last plane, `smooth(steps)` gives the smoothed states (step 4). `fit()` does the loop, the update with
 weights and the smoothing itself.
 
-## Conversion to tracker::track {#kalman-conversions}
+## Conversion to tracker::track
 
 Planned: a reconstruction module that builds the sites from the digits, fits with `session::fit()` and converts
 `kalman::track` to `tracker::track`. The competition of several tracks for the same digits is not planned yet.
 Neither conversion, to `tracker::track` nor to `sand::reco::track` (`include/common/track.h`), exists in the code yet:
-`kalman::track` is internal to the library ([Engine and session](#kalman-engine-session), paragraph "Track").
+`kalman::track` is internal to the library ([Engine and session](#engine-and-session), paragraph "Track").
 
-## Public interface and namespace detail {#kalman-public-interface}
+## Public interface and namespace detail
 
 Everything in `sand::tracker::kalman` is the public interface, used by the reconstruction modules.
 
@@ -258,7 +258,7 @@ The nested namespace `sand::tracker::kalman::detail` holds helpers that are not 
 - `detail::derivatives()`: right-hand side of the equations of motion and its Jacobian, used by `propagate()`;
 - `detail::wire_distance()`: distance of closest approach and position along the wire, used by `wire_time()`;
 - `detail::symmetrize()`: symmetric part (C + C^T) / 2 of a general matrix, used by `update()` and `smooth()` to store
-  the new covariance ([Gain K and update](measurement_update.md#kalman-update)).
+  the new covariance ([Gain K and update](measurement_update.md#gain-k-and-update)).
 
 Modules should not call them. They are declared in the headers, rather than hidden in the `.cpp` files, only because
 the standalone tests check them directly against analytic results, finite differences and exact expectations.

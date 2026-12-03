@@ -1,4 +1,4 @@
-# Kalman filter: the filter in brief {#kalman_in_brief}
+# Kalman filter: the filter in brief
 
 A track fit estimates the state x of the track, with its covariance C, from the measurements of the wires it crosses.
 The Kalman filter does it recursively: it follows the track one measurement site (plane) at a time, and on each plane it
@@ -18,8 +18,8 @@ x_{k|k-1} = f_k(x_{k-1|k-1})
 C_{k|k-1} = F_k C_{k-1|k-1} F_k^T + Q_k
 ```
 
-f_k is the propagator ([Propagator f](propagation.md#kalman-propagator)), F_k = df_k/dx its 6 x 6 Jacobian, the propagation matrix ([Propagation matrix F](propagation.md#kalman-propagation-matrix)), and Q_k
-the 6 x 6 process noise matrix of the material crossed ([Process noise matrix Q](propagation.md#kalman-process-noise); zero without material).
+f_k is the propagator ([Propagator f](propagation.md#propagator-f)), F_k = df_k/dx its 6 x 6 Jacobian, the propagation matrix ([Propagation matrix F](propagation.md#propagation-matrix-f)), and Q_k
+the 6 x 6 process noise matrix of the material crossed ([Process noise matrix Q](propagation.md#process-noise-matrix-q); zero without material).
 
 **2. Measurement prediction.** The measurement model gives the value expected on plane k for the predicted state, and
 its derivative row:
@@ -29,9 +29,9 @@ predicted = h_k(x_{k|k-1})
 H_k       = dh_k/dx at x_{k|k-1}            (1 x 6)
 ```
 
-h_k is the wire model ([Measurement prediction h](measurement_update.md#kalman-measurement-prediction)), H_k the projection matrix ([Projection matrix H](measurement_update.md#kalman-projection-matrix)).
+h_k is the wire model ([Measurement prediction h](measurement_update.md#measurement-prediction-h)), H_k the projection matrix ([Projection matrix H](measurement_update.md#projection-matrix-h)).
 
-**3. Filtering (update).** The measurement, with variance V ([Measurement noise V](measurement_update.md#kalman-measurement-noise)) and weight w, updates the state ([Gain K and update](measurement_update.md#kalman-update)):
+**3. Filtering (update).** The measurement, with variance V ([Measurement noise V](measurement_update.md#measurement-noise-v)) and weight w, updates the state ([Gain K and update](measurement_update.md#gain-k-and-update)):
 
 ```
 r       = measured - predicted                                       residual
@@ -42,7 +42,7 @@ C_{k|k} = (I - K H_k) C_{k|k-1} (I - K H_k)^T + K (V / w) K^T        updated cov
 chi2    = r^2 / (H_k C_{k|k-1} H_k^T + V)                            chi2 increment
 ```
 
-**4. Smoothing.** After the last plane, a Rauch-Tung-Striebel backward pass ([Smoother](measurement_update.md#kalman-smoother)) updates every plane with
+**4. Smoothing.** After the last plane, a Rauch-Tung-Striebel backward pass ([Smoother](measurement_update.md#smoother)) updates every plane with
 the measurements downstream of it, from k = N - 1 down to the first plane:
 
 ```
@@ -60,11 +60,11 @@ C_{k|N} = C_{k|k} + G_k (C_{k+1|N} - C_{k+1|k}) G_k^T
 
 These steps are the building blocks. The [deterministic annealing filter](daf.md) runs the loop over the planes,
 with steps 1 to 4, for a track whose measurements compete, and chooses among them by weights. A module can also run
-the steps itself: [How a module uses it](usage.md#kalman-module-usage) shows one step of a forward fit and a fit with the deterministic annealing filter.
+the steps itself: [How a module uses it](usage.md#how-a-module-uses-it) shows one step of a forward fit and a fit with the deterministic annealing filter.
 
 The [fit flow diagram](https://baltig.infn.it/dune/sandreco/-/blob/main/docs/kalman/diagram_fit.md) (Mermaid, rendered
 by GitLab only) shows the steps of `daf_fit()` in the order of the code: checks, initial weights, one forward filter and
 smoother per temperature, the passes at T = 1 until the weights converge, the final pass and the `daf_status` of the
 outcome.
 
-References [1] and [2] are listed in [References](README.md#kalman-references).
+References [1] and [2] are listed in [References](README.md#references).
