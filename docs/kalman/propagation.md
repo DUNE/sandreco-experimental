@@ -332,6 +332,22 @@ to the precision of the iteration, so a forward and a backward propagation are i
 sign(q) |q| / p1. theta0 ([Process noise matrix Q](#process-noise-matrix-q)) uses the momentum at Em. The time is not changed by the step. A straight track
 (q/p = 0) is unchanged and gets no noise.
 
+Accuracy: on the layers crossed by the simulated protons of 100 and 200 MeV
+([With the material of the stations](validation.md#with-the-material-of-the-stations)), the energy loss of one step is compared with a reference
+that integrates the same dE/dx along the path with 10^4 Runge-Kutta steps. The relative error of the loss, by the
+fraction of the kinetic energy lost in the layer:
+
+| Loss / kinetic energy | Median | Maximum |
+| --- | --- | --- |
+| below 1% | 1e-9 | 6e-7 |
+| 1% to 3% | 5e-6 | 1.3e-5 |
+| 3% to 10% | 4e-5 | 1.4e-4 |
+| 10% to 30% | 2e-4 | 1.7e-3 |
+| above 30% | 4e-3 | 0.14 |
+
+The largest errors are in the last layers before the proton stops. Losing and then gaining the energy in the same layer
+gives back the kinetic energy within 5e-5.
+
 **Charge.** |q| enters three times: in the momentum p = |q| / |q/p|, as the factor |q| of Highland (q^2 in its
 logarithm) and as the factor q^2 of Bethe-Bloch.
 
@@ -409,10 +425,13 @@ navigator in the lookup state of the probe, which would also describe the gaps b
 
 ## Known limits and planned extensions
 
-- Energy loss near the end of the range: low-energy protons (100 and 200 MeV) mostly fail with `"stations"`, because
-  the mean energy loss of a thin layer stops the proton in a layer that the simulated proton crosses (results in
-  [With the material of the stations](validation.md#with-the-material-of-the-stations)). Issue
-  [169](https://baltig.infn.it/dune/sandreco/-/issues/169).
+- Tracks that stop in the tracker: fitted along the motion, the protons of 100 and 200 MeV mostly fail with
+  `"stations"`. The energy loss amplifies the q/p error of the seed, and when the momentum of the fit is slightly low
+  the energy-loss step stops the particle before the last site, correctly for that energy; the energy-loss step itself
+  is accurate ([Material effects](#material-effects)). Fitted against the motion, where the energy only grows, 99.6-99.7%
+  succeed ([Fit direction](daf.md#fit-direction), results in [Fit direction](validation.md#fit-direction)). The
+  direction is chosen by the caller; the q/p errors of these fits stay too small until issue
+  [170](https://baltig.infn.it/dune/sandreco/-/issues/170). Issue [169](https://baltig.infn.it/dune/sandreco/-/issues/169).
 - Energy-loss fluctuations: the material step applies the mean energy loss only, without straggling, and q/p gets no
   noise ([Process noise matrix Q](#process-noise-matrix-q), [Material effects](#material-effects)); the q/p pulls of the
   fits of the particle-gun samples are wider than 1. Issue [170](https://baltig.infn.it/dune/sandreco/-/issues/170).

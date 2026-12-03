@@ -63,7 +63,7 @@ with steps 1 to 4, for a track whose measurements compete, and chooses among the
 the steps itself: [How a module uses it](usage.md#how-a-module-uses-it) shows one step of a forward fit and a fit with the deterministic annealing filter.
 
 The [fit flow diagram](https://baltig.infn.it/dune/sandreco/-/blob/main/docs/kalman/diagram_fit.md) (Mermaid, rendered
-by GitLab only) shows the steps of `daf_fit()` in the order of the code: checks, initial weights, one forward filter and
+by GitLab only) shows the steps of `daf_fit()` in the order of the code: checks, initial weights, one filter and
 smoother per temperature, the passes at T = 1 until the weights converge, the final pass and the `daf_status` of the
 outcome.
 

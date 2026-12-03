@@ -1,7 +1,7 @@
 # Kalman filter: fit flow
 
 What `daf_fit()`, called by `session::fit()`, does with one track, in the order of `src/data/tracker/kalman/daf.cpp`:
-the checks, the initial weights, one pass of forward filter and smoother per temperature, the extra passes at T = 1
+the checks, the initial weights, one pass of filter and smoother per temperature, the extra passes at T = 1
 until the weights converge, the final pass and the `daf_status` of the outcome. A wire digit gives two candidates,
 one per side, and other digits on the same plane are more candidates of the same site. Details in [daf.md](daf.md);
 this page is rendered by GitLab only and is not part of the Doxygen documentation.

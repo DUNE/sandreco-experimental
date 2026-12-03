@@ -83,6 +83,9 @@ namespace sand::tracker::kalman {
    * if (result.ok()) {
    *   ... // trk.fit: smoothed states, weights, chi2, ndf
    * }
+   *
+   * // A track that stops: sites from the last to the first along the motion, seed on the last one
+   * auto const back = m_kf.fit(stopping, end_seed, sand::tracker::kalman::fit_direction::against_motion);
    * \endcode
    *
    * See docs/kalman/daf.md, and docs/kalman/usage.md, section "Engine and session".
@@ -151,6 +154,7 @@ namespace sand::tracker::kalman {
      * @brief Fit a track with the deterministic annealing filter, with the probes and the settings of the session.
      * @param trk  Track: hypothesis and sites are the input, fit is overwritten with the result
      * @param seed Seed (prior) with its covariance
+     * @param dir  Direction of the fit: sites given along the motion (the default) or against it, as in daf_fit()
      * @return As sand::tracker::kalman::daf_fit() with the material probe of the session; without material
      *         (has_material() false), as daf_fit() with an empty sand::fixed_material_budget. trk.fit is valid only if
      *         the outcome is ok.
@@ -158,7 +162,7 @@ namespace sand::tracker::kalman {
      *
      * Not const: the probes of the session keep lookup state. The particle hypothesis is the one of the track.
      */
-    daf_outcome fit(track& trk, const state& seed);
+    daf_outcome fit(track& trk, const state& seed, fit_direction dir = fit_direction::along_motion);
 
     /**
      * @brief Fit a track with the deterministic annealing filter, with the field probe and the settings of the session
@@ -166,12 +170,14 @@ namespace sand::tracker::kalman {
      * @param trk      Track: hypothesis and sites are the input, fit is overwritten with the result
      * @param seed     Seed (prior) with its covariance
      * @param material Material probe, given by the caller; the material of the session is not used
+     * @param dir      Direction of the fit: sites given along the motion (the default) or against it, as in daf_fit()
      * @return As sand::tracker::kalman::daf_fit(): trk.fit is valid only if the outcome is ok
      * @throws std::logic_error if the session is unbound
      *
      * Not const: the probe of the session keeps lookup state. The particle hypothesis is the one of the track.
      */
-    daf_outcome fit(track& trk, const state& seed, sand::material_probe& material);
+    daf_outcome fit(track& trk, const state& seed, sand::material_probe& material,
+                    fit_direction dir = fit_direction::along_motion);
 
     /**
      * @brief Predicted TDC time for a wire, with the calibration of the session.
