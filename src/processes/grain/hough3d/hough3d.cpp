@@ -147,24 +147,25 @@ namespace sand::grain {
   }
 
   hough3d::hough3d()
-    : process({{"point_cloud", "sand::grain::point_cloud"}}, {{"point_clusters", "sand::grain::point_clusters"}}) {
+    : process({{"point_cloud", "sand::grain::point_clouds"}}, {{"point_clusters", "sand::grain::point_clusters"}}) {
     UFW_DEBUG("Creating a hough3d process at {}.", fmt::ptr(this));
   }
 
   void hough3d::run() {
     UFW_DEBUG("Running a hough3d process at {}.", fmt::ptr(this));
     auto& platform             = instance<cl::platform>();
-    const auto& point_cloud_in = get<point_cloud>("point_cloud");
-    auto& point_clusters_out   = set<point_clusters>("point_clusters").clusters;
+    const auto& point_cloud_in = get<point_clouds>("point_cloud");
+    auto& point_clusters_out   = set<point_clusters>("point_clusters");
     // Loop on events in a spill
-    for (const auto& ev_points : point_cloud_in.points) {
-      if (ev_points.size() == 0) {
+    for (const auto& ev_cloud : point_cloud_in) {
+      auto& ev_clusters_out = point_clusters_out.emplace_back();
+      ev_clusters_out.range = ev_cloud.range;
+      if (ev_cloud.points.empty()) {
         UFW_DEBUG("Skipping event with 0 points");
         continue;
       }
-      std::vector<cl_float4> cl_points = point_cloud_to_float4(ev_points);
+      std::vector<cl_float4> cl_points = point_cloud_to_float4(ev_cloud.points);
       UFW_DEBUG("Processing {} points", cl_points.size());
-      std::vector<point_clusters::cluster> ev_clusters_out;
       uint n_found_tracks{0};
       while (true) {
         cl::buffer buf_points;
@@ -247,8 +248,7 @@ namespace sand::grain {
 
         const pos_3d out_line_point{line_point.s[0], line_point.s[1], line_point.s[2]};
         const dir_3d out_line_dir{max_versor.s[0], max_versor.s[1], max_versor.s[2]};
-        // Using placeholder time
-        ev_clusters_out.emplace_back(out_line_point, out_line_dir, reco::timerange(0.0, 0.0), 0.0,
+        ev_clusters_out.clusters.emplace_back(out_line_point, out_line_dir, ev_cloud.range, 0.0,
                                      point_float4_to_cloud(clustered_points));
         n_found_tracks++;
 
@@ -260,7 +260,6 @@ namespace sand::grain {
         }
       }
       UFW_INFO("Found {} tracks", n_found_tracks);
-      point_clusters_out.push_back(ev_clusters_out);
     }
   }
 
