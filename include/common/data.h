@@ -39,7 +39,10 @@ namespace sand {
   template <typename T, typename Key>
   struct keyed_store : public ufw::data::managed_collection<T> {
     using base           = ufw::data::managed_collection<T>;
+    using iterator       = typename base::iterator;
     using const_iterator = typename base::const_iterator;
+    using size_type      = typename base::size_type;
+    using value_type     = typename base::value_type;
 
     Key push_back(const T& v) {
       base::push_back(v);
@@ -57,19 +60,15 @@ namespace sand {
       return Key{this->size() - 1};
     }
 
-    Key insert(const_iterator pos, const T& v) {
-      return Key{static_cast<std::size_t>(std::distance(base::begin(), base::insert(pos, v)))};
-    }
-
-    Key insert(const_iterator pos, T&& v) {
-      return Key{static_cast<std::size_t>(std::distance(base::begin(), base::insert(pos, std::move(v))))};
-    }
+    //insertion anywhere other than end invalidates other keys
+    iterator insert(const_iterator pos, const T& v) = delete;
+    iterator insert(const_iterator pos, T&& v) = delete;
 
     // Multi-element insertions cannot mint a single key and are disabled.
-    void insert(const_iterator, std::size_t, const T&) = delete;
+    iterator insert(const_iterator, size_type, const T&) = delete;
     template <class InputIt>
-    void insert(const_iterator, InputIt, InputIt) = delete;
-    void insert(const_iterator, std::initializer_list<T>) = delete;
+    iterator insert(const_iterator, InputIt, InputIt) = delete;
+    iterator insert(const_iterator, std::initializer_list<T>) = delete;
   };
 
 } // namespace sand
