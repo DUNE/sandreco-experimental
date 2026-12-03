@@ -280,6 +280,25 @@ namespace sand::tracker::kalman {
           return m.str();
         }
       }
+      // Weights of the first pass given with the track: one per candidate, each in [0, 1]
+      auto const& w0 = trk.initial_weights;
+      if (!w0.empty()) {
+        if (w0.size() != sites.size()) {
+          return "the initial weights have " + std::to_string(w0.size()) + " sites, the track has "
+               + std::to_string(sites.size());
+        }
+        for (std::size_t k = 0; k < sites.size(); ++k) {
+          if (w0[k].size() != sites[k].candidates.size()) {
+            return "the initial weights of site " + std::to_string(k) + " are " + std::to_string(w0[k].size())
+                 + ", the site has " + std::to_string(sites[k].candidates.size()) + " candidates";
+          }
+          for (double w : w0[k]) {
+            if (!(w >= 0. && w <= 1.)) {
+              return "an initial weight of site " + std::to_string(k) + " is " + std::to_string(w) + ", not in [0, 1]";
+            }
+          }
+        }
+      }
       return std::nullopt;
     }
 
@@ -376,9 +395,12 @@ namespace sand::tracker::kalman {
     fit_inputs const in{seed, sites, trk.hypothesis, probe, material, cal, prop_cfg, cfg};
     double const variance = cal.time_resolution * cal.time_resolution;
 
-    // Weights of the first pass: equal (1/n on the n candidates of a site) or from the prediction of the seed.
+    // Weights of the first pass: those of the track if given, otherwise equal (1/n on the n candidates of a site) or
+    // from the prediction of the seed.
     std::vector<std::vector<double>> weights(sites.size());
-    if (cfg.initial_weights == daf_initial_weights::prediction) {
+    if (!trk.initial_weights.empty()) {
+      weights = trk.initial_weights;
+    } else if (cfg.initial_weights == daf_initial_weights::prediction) {
       auto const out = prediction_weights(in, cfg.temperatures.front(), weights);
       if (out.status != daf_status::ok) {
         return fail(out.status, "first-pass weights: " + out.reason);

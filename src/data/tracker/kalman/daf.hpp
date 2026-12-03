@@ -66,7 +66,8 @@ namespace sand::tracker::kalman {
   enum class daf_status {
     ok,                    ///< The fit succeeded
     invalid_config,        ///< The daf_config (see check()), the calibration or the propagator settings are not valid
-    invalid_input,         ///< Invalid hypothesis, no sites, a site without candidates, sites not ordered, ...
+    invalid_input,         ///< Invalid hypothesis, no sites, a site without candidates, sites not ordered, initial
+                           ///< weights of the track not matching its candidates, ...
     propagation_failed,    ///< A propagation failed (track too steep, or stopped in the material along the motion)
     not_positive_definite, ///< A covariance matrix lost positive definiteness
     no_measurements,       ///< In a pass every candidate of every site had a weight below the minimum
@@ -125,7 +126,9 @@ namespace sand::tracker::kalman {
    *
    * The first pass uses equal weights 1/n for the n candidates of each site, or, with initial_weights = prediction,
    * the weights at the first temperature from the seed propagated to each site without updates, with the variance
-   * of the prediction added: r_i^2 / (T V + H C H^T).
+   * of the prediction added: r_i^2 / (T V + H C H^T). If the track has its own initial weights
+   * (track::initial_weights not empty), the first pass uses them instead, whatever the configuration; they must have
+   * one weight in [0, 1] per candidate, otherwise the input is invalid.
    *
    * In the first pass propagation and measurements are linearised at the predicted state (an extended Kalman
    * filter); in the following passes they are linearised around the smoothed track of the previous pass, while the
