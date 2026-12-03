@@ -64,18 +64,18 @@ namespace sand::tracker::kalman {
     return kalman::propagate(in, z_target, hyp, m_probe, material, m_propagator);
   }
 
-  daf_outcome session::fit(track& trk, const state& seed) {
+  daf_outcome session::fit(track& trk, const state& seed, fit_direction dir) {
     check_bound();
     if (m_material) {
-      return daf_fit(trk, seed, m_probe, m_material, m_calibration, m_propagator, m_daf);
+      return daf_fit(trk, seed, m_probe, m_material, m_calibration, m_propagator, m_daf, dir);
     }
     sand::material_probe none(no_material());
-    return daf_fit(trk, seed, m_probe, none, m_calibration, m_propagator, m_daf);
+    return daf_fit(trk, seed, m_probe, none, m_calibration, m_propagator, m_daf, dir);
   }
 
-  daf_outcome session::fit(track& trk, const state& seed, sand::material_probe& material) {
+  daf_outcome session::fit(track& trk, const state& seed, sand::material_probe& material, fit_direction dir) {
     check_bound();
-    return daf_fit(trk, seed, m_probe, material, m_calibration, m_propagator, m_daf);
+    return daf_fit(trk, seed, m_probe, material, m_calibration, m_propagator, m_daf, dir);
   }
 
   prediction session::wire_time(const state& s, const wire_geometry& w, int side) const {

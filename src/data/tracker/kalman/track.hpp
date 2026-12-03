@@ -38,13 +38,32 @@ namespace sand::tracker::kalman {
   };
 
   /**
+   * @brief Order of the sites of a track with respect to the motion of the particle, which is the direction of the
+   * fit: the filter runs through the sites in the order given.
+   *
+   * The motion itself is the direction of the seed (state::direction, the sign of p_z), as for propagate(). Along the
+   * motion the propagation from site to site loses energy; against it, it gains energy (energy_loss_sign()). The
+   * direction is declared by the caller and checked against the order of the sites, never inferred from it.
+   *
+   * See docs/kalman/daf.md, section "Fit direction".
+   */
+  enum class fit_direction {
+    along_motion,   ///< Sites in the order of the motion; the seed is usually on the first site the particle crosses
+    against_motion, ///< Sites in the reverse order; the seed is usually on the last site the particle crosses
+  };
+
+  /**
    * @brief Result of the fit of a track by daf_fit().
    *
-   * The vectors follow the order of track::sites and, inside a site, the order of its candidates. With the final pass
-   * (daf_config::final_prior_scale != 1), states, residuals, skipped_sites, chi2 and smoothed_chi2 come from it, and
-   * weights are the converged weights it used.
+   * The vectors follow the order of track::sites as given to the fit, whatever the direction, and, inside a site, the
+   * order of its candidates. In a fit against the motion the first site the particle crosses is the last one:
+   * states.back(). With the final pass (daf_config::final_prior_scale != 1), states, residuals, skipped_sites, chi2
+   * and smoothed_chi2 come from it, and weights are the converged weights it used.
    */
   struct daf_result {
+    /// Direction of the fit that gave the result: the order of the sites, and so of the vectors below, with respect
+    /// to the motion
+    fit_direction direction{fit_direction::along_motion};
     std::vector<state> states;                ///< Smoothed state on each site
     std::vector<std::vector<double>> weights; ///< weights[k][i]: weight of candidate i of site k
     /// residuals[k][i]: measured minus predicted TDC of candidate i of site k on the smoothed state [ns]
@@ -70,7 +89,8 @@ namespace sand::tracker::kalman {
    * \par Input
    * hypothesis and sites, set by the caller before the fit. The particle hypothesis belongs to the track, not to the
    * session: the same session fits tracks with different hypotheses. It is used by every propagation of the fit (time
-   * of flight, energy loss, multiple scattering). The sites are ordered along the motion of the particle.
+   * of flight, energy loss, multiple scattering). The sites are ordered along the motion of the particle, or against
+   * it for a fit against the motion (fit_direction), strictly in z.
    *
    * \par Result
    * fit, written by daf_fit() (or session::fit()), which overwrites it at each call. It is valid only if the outcome
@@ -82,7 +102,7 @@ namespace sand::tracker::kalman {
    */
   struct track {
     particle_hypothesis hypothesis; ///< Input: particle hypothesis (mass and |q|)
-    std::vector<site> sites;        ///< Input: sites ordered along the motion of the particle
+    std::vector<site> sites;        ///< Input: sites ordered along (or, fitting against it, against) the motion
     daf_result fit;                 ///< Result of the last fit, valid only if its outcome is ok
   };
 
