@@ -1,5 +1,9 @@
 # Kalman filter library for the tracker
 
+<!-- Links to a section use the id that GitLab generates from the heading: [text](page.md#slug). For Doxygen,
+docs/doxygen_kalman_filter.py adds the same ids to the headings and rewrites these links; it rejects two headings with
+the same id in one page. In the Doxygen HTML a link text in code font (backticks) is shown in normal font. -->
+
 The complex data module `sand_tracker_kalman`, in `src/data/tracker/kalman/`, contains the math of the track fit for the
 SAND tracker: the track state, its propagation through the magnetic field and the material, the measurement models for a
 single wire, the Kalman update, the smoother and the deterministic annealing filter, which fits a track whose
