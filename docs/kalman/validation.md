@@ -77,6 +77,10 @@ All are run by ctest. The table lists them by the page and section they check.
 | [Deterministic annealing filter](daf.md), [Engine and session](usage.md#engine-and-session) | `session_fit_matches_free_function` | `kalman_daf` | `session.fit` identical to `daf_fit()` with a probe of the same field and the same settings, bit for bit; copies of the DAF settings in the session; other settings give another result; a second fit overwrites the result; an unbound session throws. |
 | [Deterministic annealing filter](daf.md), [Engine and session](usage.md#engine-and-session) | `session_fit_with_own_material` | `kalman_daf` | `session.fit(track, seed)` with a material of its own identical, bit for bit, to `daf_fit()` with a probe of the same budget; without material, identical to `daf_fit()` with an empty `fixed_material_budget`; the two differ; an explicit probe replaces the material of the session; an unbound session throws. |
 | [Deterministic annealing filter](daf.md), [Engine and session](usage.md#engine-and-session) | `hypothesis_from_track` | `kalman_daf` | One session fits the same proton track with `track.hypothesis` = proton and = muon: each fit identical, bit for bit, to `daf_fit()` with that hypothesis; the fits differ, the proton is earlier on the first site and later on the last, and the elapsed time differs by the difference of the times of flight from the fitted momenta, within 0.1% ([Deterministic annealing filter on toy tracks](#deterministic-annealing-filter-on-toy-tracks)). |
+| [Fit direction](daf.md#fit-direction) | `stopping_proton_against_the_motion` | `kalman_daf` | 20 toy protons stopping in the layer after their last site (10 MeV there, about 85 MeV on the first site): along the motion, with the momentum 2% low, the first track fails with `propagation_failed` (18 of 20 do, always with that status); against the motion, from a seed on the last site with sigma(q/p) 10%, all succeed, the states are in the order given, sigma(q/p) / \|q/p\| falls across every layer and stays the same between layers (within 1e-6), the q/p pull on the first site is within 3, and the mean of dp/p within 3 statistical errors of 0 (+0.04%, width 0.27%). |
+| [Fit direction](daf.md#fit-direction) | `both_directions_agree` | `kalman_daf` | 20 toy muons of 1 GeV/c fitted along and against the motion: on the first site the difference of the states is below 0.05 sigma with the true sides and weights 1 (largest 0.018), and below 0.2 sigma with the sides competing on the tracks whose weights agree within 0.1 (largest 0.067), at least 15 of 20 tracks (18). |
+| [Fit direction](daf.md#fit-direction) | `direction_and_order` | `kalman_daf` | For both directions of motion: the order of the motion along it and the reverse order against it accepted; the other combinations, a seed moving the other way, sites not monotonic and a value that is not a direction rejected as `invalid_input`, with a reason naming the sites and the rule. |
+| [Fit direction](daf.md#fit-direction), [Engine and session](usage.md#engine-and-session) | `session_fit_direction` | `kalman_daf` | `session.fit` without the direction identical, bit for bit, to `daf_fit()` along the motion, for both overloads; with `against_motion` identical to `daf_fit()` against the motion; the direction recorded in the result; empty result after a failure. |
 | [Engine and session](usage.md#engine-and-session) | `unbound`, `bound`, `move` | `kalman_session` | Unbound session (operations throw, no session from an unbound field or material probe), copies of the settings (DAF settings included), move leaving the source unbound; not copyable (`static_assert`). |
 | [Engine and session](usage.md#engine-and-session) | `propagate_with_own_material` | `kalman_session` | `session.propagate(state, z, hyp)` of a session with a material identical to `propagate()` with a probe of the same budget, forward, backward and against the motion; the material used; an explicit probe replaces it. |
 | [Engine and session](usage.md#engine-and-session) | `move_with_material` | `kalman_session` | The material probe moves with the session: the source unbound and without material, the target propagating through the material; assigning a session without material removes it. |
@@ -189,12 +193,90 @@ samples, with a uniform 0.6 T field and the station layers of the simulated geom
   1.18-1.29 for q/p (with `"none"`, 11-110 for ty and q/p); chi2/ndf 0.96-1.00 for the muons (1.5-2.1 with `"none"`).
   The q/p pulls are wider than 1: the fit uses the mean energy loss, without its fluctuations (issue
   [170](https://baltig.infn.it/dune/sandreco/-/issues/170)).
-- Low-energy protons (100 and 200 MeV) mostly fail with `"stations"` (about 30% of the fits succeed): near the end of
-  the range the mean energy loss of a thin layer, evaluated at the momentum on entry, stops the proton in a layer that
-  the simulated proton crosses. Not addressed yet: issue
-  [169](https://baltig.infn.it/dune/sandreco/-/issues/169).
+- Low-energy protons (100 and 200 MeV) mostly fail with `"stations"` (about 30% of the fits succeed; 71% and 56%
+  with the seed q/p smeared by 1%). The failures happen mostly in the first DAF pass (temperature 81, equal weights):
+  the fitted momentum drifts far below the true one (at the layer where the fit stops, the fitted kinetic energy is a
+  median 0.33 of the true one at 100 MeV and 0.18 at 200 MeV), and the energy-loss step then stops the particle, as it
+  would stop a real proton of that energy. The energy-loss step itself is accurate
+  ([Material effects](propagation.md#material-effects)): replacing it with a fine integration leaves the success rates
+  unchanged within 1%. Fitted against the motion they succeed in 99.6-99.7% of the cases
+  ([Fit direction](#fit-direction)).
 - Cost, Debug build: 206 ms per fit of a 1 GeV muon with `"none"`, 332 ms with `"stations"` (x1.6), with 2.68 layers
   crossed on average per propagation step.
+
+### Fit direction
+
+Issue [169](https://baltig.infn.it/dune/sandreco/-/issues/169). Studies with a copy of `daf_fit()` that gives the
+result of the library bit for bit, on the particle-gun samples above, `"stations"` model, about 1000 events per
+sample. The fit along the motion has its seed on the first site, the fit against the motion on the last; both seeds
+are the true state smeared by (1 mm, 0.01, 10% of q/p, 2 ns), with the same deviates. The two fits are compared on the
+first site along the motion: the smoothed state along the motion, the filtered (and smoothed) state against it.
+
+**Why the stopping protons fail along the motion.** The protons of 100 and 200 MeV stop inside the tracker: on the
+last site the true kinetic energy is below 2 MeV for 91% and 79% of the tracks (median 0.6-0.8 MeV). Along the
+motion the energy loss amplifies the q/p error of the seed from layer to layer, and its sigma grows with it; when the
+momentum is slightly low, the fit stops in a layer before the last site. The sign of the seed error decides: with the
+seed q/p smeared by 1%, at 100 MeV, 54% of the fits fail when the seed momentum is low, 3% when it is high. The fits
+that succeed are those that end with too much energy: their momentum on the first site is biased by +6.6% (100 MeV)
+and +2.5% (200 MeV). The initial weights from the prediction and a first pass linearised on the propagated seed
+raise the success rate only to 43-81%.
+
+**Along and against the motion, on the first site.** Success, momentum bias and resolution (core mean and sigma of
+dp/p), and the core width of the q/p pull:
+
+| Sample | Success, along / against | dp/p mean | dp/p sigma | q/p pull width |
+|--------|--------------------------|-----------|------------|----------------|
+| μ⁺, μ⁻ 0.5-2 GeV | 100% / 100% | -0.10% to +0.17%, both | 3.1-3.4%, both | 1.21-1.26, both |
+| π⁺, π⁻ 0.5-2 GeV | 98.7-100% / 98.7-100% | -0.42% to +0.18%, both | 3.7-4.1%, both | 1.19-1.30, both |
+| p 500 MeV | 98.6% / 100% | -0.10% / -0.10% | 4.32% / 4.35% | 1.18 / 1.17 |
+| p 750 MeV | 99.3% / 100% | -0.00% / -0.05% | 4.88% / 4.76% | 1.22 / 1.19 |
+| p 100 MeV | 30.2% / 99.6% | +6.62% / -0.80% | 11.5% / 0.16% | 1.17 / 5.5 |
+| p 200 MeV | 28.9% / 99.7% | +2.50% / -0.49% | 8.1% / 0.52% | 1.37 / 10.3 |
+
+For the tracks that leave the tracker the pull widths of x, y, tx, ty and t, chi2/ndf and the fraction of sites with
+the larger weight on the true side agree within statistics. The difference of the two first-site states, divided by
+the sigma of the fit along the motion, has a core width below 0.02 for every parameter and sample: as for a linear
+problem, the two directions give the same result, up to the linearisation.
+
+**Hadronic kinks.** The differences have tails: in 0.1-1.4% of the muons and 6-11% of the pions and protons of 500-750
+MeV they exceed 1 sigma. They are the tracks with a kink, a hadronic scattering that the fit does not model: with a
+largest true change of direction between two sites above 50 mrad, 63-85% of the tracks differ by more than 1 sigma,
+below 20 mrad at most 1.1%. In 80-95% of those the fit along the motion is closer to the truth, wherever the kink is. The
+tails grow in the bending view; the momentum tails do not change:
+
+| Sample | \|pull y\| > 3, along / against | \|dp/p\| > 15%, along / against |
+|--------|-------------------------------|------------------------------|
+| μ 0.5-2 GeV | 0.4-0.8% / 0.4-1.2% | 0.1-0.4% / 0.1-0.4% |
+| π⁻ 500 MeV | 2.9% / 7.3% | 7.2% / 7.5% |
+| π⁻ 2 GeV | 4.6% / 7.6% | 8.2% / 8.1% |
+| p 500 MeV | 3.5% / 4.9% | 8.3% / 8.3% |
+
+**Cost.** The same in the two directions: 222 and 224 ms per fit for μ⁻ 1 GeV, 206 and 206 ms for protons of 500 MeV
+(Debug build, one job alone).
+
+**Rule for the caller.** The rules below were applied to the two fits of each event. Each entry gives the success
+rate, the core mean and sigma of dp/p, and the fraction of fits with \|pull y\| > 3:
+
+| Rule | p 100 MeV | p 200 MeV | π⁻ 500 MeV |
+|------|-----------|-----------|------------|
+| along the motion | 30.2%, +6.6% / 11.5%, 1.3% | 28.9%, +2.5% / 8.1%, 3.2% | 99.0%, -0.11% / 3.86%, 2.9% |
+| against the motion | 99.6%, -0.8% / 0.16%, 7.0% | 99.7%, -0.5% / 0.52%, 3.2% | 99.1%, -0.07% / 3.91%, 7.4% |
+| against only if along fails | 99.6%, -0.9% / 0.75%, 6.1% | 99.7%, -0.4% / 0.76%, 3.0% | 99.1%, -0.11% / 3.86%, 3.0% |
+| against if along fails or the track stops | 99.6%, -0.8% / 0.16%, 7.0% | 99.7%, -0.5% / 0.51%, 2.8% | 99.1%, -0.11% / 3.86%, 3.0% |
+
+For the muons the last two rules give the fit along the motion. The last rule is the recommended one
+([Engine and session](usage.md#engine-and-session)); in the study "the track stops" was the true kinetic energy on the
+last site below 20 MeV, and the test on reconstructed quantities is still to be validated. The length of the track is
+not a criterion: 24-31% of the pions and of the protons of 500-750 MeV end inside the tracker in an inelastic
+interaction, and those are the tracks with the kinks.
+
+**Open points.**
+
+- The q/p pulls of the stopping protons fitted against the motion are 5-10 wide: the fit has no straggling, issue
+  [170](https://baltig.infn.it/dune/sandreco/-/issues/170).
+- Against the motion the momentum of the stopping protons is biased by -0.5% to -0.8%, not explained yet.
+- In the study the seed on the last site is the true state there, smeared; a real seed needs the stopping point and
+  an end momentum within about 10-50% (with 50% the success rate is 89-95%).
 
 ## Toy fits
 

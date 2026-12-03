@@ -49,7 +49,7 @@ Two Mermaid flowcharts, rendered by GitLab only and not part of the Doxygen docu
   builds before a module fits a track: the geometry, `sand::geoinfo` with the field and `tracker_info`,
   `sand::material_table`, the engine with its material, one session per module and thread, the fit of each track.
 - [Fit flow](https://baltig.infn.it/dune/sandreco/-/blob/main/docs/kalman/diagram_fit.md): what `daf_fit()` does
-  with one track: the checks, the initial weights, one forward filter and smoother per temperature, the passes at
+  with one track: the checks, the initial weights, one filter and smoother per temperature, the passes at
   T = 1 until the weights converge, the final pass and the `daf_status` of the outcome.
 
 ## References

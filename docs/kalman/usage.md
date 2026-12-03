@@ -94,8 +94,8 @@ module that fits converts it to its own output type (`tracker::track`, in a late
 | Member | Input or result | Content |
 |--------|-----------------|---------|
 | `hypothesis` | input | particle hypothesis, `particle_hypothesis` (mass and \|q\|, [State x and covariance C](conventions.md#state-x-and-covariance-c)) |
-| `sites` | input | sites with their competing candidates, ordered along the motion ([Deterministic annealing filter](daf.md)) |
-| `fit` | result | `daf_result`: smoothed states, weights, residuals, skipped sites, chi2, smoothed chi2, ndf, passes, convergence |
+| `sites` | input | sites with their competing candidates, ordered along the motion, or against it for a fit against the motion ([Fit direction](daf.md#fit-direction)) |
+| `fit` | result | `daf_result`: smoothed states, weights, residuals, skipped sites, chi2, smoothed chi2, ndf, passes, convergence, in the order of the sites as given, and the direction of the fit |
 
 The particle hypothesis is in the track, not in the session: one session fits tracks with different hypotheses.
 
@@ -104,6 +104,25 @@ the calibration, the propagation settings and the DAF settings of the session. I
 keep lookup state. The seed is the starting state with its covariance. `fit(track, seed, material)` does the same with
 the material given by the caller. It returns a `daf_outcome`. `track.fit` is valid only if the outcome is `ok()`, and
 each fit overwrites it.
+
+**Fit direction.** Both overloads take the direction of the fit as their last argument, `fit_direction::along_motion`
+by default: `fit(track, seed, fit_direction::against_motion)` fits the sites given from the last one the particle
+crosses to the first, from a seed on the last one ([Fit direction](daf.md#fit-direction)). Without the argument the
+fit is the one along the motion, bit for bit as before the argument existed. There is no configuration key: the
+direction is chosen per track by the caller, the module that does the final fit.
+
+The rule recommended to that module, from the studies of [Fit direction](validation.md#fit-direction):
+
+- fit along the motion by default: for the tracks that leave the tracker the two directions agree, and along the
+  motion the state on the first site is better for hadrons with a kink (a hadronic scattering of more than 50 mrad);
+- fit against the motion when the fit along the motion fails, or when the track stops in the tracker. Along the
+  motion the stopping protons mostly fail, and those that succeed have a biased momentum;
+- the test for a stopping track must use reconstructed quantities, for example the kinetic energy on the last site
+  from a fit against the motion, or from the seed, compared with the energy lost in about one station. The
+  length of the track alone is not a criterion: about a quarter of the pions, and of the protons of 500-750 MeV, end
+  inside the tracker in an inelastic interaction, and those are the tracks with the kinks;
+- against the motion the seed is on the last site and needs a q/p within about 10-50%; the q/p errors of the
+  stopping protons are too small until the straggling is added (issue [170](https://baltig.infn.it/dune/sandreco/-/issues/170)).
 
 The operations that use neither the field nor the calibration stay free functions: `wire_position()`, `update()`,
 `smooth()`. The free `propagate()`, `wire_time()` and `daf_fit()` stay available with explicit arguments.
@@ -230,12 +249,18 @@ for (...) {                          // one site per wire plane, along the motio
   trk.sites.push_back(s);
 }
 state const seed = ...;              // from the track finder: parameters and covariance
-auto const outcome = m_kf.fit(trk, seed);         // with the material of the engine
+auto const outcome = m_kf.fit(trk, seed);         // with the material of the engine, along the motion
 if (!outcome.ok()) {
   // outcome.status, outcome.reason; trk.fit is empty
 }
 // trk.fit.states: smoothed state on each site; trk.fit.weights[k][i]: weight of candidate i of site k;
 // trk.fit.chi2, trk.fit.ndf
+
+// A track that stops in the tracker: the sites in reverse order, the seed on the last site along the motion
+std::reverse(trk.sites.begin(), trk.sites.end());
+state const end_seed = ...;          // on the last site along the motion, with its covariance
+auto const back = m_kf.fit(trk, end_seed, fit_direction::against_motion);
+// trk.fit.states.back(): the state on the first site the particle crosses
 ```
 
 After the last plane, `smooth(steps)` gives the smoothed states (step 4). `fit()` does the loop, the update with

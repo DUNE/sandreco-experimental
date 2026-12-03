@@ -66,10 +66,10 @@ namespace sand::tracker::kalman {
     }
 
     /**
-     * One forward filter pass at temperature T with the given weights, followed by the smoother. The measurement
-     * variance in the update is T V / w with annealing of the variance, V / w without. Without a reference the
-     * propagation and the measurements are linearised along the pass itself (extended Kalman filter); with a
-     * reference (the smoothed states of the previous pass) they are linearised around it.
+     * One filter pass, in the order of the sites, at temperature T with the given weights, followed by the smoother.
+     * The measurement variance in the update is T V / w with annealing of the variance, V / w without. Without a
+     * reference the propagation and the measurements are linearised along the pass itself (extended Kalman filter);
+     * with a reference (the smoothed states of the previous pass) they are linearised around it.
      */
     pass_output run_pass(const fit_inputs& in, const std::vector<std::vector<double>>& weights,
                          const std::vector<state>* reference, double temperature) {
@@ -227,8 +227,12 @@ namespace sand::tracker::kalman {
       return {};
     }
 
-    /// Explanation of the first problem in the input, if any.
-    std::optional<std::string> check_input(const state& initial, const track& trk) {
+    /**
+     * Explanation of the first problem in the input, if any. The sites must be strictly monotonic in z, increasing
+     * along the propagation of the fit: z * order increasing, with order = the direction of the seed (the sign of
+     * p_z) along the motion, its opposite against it.
+     */
+    std::optional<std::string> check_input(const state& initial, const track& trk, fit_direction dir) {
       // propagate() would throw for these: the fit reports them as invalid input instead
       if (!(trk.hypothesis.abs_charge > 0.)) {
         return "the absolute charge of the particle hypothesis must be positive, got "
@@ -240,6 +244,11 @@ namespace sand::tracker::kalman {
       if (initial.direction != +1 && initial.direction != -1) {
         return "the direction of the seed must be +1 or -1";
       }
+      if (dir != fit_direction::along_motion && dir != fit_direction::against_motion) {
+        return "the direction of the fit must be along_motion or against_motion";
+      }
+      bool const along  = dir == fit_direction::along_motion;
+      int const order   = along ? initial.direction : -initial.direction; // sign of z from a site to the next
       auto const& sites = trk.sites;
       if (sites.empty()) {
         return "no sites";
@@ -261,9 +270,14 @@ namespace sand::tracker::kalman {
             return m.str();
           }
         }
-        if (k > 0 && !((s.z - sites[k - 1].z) * initial.direction > 0.)) {
-          return "sites " + std::to_string(k - 1) + " and " + std::to_string(k)
-               + " are not ordered along the motion of the particle";
+        if (k > 0 && !((s.z - sites[k - 1].z) * order > 0.)) {
+          std::ostringstream m;
+          m << "sites " << k - 1 << " and " << k << " (z = " << sites[k - 1].z << " and " << s.z
+            << " mm) are not ordered " << (along ? "along" : "against") << " the motion of the particle: for a seed "
+            << "with direction " << (initial.direction > 0 ? "+1" : "-1") << " and a fit "
+            << (along ? "along" : "against") << " the motion, z must " << (order > 0 ? "increase" : "decrease")
+            << " strictly from site to site";
+          return m.str();
         }
       }
       return std::nullopt;
@@ -335,7 +349,8 @@ namespace sand::tracker::kalman {
   }
 
   daf_outcome daf_fit(track& trk, const state& seed, sand::field_probe& probe, sand::material_probe& material,
-                      const reco_calibration& cal, const propagator_config& prop_cfg, const daf_config& cfg) {
+                      const reco_calibration& cal, const propagator_config& prop_cfg, const daf_config& cfg,
+                      fit_direction dir) {
     // The result is rebuilt at each call; on failure it is left empty.
     trk.fit         = daf_result{};
     daf_result& res = trk.fit;
@@ -350,7 +365,7 @@ namespace sand::tracker::kalman {
     if (auto const problem = check_settings(cal, prop_cfg)) {
       return fail(daf_status::invalid_config, *problem);
     }
-    if (auto const problem = check_input(seed, trk)) {
+    if (auto const problem = check_input(seed, trk, dir)) {
       return fail(daf_status::invalid_input, *problem);
     }
     if (!positive_definite(seed.cov)) {
@@ -436,7 +451,8 @@ namespace sand::tracker::kalman {
         sum_w += res.weights[k][i];
       }
     }
-    res.ndf = sum_w - static_cast<double>(s_dim);
+    res.ndf       = sum_w - static_cast<double>(s_dim);
+    res.direction = dir;
     return daf_outcome{daf_status::ok, {}};
   }
 
