@@ -24,7 +24,7 @@ namespace sand::tracker::kalman {
    *
    * In a process: `hypothesis_from_pdg(instance<sand::particle_table>(), 13)`.
    *
-   * See docs/kalman_filter.md, section "2.1 State x and covariance C", paragraph "Particle hypothesis".
+   * See docs/kalman/conventions.md, section "State x and covariance C", paragraph "Particle hypothesis".
    *
    * @param table Particle table of the job
    * @param pdg   PDG code; the sign is irrelevant for mass and |q|, but is passed to the table as given

@@ -85,7 +85,7 @@ namespace sand::tracker::kalman {
    * }
    * \endcode
    *
-   * See docs/kalman_filter.md, sections "2.11 Deterministic annealing filter" and "3.1 Engine and session".
+   * See docs/kalman/daf.md, and docs/kalman/usage.md, section "Engine and session".
    */
   class session {
    public:

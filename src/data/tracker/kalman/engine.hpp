@@ -118,7 +118,7 @@ namespace sand::tracker::kalman {
    * sand::particle_table is needed only by the modules that call hypothesis_from_pdg(); the extra table only for the
    * light nuclei. sand::material_table is needed only with the "stations" material model.
    *
-   * See docs/kalman_filter.md, section "3. Engine and session".
+   * See docs/kalman/usage.md, section "Engine and session".
    */
   class engine : ufw::data::base<ufw::data::complex_tag, ufw::data::unique_tag, ufw::data::global_tag> {
    public:

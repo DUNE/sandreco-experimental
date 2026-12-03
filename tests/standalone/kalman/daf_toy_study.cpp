@@ -12,9 +12,10 @@
 #include <sstream>
 
 // Manual study of the deterministic annealing filter on the toy of kalman_daf (kalman_daf_toy.hpp). It gives the
-// numbers of docs/kalman_filter.md, section 5.4, that the test does not: 1000 forward tracks, the chi2/ndf with and
-// without the final pass on 1000 tracks, the seed table and the variants of the settings. It checks nothing and is not
-// run by ctest: it takes several minutes in a Debug build. It is built with the tests, so that it follows the library.
+// numbers of docs/kalman/validation.md, section "Deterministic annealing filter on toy tracks", that the test does
+// not: 1000 forward tracks, the chi2/ndf with and without the final pass on 1000 tracks, the seed table and the
+// variants of the settings. It checks nothing and is not run by ctest: it takes several minutes in a Debug build. It is
+// built with the tests, so that it follows the library.
 // Run it by hand:
 //
 //   build/tests/standalone/kalman/daf_toy_study --log_level=message

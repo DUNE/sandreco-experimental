@@ -21,7 +21,7 @@
  * Reference: R. Fruhwirth, A. Strandlie, Track fitting with ambiguities and noise: a study of elastic tracking and
  * nonlinear filters, Comput. Phys. Commun. 120 (1999) 197.
  *
- * See docs/kalman_filter.md, section "2.11 Deterministic annealing filter".
+ * See docs/kalman/daf.md.
  */
 
 namespace sand::tracker::kalman {
@@ -131,8 +131,8 @@ namespace sand::tracker::kalman {
    * skipped_sites; its weights are still recomputed after the pass.
    *
    * The time of the track is a parameter of the fit, nearly degenerate with the drift distances while the sides are
-   * unknown: the seed must give the track time to a few ns. See docs/kalman_filter.md, section "2.11 Deterministic
-   * annealing filter".
+   * unknown: the seed must give the track time to a few ns. See docs/kalman/daf.md, section "Seed
+   * requirements".
    */
   daf_outcome daf_fit(track& trk, const state& seed, sand::field_probe& probe, sand::material_probe& material,
                       const reco_calibration& cal, const propagator_config& prop_cfg, const daf_config& cfg);

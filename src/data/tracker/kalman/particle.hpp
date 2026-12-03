@@ -6,8 +6,8 @@
  *
  * The core of the library takes the particle hypothesis as a value (propagate(), session::propagate(), momentum())
  * and does not know where it comes from. In a job, the engine layer gets it from the particle table by PDG code with
- * hypothesis_from_pdg(const sand::particle_table&, int) (kalman/hypothesis.hpp). See docs/kalman_filter.md, section
- * "2.1 State x and covariance C", paragraph "Particle hypothesis".
+ * hypothesis_from_pdg(const sand::particle_table&, int) (kalman/hypothesis.hpp). See docs/kalman/conventions.md,
+ * section "State x and covariance C", paragraph "Particle hypothesis".
  */
 
 namespace sand::tracker::kalman {

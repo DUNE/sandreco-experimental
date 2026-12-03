@@ -1,0 +1,344 @@
+# Kalman filter: tests and validation
+
+Every test and study of the Kalman filter library, described once: the ctest tests, the manual checks, the
+propagator against the edep-sim truth of the particle-gun samples, with and without the material of the stations,
+the toy fits and the deterministic annealing filter on toy tracks. The other pages link here for the numbers.
+
+## Tests
+
+All are run by ctest. The table lists them by the page and section they check.
+
+- Core, `tests/standalone/kalman/`, executables `kalman_propagator`, `kalman_material`, `kalman_filter`,
+  `kalman_session` and `kalman_daf`. They link only `sand_tracker_kalman`: no geometry, no particle table. The field is a
+  `sand::uniform_field` (or, for `fourth_order_in_non_uniform_field`, a test class derived from `sand::magnetic_field`)
+  read through a `sand::field_probe`. The material is a `sand::fixed_material_budget` of graphite layers, with the PDG
+  properties and Sternheimer parameters of graphite, read through a `sand::material_probe` (both kept by the helper
+  `fixed_material` of `kalman_test_helpers.hpp`). The hypotheses are built by hand in `kalman_test_helpers.hpp`
+  (muon mass from the PDG 2024 review, proton from CLHEP, alpha from CODATA 2022), and so is the full `daf_config`
+  of the tests (`standard_daf()`). The toy of `kalman_daf` (detector, tracks, seeds, statistics of a sample) is in
+  `kalman_daf_toy.hpp`, shared with the manual study `daf_toy_study`.
+- Engine layer, standalone, `tests/standalone/kalman_engine/`, executables `kalman_engine` and
+  `kalman_engine_no_field`: the cases that stop a job (configuration errors, `sand::geoinfo` without a field), and in
+  `kalman_engine` the material of the stations (`station_material_budget` and the `"stations"` material model). Each
+  builds a ufw context with the test geometry of the image (drift chambers, 645 station layers); `kalman_engine` has
+  `sand::material_table` in its globals.
+- Engine layer in a job: the framework test `042_kalman_engine` (`tests/framework/042_kalman_engine.json`, module
+  `sand::test::kalman_engine` in `042_modules/`), with `sand::geoinfo` (uniform 0.6 T along x), `sand::particle_table`
+  with the light nuclei and the engine with the `"none"` material model. The session is a member of the module, kept across the events.
+- Material types, `tests/standalone/material/`, executable `material_types` (links only `sand_material`): the
+  interval of the layers, the fixed budget and the probes. `material_table` and the framework test
+  `043_material_table` check `sand::material_table`; they are described in the README of the material component.
+
+| Page and section | Test | Executable | What it checks |
+|---------|------|------------|----------------|
+| [State x and covariance C](conventions.md#state-x-and-covariance-c) | `check_hypotheses` | `042_kalman_engine` | `hypothesis_from_pdg` against `sand::particle_table`: mass, \|q\| = 1 for the charged leptons, pions, kaons and protons, the alpha of the extra table (\|q\| = 2, CODATA mass); exception for an unknown code and for neutral particles. |
+| [State x and covariance C](conventions.md#state-x-and-covariance-c) | `hypothesis_is_checked` | `kalman_propagator` | `propagate()` rejects a particle hypothesis with \|q\| <= 0, negative mass or NaN. |
+| [Propagator f](propagation.md#propagator-f) | `helix_in_uniform_field` | `kalman_propagator` | Helix in a uniform field against the analytic solution: radius R = p_{perp} / (kappa \|q\| B), time of flight with the muon mass. |
+| [Propagator f](propagation.md#propagator-f) | `alpha_time_of_flight_and_momentum` | `kalman_propagator` | An alpha (\|q\| = 2) against the exact kinematics: radius, time of flight with 1/beta = sqrt(1 + m^2/p^2), momentum \|q\| / \|q/p\| ([State x and covariance C](conventions.md#state-x-and-covariance-c)), and the same time of flight as a unit charge of mass m/2. |
+| [Propagator f](propagation.md#propagator-f) | `round_trip` | `kalman_propagator` | Propagation forward and back to the start plane. |
+| [Propagator f](propagation.md#propagator-f) | `backward_moving_particle` | `kalman_propagator` | A particle moving towards smaller z (direction -1, [State x and covariance C](conventions.md#state-x-and-covariance-c)). |
+| [Propagator f](propagation.md#propagator-f) | `fourth_order_in_non_uniform_field` | `kalman_propagator` | Fourth-order convergence in a non-uniform field (a test class derived from `sand::magnetic_field`): the error ratio when the step is halved is about 16; it is 4 if stage 3 reuses the field of stage 2. |
+| [Propagator f](propagation.md#propagator-f) | `straight_track_time_independent_of_mass` | `kalman_propagator` | Straight track (q/p = 0, [State x and covariance C](conventions.md#state-x-and-covariance-c)) with a time of flight independent of the mass. |
+| [Propagator f](propagation.md#propagator-f) | `settings_are_required` | `kalman_propagator` | Rejection of unset propagation settings ([Configuration](usage.md#configuration)). |
+| [Propagation matrix F](propagation.md#propagation-matrix-f) | `derivatives_vs_finite_differences` | `kalman_propagator` | Every element of A = dphi/dx against central differences of phi, on 200 random states (general field, both directions, muon, alpha and proton), and the zero elements exactly zero. |
+| [Propagation matrix F](propagation.md#propagation-matrix-f) | `jacobian_vs_finite_differences` | `kalman_propagator` | The integrated F against finite differences, in both directions. |
+| [Process noise matrix Q](propagation.md#process-noise-matrix-q) | `path_length_and_noise` | `kalman_material` | Delta s = Delta z \|v\| and the slope elements of Q; all the other elements exactly zero. |
+| [Process noise matrix Q](propagation.md#process-noise-matrix-q) | `highland` | `kalman_material` | theta0 of a 1 GeV/c muon through 1% of X0: 1.12e-3 within 1%. |
+| [Process noise matrix Q](propagation.md#process-noise-matrix-q), [Material effects](propagation.md#material-effects) | `alpha_charge` | `kalman_material` | An alpha (\|q\| = 2): Highland against the formula written out with \|q\| = 2 and 1; Bethe-Bloch 4 times the unit charge of the same mass and momentum, and against the formula written out with the PDG constants; `material_step()` with p = \|q\| / \|q/p\|: energy loss, new q/p and noise. |
+| [Process noise matrix Q](propagation.md#process-noise-matrix-q), [Material effects](propagation.md#material-effects) | `toy_pulls` | `kalman_material` | 2000 toy muons of 1 GeV/c through ten 4 mm graphite layers in 0.6 T, scattered at each layer with theta0: pulls of x, y, tx, ty at the end with means within 0.03 of 0 and widths between 0.95 and 1.00 (limits 0.1 and 0.9-1.1). |
+| [Material effects](propagation.md#material-effects) | `bethe_constant_vs_pdg` | `kalman_material` | K derived from CLHEP against the PDG value 0.307075 MeV cm^2/mol, within 2e-6 relative. |
+| [Material effects](propagation.md#material-effects) | `bethe_bloch_graphite` | `kalman_material` | Muon in graphite against the PDG table (0.2%) and, without density effect, against the formula evaluated independently (0.01%). |
+| [Material effects](propagation.md#material-effects) | `density_effect_parametrisation` | `kalman_material` | Sternheimer delta: zero when not set, continuous at x1, logarithmic above, positive below x0 for a conductor. |
+| [Material effects](propagation.md#material-effects) | `material_step_checks_hypothesis` | `kalman_material` | `material_step()` rejects a hypothesis with \|q\| <= 0, negative mass or NaN. |
+| [Material effects](propagation.md#material-effects) | `fixed_budget_interval` | `material_types` | Interval of the layers and their order, along and against the motion (moved to the tests of the material component, `tests/standalone/material/`, with the same cases). |
+| [Material effects](propagation.md#material-effects) | `separate_lookup_states` | `material_types` | Two probes of the same const budget have separate lookup states. The other tests of the material component are listed in its README. |
+| [Material effects](propagation.md#material-effects) | `round_trip_with_layers_on_planes` | `kalman_material` | Forward and back with layers on both end planes, both directions: the initial state again, and a layer on the starting plane not crossed. |
+| [Material effects](propagation.md#material-effects) | `energy_loss_direction` | `kalman_material` | Energy lost along the motion and gained against it, for both directions; charge sign kept. |
+| [Material effects](propagation.md#material-effects) | `stopping_particle` | `kalman_material` | A slow muon stops in a thick layer: no result. |
+| [Material effects](propagation.md#material-effects) | `empty_budget` | `kalman_material` | With no layer crossed, the result of the field-only `propagate()`, bit for bit. |
+| [Material effects](propagation.md#material-effects) | `jacobian_vs_finite_differences` | `kalman_material` | F with field and material against finite differences, both directions, along and against the motion, for a muon and an alpha. |
+| [Measurement prediction h](measurement_update.md#measurement-prediction-h) | `distance_to_wire` | `kalman_filter` | Distance of closest approach d and position along the wire L. |
+| [Measurement prediction h](measurement_update.md#measurement-prediction-h) | `wire_geometry_checks` | `kalman_filter` | Checks of the `wire_geometry` constructor. |
+| [Measurement prediction h](measurement_update.md#measurement-prediction-h) | `wire_position_is_linear` | `kalman_filter` | The row H of `wire_position` independent of the state, and h(x + dx) = h(x) + H dx for large changes of the position and of the slopes. |
+| [Projection matrix H](measurement_update.md#projection-matrix-h) | `time_derivatives` | `kalman_filter` | dt_{TDC}/dt = 1, dt_{TDC}/d(q/p) = 0, and the derivative across the wire equal to side / (rho v_d) up to the small term from L. |
+| [Projection matrix H](measurement_update.md#projection-matrix-h) | `time_derivatives_vs_finite_differences` | `kalman_filter` | The whole row of the time model against Richardson-extrapolated central differences of the same model, on 2000 random states and wires (straight and stereo, both sides); relative tolerance 1e-6 plus the rounding bound of the differences, which only matters for derivatives close to zero. |
+| [Gain K and update](measurement_update.md#gain-k-and-update) | `update_rejects_non_positive_weight` | `kalman_filter` | A weight that is zero, negative or NaN rejected; the default weight equal to 1; a small weight pulls less, a weight above 1 is accepted and pulls more; chi2 independent of the weight. |
+| [Gain K and update](measurement_update.md#gain-k-and-update) | `symmetrize_takes_symmetric_part` | `kalman_filter` | `detail::symmetrize()` equal to (C + C^T) / 2 element by element, and an exactly symmetric matrix returned unchanged, bit for bit. |
+| [Smoother](measurement_update.md#smoother) | `pulls_on_toy_tracks` | `kalman_filter` | Pulls of the fitted parameters on toy tracks: filtered on the last plane ([Gain K and update](measurement_update.md#gain-k-and-update)) and smoothed on the first ([Toy fits](#toy-fits)). |
+| [Deterministic annealing filter](daf.md) | `weights` | `kalman_daf` | The weight formula at three temperatures; weight 1/2 at the cutoff; no 0 / 0 far above the cutoff; weights adding up to 1 without cutoff; a non-finite chi2 gets weight 0. |
+| [Deterministic annealing filter](daf.md) | `known_sides_equal_plain_fit` | `kalman_daf` | With the true side only, T = {1} and no final pass, the DAF equals the plain filter and smoother, with both initial-weight options, in both directions; weights 1 and ndf = 30 - 6 without cutoff. |
+| [Deterministic annealing filter](daf.md) | `left_right`, `backward_track` | `kalman_daf` | Left-right resolution, pulls on the first site and chi2/ndf on 250 toy tracks along +z and 200 along -z ([Deterministic annealing filter on toy tracks](#deterministic-annealing-filter-on-toy-tracks)). |
+| [Deterministic annealing filter](daf.md) | `noise` | `kalman_daf` | Noise digits on 20% of the planes: mean weight of the noise below 0.05; left-right resolution and pulls ([Deterministic annealing filter on toy tracks](#deterministic-annealing-filter-on-toy-tracks)). |
+| [Deterministic annealing filter](daf.md) | `final_pass_chi2` | `kalman_daf` | chi2/ndf with the final pass close to 1, above 1.1 without it, close to 1 with a diffuse seed; smoothed chi2 smaller. |
+| [Deterministic annealing filter](daf.md) | `outlier` | `kalman_daf` | A TDC shifted by 20 sigma gets weight below 0.01 on both sides, and the 50 tracks are fitted. |
+| [Deterministic annealing filter](daf.md) | `failures` | `kalman_daf` | Every `daf_status` with a reason, never an exception: invalid configurations, value-initialised settings, invalid inputs and hypotheses, propagation failure, covariance not positive definite, a skipped site, no measurements; empty result after a failure. |
+| [Deterministic annealing filter](daf.md) | `candidate_order` | `kalman_daf` | The order of the candidates in a site does not change the result. |
+| [Deterministic annealing filter](daf.md) | `prior_off_the_first_site` | `kalman_daf` | A seed upstream of the first site gives the same weights and states. |
+| [Deterministic annealing filter](daf.md), [Engine and session](usage.md#engine-and-session) | `session_fit_matches_free_function` | `kalman_daf` | `session.fit` identical to `daf_fit()` with a probe of the same field and the same settings, bit for bit; copies of the DAF settings in the session; other settings give another result; a second fit overwrites the result; an unbound session throws. |
+| [Deterministic annealing filter](daf.md), [Engine and session](usage.md#engine-and-session) | `session_fit_with_own_material` | `kalman_daf` | `session.fit(track, seed)` with a material of its own identical, bit for bit, to `daf_fit()` with a probe of the same budget; without material, identical to `daf_fit()` with an empty `fixed_material_budget`; the two differ; an explicit probe replaces the material of the session; an unbound session throws. |
+| [Deterministic annealing filter](daf.md), [Engine and session](usage.md#engine-and-session) | `hypothesis_from_track` | `kalman_daf` | One session fits the same proton track with `track.hypothesis` = proton and = muon: each fit identical, bit for bit, to `daf_fit()` with that hypothesis; the fits differ, the proton is earlier on the first site and later on the last, and the elapsed time differs by the difference of the times of flight from the fitted momenta, within 0.1% ([Deterministic annealing filter on toy tracks](#deterministic-annealing-filter-on-toy-tracks)). |
+| [Engine and session](usage.md#engine-and-session) | `unbound`, `bound`, `move` | `kalman_session` | Unbound session (operations throw, no session from an unbound field or material probe), copies of the settings (DAF settings included), move leaving the source unbound; not copyable (`static_assert`). |
+| [Engine and session](usage.md#engine-and-session) | `propagate_with_own_material` | `kalman_session` | `session.propagate(state, z, hyp)` of a session with a material identical to `propagate()` with a probe of the same budget, forward, backward and against the motion; the material used; an explicit probe replaces it. |
+| [Engine and session](usage.md#engine-and-session) | `move_with_material` | `kalman_session` | The material probe moves with the session: the source unbound and without material, the target propagating through the material; assigning a session without material removes it. |
+| [Engine and session](usage.md#engine-and-session) | `propagate_matches_free_function` | `kalman_session` | `session.propagate` identical to `propagate()` with a probe of the same field and the same settings, in both directions; another field gives another result. |
+| [Engine and session](usage.md#engine-and-session) | `session_propagate_with_material` | `kalman_material` | `session.propagate` with a material identical to `propagate()` with a probe of the same field and the same settings, in both directions; the material and the step of the session used; an unbound session throws. |
+| [Engine and session](usage.md#engine-and-session) | `wire_time_matches_free_function` | `kalman_session` | `session.wire_time` identical to `wire_time()` with the same calibration. |
+| [Configuration](usage.md#configuration) | `missing_keys` | `kalman_engine` | An error naming each missing key, the `"daf"` and `"material_model"` sections and each of their keys included. |
+| [Configuration](usage.md#configuration) | `material_model_errors` | `kalman_engine` | An unknown `type` (also in another case, or not a string), another key inside `"material_model"`, a `"material_model"` that is not an object, a missing `type`: each rejected with its message. |
+| [Engine and session](usage.md#engine-and-session) | `material_model_none`, `material_model_stations` | `kalman_engine` | `"none"`: no material in the engine nor in its sessions. `"stations"`: the engine owns a budget of all the layers of the tracker (`description()`), its sessions have a material and propagate as `propagate()` with a probe of it, losing energy and adding scattering noise. |
+| [Material models](propagation.md#material-models), [Engine and session](usage.md#engine-and-session) | `station_budget_layers` | `kalman_engine` | One layer of `station_material_budget` for each layer of `tracker_info`, sorted by z, with its centre, thickness and the properties of `sand::material_table` (every property, bit for bit); a 4 mm graphite target with X0 = 191.5 mm; no lookup state. |
+| [Material models](propagation.md#material-models) | `station_budget_crossed_layers` | `kalman_engine` | The layers between two planes, forward and backward in order, with partly crossed layers at both ends (in if the centre is in the interval, out otherwise), ends on layer centres, nothing inside a gap, outside the tracker or for an empty interval, all of them across the tracker. |
+| [Material models](propagation.md#material-models) | `station_budget_matches_fixed_budget` | `kalman_engine` | The binary search gives the layers of the linear scan of `fixed_material_budget` on the same layers, for 2000 random intervals in both directions. |
+| [Material models](propagation.md#material-models) | `station_budget_errors` | `kalman_engine` | A material not in the table (named in the message), a layer without thickness and an X0 different from that of the table stop the construction. |
+| [Deterministic annealing filter](daf.md), [Engine and session](usage.md#engine-and-session) | `fit_with_station_material` | `kalman_engine` | A 1 GeV/c muon simulated with a session of a `"stations"` engine through the first metre of the tracker, wire planes in three views at the gas layers, exact times, both sides: `session.fit(track, seed)` succeeds. |
+| [Configuration](usage.md#configuration) | `configured_values` | `kalman_engine` | Configured values, the DAF settings included, and their copies in a session of the engine; the session propagates with the field of `sand::geoinfo` (three components, each of them used). |
+| [Configuration](usage.md#configuration) | `invalid_configurations`, `field_key_rejected`, `daf_unknown_key` | `kalman_engine` | Rejection of invalid configurations, invalid DAF values included; a `"field"` key is unknown and the message points to the `"field_model"` key of `sand::geoinfo`; an unknown key in `"daf"` is rejected and named. |
+| [Configuration](usage.md#configuration) | `geoinfo_without_field` | `kalman_engine_no_field` | Without a field in `sand::geoinfo` the engine is not built, and the message says how to configure it. |
+| [Engine and session](usage.md#engine-and-session) | `042_kalman_engine` | `042_kalman_engine` | In a job: `make_session()` bound, settings of the engine in the session, the DAF settings included; propagation identical to `propagate()` with a probe of the same field; the helix of `helix_in_uniform_field` with the same numbers and tolerances; `max_step`, `max_slope` and `t0_offset` of the engine used; a simple fit with `session::fit()` (12 planes, both sides, exact times) succeeds, with the true side above 0.5 beyond 0.5 mm of drift and the q/p pull within 3; with `"none"` no material in the engine nor in the session, and `fit(track, seed)` identical, bit for bit, to `fit()` with an empty `fixed_material_budget`. |
+| [Relation to the helix parametrisation](conventions.md#relation-to-the-helix-parametrisation) | `helix_parametrisation` | `kalman_propagator` | State built from the helix parameters (both charge signs, positive, negative and zero dip, four values of phi_h, a unit charge and an alpha), propagated with the Runge-Kutta propagator to another point of the helix and compared with it: position within 10 nm, slopes within 1e-8, path length within 1e-4 relative; also \|v\|, the momentum and the inverse relations. |
+| [Equivalent forms of the covariance update](measurement_update.md#equivalent-forms-of-the-covariance-update) | `covariance_forms_agree` | `kalman_filter` | The Joseph form computed by `update()`, the short form and the information form equal for the optimal gain, with and without a weight. |
+
+`daf_toy_study` is not run by ctest: it is the manual study of the deterministic annealing filter on the
+toy of `kalman_daf` ([Deterministic annealing filter on toy tracks](#deterministic-annealing-filter-on-toy-tracks)), built with the tests and run by hand.
+
+`gun_propagation_check.cpp` is not run by ctest. It compares the propagator with edep-sim trajectories of a particle
+gun ([Propagator against the edep-sim truth](#propagator-against-the-edep-sim-truth)) and needs an edep-sim file; build it against `sand_tracker_kalman`, `sand_magnetic_field`,
+`sand_particle_table` and ufw (include paths `src/data/tracker`, `src/data/common`, `include` and the Geant4 include
+directory for CLHEP), ROOT and the edep-sim I/O library.
+
+## Propagator against the edep-sim truth
+
+`gun_propagation_check` compares the propagator with the trajectories of a full simulation, in which the particle also
+crosses material: the particle-gun samples simulated with the geometry `nd_hall_with_lar_tms_sand_drift1` (uniform
+0.6 T along x inside the magnet). Each sample has 1000 events of one particle shot along +z from the centre of SAND,
+with the kinetic energy given in the tables. For each pair of consecutive true trajectory points of the primary inside
+the tracker (a cylinder of radius 1.5 m around the SAND axis, |x| < 1.5 m), the true state at the first point is
+propagated to the z of the second and compared with the true state there (propagated minus true). The momentum of the
+start state is the true momentum at the first point. The field is a `sand::uniform_field` of 0.6 T along x, read
+through a `sand::field_probe`. The particle hypothesis comes from a `sand::particle_table` built by the program: m =
+`particle_table::mass()`, |q| = |`particle_table::charge()`|, and q/p = sign(q) |q| / p.
+
+Reference sample, μ⁻ of 1 GeV kinetic energy: 13231 pairs of points. The propagation distance between the two points of
+a pair is 106.8 mm on average in z (rms 60.2 mm), 107.8 mm along the track (rms 60.8 mm). The statistical error on a
+mean is rms / sqrt(13231), about 1.9 μm for dx and dy (an underestimate, since the pairs of the same track are
+correlated).
+
+| Propagator field | dx mean [μm] | dx rms [μm] | dy mean [μm] | dy rms [μm] | dty mean | dty rms | dt mean, rms [ps] |
+|------------------|--------------|-------------|--------------|-------------|----------|---------|-------------------|
+| 0.6 T (on)       | +1.4 ± 1.9   | 213         | -6.3 ± 1.9   | 222         | +0.00006 | 0.0027  | below 0.1, 0.1    |
+| 0 (off)          | +1.4 ± 1.9   | 213         | +1280 ± 8    | 966         | +0.0184  | 0.0104  | -0.5, 0.5         |
+
+"Field off" means the propagator run without field (B = 0) on the same truth, which was simulated with the field: it
+shows the size of the bending over the steps (y is the bending coordinate), which the propagation with the field
+removes. x is not bent, so dx is the same in the two rows. The rms of dx and dy with the field on is multiple
+scattering and energy-loss fluctuations. The comparison uses the field-only `propagate()`; the same check with the
+material of the stations is in [With the material of the stations](#with-the-material-of-the-stations).
+
+All 20 samples, field on (dx, dy in μm; the error on the mean is rms / sqrt(pairs)):
+
+| Sample        | Pairs | dx mean | dx rms | dy mean | dy rms |
+|---------------|-------|---------|--------|---------|--------|
+| μ⁻ 500 MeV    | 12859 | -2.1    | 347    | -11.9   | 337    |
+| μ⁻ 1 GeV      | 13231 | +1.4    | 213    | -6.3    | 222    |
+| μ⁻ 1.5 GeV    | 13320 | +0.4    | 186    | -6.9    | 192    |
+| μ⁻ 2 GeV      | 10635 | +1.4    | 198    | -2.9    | 188    |
+| μ⁺ 500 MeV    | 12684 | -1.9    | 328    | +14.3   | 355    |
+| μ⁺ 1 GeV      | 13250 | +2.7    | 216    | +9.7    | 274    |
+| μ⁺ 1.5 GeV    | 12663 | -0.6    | 190    | +3.9    | 196    |
+| μ⁺ 2 GeV      | 11581 | +0.2    | 175    | -1.2    | 178    |
+| π⁻ 500 MeV    | 10285 | -7.7    | 742    | -21.8   | 1133   |
+| π⁻ 1 GeV      | 8807  | +1.9    | 235    | -3.1    | 232    |
+| π⁻ 1.5 GeV    | 6302  | -6.0    | 269    | -11.0   | 268    |
+| π⁻ 2 GeV      | 5212  | -3.1    | 268    | -5.9    | 354    |
+| π⁺ 500 MeV    | 10558 | +18.4   | 1383   | -5.5    | 1605   |
+| π⁺ 1 GeV      | 8637  | -1.5    | 415    | -3.7    | 1071   |
+| π⁺ 1.5 GeV    | 6305  | -1.5    | 303    | +1.1    | 414    |
+| π⁺ 2 GeV      | 5245  | -2.9    | 253    | +2.2    | 258    |
+| p 100 MeV     | 6459  | -25.3   | 867    | +43.1   | 1016   |
+| p 200 MeV     | 12060 | +4.7    | 618    | +30.9   | 784    |
+| p 500 MeV     | 9463  | -3.0    | 330    | +15.5   | 361    |
+| p 750 MeV     | 8333  | +0.5    | 254    | +10.3   | 260    |
+
+The pion samples have a larger rms, from a few pairs with large deviations (probably hadronic interactions of the
+primary; not investigated).
+
+The time of flight agrees within 0.1 ps (rms) for all samples.
+
+### Open: the dy bias
+
+The mean dy is not zero within its statistical error for several samples: its sign follows the
+charge and it decreases with the momentum roughly like the bending itself, about 0.5% of the bending over a step for
+the muons (-6.3 μm against the +1280 μm of the field-off row at 1 GeV). This is the behaviour of a field slightly
+lower on average than the uniform 0.6 T of the propagator along the selected points; energy loss, which the
+field-only propagation ignores, would give the opposite sign. It is not yet understood and will be revisited with a
+field map ([Known limits and planned extensions](propagation.md#known-limits-and-planned-extensions)).
+
+### With the material of the stations
+
+Validation of the `"stations"` material model ([Configuration](usage.md#configuration)) on the same
+samples, with a uniform 0.6 T field and the station layers of the simulated geometry (645 layers):
+
+- Propagator check: with `station_material_budget` the mean energy loss is applied between the two points, and the
+  mean dy moves further from zero, by the sign of the bending: μ⁻ 1 GeV -8.2 ± 1.9 μm (field only -6.3), μ⁺ 1 GeV
+  +11.6 ± 2.4 μm (+9.7); for the protons +63.6 ± 7.0 μm at 200 MeV (+30.5). The material therefore does not explain
+  the bias; the energy loss adds to it, as expected if the bias comes from the field.
+- DAF fits of the primary, one site per wire plane crossed (about 150 for the muons), times from the `wire_time` model
+  smeared by 3.5 ns, both sides as candidates, seed smeared by (1 mm, 0.01, 10% of q/p, 2 ns). On the first site, with
+  `"stations"`: momentum bias between -0.4% and +0.2% for the muons, pions and protons of 500 and 750 MeV (with
+  `"none"`, -1.0% to -4.8%), resolution 3.1-3.4% for the muons; pull core widths 0.97-1.18 for x, y, tx, ty and t,
+  1.18-1.29 for q/p (with `"none"`, 11-110 for ty and q/p); chi2/ndf 0.96-1.00 for the muons (1.5-2.1 with `"none"`).
+  The q/p pulls are wider than 1: the fit uses the mean energy loss, without its fluctuations (issue
+  [170](https://baltig.infn.it/dune/sandreco/-/issues/170)).
+- Low-energy protons (100 and 200 MeV) mostly fail with `"stations"` (about 30% of the fits succeed): near the end of
+  the range the mean energy loss of a thin layer, evaluated at the momentum on entry, stops the proton in a layer that
+  the simulated proton crosses. Not addressed yet: issue
+  [169](https://baltig.infn.it/dune/sandreco/-/issues/169).
+- Cost, Debug build: 206 ms per fit of a 1 GeV muon with `"none"`, 332 ms with `"stations"` (x1.6), with 2.68 layers
+  crossed on average per propagation step.
+
+## Toy fits
+
+The toy fits check the whole filter and smoother, including the covariances, through the pulls of the fitted
+parameters.
+
+`pulls_on_toy_tracks` in `kalman_filter`: tracks generated with the same propagator (no material) in a uniform 0.6 T
+field, 120 planes every 10 mm in three views (0, +5 and -5 degrees), wire pitch 10 mm, TDC time from the `wire_time`
+model smeared with a Gaussian of width `time_resolution` = 3.5 ns, momentum 600 MeV plus a half-Gaussian of 400 MeV,
+alternating charge, the true side for every hit (so there is no left-right ambiguity). The pull of a parameter is
+(fitted - true) / sqrt(C_{ii}). With `n_toys` toy tracks the statistical error is `1/sqrt(n_toys)` on the mean of a pull
+and about `1/sqrt(2 n_toys)` on its width.
+
+In ctest, with `n_toys` = 300 (errors 0.058 on the mean and 0.041 on the width), all the means and widths are within
+2.3 standard deviations of their expected values; the largest deviation is the width of the smoothed x, 1.094.
+
+The same study with `n_toys` = 3000 (run outside ctest, which keeps 300 for its run time; errors 0.018 on the mean,
+0.013 on the width):
+
+| Parameter | Filtered, last plane: mean | width | Smoothed, first plane: mean | width |
+|-----------|----------------------------|-------|-----------------------------|-------|
+| x         | -0.037                     | 1.018 | +0.035                      | 0.995 |
+| y         | -0.038                     | 1.005 | -0.017                      | 1.001 |
+| tx        | -0.041                     | 1.004 | -0.041                      | 1.004 |
+| ty        | -0.040                     | 0.995 | +0.034                      | 1.005 |
+| q/p       | -0.038                     | 0.995 | -0.038                      | 0.995 |
+| t         | +0.000                     | 1.001 | +0.001                      | 1.001 |
+
+In both runs the q/p pulls are the same on the two planes: without material q/p is constant along the track, and the
+smoothed value on the first plane is the filtered value on the last.
+
+All widths are within 1.5 standard deviations of 1, so the 1.094 of the ctest run is a fluctuation. The means are
+within 2.3 standard deviations of 0; the pulls of the parameters of one track are strongly correlated, so the twelve
+entries are not independent tests.
+
+## Deterministic annealing filter on toy tracks
+
+**Toy.** The toy of `kalman_daf`. Detector: 30 wire planes 50 mm apart, 10 mm pitch, a 4 mm graphite layer every
+three planes, 0.6 T along x. Calibration: `time_resolution` = 3.5 ns, `drift_velocity` = 0.05 mm/ns,
+`wire_velocity` = 200 mm/ns, no offset; `max_step` = 50 mm. The wires are oriented as in `sand::geoinfo::drift_info`:
+in the 0 degree view (X) they run along x and measure y, the bending coordinate; the U and V views are rotated by -5
+and +5 degrees; the readout end is at smaller x. Tracks: 1 GeV/c muons generated with the library, with random
+scattering at each layer. On each plane the closest wire, with its TDC time smeared by the resolution; the drift
+distance is at most half the pitch, 5 mm. Seed: the true state on the first site smeared with, and carrying, a
+diagonal covariance; unless stated, sigma(x, y) = 1 mm, sigma(tx, ty) = 0.01, sigma(q/p) = 10%, sigma(t) = 2 ns. DAF
+settings `standard_daf()` ([Deterministic annealing filter](daf.md), final pass included), both sides of each wire as candidates.
+
+All the numbers come from the current code. The samples of 200-250 tracks are those of `kalman_daf`, which prints
+them with `--log_level=message`. The larger samples (1000 tracks, the seed table and the variants) come from the
+manual study `daf_toy_study` (`tests/standalone/kalman/daf_toy_study.cpp`), with the same toy
+(`kalman_daf_toy.hpp`) and its own random seeds; it is built with the tests and run by hand:
+
+```
+build/tests/standalone/kalman/daf_toy_study --log_level=message
+```
+
+It takes about 9 minutes in a Debug build. With 500 tracks the statistical error of an efficiency of 97-99% in one
+drift bin is 0.2-0.4%.
+
+**ctest samples.** 250 forward, 200 backward and 250 noise tracks. Fraction of sites where the true side gets weight
+above 0.5, by drift distance:
+
+| Drift [mm] | 0-0.1 | 0.1-0.25 | 0.25-0.5 | 0.5-1 | 1-2   | 2-3   | 3-5   |
+|------------|-------|----------|----------|-------|-------|-------|-------|
+| forward    | 52%   | 80%      | 94%      | 98.9% | 99.8% | 99.7% | 99.5% |
+| backward   | 56%   | 81%      | 98%      | 99.5% | 99.8% | 99.7% | 99.3% |
+| 20% noise  | 45%   | 73%      | 94%      | 97.0% | 97.1% | 98.0% | 98.5% |
+
+Pulls of the smoothed parameters on the first site. The core width is the RMS of the pulls within ±4; the statistical
+error of the means is about 0.065.
+
+|                      | x     | y     | tx    | ty    | q/p   | t    |
+|----------------------|-------|-------|-------|-------|-------|------|
+| forward: mean        | -0.01 | 0.08  | 0.04  | -0.11 | 0.06  | 0.22 |
+| forward: core width  | 0.92  | 1.00  | 0.98  | 1.02  | 0.96  | 0.98 |
+| forward: RMS         | 0.92  | 1.12  | 0.98  | 1.02  | 0.96  | 0.98 |
+| backward: mean       | 0.04  | -0.01 | 0.03  | -0.01 | -0.13 | 0.18 |
+| backward: core width | 0.92  | 1.02  | 0.99  | 1.03  | 1.03  | 1.02 |
+| backward: RMS        | 0.92  | 1.02  | 0.99  | 1.03  | 1.03  | 1.19 |
+| noise: mean          | -0.02 | -0.03 | -0.06 | -0.01 | -0.03 | 0.31 |
+| noise: core width    | 0.98  | 1.15  | 0.95  | 1.09  | 1.05  | 1.10 |
+| noise: RMS           | 0.98  | 1.44  | 1.09  | 1.18  | 1.05  | 1.10 |
+
+- Time on the first site, fitted minus true: +0.16 ns (forward), +0.14 ns (backward), +0.22 ns (noise), for an RMS of
+  0.76-0.99 ns.
+- chi2/ndf: mean 0.91 (forward), 0.93 (backward), 0.98 (noise); with the smoothed residuals 0.79-0.84. Sites close to
+  the wire, where the two sides share the weight, count as one measurement in ndf and contribute little to chi2.
+- Noise (another wire one or two cells away, random TDC time in the drift window, on 20% of the planes): mean weight
+  of the noise candidates 0.0009.
+- Passes: 9.7-10.4 on average, final pass included. 97% (forward), 94.5% (backward) and 94% (noise) of the fits
+  converge within the 10 extra passes.
+- A TDC time shifted by 20 sigma gets weight below 1e-61 on both sides in 50 tracks out of 50, and the tracks are
+  fitted.
+- With the true sides given and weights 1 (`final_pass_chi2`, 60 tracks): chi2/ndf 0.96 with the final pass, 1.23
+  without it, 0.96 with a seed that is diffuse to begin with; 0.81 with the smoothed residuals.
+
+**1000 forward tracks.** Efficiency 98.8%, 99.4%, 99.5% and 99.5% in the bins 0.5-1, 1-2, 2-3 and 3-5 mm. Pull means
+within ±0.04, except the time (+0.19); core widths 0.99-1.05; beyond 5: 0.7% of the y pulls, 0.4% of the ty pulls,
+none for the others. Time on the first site +0.15 ns (RMS 0.76 ns). chi2/ndf 0.92, 0.80 with the smoothed residuals.
+10.2 passes on average, 95.7% converged. With the true sides given and weights 1 (1000 tracks): chi2/ndf 1.00 with the
+final pass, 1.25 without it, 1.00 with a diffuse seed; 0.83 with the smoothed residuals.
+
+**Station material.** The same 1000 forward tracks (same random seed) simulated and fitted with the material of the
+tracker stations instead of the toy graphite layers: a `station_material_budget` of the drift geometry, shifted along
+z so that the 30 planes see the first 1.5 m of the tracker (318 layers instead of 9). No failure; pull means within
+±0.03 except the time (+0.15); core widths 0.97-1.04, beyond 5: 0.3% of the y pulls; chi2/ndf 0.94, 0.76 with the
+smoothed residuals; 10.4 passes, 93.5% converged; true side above 0.5 in 97.2% of the sites (97.5% with the toy
+layers).
+
+**Seed.** 500 forward tracks per line, `standard_daf()`. Fraction of sites where the true side gets weight above 0.5,
+by drift distance, with the mean of the time pull on the first site and the RMS of the q/p pull. sigma(q/p) is 25% of
+q/p in the lines with 0.05 on the slopes, 10% in the others.
+
+| sigma(x, y) | sigma(tx, ty) | sigma(t) | 0.5-1 mm | 1-2 mm | 2-3 mm | 3-5 mm | t pull mean | q/p pull RMS |
+|-------------|---------------|----------|----------|--------|--------|--------|-------------|--------------|
+| 10 mm       | 0.05          | 20 ns    | 76.1%    | 77.4%  | 83.7%  | 85.0%  | 5.70        | 1.37         |
+| 5 mm        | 0.05          | 10 ns    | 95.4%    | 96.5%  | 97.6%  | 97.4%  | 0.82        | 1.08         |
+| 1 mm        | 0.01          | 10 ns    | 97.2%    | 98.0%  | 98.3%  | 98.8%  | 0.36        | 1.02         |
+| 2 mm        | 0.02          | 5 ns     | 98.7%    | 99.3%  | 99.5%  | 99.1%  | 0.23        | 0.94         |
+| 5 mm        | 0.05          | 2 ns     | 99.3%    | 99.7%  | 99.6%  | 99.6%  | 0.21        | 1.04         |
+| 2 mm        | 0.02          | 2 ns     | 99.1%    | 99.4%  | 99.5%  | 99.6%  | 0.21        | 1.04         |
+| 1 mm        | 0.01          | 2 ns     | 99.5%    | 99.6%  | 99.6%  | 99.6%  | 0.13        | 1.00         |
+| 0.5 mm      | 0.005         | 1 ns     | 99.5%    | 99.7%  | 99.9%  | 99.8%  | 0.15        | 1.02         |
+
+**Variants.** 500 forward tracks per line; for each seed the variants use the same tracks. Same efficiency as above.
+
+| Seed           | Settings                              | 0.5-1 mm | 1-2 mm | 2-3 mm | 3-5 mm | Failed fits |
+|----------------|---------------------------------------|----------|--------|--------|--------|-------------|
+| 5 mm, 10 ns    | `standard_daf()`                      | 96.3%    | 97.6%  | 98.1%  | 98.3%  | 0           |
+| 5 mm, 10 ns    | no variance annealing                 | 71.9%    | 73.5%  | 80.1%  | 82.4%  | 3           |
+| 5 mm, 10 ns    | `prediction` initial weights          | 96.7%    | 97.3%  | 97.9%  | 98.1%  | 1           |
+| 5 mm, 10 ns    | one pass at 81: {81, 9, 4, 1, 1}      | 66.7%    | 72.8%  | 79.5%  | 81.0%  | 0           |
+| 1 mm, 2 ns     | `standard_daf()`                      | 99.5%    | 99.5%  | 99.4%  | 99.6%  | 0           |
+| 1 mm, 2 ns     | no variance annealing                 | 99.5%    | 99.1%  | 99.3%  | 99.7%  | 0           |
+| 1 mm, 2 ns     | `prediction` initial weights          | 97.5%    | 96.9%  | 97.3%  | 97.0%  | 0           |
+| 1 mm, 2 ns     | one pass at 81: {81, 9, 4, 1, 1}      | 97.6%    | 98.3%  | 99.0%  | 98.4%  | 0           |
+| 1 mm, 2 ns     | true side only (one candidate a site) | 99.7%    | 99.9%  | 99.8%  | 99.8%  | 0           |
+
+The failed fits end with a smoothed covariance that is not positive definite, after 12-17 passes. With the true side
+given, 99.83% of all the sites have weight above 0.5.
+
+**Particle hypothesis** (`hypothesis_from_track`). One 1 GeV/c proton track, fitted by the same session with the
+proton and the muon hypothesis: the time on the first site is 0.90 ns earlier with the proton, the time on the last
+site 0.87 ns later. The elapsed time from the first to the last site differs by 1.7717 ns between the two fits,
+against 1.7718 ns from the fitted momenta and 1/beta of the two masses, and 1.79 ns at the true momentum of the
+start. Over 40 such tracks, chi2/ndf is 1.06 with the proton hypothesis and 1.25 with the muon one (printed by the
+test, not checked).
