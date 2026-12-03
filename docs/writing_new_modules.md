@@ -82,14 +82,17 @@ Another requirement for internal use is to export the link dependencies, which s
 When several records in the same context refer to the same shared object (e.g. a vertex shared by many tracks), store the object once in a per-context store and address it through a typed index (key) instead of duplicating it. The store and the records holding keys into it are streamed as branches of the same `TTree` entry for the same context, so a key can never dangle on read-back.
 
 The primitive is provided by ufw (`<ufw/store.hpp>`); this section covers the sandreco-side conventions for using it.
-A complete, minimal example (base element type, store, keyed record, and producer/resolver processes) is in
-`include/common/shared.h` and the demo processes in `tests/framework/016_modules` and `017_modules`,
-exercised by the framework tests `016_store_write.json` / `017_store_read.json`.
+The reference example is `sand::reco::track` holding typed keys into the per-subdetector hit
+stores (`grain_hits`, `tracker_hits`, `ecal_hits`), exercised end to end by the framework
+tests `018_track_hits_write.json` / `019_track_hits_read.json`.
 
 ### Declaring a store
 
 1. Define the element type `T` as a plain class in a header under `include/`
-   (`sand::shared_object` is the base for typical shared objects).
+   (`sand::shared_object` is the base for typical shared objects). `T` must be a
+   **concrete** type: the store holds its elements by value, so a polymorphic base
+   (e.g. `shared_object` or `reco::hit`) would silently **slice** any derived object
+   pushed into it. Declare one store per concrete type instead.
 2. Declare the store with `SAND_SHARED_COLLECTION` (declared in `include/common/data.h`,
    next to `SAND_DATA_COLLECTION`, which it mirrors):
 

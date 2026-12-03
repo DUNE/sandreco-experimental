@@ -25,8 +25,8 @@ namespace sand {
   /**
    * Base for a shared-object store (see SAND_SHARED_COLLECTION below).
    *
-   * Named keyed_store because shared_store is taken by the accessor function of the
-   * sand::shared store.
+   * Named keyed_store to avoid colliding with the per-store NAME_store() accessors that
+   * SAND_SHARED_COLLECTION generates for each store (e.g. grain_hits_store()).
    *
    * Behaves like ufw::data::managed_collection, but the single-value insertions
    * (push_back, emplace_back, single-element insert) return the store's typed key
