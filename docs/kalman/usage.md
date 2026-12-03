@@ -179,7 +179,7 @@ same values.
 **No defaults in the code.** The structs that carry the parameters (`reco_calibration`, `propagator_config`,
 `daf_config`) have no default member values, `propagate()` has no default settings argument (it throws if `max_step` or `max_slope` is not
 positive, as in a value-initialised `propagator_config`), and every key of the configuration is required: a missing
-key is an error that names it (`missing required key 'calibration.drift_velocity'`), and unknown keys are rejected, so
+key is an error that names it with its full path (for example `calibration.drift_velocity`), and unknown keys are rejected, so
 a misspelt key is an error and not a silent default. Code that builds the structs directly (tests, standalone tools)
 sets every member. The rule applies to configuration parameters, not to function arguments: the weight of `update()`
 defaults to 1 ([Gain K and update](measurement_update.md#gain-k-and-update)). Physical constants come from CLHEP ([Units, frame and field](conventions.md#units-frame-and-field)), masses and charges from the particle
