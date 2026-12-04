@@ -86,6 +86,17 @@ namespace {
     }
   };
 
+  /// The parameters of the state by name: position in tracker::track::state and in the Kalman state, written here
+  /// independently of the table of the conversion
+  struct named_parameter {
+    tracker_track::state_index stored;
+    unsigned int kalman;
+    char const* name;
+  };
+  named_parameter const parameters[] = {{tracker_track::X, X, "x"},       {tracker_track::Y, Y, "y"},
+                                        {tracker_track::TX, TX, "tx"},    {tracker_track::TY, TY, "ty"},
+                                        {tracker_track::QOP, QOP, "q/p"}, {tracker_track::T, T, "t"}};
+
   /// The two fits succeeded and gave the same result, bit for bit
   void check_same_fit(const daf_outcome& oa, const daf_result& a, const daf_outcome& ob, const daf_result& b) {
     BOOST_REQUIRE_MESSAGE(oa.ok() && ob.ok(), oa.reason << " / " << ob.reason);
@@ -162,10 +173,10 @@ namespace {
     for (std::size_t k = 0; k < n; ++k) {
       auto const& st = first.fit.states[k];
       auto const& s  = t.sites[along ? k : n - 1 - k];
-      for (std::size_t i = 0; i < tracker_track::state_size; ++i) {
-        BOOST_CHECK_EQUAL(s.state[i], st.par[i]);
-        for (std::size_t j = 0; j < tracker_track::state_size; ++j) {
-          BOOST_CHECK_EQUAL(s.cov(i, j), st.cov(i, j));
+      for (auto const& p : parameters) {
+        BOOST_CHECK_EQUAL(s.state[p.stored], st.par[p.kalman]);
+        for (auto const& q : parameters) {
+          BOOST_CHECK_EQUAL(s.cov(p.stored, q.stored), st.cov(p.kalman, q.kalman));
         }
       }
       for (std::size_t i = 0; i < s.hits.size(); ++i) {
@@ -173,6 +184,16 @@ namespace {
         BOOST_CHECK_EQUAL(s.hits[i].residual, first.fit.residuals[k][i]);
       }
     }
+    // Meaning of the stored parameters, independent of the conversion: on the first site along the motion each named
+    // parameter is the true one within 5 sigma of its stored error. A swap of two parameters (q/p about 1e-3 / MeV, t
+    // tens of ns) fails here even if the conversion and this test made the same mistake.
+    auto const& truth = ev.truth.front().truth;
+    for (auto const& p : parameters) {
+      double const pull =
+          (t.sites.front().state[p.stored] - truth.par[p.kalman]) / std::sqrt(t.sites.front().cov(p.stored, p.stored));
+      BOOST_CHECK_MESSAGE(std::abs(pull) < 5., p.name << ": stored minus true is " << pull << " sigma");
+    }
+
     // The state on the first site the particle crosses is the first of the tracker track, whatever the direction
     auto const& on_first = along ? first.fit.states.front() : first.fit.states.back();
     BOOST_CHECK(to_kalman_state(t, 0).par == on_first.par);
@@ -269,7 +290,7 @@ BOOST_AUTO_TEST_CASE(failed_fit) {
   BOOST_CHECK(std::isnan(t.chi2));
   check_sites(ev.sites, t, ev, fit_direction::along_motion);
   for (auto const& s : t.sites) {
-    BOOST_CHECK(std::isnan(s.state[0]));
+    BOOST_CHECK(std::isnan(s.state[tracker_track::X]));
     for (auto const& h : s.hits) {
       BOOST_CHECK(std::isnan(h.weight));
     }

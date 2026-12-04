@@ -28,14 +28,26 @@ BOOST_AUTO_TEST_CASE(covariance_index_is_a_bijection_of_the_lower_triangle) {
     }
   }
   BOOST_TEST(used.size() == track::covariance_size); // every slot used once
+  // Row by row: (x,x) (y,x) (y,y) (tx,x) ... (t,t)
+  BOOST_TEST(track::covariance_index(track::X, track::X) == 0u);
+  BOOST_TEST(track::covariance_index(track::Y, track::X) == 1u);
+  BOOST_TEST(track::covariance_index(track::Y, track::Y) == 2u);
+  BOOST_TEST(track::covariance_index(track::T, track::T) == 20u);
+  BOOST_CHECK_THROW(track::covariance_index(track::state_size, track::X), std::out_of_range);
+  BOOST_CHECK_THROW(track::covariance_index(track::X, track::state_size), std::out_of_range);
+}
+
+// The layout of the state is part of the file format (see the comment of track::state_index): these values are the
+// ones written to file, and change only with a new format.
+BOOST_AUTO_TEST_CASE(state_layout_of_the_file_format) {
+  BOOST_TEST(track::X == 0u);
+  BOOST_TEST(track::Y == 1u);
+  BOOST_TEST(track::TX == 2u);
+  BOOST_TEST(track::TY == 3u);
+  BOOST_TEST(track::QOP == 4u);
+  BOOST_TEST(track::T == 5u);
+  BOOST_TEST(track::state_size == 6u);
   BOOST_TEST(track::covariance_size == 21u);
-  // Row by row: (0,0) (1,0) (1,1) (2,0) ...
-  BOOST_TEST(track::covariance_index(0, 0) == 0u);
-  BOOST_TEST(track::covariance_index(1, 0) == 1u);
-  BOOST_TEST(track::covariance_index(1, 1) == 2u);
-  BOOST_TEST(track::covariance_index(5, 5) == 20u);
-  BOOST_CHECK_THROW(track::covariance_index(6, 0), std::out_of_range);
-  BOOST_CHECK_THROW(track::covariance_index(0, 6), std::out_of_range);
 }
 
 BOOST_AUTO_TEST_CASE(set_and_get_covariance_elements) {

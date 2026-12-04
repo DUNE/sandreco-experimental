@@ -48,8 +48,26 @@ namespace sand::tracker {
    * resolve against the `tracker_hits` store of the same context.
    */
   struct track {
-    /// Number of parameters of the state: (x, y, tx, ty, q/p, t)
-    static constexpr std::size_t state_size = 6;
+    /**
+     * @brief Parameters of the state of a site, as positions in site::state; state_size is their number.
+     *
+     * The parametrisation of the Kalman library (src/data/tracker/kalman/state.hpp, docs/kalman/conventions.md,
+     * section "State x and covariance C"), with the same names and order as its enum par, on the plane of the site:
+     * - X, Y: position on the plane [mm];
+     * - TX, TY: slopes dx/dz and dy/dz;
+     * - QOP: charge over momentum q/p [1/MeV], charge in units of e (the momentum is |q| / |q/p|);
+     * - T: time at which the particle crosses the plane [ns].
+     * Global ND coordinates; the direction of motion along z is z_direction.
+     *
+     * The layout is part of the file format. Changing it (size, order, meaning or units of a parameter) changes the
+     * format of every file with tracks: it needs an explicit decision, a new ROOT class version of tracker::track and
+     * a note in the merge request. The sandreco types have no ROOT class version of their own yet (ROOT tells their
+     * layouts apart by the checksum of the streamer info), so that change has to introduce one. The conversions
+     * (kalman/track_conversion.cpp) check at compile time that this layout is the one of the Kalman state: a change
+     * of the Kalman state stops the build there, it does not change this format silently.
+     */
+    enum state_index : std::size_t { X = 0, Y = 1, TX = 2, TY = 3, QOP = 4, T = 5, state_size = 6 };
+
     /// Number of independent elements of the covariance of the state: its lower triangle
     static constexpr std::size_t covariance_size = state_size * (state_size + 1) / 2;
 
@@ -100,10 +118,11 @@ namespace sand::tracker {
     /// One wire plane crossed by the track: its z, the smoothed state there and the hits.
     struct site {
       double z{std::numeric_limits<double>::quiet_NaN()}; ///< Plane [mm]
-      /// Smoothed state (x [mm], y [mm], tx, ty, q/p [1/MeV], t [ns]) on the plane; NaN if not fitted
+      /// Smoothed state on the plane, indexed by state_index (X, Y [mm], TX, TY, QOP [1/MeV], T [ns]); NaN if not
+      /// fitted
       std::array<double, state_size> state{nan_state()};
-      /// Covariance of the state, lower triangle by rows: element (i, j), i >= j, at i (i + 1) / 2 + j (see
-      /// covariance_index()); NaN if not fitted
+      /// Covariance of the state, lower triangle by rows of state_index: element (i, j), i >= j, at i (i + 1) / 2 + j
+      /// (see covariance_index(), cov() and set_cov()); NaN if not fitted
       std::array<double, covariance_size> covariance{nan_covariance()};
       std::vector<hit_on_track> hits; ///< Candidate measurements on the plane, at least one
 
@@ -133,7 +152,7 @@ namespace sand::tracker {
       if (i >= state_size || j >= state_size) {
         UFW_EXCEPT(std::out_of_range,
                    fmt::format("sand::tracker::track::covariance_index: index ({}, {}) beyond the state size {}", i, j,
-                               state_size));
+                               static_cast<std::size_t>(state_size)));
       }
       return i >= j ? i * (i + 1) / 2 + j : j * (j + 1) / 2 + i;
     }

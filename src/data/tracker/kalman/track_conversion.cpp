@@ -4,6 +4,7 @@
 #include <kalman/hypothesis.hpp>
 
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -13,6 +14,50 @@ namespace sand::tracker::kalman {
   namespace {
 
     using tracker_track = sand::tracker::track;
+
+    // The state of sand::tracker::track (include/tracker/track.h, enum track::state_index) is a file format; the
+    // Kalman state (kalman/state.hpp, s_dim and enum par) is internal to the library. They are defined apart on
+    // purpose, and must describe the same parameters in the same order: checked here, the only place that sees both.
+
+    /// The parameter of the Kalman state stored at each position of tracker::track::state
+    struct state_parameter {
+      tracker_track::state_index stored; ///< Position in tracker::track::state
+      par kalman;                        ///< Position in the Kalman state vector
+    };
+    constexpr state_parameter s_state_layout[] = {
+        {tracker_track::X, X},   {tracker_track::Y, Y},     {tracker_track::TX, TX},
+        {tracker_track::TY, TY}, {tracker_track::QOP, QOP}, {tracker_track::T, T},
+    };
+
+    /// Whether a position of tracker::track::state and one of the Kalman state are the same position
+    constexpr bool same_position(tracker_track::state_index stored, par kalman) {
+      return static_cast<std::size_t>(stored) == static_cast<std::size_t>(kalman);
+    }
+
+#define SAND_LAYOUT_MESSAGE                                                                                            \
+  " (include/tracker/track.h and src/data/tracker/kalman/state.hpp): the Kalman state layout changed: update "         \
+  "tracker::track and its class version, see the comment of tracker::track::state_index in include/tracker/track.h"
+
+    static_assert(tracker_track::state_size == s_dim,
+                  "the size of the state of tracker::track is not the Kalman s_dim" SAND_LAYOUT_MESSAGE);
+    static_assert(tracker_track::covariance_size == s_dim * (s_dim + 1) / 2,
+                  "the size of the covariance of tracker::track is not s_dim (s_dim + 1) / 2" SAND_LAYOUT_MESSAGE);
+    static_assert(std::size(s_state_layout) == s_dim,
+                  "the table of the state parameters does not list every parameter" SAND_LAYOUT_MESSAGE);
+    static_assert(same_position(tracker_track::X, X),
+                  "x is not at the same position in both states" SAND_LAYOUT_MESSAGE);
+    static_assert(same_position(tracker_track::Y, Y),
+                  "y is not at the same position in both states" SAND_LAYOUT_MESSAGE);
+    static_assert(same_position(tracker_track::TX, TX),
+                  "tx is not at the same position in both states" SAND_LAYOUT_MESSAGE);
+    static_assert(same_position(tracker_track::TY, TY),
+                  "ty is not at the same position in both states" SAND_LAYOUT_MESSAGE);
+    static_assert(same_position(tracker_track::QOP, QOP),
+                  "q/p is not at the same position in both states" SAND_LAYOUT_MESSAGE);
+    static_assert(same_position(tracker_track::T, T),
+                  "t is not at the same position in both states" SAND_LAYOUT_MESSAGE);
+
+#undef SAND_LAYOUT_MESSAGE
 
     void check_z_direction(int z_direction) {
       if (z_direction != +1 && z_direction != -1) {
@@ -137,10 +182,10 @@ namespace sand::tracker::kalman {
                                k));
       }
       auto& s = out.sites[motion_index(k, n, dir)];
-      for (std::size_t i = 0; i < tracker_track::state_size; ++i) {
-        s.state[i] = st.par[i];
-        for (std::size_t j = 0; j <= i; ++j) {
-          s.set_cov(i, j, st.cov(i, j));
+      for (auto const& a : s_state_layout) {
+        s.state[a.stored] = st.par[a.kalman];
+        for (auto const& b : s_state_layout) {
+          s.set_cov(a.stored, b.stored, st.cov(a.kalman, b.kalman));
         }
       }
       for (std::size_t i = 0; i < in.candidates.size(); ++i) {
@@ -216,10 +261,10 @@ namespace sand::tracker::kalman {
     state out;
     out.z         = s.z;
     out.direction = trk.z_direction;
-    for (std::size_t i = 0; i < tracker_track::state_size; ++i) {
-      out.par[i] = s.state[i];
-      for (std::size_t j = 0; j <= i; ++j) {
-        out.cov(i, j) = s.cov(i, j);
+    for (auto const& a : s_state_layout) {
+      out.par[a.kalman] = s.state[a.stored];
+      for (auto const& b : s_state_layout) {
+        out.cov(a.kalman, b.kalman) = s.cov(a.stored, b.stored);
       }
     }
     return out;
