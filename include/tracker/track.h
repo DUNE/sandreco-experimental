@@ -3,6 +3,8 @@
 #include <common/data.h>
 #include <tracker/hit.h>
 
+#include <ufw/utils.hpp>
+
 #include <array>
 #include <cstddef>
 #include <limits>
@@ -106,9 +108,9 @@ namespace sand::tracker {
       std::vector<hit_on_track> hits; ///< Candidate measurements on the plane, at least one
 
       /// Element (i, j) of the covariance, in either order
-      double cov(std::size_t i, std::size_t j) const { return covariance.at(covariance_index(i, j)); }
+      double cov(std::size_t i, std::size_t j) const { return covariance[covariance_index(i, j)]; }
       /// Set element (i, j) of the covariance, in either order
-      void set_cov(std::size_t i, std::size_t j, double v) { covariance.at(covariance_index(i, j)) = v; }
+      void set_cov(std::size_t i, std::size_t j, double v) { covariance[covariance_index(i, j)] = v; }
     };
 
     int pdg{0};                                            ///< PDG code of the particle hypothesis
@@ -127,9 +129,11 @@ namespace sand::tracker {
      * @brief Position of element (i, j) of the covariance in site::covariance, in either order.
      * @throws std::out_of_range if i or j is not below state_size
      */
-    static constexpr std::size_t covariance_index(std::size_t i, std::size_t j) {
+    static std::size_t covariance_index(std::size_t i, std::size_t j) {
       if (i >= state_size || j >= state_size) {
-        throw std::out_of_range("sand::tracker::track::covariance_index: index beyond the state size");
+        UFW_EXCEPT(std::out_of_range,
+                   fmt::format("sand::tracker::track::covariance_index: index ({}, {}) beyond the state size {}", i, j,
+                               state_size));
       }
       return i >= j ? i * (i + 1) / 2 + j : j * (j + 1) / 2 + i;
     }

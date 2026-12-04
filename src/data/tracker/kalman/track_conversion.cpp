@@ -16,8 +16,8 @@ namespace sand::tracker::kalman {
 
     void check_z_direction(int z_direction) {
       if (z_direction != +1 && z_direction != -1) {
-        throw std::invalid_argument("sand::tracker::kalman: the direction of p_z must be +1 or -1, got "
-                                    + std::to_string(z_direction));
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("sand::tracker::kalman: the direction of p_z must be +1 or -1, got {}", z_direction));
       }
     }
 
@@ -28,8 +28,8 @@ namespace sand::tracker::kalman {
       if (side == -1) {
         return tracker_track::wire_side::right;
       }
-      throw std::invalid_argument("sand::tracker::kalman: a candidate has side " + std::to_string(side)
-                                  + ", not +1 or -1");
+      UFW_EXCEPT(std::invalid_argument,
+                 fmt::format("sand::tracker::kalman: a candidate has side {}, not +1 or -1", side));
     }
 
     int to_kalman_side(tracker_track::wire_side side) { return side == tracker_track::wire_side::left ? +1 : -1; }
@@ -90,8 +90,8 @@ namespace sand::tracker::kalman {
     case daf_status::no_measurements:
       return tracker_track::fit_status::no_measurements;
     }
-    throw std::invalid_argument("sand::tracker::kalman::to_tracker_status: unknown status "
-                                + std::to_string(static_cast<int>(status)));
+    UFW_EXCEPT(std::invalid_argument,
+               fmt::format("sand::tracker::kalman::to_tracker_status: unknown status {}", static_cast<int>(status)));
   }
 
   tracker_track to_tracker_track(const track& trk, int pdg, int z_direction, fit_direction order,
@@ -112,11 +112,12 @@ namespace sand::tracker::kalman {
     auto const& fit = trk.fit;
     auto const n    = trk.sites.size();
     if (fit.direction != dir) {
-      throw std::invalid_argument("sand::tracker::kalman::to_tracker_track: the fit result is in the other direction");
+      UFW_EXCEPT(std::invalid_argument,
+                 "sand::tracker::kalman::to_tracker_track: the fit result is in the other direction");
     }
     if (fit.states.size() != n || fit.weights.size() != n || fit.residuals.size() != n) {
-      throw std::invalid_argument(
-          "sand::tracker::kalman::to_tracker_track: the fit result does not have one entry per site");
+      UFW_EXCEPT(std::invalid_argument,
+                 "sand::tracker::kalman::to_tracker_track: the fit result does not have one entry per site");
     }
     out.chi2              = fit.chi2;
     out.ndf               = fit.ndf;
@@ -125,12 +126,15 @@ namespace sand::tracker::kalman {
       auto const& in = trk.sites[k];
       auto const& st = fit.states[k];
       if (st.direction != z_direction) {
-        throw std::invalid_argument("sand::tracker::kalman::to_tracker_track: the direction of p_z of the fit is "
-                                    + std::to_string(st.direction) + ", not " + std::to_string(z_direction));
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("sand::tracker::kalman::to_tracker_track: the direction of p_z of the fit is {}, not {}",
+                               st.direction, z_direction));
       }
       if (fit.weights[k].size() != in.candidates.size() || fit.residuals[k].size() != in.candidates.size()) {
-        throw std::invalid_argument("sand::tracker::kalman::to_tracker_track: the fit result of site "
-                                    + std::to_string(k) + " does not have one weight and residual per candidate");
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("sand::tracker::kalman::to_tracker_track: the fit result of site {} does not have one "
+                               "weight and residual per candidate",
+                               k));
       }
       auto& s = out.sites[motion_index(k, n, dir)];
       for (std::size_t i = 0; i < tracker_track::state_size; ++i) {
@@ -170,12 +174,17 @@ namespace sand::tracker::kalman {
       auto& s        = out.sites[k];
       s.z            = in.z;
       for (auto const& h : in.hits) {
-        auto const& hit = hits.at(h.hit.get());
+        if (h.hit.get() >= hits.size()) {
+          UFW_EXCEPT(std::out_of_range,
+                     fmt::format("sand::tracker::kalman::to_kalman_track: key {} is not below the size {} of the store",
+                                 h.hit.get(), hits.size()));
+        }
+        auto const& hit = hits[h.hit.get()];
         s.candidates.push_back({wire_of(hit), hit.tdc(), to_kalman_side(h.side), h.hit.get()});
         if (weights == refit_weights::stored) {
           if (std::isnan(h.weight)) {
-            throw std::invalid_argument("sand::tracker::kalman::to_kalman_track: the track has no weights (not "
-                                        "fitted): refit it with the configured initial weights");
+            UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::to_kalman_track: the track has no weights (not "
+                                              "fitted): refit it with the configured initial weights");
           }
           out.initial_weights[k].push_back(h.weight);
         }
@@ -197,9 +206,13 @@ namespace sand::tracker::kalman {
 
   state to_kalman_state(const tracker_track& trk, std::size_t site) {
     if (!trk.fitted()) {
-      throw std::invalid_argument("sand::tracker::kalman::to_kalman_state: the track is not fitted");
+      UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::to_kalman_state: the track is not fitted");
     }
-    auto const& s = trk.sites.at(site);
+    if (site >= trk.sites.size()) {
+      UFW_EXCEPT(std::out_of_range, fmt::format("sand::tracker::kalman::to_kalman_state: site {} beyond the {} sites",
+                                                site, trk.sites.size()));
+    }
+    auto const& s = trk.sites[site];
     state out;
     out.z         = s.z;
     out.direction = trk.z_direction;

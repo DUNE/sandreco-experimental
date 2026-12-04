@@ -15,7 +15,8 @@ namespace sand::tracker::kalman {
                               const sand::geoinfo::tracker_info::wire& w, const reco_calibration& cal) {
     double const length = w.length();
     if (!(length > 0.)) {
-      throw std::invalid_argument("sand::tracker::kalman::make_hit: the wire of the digit has zero length");
+      UFW_EXCEPT(std::invalid_argument,
+                 fmt::format("sand::tracker::kalman::make_hit: the wire of digit {} has zero length", digit_index));
     }
     sand::pos_3d const centre = w.head + 0.5 * w.direction();
     sand::dir_3d const axis   = w.direction() / length;

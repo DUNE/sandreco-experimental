@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <ufw/data.hpp>
 #include <ufw/store.hpp>
+#include <ufw/utils.hpp>
 
 #include <iterator>
 #include <set>
@@ -59,8 +60,9 @@ namespace sand {
      */
     Key key(size_type i) const {
       if (i >= this->size()) {
-        throw std::out_of_range("sand::keyed_store::key: position " + std::to_string(i) + " is not below the size "
-                                + std::to_string(this->size()) + " of the store");
+        UFW_EXCEPT(
+            std::out_of_range,
+            fmt::format("sand::keyed_store::key: position {} is not below the size {} of the store", i, this->size()));
       }
       return Key{i};
     }
