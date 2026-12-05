@@ -41,9 +41,11 @@ namespace sand::test {
    *
    * Tracks of each context with at least three hits (in sand::tracker::tracks, product "tracks"):
    * - a fitted-like track against the motion, one site per hit for the first six hits, both sides of each wire, with
-   *   pseudo-random states, covariances, weights, residuals, radii and pulls;
-   * - a track not fitted with three hits, one side each;
-   * - a failed track with two hits and a reason.
+   *   pseudo-random states, covariances, weights, residuals, radii and pulls, and two hypothesis summaries: its own
+   *   (muon), in step with the track, and a proton fit;
+   * - a track not fitted with three hits, one side each, and no summary;
+   * - a failed track with two hits and a reason, and two summaries: its own failure (proton) and a pion fit.
+   * Each track passes sand::tracker::track::validate().
    *
    * Configuration: `drift_velocity`, `wire_velocity` [mm/ns], `t0_offset` [ns]: the calibration of the engine;
    * `csv`: the file of the reference, relative to the basepath.
@@ -164,6 +166,22 @@ namespace sand::test {
     std::sort(fitted.sites.begin(), fitted.sites.end(), [](const track::site& a, const track::site& b) {
       return a.z > b.z;
     });
+    // Summaries: its own, in step with the track, and a proton fit
+    track::hypothesis_fit own;
+    own.hypothesis = fitted.fit_hypothesis;
+    own.status     = fitted.status;
+    own.chi2       = fitted.chi2;
+    own.ndf        = fitted.ndf;
+    own.qop        = fitted.sites.front().state[track::QOP];
+    own.qop_sigma  = std::sqrt(fitted.sites.front().cov(track::QOP, track::QOP));
+    track::hypothesis_fit proton;
+    proton.hypothesis = 2212;
+    proton.status     = track::fit_status::ok;
+    proton.chi2       = 40. * u(gen);
+    proton.ndf        = fitted.ndf;
+    proton.qop        = g(gen);
+    proton.qop_sigma  = u(gen);
+    fitted.hypotheses = {own, proton};
     tracks.push_back(fitted);
 
     // Not fitted: three hits in shuffled order, one side each
@@ -196,7 +214,24 @@ namespace sand::test {
       s.hits.push_back(h);
       failed.sites.push_back(s);
     }
+    // Summaries: its own failure, and a pion fit that succeeded
+    track::hypothesis_fit failed_own;
+    failed_own.hypothesis = failed.fit_hypothesis;
+    failed_own.status     = failed.status;
+    failed_own.reason     = failed.reason;
+    track::hypothesis_fit pion;
+    pion.hypothesis   = 211;
+    pion.status       = track::fit_status::ok;
+    pion.chi2         = 5. * u(gen);
+    pion.ndf          = 2. * u(gen);
+    pion.qop          = g(gen);
+    pion.qop_sigma    = u(gen);
+    failed.hypotheses = {failed_own, pion};
     tracks.push_back(failed);
+
+    for (auto const& t : tracks) {
+      t.validate();
+    }
   }
 
   void tracker_hits_write_check::run() {

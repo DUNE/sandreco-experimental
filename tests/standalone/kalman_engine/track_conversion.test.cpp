@@ -167,6 +167,8 @@ namespace {
     BOOST_CHECK_EQUAL(t.fit_hypothesis, 13);
     BOOST_CHECK_EQUAL(t.chi2, first.fit.chi2);
     BOOST_CHECK_EQUAL(t.ndf, first.fit.ndf);
+    BOOST_CHECK_EQUAL(t.hypotheses.size(), 1u);
+    BOOST_CHECK_NO_THROW(t.validate());
     check_sites(fit_sites, t, ev, dir);
     check_motion_order(t);
     auto const n = fit_sites.size();
@@ -233,6 +235,79 @@ namespace {
     BOOST_CHECK_MESSAGE(os.ok(), os.reason);
   }
 
+  /// The summary agrees with a Kalman fit that succeeded: chi2, ndf, and q/p with its standard deviation on the first
+  /// site along the motion, bit for bit
+  void check_summary(const tracker_track::hypothesis_fit& h, int code, const track& fitted) {
+    BOOST_CHECK_EQUAL(h.hypothesis, code);
+    BOOST_CHECK(h.status == tracker_track::fit_status::ok);
+    BOOST_CHECK(h.reason.empty());
+    BOOST_CHECK_EQUAL(h.chi2, fitted.fit.chi2);
+    BOOST_CHECK_EQUAL(h.ndf, fitted.fit.ndf);
+    auto const& st =
+        fitted.fit.direction == fit_direction::along_motion ? fitted.fit.states.front() : fitted.fit.states.back();
+    BOOST_CHECK_EQUAL(h.qop, st.par[QOP]);
+    BOOST_CHECK_EQUAL(h.qop_sigma, std::sqrt(st.cov(QOP, QOP)));
+  }
+
+  /// Fit the same toy track as a muon and as a proton, the muon in direction dir and the proton in direction
+  /// proton_dir; convert the muon fit and add the proton summary.
+  void two_hypotheses(unsigned int seed_value, int z_direction, fit_direction dir, fit_direction proton_dir) {
+    toy_event ev(seed_value, z_direction);
+    auto in_order = [&ev](fit_direction d) {
+      auto r = ev.sites;
+      if (d == fit_direction::against_motion) {
+        std::reverse(r.begin(), r.end());
+      }
+      return r;
+    };
+    auto seed_for = [&ev](fit_direction d) { return d == fit_direction::along_motion ? ev.seed : ev.end_seed; };
+
+    track muon{mu, in_order(dir), {}};
+    auto const om = daf_fit(muon, seed_for(dir), ev.bf.probe, ev.mb.probe, cal, prop, standard_daf(), dir);
+    BOOST_REQUIRE_MESSAGE(om.ok(), om.reason);
+    track prot{proton, in_order(proton_dir), {}};
+    auto const op =
+        daf_fit(prot, seed_for(proton_dir), ev.bf.probe, ev.mb.probe, cal, prop, standard_daf(), proton_dir);
+    BOOST_REQUIRE_MESSAGE(op.ok(), op.reason);
+    // Different hypotheses, different fits
+    BOOST_CHECK_NE(muon.fit.chi2, prot.fit.chi2);
+
+    auto t = to_tracker_track(muon, om, 13, z_direction, dir, ev.hits, cal);
+    BOOST_REQUIRE_EQUAL(t.hypotheses.size(), 1u);
+    check_summary(t.hypotheses[0], 13, muon);
+    // The start of the track is sites.front(), whatever the direction of the fit
+    BOOST_CHECK_EQUAL(t.hypotheses[0].qop, t.sites.front().state[tracker_track::QOP]);
+
+    add_hypothesis_fit(t, prot, op, 2212);
+    BOOST_REQUIRE_EQUAL(t.hypotheses.size(), 2u);
+    BOOST_REQUIRE(t.find_hypothesis(13) != nullptr && t.find_hypothesis(2212) != nullptr);
+    check_summary(*t.find_hypothesis(13), 13, muon);
+    check_summary(*t.find_hypothesis(2212), 2212, prot);
+    BOOST_CHECK_NO_THROW(t.validate());
+    // The same summary as the proton fit converted on its own
+    auto const tp = to_tracker_track(prot, op, 2212, z_direction, proton_dir, ev.hits, cal);
+    auto const& a = *t.find_hypothesis(2212);
+    auto const& b = tp.hypotheses.at(0);
+    BOOST_CHECK(a.status == b.status && a.reason == b.reason);
+    BOOST_CHECK_EQUAL(a.chi2, b.chi2);
+    BOOST_CHECK_EQUAL(a.ndf, b.ndf);
+    BOOST_CHECK_EQUAL(a.qop, b.qop);
+    BOOST_CHECK_EQUAL(a.qop_sigma, b.qop_sigma);
+
+    // A hypothesis already there, the fit hypothesis of the track, zero
+    BOOST_CHECK_THROW(add_hypothesis_fit(t, prot, op, 2212), std::invalid_argument);
+    BOOST_CHECK_THROW(add_hypothesis_fit(t, prot, op, -2212), std::invalid_argument);
+    BOOST_CHECK_THROW(add_hypothesis_fit(t, muon, om, 13), std::invalid_argument);
+    BOOST_CHECK_THROW(add_hypothesis_fit(t, prot, op, 0), std::invalid_argument);
+    BOOST_CHECK_EQUAL(t.hypotheses.size(), 2u);
+
+    // The round trip still reproduces the muon fit bit for bit
+    auto again    = to_kalman_track(t, ev.hits, ev.wire_of(), mu, refit_weights::configured);
+    auto const oa = daf_fit(again, seed_for(dir), ev.bf.probe, ev.mb.probe, cal, prop, standard_daf(),
+                            to_kalman_direction(t.direction));
+    check_same_fit(om, muon.fit, oa, again.fit);
+  }
+
 } // namespace
 
 BOOST_AUTO_TEST_CASE(round_trip_along_the_motion) {
@@ -254,6 +329,8 @@ BOOST_AUTO_TEST_CASE(not_fitted_track) {
   BOOST_CHECK(!t.fitted());
   BOOST_CHECK(t.reason.empty());
   BOOST_CHECK(std::isnan(t.chi2) && std::isnan(t.ndf));
+  BOOST_CHECK(t.hypotheses.empty());
+  BOOST_CHECK_NO_THROW(t.validate());
   check_sites(ev.sites, t, ev, fit_direction::along_motion);
   for (auto const& s : t.sites) {
     BOOST_CHECK(std::all_of(s.state.begin(), s.state.end(), [](double x) { return std::isnan(x); }));
@@ -288,6 +365,14 @@ BOOST_AUTO_TEST_CASE(failed_fit) {
   BOOST_CHECK(t.status == tracker_track::fit_status::invalid_input);
   BOOST_CHECK_EQUAL(t.reason, out.reason);
   BOOST_CHECK(std::isnan(t.chi2));
+  // The summary of the failed fit: status, reason, NaN
+  BOOST_REQUIRE_EQUAL(t.hypotheses.size(), 1u);
+  auto const& h = t.hypotheses[0];
+  BOOST_CHECK_EQUAL(h.hypothesis, 13);
+  BOOST_CHECK(h.status == tracker_track::fit_status::invalid_input);
+  BOOST_CHECK_EQUAL(h.reason, out.reason);
+  BOOST_CHECK(std::isnan(h.chi2) && std::isnan(h.ndf) && std::isnan(h.qop) && std::isnan(h.qop_sigma));
+  BOOST_CHECK_NO_THROW(t.validate());
   check_sites(ev.sites, t, ev, fit_direction::along_motion);
   for (auto const& s : t.sites) {
     BOOST_CHECK(std::isnan(s.state[tracker_track::X]));
@@ -352,6 +437,59 @@ BOOST_AUTO_TEST_CASE(fit_hypothesis_without_sign) {
     t.fit_hypothesis = bad;
     BOOST_CHECK_THROW(to_kalman_track(t, ev.hits, ev.wire_of(), mu, refit_weights::configured), std::invalid_argument);
   }
+}
+
+// Summaries of two hypotheses of the same track, for every combination of the directions of the two fits
+BOOST_AUTO_TEST_CASE(hypothesis_summaries) {
+  using fd = fit_direction;
+  two_hypotheses(17610, +1, fd::along_motion, fd::along_motion);
+  two_hypotheses(17611, -1, fd::along_motion, fd::against_motion);
+  two_hypotheses(17612, +1, fd::against_motion, fd::along_motion);
+  two_hypotheses(17613, -1, fd::against_motion, fd::against_motion);
+}
+
+// add_hypothesis_fit() takes only a fit of the same sites, and records a failed fit with NaN
+BOOST_AUTO_TEST_CASE(hypothesis_summary_of_other_sites_or_failed_fit) {
+  toy_event ev(17614);
+  track muon{mu, ev.sites, {}};
+  auto const om = daf_fit(muon, ev.seed, ev.bf.probe, ev.mb.probe, cal, prop, standard_daf());
+  BOOST_REQUIRE_MESSAGE(om.ok(), om.reason);
+  auto t = to_tracker_track(muon, om, 13, +1, fit_direction::along_motion, ev.hits, cal);
+
+  // One site fewer
+  auto fewer = ev.sites;
+  fewer.pop_back();
+  track short_track{proton, fewer, {}};
+  BOOST_CHECK_THROW(add_hypothesis_fit(t, short_track, daf_outcome{daf_status::invalid_input, "x"}, 2212),
+                    std::invalid_argument);
+  // The same number of sites, another z
+  auto moved = ev.sites;
+  moved.front().z += 1.;
+  track other{proton, moved, {}};
+  BOOST_CHECK_THROW(add_hypothesis_fit(t, other, daf_outcome{daf_status::invalid_input, "x"}, 2212),
+                    std::invalid_argument);
+  // A fit in the order opposite to the one it declares cannot be told from another track: rejected
+  track prot{proton, ev.sites, {}};
+  auto const op = daf_fit(prot, ev.seed, ev.bf.probe, ev.mb.probe, cal, prop, standard_daf());
+  BOOST_REQUIRE_MESSAGE(op.ok(), op.reason);
+  auto wrong          = prot;
+  wrong.fit.direction = fit_direction::against_motion;
+  BOOST_CHECK_THROW(add_hypothesis_fit(t, wrong, op, 2212), std::invalid_argument);
+  BOOST_CHECK_EQUAL(t.hypotheses.size(), 1u);
+
+  // A failed fit: status, reason and NaN
+  track failed{proton, ev.sites, {}};
+  auto bad_seed      = ev.seed;
+  bad_seed.direction = -1;
+  auto const of      = daf_fit(failed, bad_seed, ev.bf.probe, ev.mb.probe, cal, prop, standard_daf());
+  BOOST_REQUIRE(of.status == daf_status::invalid_input);
+  add_hypothesis_fit(t, failed, of, -2212); // stored without sign
+  auto const* h = t.find_hypothesis(2212);
+  BOOST_REQUIRE(h != nullptr);
+  BOOST_CHECK(h->status == tracker_track::fit_status::invalid_input);
+  BOOST_CHECK_EQUAL(h->reason, of.reason);
+  BOOST_CHECK(std::isnan(h->chi2) && std::isnan(h->ndf) && std::isnan(h->qop) && std::isnan(h->qop_sigma));
+  BOOST_CHECK_NO_THROW(t.validate());
 }
 
 // A key outside the store is an error, not a silent wrong hit.

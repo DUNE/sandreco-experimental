@@ -35,7 +35,7 @@ namespace sand::test::tracker_dump {
     return s;
   }
 
-  /// Every quantity of a track, the keys of its hits included (as the positions they hold)
+  /// Every quantity of a track, the keys of its hits and the hypothesis summaries included
   inline std::string dump(const sand::tracker::track& t) {
     std::string s = std::to_string(t.fit_hypothesis) + ';' + std::to_string(static_cast<int>(t.direction)) + ';'
                   + std::to_string(t.z_direction) + ';' + std::to_string(static_cast<int>(t.status)) + ';'
@@ -54,8 +54,17 @@ namespace sand::test::tracker_dump {
            + bits(h.drift_radius) + ';' + bits(h.weight) + ';' + bits(h.residual) + ';' + bits(h.pull);
       }
     }
-    // The reason last: it is free text (without ',' or newlines in these tests)
-    return s + ";reason=" + t.reason;
+    s += ";H" + std::to_string(t.hypotheses.size());
+    for (auto const& h : t.hypotheses) {
+      s += ';' + std::to_string(h.hypothesis) + ';' + std::to_string(static_cast<int>(h.status)) + ';' + bits(h.chi2)
+         + ';' + bits(h.ndf) + ';' + bits(h.qop) + ';' + bits(h.qop_sigma);
+    }
+    // The reasons last: they are free text (without ',' or newlines in these tests)
+    s += ";reason=" + t.reason;
+    for (auto const& h : t.hypotheses) {
+      s += ";hreason=" + h.reason;
+    }
+    return s;
   }
 
 } // namespace sand::test::tracker_dump

@@ -302,6 +302,26 @@ stores the absolute value of the code it is given and rejects zero; `to_kalman_t
 not positive. `hypothesis_from_pdg()` uses only the mass and \|q\| of the code, so the code without sign gives the same
 Kalman hypothesis as the signed one. Particle identification comes later, in another object.
 
+**Hypothesis summaries.** The track also keeps a short summary of the fit with each mass hypothesis tried,
+`track::hypotheses`, as input for the identification: one `hypothesis_fit` per hypothesis, with the positive PDG code,
+the status and reason of that fit, its chi2 and ndf, and `qop` and `qop_sigma`, q/p and its standard deviation **at the
+start of the track**. The start of the track is the first site along the motion, `sites.front()`: the momentum changes
+along the track, so the hypotheses are compared at one common point (NaN if that fit failed). The momentum at the
+production vertex will come from the vertex fit, not from the track.
+
+- `to_tracker_track()` with an outcome fills one summary, the one of its own fit;
+- `add_hypothesis_fit(tt, other_trk, other_outcome, code)` adds the summary of a fit of the same sites with another
+  hypothesis, in either direction: q/p is taken from `states.front()` of a fit along the motion and from
+  `states.back()` of a fit against it. It rejects a hypothesis already there and a fit of other sites;
+- `find_hypothesis(code)` returns the summary of a hypothesis, or null;
+- `validate()` checks the rules: positive and distinct codes; no summary of the own hypothesis for a track not fitted
+  (which may have none at all); for a track with a fit, the summary of `fit_hypothesis` in step with the track (status,
+  reason, chi2, ndf, and q/p and its standard deviation on `sites.front()`). The duplication is deliberate: every
+  hypothesis is read the same way, and `validate()` keeps the two in step.
+
+Nothing in the library chooses between the hypotheses: the module of the final fit and a later identification step
+do.
+
 **From tracker::track.** `to_kalman_track(trk, hits, geometry, particle_table, weights)` rebuilds the sites in the
 order of the stored fit direction: the wires from `sand::geoinfo::tracker_info::wire_at()` of the channel of each hit,
 the TDC from the hit, the hypothesis from `fit_hypothesis`; an overload takes a wire lookup and a hypothesis instead,
@@ -315,6 +335,10 @@ for tests without geometry. With `refit_weights::stored` the weights of the trac
 auto const& hits = sand::tracker::tracker_hits_store();
 auto const outcome = m_kf.fit(trk, seed, dir);
 auto tt = to_tracker_track(trk, outcome, 13, seed.direction, dir, hits, m_kf.calibration());
+
+// the same sites fitted as a proton: its summary next to the muon fit
+kalman::track as_proton{hypothesis_from_pdg(instance<sand::particle_table>(), 2212), trk.sites, {}};
+add_hypothesis_fit(tt, as_proton, m_kf.fit(as_proton, seed, dir), 2212);
 
 // later, a refit from the stored track
 auto again = to_kalman_track(tt, hits, instance<sand::geoinfo>().tracker(), instance<sand::particle_table>(),
