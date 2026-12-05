@@ -492,6 +492,42 @@ BOOST_AUTO_TEST_CASE(hypothesis_summary_of_other_sites_or_failed_fit) {
   BOOST_CHECK_NO_THROW(t.validate());
 }
 
+// add_hypothesis_fit() treats the code as to_tracker_track() does: it stores the absolute value and rejects zero
+BOOST_AUTO_TEST_CASE(hypothesis_summary_code_without_sign) {
+  toy_event ev(17615);
+  track muon{mu, ev.sites, {}};
+  auto const om = daf_fit(muon, ev.seed, ev.bf.probe, ev.mb.probe, cal, prop, standard_daf());
+  BOOST_REQUIRE_MESSAGE(om.ok(), om.reason);
+  track prot{proton, ev.sites, {}};
+  auto const op = daf_fit(prot, ev.seed, ev.bf.probe, ev.mb.probe, cal, prop, standard_daf());
+  BOOST_REQUIRE_MESSAGE(op.ok(), op.reason);
+
+  auto const base  = to_tracker_track(muon, om, 13, +1, fit_direction::along_motion, ev.hits, cal);
+  auto signed_code = base;
+  auto plain_code  = base;
+  add_hypothesis_fit(signed_code, prot, op, -2212);
+  add_hypothesis_fit(plain_code, prot, op, 2212);
+  BOOST_REQUIRE_EQUAL(signed_code.hypotheses.size(), 2u);
+  BOOST_CHECK(signed_code.find_hypothesis(-2212) == nullptr);
+  BOOST_REQUIRE(signed_code.find_hypothesis(2212) != nullptr);
+  // The same summary, bit for bit, as with the code without sign
+  auto const& a = *signed_code.find_hypothesis(2212);
+  auto const& b = *plain_code.find_hypothesis(2212);
+  BOOST_CHECK(a.status == b.status && a.reason == b.reason);
+  BOOST_CHECK_EQUAL(a.chi2, b.chi2);
+  BOOST_CHECK_EQUAL(a.ndf, b.ndf);
+  BOOST_CHECK_EQUAL(a.qop, b.qop);
+  BOOST_CHECK_EQUAL(a.qop_sigma, b.qop_sigma);
+  check_summary(a, 2212, prot);
+  BOOST_CHECK_NO_THROW(signed_code.validate());
+
+  // Zero is not a hypothesis; -13 is the fit hypothesis of the track. Neither changes the track
+  auto t = base;
+  BOOST_CHECK_THROW(add_hypothesis_fit(t, prot, op, 0), std::invalid_argument);
+  BOOST_CHECK_THROW(add_hypothesis_fit(t, prot, op, -13), std::invalid_argument);
+  BOOST_CHECK_EQUAL(t.hypotheses.size(), 1u);
+}
+
 // A key outside the store is an error, not a silent wrong hit.
 BOOST_AUTO_TEST_CASE(candidate_outside_the_store) {
   toy_event ev(17608);
