@@ -15,6 +15,9 @@ set(SANDRECO_IMAGE_DATA_DIR
 
 function(add_test_with_libs target)
   target_link_libraries(${target} PRIVATE Boost::unit_test_framework ufw::ufw ${ARGN})
+  # The sandreco headers include common/version.h, generated in the build tree by sandreco_version: a test that links
+  # no sandreco library would otherwise not wait for it in a parallel build
+  add_dependencies(${target} sandreco_version)
   # Absolute path of tests/data, so that tests do not depend on the directory they are run from
   target_compile_definitions(${target} PRIVATE SAND_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
   target_compile_definitions(${target} PRIVATE SAND_IMAGE_DATA_DIR="${SANDRECO_IMAGE_DATA_DIR}")
