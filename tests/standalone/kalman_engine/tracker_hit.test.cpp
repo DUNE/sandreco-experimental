@@ -46,7 +46,6 @@ BOOST_AUTO_TEST_CASE(hit_of_a_known_wire) {
   // Specific quantities
   BOOST_TEST(h.digit() == 7u);
   BOOST_TEST(h.channel().raw == w.daq_channel.raw);
-  BOOST_TEST(h.max_radius() == 5.);
   BOOST_TEST(h.tdc() == 500.);
 
   // Base quantities: centre = midpoint, axis = unit vector head -> tail, width = maximum radius
@@ -57,6 +56,7 @@ BOOST_AUTO_TEST_CASE(hit_of_a_known_wire) {
   BOOST_TEST(h.axis().y() == 0.8);
   BOOST_TEST(h.axis().z() == 0.);
   BOOST_TEST(h.width() == 5.);
+  BOOST_TEST(h.max_radius() == h.width()); // the same value, stored once
 
   // Crossing time by hand: maximum drift time 5 / (1/16) = 80 ns, propagation along the whole wire 2000 / 200 =
   // 10 ns, offset 12 ns. earliest = 500 - (80 + 10 + 12) = 398 ns, latest = 500 - 12 = 488 ns, best = 443 ns.

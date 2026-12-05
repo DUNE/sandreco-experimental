@@ -32,8 +32,8 @@ namespace sand::test {
    *
    * Checks on the hits of each context:
    * - one hit per digit, in digit order: hit i has digit() == i, the channel and the TDC of digit i;
-   * - geometry, against the wire of the channel in sand::geoinfo: maximum radius and width equal to the radius of the
-   *   wire; the axis a unit vector along the wire, from head to tail; the centre at half the length from both ends.
+   * - geometry, against the wire of the channel in sand::geoinfo: width equal to the maximum radius of the wire; the
+   *   axis a unit vector along the wire, from head to tail; the centre at half the length from both ends.
    *   Bitwise equal where the value is copied, within a few rounding errors of the coordinates where it is computed;
    * - the crossing-time interval against the hand calculation with the calibration of this module's configuration
    *   (the same numbers as the engine's, checked too): earliest = TDC - (radius / v_d + length / v_w + t0), latest =
@@ -97,9 +97,8 @@ namespace sand::test {
       auto const& w       = tracker.wire_at(d.channel());
       double const length = std::sqrt((w.tail - w.head).Mag2());
       double const scale  = std::max(std::sqrt(w.head.Mag2()), std::sqrt(w.tail.Mag2()));
-      UFW_ASSERT(h.max_radius() == w.max_radius && h.width() == w.max_radius,
-                 "Hit {} must have the maximum radius of its wire as radius and width: {}, {} and {}.", i,
-                 h.max_radius(), h.width(), w.max_radius);
+      UFW_ASSERT(h.width() == w.max_radius, "Hit {} must have the maximum radius of its wire as width: {} and {}.", i,
+                 h.width(), w.max_radius);
       // Axis: unit vector along the wire, from head to tail
       auto const along = (w.tail - w.head) / length;
       UFW_ASSERT(std::abs(h.axis().R() - 1.) <= rounding(1.), "The axis of hit {} must be a unit vector, |a| = {}.", i,

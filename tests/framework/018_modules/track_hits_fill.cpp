@@ -27,8 +27,8 @@ namespace sand::test {
   // The numeric columns hold the bit pattern of the value, so the read-back values can be
   // compared bit by bit instead of within a tolerance (doubles printed in decimal would need 17
   // significant digits to round-trip exactly). The ecal dummy is a string member and is written
-  // verbatim; the grain dummy is a float, encoded like the others; the tracker dummy holds the tracker-specific
-  // members of the hit (digit, channel, maximum radius, TDC), see tracker_dummy().
+  // verbatim; the grain dummy is a float, encoded like the others; the tracker dummy holds the tracker accessors of
+  // the hit (digit, channel, maximum radius, which is the base width, and TDC), see tracker_dummy().
   struct track_hits_fill : public ufw::process {
     track_hits_fill();
     void run() override;
@@ -53,8 +53,8 @@ namespace sand::test {
       return std::to_string(b);
     }
 
-    // The tracker-specific members in the dummy column: digit, raw channel, maximum radius and TDC (bit patterns of
-    // the doubles), separated by ';' (the csv separator is ',').
+    // The tracker accessors in the dummy column: digit, raw channel, maximum radius (the base width, read through
+    // max_radius()) and TDC (bit patterns of the doubles), separated by ';' (the csv separator is ',').
     std::string tracker_dummy(const sand::tracker::hit& h) {
       return std::to_string(h.digit()) + ';' + std::to_string(h.channel().raw) + ';' + bits(h.max_radius()) + ';'
            + bits(h.tdc());

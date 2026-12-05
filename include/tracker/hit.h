@@ -25,11 +25,14 @@ namespace sand::tracker {
    *   reconstruction calibration of the Kalman engine (drift velocity v_d, wire velocity v_w, offset t0) and the model
    *   TDC = t + d / v_d + L / v_w + t0 (docs/kalman/measurement_update.md), d in [0, max_radius] and L in [0, wire
    *   length]: earliest = TDC - (max_radius / v_d + length / v_w + t0), latest = TDC - t0, best = midpoint;
-   * - width(): maximum drift radius of the cell [mm].
+   * - width(): maximum drift radius of the cell [mm], also given by max_radius().
    *
-   * Specific quantities: the position of the digit in its collection, the channel of the wire, the maximum drift
-   * radius and the TDC. The TDC is kept, although the digit has it, so that a track can be refitted from the hit
-   * store and the geometry alone.
+   * The maximum radius, like the centre and the axis, is a copy of the geometry for the users of the hit that do
+   * not have sand::geoinfo; the reconstruction reads the wire from the geometry (sand::geoinfo::tracker_info::wire_at()
+   * of channel()).
+   *
+   * Specific quantities: the position of the digit in its collection, the channel of the wire and the TDC. The TDC
+   * is kept, although the digit has it, so that a track can be refitted from the hit store and the geometry alone.
    *
    * Hits are made by sand::tracker::kalman::make_hit() (kalman/tracker_hit.hpp, engine layer), which reads the wire
    * from sand::geoinfo and the calibration from the engine; the module sand::tracker::tracker_hit_builder fills the
@@ -50,16 +53,12 @@ namespace sand::tracker {
      * @param centre     Midpoint of the wire [mm]
      * @param axis       Unit vector along the wire, from head to tail
      * @param t          Crossing-time interval [ns]
-     * @param max_radius Maximum drift radius [mm], also the width of the base hit
+     * @param width      Width of the base hit: the maximum drift radius of the cell [mm]
      * @param tdc        TDC of the digit [ns]
      */
-    hit(std::size_t digit, channel_id channel, const pos_3d& centre, const dir_3d& axis, const time& t,
-        double max_radius, double tdc)
-      : reco::hit(centre, axis, t, max_radius),
-        m_digit(digit),
-        m_channel(channel),
-        m_max_radius(max_radius),
-        m_tdc(tdc) {}
+    hit(std::size_t digit, channel_id channel, const pos_3d& centre, const dir_3d& axis, const time& t, double width,
+        double tdc)
+      : reco::hit(centre, axis, t, width), m_digit(digit), m_channel(channel), m_tdc(tdc) {}
 
     /// Position of the digit in the sand::tracker::digits collection the hits were built from
     std::size_t digit() const { return m_digit; }
@@ -67,8 +66,8 @@ namespace sand::tracker {
     /// Readout channel of the wire: the wire is sand::geoinfo::tracker_info::wire_at(channel())
     channel_id channel() const { return m_channel; }
 
-    /// Maximum drift radius of the cell [mm]
-    double max_radius() const { return m_max_radius; }
+    /// Maximum drift radius of the cell [mm]: the same value as width(), where it is stored
+    double max_radius() const { return width(); }
 
     /// TDC of the digit [ns]
     double tdc() const { return m_tdc; }
@@ -76,7 +75,6 @@ namespace sand::tracker {
    private:
     std::size_t m_digit{no_digit};                                 ///< Position of the digit in its collection
     channel_id m_channel{};                                        ///< Readout channel of the wire
-    double m_max_radius{std::numeric_limits<double>::quiet_NaN()}; ///< Maximum drift radius [mm]
     double m_tdc{std::numeric_limits<double>::quiet_NaN()};        ///< TDC of the digit [ns]
   };
 
