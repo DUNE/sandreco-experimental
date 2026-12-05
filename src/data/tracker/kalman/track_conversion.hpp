@@ -46,15 +46,15 @@ namespace sand::tracker::kalman {
    * Sites with their z and hits, in the order of the motion; status not_fitted and NaN in all the fit quantities.
    *
    * @param trk         The track; its fit result is not used
-   * @param pdg         PDG code of the particle hypothesis of the track
+   * @param fit_hypothesis PDG code of the mass hypothesis of the track; its absolute value is stored
    * @param z_direction Sign of p_z along the motion: +1 or -1
    * @param order       Order of trk.sites with respect to the motion: along it, or against it (the sites are then
    *                    stored reversed)
    * @param hits        The `tracker_hits` store: the id of each candidate is the position of its hit in it
-   * @throws std::invalid_argument if z_direction is not +1 or -1, or a side is not +1 or -1
+   * @throws std::invalid_argument if fit_hypothesis is zero, z_direction is not +1 or -1, or a side is not +1 or -1
    * @throws std::out_of_range if the id of a candidate is not the position of a hit in the store
    */
-  sand::tracker::track to_tracker_track(const track& trk, int pdg, int z_direction, fit_direction order,
+  sand::tracker::track to_tracker_track(const track& trk, int fit_hypothesis, int z_direction, fit_direction order,
                                         const sand::tracker::tracker_hits& hits);
 
   /**
@@ -75,18 +75,20 @@ namespace sand::tracker::kalman {
    *
    * @param trk         The track after the fit: trk.fit is used only if the outcome is ok
    * @param outcome     Outcome of the fit (daf_fit() or session::fit())
-   * @param pdg         PDG code of the particle hypothesis of the track
+   * @param fit_hypothesis PDG code of the mass hypothesis of the fit (the one of trk.hypothesis); its absolute value
+   *                    is stored
    * @param z_direction Sign of p_z along the motion (the direction of the seed): +1 or -1
    * @param dir         Direction of the fit, the one given to daf_fit() or session::fit()
    * @param hits        The `tracker_hits` store: the id of each candidate is the position of its hit in it
    * @param cal         Reconstruction calibration of the fit (engine::calibration() or session::calibration())
-   * @throws std::invalid_argument if z_direction is not +1 or -1 or a side is not +1 or -1, or, with an ok outcome,
+   * @throws std::invalid_argument if fit_hypothesis is zero, z_direction is not +1 or -1 or a side is not +1 or -1,
+   *         or, with an ok outcome,
    *         if dir or z_direction is not the one of the fit result, or the result does not have one state per site
    *         and one weight and residual per candidate
    * @throws std::out_of_range if the id of a candidate is not the position of a hit in the store
    */
-  sand::tracker::track to_tracker_track(const track& trk, const daf_outcome& outcome, int pdg, int z_direction,
-                                        fit_direction dir, const sand::tracker::tracker_hits& hits,
+  sand::tracker::track to_tracker_track(const track& trk, const daf_outcome& outcome, int fit_hypothesis,
+                                        int z_direction, fit_direction dir, const sand::tracker::tracker_hits& hits,
                                         const reco_calibration& cal);
 
   /// Weights of the first pass of a refit, for to_kalman_track()
@@ -115,7 +117,8 @@ namespace sand::tracker::kalman {
    * @param hyp     Particle hypothesis of the refit
    * @param weights Initial weights of the refit
    * @throws std::out_of_range if a key is not the position of a hit in the store
-   * @throws std::invalid_argument with refit_weights::stored if a weight of the track is NaN (a track not fitted)
+   * @throws std::invalid_argument if trk.fit_hypothesis is not positive, or, with refit_weights::stored, if a weight
+   *         of the track is NaN (a track not fitted)
    */
   track to_kalman_track(const sand::tracker::track& trk, const sand::tracker::tracker_hits& hits,
                         const wire_lookup& wire_of, const particle_hypothesis& hyp, refit_weights weights);
@@ -125,9 +128,11 @@ namespace sand::tracker::kalman {
    * from the particle table.
    *
    * As the other overload, with the wire of each hit geo.wire_at(hit.channel()) and the hypothesis
-   * hypothesis_from_pdg(table, trk.pdg).
+   * hypothesis_from_pdg(table, trk.fit_hypothesis). The hypothesis takes the mass and |q| of the code only, so the
+   * code without sign is enough: the sign of the charge is in the q/p of the states.
    *
-   * @throws std::invalid_argument as hypothesis_from_pdg() and the other overload
+   * @throws std::invalid_argument if trk.fit_hypothesis is not positive, and as hypothesis_from_pdg() and the other
+   *         overload
    */
   track to_kalman_track(const sand::tracker::track& trk, const sand::tracker::tracker_hits& hits,
                         const sand::geoinfo::tracker_info& geo, const sand::particle_table& table,

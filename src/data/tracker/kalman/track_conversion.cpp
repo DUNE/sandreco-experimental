@@ -4,6 +4,7 @@
 #include <kalman/hypothesis.hpp>
 
 #include <cmath>
+#include <cstdlib>
 #include <iterator>
 #include <limits>
 #include <stdexcept>
@@ -66,6 +67,24 @@ namespace sand::tracker::kalman {
       }
     }
 
+    /// The code of the mass hypothesis as stored: its absolute value; zero is not a hypothesis
+    int stored_hypothesis(int fit_hypothesis) {
+      if (fit_hypothesis == 0) {
+        UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman: the PDG code of the fit hypothesis must not be zero");
+      }
+      return std::abs(fit_hypothesis);
+    }
+
+    /// The stored code of a track must be positive
+    void check_fit_hypothesis(const tracker_track& trk) {
+      if (trk.fit_hypothesis <= 0) {
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("sand::tracker::kalman::to_kalman_track: the fit hypothesis of the track is {}, it "
+                               "must be a positive PDG code",
+                               trk.fit_hypothesis));
+      }
+    }
+
     tracker_track::wire_side to_wire_side(int side) {
       if (side == +1) {
         return tracker_track::wire_side::left;
@@ -85,11 +104,11 @@ namespace sand::tracker::kalman {
     }
 
     /// The sites and hits of trk in the order of the motion, without fit quantities
-    tracker_track sites_only(const track& trk, int pdg, int z_direction, fit_direction order,
+    tracker_track sites_only(const track& trk, int fit_hypothesis, int z_direction, fit_direction order,
                              const sand::tracker::tracker_hits& hits) {
       check_z_direction(z_direction);
       tracker_track out;
-      out.pdg         = pdg;
+      out.fit_hypothesis = stored_hypothesis(fit_hypothesis);
       out.direction   = to_tracker_direction(order);
       out.z_direction = z_direction;
       auto const n    = trk.sites.size();
@@ -139,15 +158,15 @@ namespace sand::tracker::kalman {
                fmt::format("sand::tracker::kalman::to_tracker_status: unknown status {}", static_cast<int>(status)));
   }
 
-  tracker_track to_tracker_track(const track& trk, int pdg, int z_direction, fit_direction order,
+  tracker_track to_tracker_track(const track& trk, int fit_hypothesis, int z_direction, fit_direction order,
                                  const sand::tracker::tracker_hits& hits) {
-    return sites_only(trk, pdg, z_direction, order, hits);
+    return sites_only(trk, fit_hypothesis, z_direction, order, hits);
   }
 
-  tracker_track to_tracker_track(const track& trk, const daf_outcome& outcome, int pdg, int z_direction,
+  tracker_track to_tracker_track(const track& trk, const daf_outcome& outcome, int fit_hypothesis, int z_direction,
                                  fit_direction dir, const sand::tracker::tracker_hits& hits,
                                  const reco_calibration& cal) {
-    tracker_track out = sites_only(trk, pdg, z_direction, dir, hits);
+    tracker_track out = sites_only(trk, fit_hypothesis, z_direction, dir, hits);
     out.status        = to_tracker_status(outcome.status);
     if (!outcome.ok()) {
       out.reason = outcome.reason;
@@ -206,6 +225,7 @@ namespace sand::tracker::kalman {
 
   track to_kalman_track(const tracker_track& trk, const sand::tracker::tracker_hits& hits, const wire_lookup& wire_of,
                         const particle_hypothesis& hyp, refit_weights weights) {
+    check_fit_hypothesis(trk);
     track out;
     out.hypothesis   = hyp;
     auto const order = to_kalman_direction(trk.direction);
@@ -241,8 +261,9 @@ namespace sand::tracker::kalman {
   track to_kalman_track(const tracker_track& trk, const sand::tracker::tracker_hits& hits,
                         const sand::geoinfo::tracker_info& geo, const sand::particle_table& table,
                         refit_weights weights) {
+    check_fit_hypothesis(trk);
     auto const wire_of = [&geo](const sand::tracker::hit& h) { return to_wire_geometry(geo.wire_at(h.channel())); };
-    return to_kalman_track(trk, hits, wire_of, hypothesis_from_pdg(table, trk.pdg), weights);
+    return to_kalman_track(trk, hits, wire_of, hypothesis_from_pdg(table, trk.fit_hypothesis), weights);
   }
 
   wire_geometry to_wire_geometry(const sand::geoinfo::tracker_info::wire& w) {

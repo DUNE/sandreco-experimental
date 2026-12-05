@@ -37,7 +37,7 @@ namespace sand::test::tracker_dump {
 
   /// Every quantity of a track, the keys of its hits included (as the positions they hold)
   inline std::string dump(const sand::tracker::track& t) {
-    std::string s = std::to_string(t.pdg) + ';' + std::to_string(static_cast<int>(t.direction)) + ';'
+    std::string s = std::to_string(t.fit_hypothesis) + ';' + std::to_string(static_cast<int>(t.direction)) + ';'
                   + std::to_string(t.z_direction) + ';' + std::to_string(static_cast<int>(t.status)) + ';'
                   + bits(t.chi2) + ';' + bits(t.ndf) + ';' + std::to_string(t.sites.size());
     for (auto const& site : t.sites) {

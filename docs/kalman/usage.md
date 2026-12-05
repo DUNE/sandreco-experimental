@@ -282,10 +282,10 @@ with `key()` of the store.
 
 **To tracker::track.** `to_tracker_track()` always gives a track:
 
-- with the outcome of a fit (`to_tracker_track(trk, outcome, pdg, z_direction, dir, hits, calibration)`): with an ok
+- with the outcome of a fit (`to_tracker_track(trk, outcome, fit_hypothesis, z_direction, dir, hits, calibration)`): with an ok
   outcome, the smoothed states with their covariance (lower triangle), chi2, ndf and, for each candidate, weight,
   residual, resolved drift radius and pull; with a failed one, its status and reason, and NaN in the fit quantities;
-- without a fit (`to_tracker_track(trk, pdg, z_direction, order, hits)`, for example from the track finder): sites
+- without a fit (`to_tracker_track(trk, fit_hypothesis, z_direction, order, hits)`, for example from the track finder): sites
   and hits, status `not_fitted`, NaN in the fit quantities.
 
 The sites are stored along the motion, whatever the direction of the fit: a fit against the motion stores its sites,
@@ -294,9 +294,17 @@ states, weights and residuals reversed, and the track records the direction of t
 fit chose is the one with the larger weight. `z_direction` is the sign of p_z (the direction of the seed), which a
 state needs and the sites alone do not give for a track of one site.
 
+**Fit hypothesis.** A `sand::tracker::track` is a fit of the hits of one charged particle, not an identified particle.
+The mass hypothesis is a condition of the fit, like the material model: it sets the energy loss, the multiple
+scattering and the time of flight. The track stores it as `fit_hypothesis`, the PDG code of the mass hypothesis
+**without sign** (13, 211, 321, 2212); the sign of the charge is the sign of q/p in the states. `to_tracker_track()`
+stores the absolute value of the code it is given and rejects zero; `to_kalman_track()` rejects a stored code that is
+not positive. `hypothesis_from_pdg()` uses only the mass and \|q\| of the code, so the code without sign gives the same
+Kalman hypothesis as the signed one. Particle identification comes later, in another object.
+
 **From tracker::track.** `to_kalman_track(trk, hits, geometry, particle_table, weights)` rebuilds the sites in the
 order of the stored fit direction: the wires from `sand::geoinfo::tracker_info::wire_at()` of the channel of each hit,
-the TDC from the hit, the hypothesis from the PDG code; an overload takes a wire lookup and a hypothesis instead,
+the TDC from the hit, the hypothesis from `fit_hypothesis`; an overload takes a wire lookup and a hypothesis instead,
 for tests without geometry. With `refit_weights::stored` the weights of the track become `track::initial_weights`
 ([Initial weights](daf.md#initial-weights)); with `refit_weights::configured` the refit uses the configured initial weights.
 `to_kalman_state()` gives the smoothed state of a site, for example as the seed of a refit.

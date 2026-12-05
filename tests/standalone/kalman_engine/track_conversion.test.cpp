@@ -164,7 +164,7 @@ namespace {
     BOOST_CHECK(t.fitted());
     BOOST_CHECK(t.direction == to_tracker_direction(dir));
     BOOST_CHECK_EQUAL(t.z_direction, z_direction);
-    BOOST_CHECK_EQUAL(t.pdg, 13);
+    BOOST_CHECK_EQUAL(t.fit_hypothesis, 13);
     BOOST_CHECK_EQUAL(t.chi2, first.fit.chi2);
     BOOST_CHECK_EQUAL(t.ndf, first.fit.ndf);
     check_sites(fit_sites, t, ev, dir);
@@ -329,6 +329,29 @@ BOOST_AUTO_TEST_CASE(drift_radius_and_pull) {
                      << radius_error.mean() << " mm, RMS " << radius_error.width() << " mm over " << radius_error.n
                      << " sites");
   BOOST_CHECK_GT(radius_error.n, 0.);
+}
+
+// The fit hypothesis is a mass hypothesis without sign: the conversion stores the absolute value of the code it is
+// given, the sign of the charge stays in q/p. Zero is not a hypothesis, and a stored code that is not positive cannot
+// be converted back.
+BOOST_AUTO_TEST_CASE(fit_hypothesis_without_sign) {
+  toy_event ev(17609);
+  track trk{mu, ev.sites, {}};
+  BOOST_CHECK_EQUAL(to_tracker_track(trk, -13, +1, fit_direction::along_motion, ev.hits).fit_hypothesis, 13);
+  BOOST_CHECK_EQUAL(to_tracker_track(trk, 2212, +1, fit_direction::along_motion, ev.hits).fit_hypothesis, 2212);
+  BOOST_CHECK_THROW(to_tracker_track(trk, 0, +1, fit_direction::along_motion, ev.hits), std::invalid_argument);
+
+  auto const out = daf_fit(trk, ev.seed, ev.bf.probe, ev.mb.probe, cal, prop, standard_daf());
+  BOOST_REQUIRE_MESSAGE(out.ok(), out.reason);
+  auto t = to_tracker_track(trk, out, -13, +1, fit_direction::along_motion, ev.hits, cal);
+  BOOST_CHECK_EQUAL(t.fit_hypothesis, 13);
+  BOOST_CHECK_THROW(to_tracker_track(trk, out, 0, +1, fit_direction::along_motion, ev.hits, cal),
+                    std::invalid_argument);
+  BOOST_CHECK_NO_THROW(to_kalman_track(t, ev.hits, ev.wire_of(), mu, refit_weights::configured));
+  for (int bad : {0, -13}) {
+    t.fit_hypothesis = bad;
+    BOOST_CHECK_THROW(to_kalman_track(t, ev.hits, ev.wire_of(), mu, refit_weights::configured), std::invalid_argument);
+  }
 }
 
 // A key outside the store is an error, not a silent wrong hit.

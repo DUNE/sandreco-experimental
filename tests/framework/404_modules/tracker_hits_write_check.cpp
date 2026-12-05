@@ -134,7 +134,7 @@ namespace sand::test {
 
     // Fitted-like, against the motion, z decreasing along it: one site per hit, both sides
     track fitted;
-    fitted.pdg         = 13;
+    fitted.fit_hypothesis = 13;
     fitted.direction   = track::fit_direction::against_motion;
     fitted.z_direction = -1;
     fitted.status      = track::fit_status::ok;
@@ -168,7 +168,7 @@ namespace sand::test {
 
     // Not fitted: three hits in shuffled order, one side each
     track finder;
-    finder.pdg = -211;
+    finder.fit_hypothesis = 211;
     std::vector<std::size_t> order(hits.size());
     std::iota(order.begin(), order.end(), 0);
     std::shuffle(order.begin(), order.end(), gen);
@@ -185,7 +185,7 @@ namespace sand::test {
 
     // Failed: two hits and the reason of the failure
     track failed;
-    failed.pdg    = 2212;
+    failed.fit_hypothesis = 2212;
     failed.status = track::fit_status::propagation_failed;
     failed.reason = "pass 2: propagation to site 1 failed";
     for (std::size_t k = 0; k < 2; ++k) {

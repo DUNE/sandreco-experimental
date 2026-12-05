@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <fstream>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -34,7 +35,7 @@ namespace sand::test {
    * Then the fitted track goes back to a Kalman track with the geometry and the particle table
    * (sand::tracker::kalman::to_kalman_track(), stored weights): the wires are those of sand::geoinfo for the channel
    * of each hit, the TDCs and sides those of the hits, the initial weights those of the track in the order of the fit
-   * (against the motion: reversed).
+   * (against the motion: reversed). The same track with a negative fit hypothesis is rejected.
    *
    * The test fails if the csv has no hit or no track with hits, so that a lost branch cannot pass.
    *
@@ -145,7 +146,8 @@ namespace sand::test {
         continue;
       }
       auto const k = sand::tracker::kalman::to_kalman_track(t, hits, tracker, table, refit_weights::stored);
-      UFW_ASSERT(k.hypothesis.mass == table.mass(t.pdg), "The hypothesis must be the one of the PDG code {}.", t.pdg);
+      UFW_ASSERT(k.hypothesis.mass == table.mass(t.fit_hypothesis),
+                 "The hypothesis must be the one of the PDG code {}.", t.fit_hypothesis);
       auto const n    = t.sites.size();
       bool const back = t.direction == sand::tracker::track::fit_direction::against_motion;
       UFW_ASSERT(k.sites.size() == n && k.initial_weights.size() == n, "One Kalman site per site.");
@@ -168,6 +170,16 @@ namespace sand::test {
           UFW_ASSERT(k.initial_weights[s][i] == in.hits[i].weight, "The initial weights must be those of the track.");
         }
       }
+      // A stored hypothesis that is not positive is not converted
+      auto bad           = t;
+      bad.fit_hypothesis = -t.fit_hypothesis;
+      bool rejected      = false;
+      try {
+        sand::tracker::kalman::to_kalman_track(bad, hits, tracker, table, refit_weights::stored);
+      } catch (const std::invalid_argument&) {
+        rejected = true;
+      }
+      UFW_ASSERT(rejected, "A negative fit hypothesis must be rejected by to_kalman_track().");
     }
     UFW_INFO("Context {}: {} hits, {} tracks read back and checked.", ctx, hits.size(), n_tracks);
   }

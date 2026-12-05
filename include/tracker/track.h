@@ -24,7 +24,8 @@ namespace sand::tracker {
    * sand::tracker::kalman::track, and this header does not depend on the library.
    *
    * \par Content
-   * - pdg: particle hypothesis of the fit;
+   * - fit_hypothesis: PDG code of the mass hypothesis of the fit, always positive (13, 211, 321, 2212); the sign of
+   *   the charge is the sign of q/p in the states;
    * - direction: direction of the fit with respect to the motion (along it, or against it for a track that stops,
    *   see docs/kalman/daf.md, section "Fit direction"), and z_direction, the sign of p_z along the motion;
    * - status and reason: outcome of the fit; not_fitted for a track from the finder, before any fit;
@@ -132,7 +133,10 @@ namespace sand::tracker {
       void set_cov(std::size_t i, std::size_t j, double v) { covariance[covariance_index(i, j)] = v; }
     };
 
-    int pdg{0};                                            ///< PDG code of the particle hypothesis
+    /// PDG code of the mass hypothesis of the fit stored in the sites, always positive: 13 muon, 211 pion, 321 kaon,
+    /// 2212 proton. A condition of the fit, not an identification; the sign of the charge is the sign of q/p. Zero
+    /// (the default) or negative is not valid
+    int fit_hypothesis{0};
     fit_direction direction{fit_direction::along_motion};  ///< Direction of the fit with respect to the motion
     int z_direction{+1};                                   ///< Sign of p_z along the motion: +1 towards larger z, or -1
     fit_status status{fit_status::not_fitted};             ///< Outcome of the fit

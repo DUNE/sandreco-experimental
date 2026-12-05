@@ -68,6 +68,7 @@ BOOST_AUTO_TEST_CASE(default_track_is_not_fitted) {
   track t;
   BOOST_TEST((t.status == track::fit_status::not_fitted));
   BOOST_TEST(!t.fitted());
+  BOOST_TEST(t.fit_hypothesis == 0); // not a valid hypothesis: set by whoever makes the track
   BOOST_TEST((t.direction == track::fit_direction::along_motion));
   BOOST_TEST(t.z_direction == +1);
   BOOST_TEST(std::isnan(t.chi2));
