@@ -63,6 +63,8 @@ you need to make sure that sand headers are included before ufw headers in all c
 Go wild implementing your algorithm. Use `get<T>()` for managed inputs, `set<T>()` for managed outputs and `instance<T>()` for complex data.
 Remember to write a doxygen comment for the class which includes a table of the parameters used in `configure()`.
 
+For particle properties (mass, charge, class by PDG code) use `instance<sand::particle_table>()` and link `sand_particle_table`, never ROOT's `TDatabasePDG` directly; the job then needs `"sand::particle_table": {}` in `globals`. See `src/data/common/particle_table/README.md`.
+
 ## Streamers
 
 Streamers are tricky. Use the existing ones unless you really need a different file type and cannot convert. Fully featured streamers need to handle I/O of everything under `include/`. If you are an experienced developer, check `tree_streamer` for guidance. A streamer that handles only a handful of types could be made as well, such as `png_streamer`, that only writes 2D images.
@@ -80,14 +82,17 @@ Another requirement for internal use is to export the link dependencies, which s
 When several records in the same context refer to the same shared object (e.g. a vertex shared by many tracks), store the object once in a per-context store and address it through a typed index (key) instead of duplicating it. The store and the records holding keys into it are streamed as branches of the same `TTree` entry for the same context, so a key can never dangle on read-back.
 
 The primitive is provided by ufw (`<ufw/store.hpp>`); this section covers the sandreco-side conventions for using it.
-A complete, minimal example (base element type, store, keyed record, and producer/resolver processes) is in
-`include/common/shared.h` and the demo processes in `tests/framework/016_modules` and `017_modules`,
-exercised by the framework tests `016_store_write.json` / `017_store_read.json`.
+The reference example is `sand::reco::track` holding typed keys into the per-subdetector hit
+stores (`grain_hits`, `tracker_hits`, `ecal_hits`), exercised end to end by the framework
+tests `018_track_hits_write.json` / `019_track_hits_read.json`.
 
 ### Declaring a store
 
 1. Define the element type `T` as a plain class in a header under `include/`
-   (`sand::shared_object` is the base for typical shared objects).
+   (`sand::shared_object` is the base for typical shared objects). `T` must be a
+   **concrete** type: the store holds its elements by value, so a polymorphic base
+   (e.g. `shared_object` or `reco::hit`) would silently **slice** any derived object
+   pushed into it. Declare one store per concrete type instead.
 2. Declare the store with `SAND_SHARED_COLLECTION` (declared in `include/common/data.h`,
    next to `SAND_DATA_COLLECTION`, which it mirrors):
 
@@ -96,16 +101,20 @@ exercised by the framework tests `016_store_write.json` / `017_store_read.json`.
    ```
 
    This produces, in namespace `sand`:
-   - `sand::vertices` — the collection type (`ufw::data::managed_collection<sand::vertex>`),
-     registered as managed data under this name;
+   - `sand::vertices` — the collection type (a `sand::keyed_store<sand::vertex, ...>` whose
+     single-value insertions return keys), registered as managed data under this name;
    - `sand::vertices_store()` — accessor for the current context's store;
    - `sand::vertices_index` — the typed key for that store, registered as unmanaged data.
 
-   `NAME` also becomes the public id of the store variable (the name used in a
-   process's `reqs`/`prods` and as the streamer branch name). The public id space is
-   flat — namespaces do not qualify it — so `NAME` must be **unique across all stores**;
-   choose it to disambiguate stores that would otherwise share a name in different
-   namespaces (e.g. `grain_hits` rather than `hits`, see below).
+   The store's public id (the name used in a process's `reqs`/`prods` and as the
+   streamer branch name) is `NAME` with the `_store` suffix appended (e.g.
+   `vertices_store`), matching the `sand::vertices_store()` accessor. The public id
+   space is flat — namespaces do not qualify it — so `NAME` must be **unique across
+   all stores**; choose it to disambiguate stores that would otherwise share a name
+   in different namespaces (e.g. `grain_hits` rather than `hits`, see below). The
+   `_store` suffix is **reserved** for these shared-object stores: never give any
+   other variable or branch a `_store` suffix, so a user variable can never collide
+   with a store.
 
    The element type is registered as unmanaged data by the macro as well, so it is
    ROOT-streamable. Declare one store per object class you share; each gets its own name and
@@ -137,10 +146,14 @@ keys into its records:
 
 ```cpp
 auto& store = sand::vertices_store();
-auto idx    = store.size();
-store.push_back(vertex);
-auto key    = sand::vertices_index{idx};
+auto key    = store.push_back(vertex); // the key is minted by the insertion itself
 ```
+
+The single-value insertions (`push_back`, `emplace_back`, single-element `insert`) return the
+key of the inserted element. A key cannot be constructed any other way: the raw-index
+constructor of `NAME_index` is private (the store is its only friend) and its `reset()` is
+deleted, so keys only ever come from store insertions (or are copied from existing keys). The
+multi-element `insert` overloads are deleted.
 
 ### Resolving keys
 
@@ -170,7 +183,7 @@ keys per store** and exposes a facade that iterates over them as if they were a 
 of the base type. `sand::reco::track` is the reference example:
 
 ```cpp
-track.push(sand::grain::grain_hits_index{0});    // one overload of push per store
+track.push(k);                                   // k: a grain_hits_index minted by an insertion
 trk.for_each_hit([](const reco::hit& h) {  // resolves each key against its store,
   h.width();                               // calls through the virtual base
 });

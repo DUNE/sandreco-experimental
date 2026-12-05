@@ -89,7 +89,7 @@
       "sand::test::test_grain_volumereco" : {
         "voxel_size" : 150.0
       },
-      "reqs" : {"photon_amplitudes": "grain_lightmap"},
+      "reqs" : {"photon_amplitudes": "grain_lightmap", "slices": "grain_timeranges"},
       "prods" : {}
     },
     {

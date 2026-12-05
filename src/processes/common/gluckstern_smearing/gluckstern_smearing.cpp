@@ -3,6 +3,7 @@
 #include <caf/caf_wrapper.hpp>
 
 #include <edep_reader/edep_reader.hpp>
+#include <particle_table/particle_table.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
 #include <spill_maps/spill_maps.hpp>
 
@@ -16,18 +17,21 @@
 
 #include <edep_reader/EDEPHit.h>
 
-#include <TDatabasePDG.h>
-#include <TParticlePDG.h>
+#include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <numeric>
 #include <random>
+#include <vector>
 
 namespace sand::common {
 
   namespace {
+
+    constexpr std::array tracker_volumes{subdetector_t::STT, subdetector_t::DRIFT};
+
     double x0(int z, int a) { return 716.408 * a / (z * (z + 1) * std::log(287. / std::sqrt(z))); }
 
     double density(sand::root_tgeomanager& tgm) {
@@ -55,6 +59,33 @@ namespace sand::common {
         return it;
       }
       return hit_map.find(sand::subdetector_t::STT);
+    }
+
+    /// The first trajectory point of `trj` in the tracker (where it enters, or is born if born inside), where the
+    /// tracker would measure the momentum; null if edep-sim stored none there. The edep_reader keeps the first points
+    /// of every entry in step order, so the first entry is the front. The code must not rely on single tracker geometry,
+    /// therefore it loops through tracker_volumes, an array which contains all possible tracker geometries.
+    EDEPTrajectoryPoint const* tracker_entry_point(EDEPTrajectory const& trj) {
+      // The candidates are the fronts of the lists; the earliest one is the first met along the trajectory points,
+      // which are in step order. Times cannot be compared: ~1e12 ns after the spill building, so points a few um
+      // apart can have exactly the same time.
+      std::vector<EDEPTrajectoryPoint const*> candidates;
+      for (auto const volume : tracker_volumes) {
+        if (auto const& first_points = trj.GetFirstPointsInDetector(volume); !first_points.empty()) {
+          candidates.push_back(&first_points.front());
+        }
+      }
+      if (candidates.size() < 2) {
+        return candidates.empty() ? nullptr : candidates.front();
+      }
+      for (auto const& point : trj.GetTrajectoryPointsVect()) {
+        for (auto const* candidate : candidates) {
+          if (*candidate == point) {
+            return candidate;
+          }
+        }
+      }
+      return candidates.front();
     }
 
     double walk_segment(sand::root_tgeomanager::navigator_ptr const& nav, sand::root_tgeomanager& tgm,
@@ -157,7 +188,7 @@ namespace sand::common {
   }
 
   double mcs_pt_resolution(GlucksternGeometry const& geom, double b_field, double p) {
-    return mcs_angle_resolution(geom.path_len_over_x0_full, p) / (0.3 * b_field * geom.lever_arm);
+    return mcs_angle_resolution(geom.path_len_over_x0_full, p) *  p / (0.3 * b_field * geom.lever_arm);
   }
 
   std::optional<::caf::SRVector3D> smear_momentum_gluckstern(::caf::SRLorentzVector const& true_p,
@@ -172,8 +203,10 @@ namespace sand::common {
         std::hypot(gluckstern_pt_resolution(p_transverse, geom, sigma_t, b_field), mcs_pt_resolution(geom, b_field, p));
     double const dip_res =
         std::hypot(gluckstern_dip_resolution(geom, sigma_l), mcs_angle_resolution(geom.path_len_over_x0_full, p));
-    double const zy_res = mcs_angle_resolution(geom.path_len_over_x0_transverse, p);
 
+    // The projection of the MCS onto the bending plane is shorter by a factor cos(dip angle) and gets bended more
+    double const zy_res = mcs_angle_resolution(geom.path_len_over_x0_full, p) / std::cos(dip_angle);
+    
     if (!std::isfinite(pt_res) || !std::isfinite(dip_res) || !std::isfinite(zy_res)
         || pt_res > kMaxRelativePtResolution) {
       return std::nullopt;
@@ -220,6 +253,7 @@ namespace sand::common {
     out_nd.sand = in_nd.sand;
 
     auto const& track_ids = instance<sand::spill_maps>();
+    auto const& table     = instance<sand::particle_table>();
 
     int n_smeared{};
     int n_out_of_range{};
@@ -242,20 +276,30 @@ namespace sand::common {
       if (it == hit_map.end()) {
         continue;
       }
+      auto const* entry = tracker_entry_point(*trj);
+      if (entry == nullptr) {
+        continue;
+      }
+      auto const& pm = entry->GetMomentum();
+      ::caf::SRLorentzVector entry_p;
+      entry_p.px = pm.X() * 1e-3;
+      entry_p.py = pm.Y() * 1e-3;
+      entry_p.pz = pm.Z() * 1e-3;
 
       auto const geom = gluckstern_geometry_from_hits(tgm, it->second, m_hit_energy_thr);
       if (!geom) {
         continue;
       }
 
-      auto const smeared_p = smear_momentum_gluckstern(true_part.p, *geom, m_sigma_t, m_sigma_l, m_b_field);
+      auto const smeared_p = smear_momentum_gluckstern(entry_p, *geom, m_sigma_t, m_sigma_l, m_b_field);
       if (!smeared_p) {
         ++n_out_of_range; // resolution not physically usable, left unsmeared
         continue;
       }
 
-      auto const* pdg_info = TDatabasePDG::Instance()->GetParticle(true_part.pdg);
-      float const mass     = pdg_info != nullptr ? static_cast<float>(pdg_info->Mass()) : 0.f;
+      // GeV, 0 for codes not in the table
+      float const mass =
+          table.contains(true_part.pdg) ? static_cast<float>(table.mass(true_part.pdg) / CLHEP::GeV) : 0.f;
 
       track.dir = normalize_to_direction(smeared_p->x, smeared_p->y, smeared_p->z);
       // smeared_p and mass are in GeV, SRTrack::E is in MeV

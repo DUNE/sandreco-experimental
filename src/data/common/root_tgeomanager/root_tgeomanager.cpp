@@ -2,6 +2,8 @@
 #include <ufw/config.hpp>
 
 #include <TGeoManager.h>
+#include <TGeoMaterial.h>
+#include <TList.h>
 
 namespace sand {
 
@@ -32,6 +34,23 @@ namespace sand {
   std::unique_ptr<root_tgeomanager::tgeonav, root_tgeomanager::geonav_deleter> root_tgeomanager::navigator() {
     auto nav = static_cast<tgeonav*>(m_geomanager->GetCurrentNavigator());
     return std::unique_ptr<root_tgeomanager::tgeonav, root_tgeomanager::geonav_deleter>(nav, this);
+  }
+
+  std::vector<const TGeoMaterial*> root_tgeomanager::materials() const {
+    std::vector<const TGeoMaterial*> result;
+    // Not expected with a loaded geometry, but a missing list must not be dereferenced
+    TList const* list = m_geomanager ? m_geomanager->GetListOfMaterials() : nullptr;
+    if (!list) {
+      return result;
+    }
+    result.reserve(list->GetSize());
+    for (TObject const* obj : *list) {
+      // The list holds only TGeoMaterial objects (TGeoMixture derives from it): TGeoManager::AddMaterial takes a
+      // TGeoMaterial, and TGeoManager itself casts the entries the same way (GetMaterial, FindDuplicateMaterial).
+      // A dynamic_cast would only turn a broken ROOT invariant into a null pointer.
+      result.push_back(static_cast<const TGeoMaterial*>(obj));
+    }
+    return result;
   }
 
 } // namespace sand

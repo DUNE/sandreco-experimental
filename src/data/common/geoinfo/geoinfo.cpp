@@ -42,7 +42,9 @@ namespace sand {
    * Reads the per-subdetector configuration (each passed as its own JSON object,
    * with global parameters as top-level keys) and, by inspecting the geometry
    * tree, decides whether the tracker is an STT or a drift chamber, merging the
-   * matching subdetector parameters into the tracker configuration.
+   * matching subdetector parameters into the tracker configuration. If the configuration has a "field_model" key,
+   * the magnetic field is built here (see magnetic_field::create()), so that configuration errors are reported when the
+   * job starts. The former name of that key, "field", is rejected as an unknown key rather than ignored.
    *
    * @param cfg The geoinfo configuration object.
    */
@@ -57,6 +59,19 @@ namespace sand {
 
     auto& tgm = ufw::context::current()->instance<root_tgeomanager>();
     auto nav  = tgm.navigator();
+
+    // "field" was the name of "field_model" before the rename: a job that still uses it must not run without a field
+    if (cfg.contains("field")) {
+      UFW_ERROR("sand::geoinfo: unknown key 'field'. The magnetic field is configured by the 'field_model' key, e.g. "
+                "\"field_model\" : {}.",
+                R"({ "type" : "uniform", "value" : [Bx, By, Bz] } (T))");
+    }
+    if (cfg.contains("field_model")) {
+      m_field = magnetic_field::create(cfg.at("field_model"));
+      UFW_INFO("Magnetic field: {}.", m_field->description());
+    } else {
+      UFW_DEBUG("No magnetic field configured.");
+    }
 
     UFW_DEBUG("Using root path '{}'.", m_root_path.c_str());
     nav->cd(m_root_path.c_str());
@@ -104,6 +119,19 @@ namespace sand {
 
   /// @brief Default destructor.
   geoinfo::~geoinfo() = default;
+
+  const magnetic_field& geoinfo::field() const {
+    if (!m_field) {
+      field_not_configured e;
+      SPDLOG_ERROR("{}", e.what());
+      throw e;
+    }
+    return *m_field;
+  }
+
+  dir_3d geoinfo::field_at(const pos_3d& p) const { return field().at(p); }
+
+  field_probe geoinfo::make_field_probe() const { return field_probe(field()); }
 
   /// @brief Lazily constructs the ECAL geometry description.
   void geoinfo::init_ecal() const { m_ecal.reset(new ecal_info(*this, ecal_path, m_ecal_cfg)); }

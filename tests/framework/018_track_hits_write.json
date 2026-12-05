@@ -6,11 +6,11 @@
     {
       "sand::test::track_hits_fill": {},
       "reqs": {},
-      "prods": { "track": "track", "grain_hits": "grain_hits", "tracker_hits": "tracker_hits", "ecal_hits": "ecal_hits" }
+      "prods": { "track": "track", "grain_hits": "grain_hits_store", "tracker_hits": "tracker_hits_store", "ecal_hits": "ecal_hits_store" }
     },
     {
       "sand::root::tree_streamer": { "uri": "test/track_hits_roundtrip.root", "tree": "vars" },
-      "write": ["track", "grain_hits", "tracker_hits", "ecal_hits"]
+      "write": ["track", "grain_hits_store", "tracker_hits_store", "ecal_hits_store"]
     }
   ]
 }
