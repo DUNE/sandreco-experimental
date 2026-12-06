@@ -63,6 +63,11 @@ namespace sand {
     UFW_INFO("particle_table: {} particles from TDatabasePDG.", n_root);
 
     if (cfg.is_object() && cfg.contains("extra_table")) {
+      // Checked here: path_at() would throw a JSON type error that names neither the key nor the table
+      if (!cfg.at("extra_table").is_string()) {
+        UFW_EXCEPT(invalid_table, cfg.at("extra_table").dump(), "configuration",
+                   "'extra_table' must be a string, the path of the file");
+      }
       std::filesystem::path path;
       try {
         path = cfg.path_at("extra_table");
