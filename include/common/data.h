@@ -5,9 +5,12 @@
 #include <cstdint>
 #include <ufw/data.hpp>
 #include <ufw/store.hpp>
+#include <ufw/utils.hpp>
 
 #include <iterator>
 #include <set>
+#include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -34,6 +37,9 @@ namespace sand {
    * the store or copied from an existing key: Key's raw-index constructor is
    * private (the store is its only friend) and its reset() is deleted.
    * The multi-element insert overloads cannot mint a single key and are deleted.
+   *
+   * A process that reads a store it did not fill gets the key of an existing element
+   * with key(), which checks the position against the size of the store.
    */
   template <typename T, typename Key>
   struct keyed_store : public ufw::data::managed_collection<T> {
@@ -42,6 +48,24 @@ namespace sand {
     using const_iterator = typename base::const_iterator;
     using size_type      = typename base::size_type;
     using value_type     = typename base::value_type;
+
+    /**
+     * @brief Key of the element at position @p i of this store.
+     *
+     * The only way, besides an insertion, to obtain a key: it is meant for the processes
+     * that read a store filled by another process (for example the track finder, which
+     * reads the hits). The key is valid as long as this store is the store of the current
+     * context, as the keys returned by the insertions.
+     * @throws std::out_of_range if @p i is not the position of an element (i >= size())
+     */
+    Key key(size_type i) const {
+      if (i >= this->size()) {
+        UFW_EXCEPT(
+            std::out_of_range,
+            fmt::format("sand::keyed_store::key: position {} is not below the size {} of the store", i, this->size()));
+      }
+      return Key{i};
+    }
 
     Key push_back(const T& v) {
       base::push_back(v);

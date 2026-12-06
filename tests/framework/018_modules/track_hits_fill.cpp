@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <random>
 #include <string>
 #include <vector>
@@ -26,7 +27,8 @@ namespace sand::test {
   // The numeric columns hold the bit pattern of the value, so the read-back values can be
   // compared bit by bit instead of within a tolerance (doubles printed in decimal would need 17
   // significant digits to round-trip exactly). The ecal dummy is a string member and is written
-  // verbatim; the grain and tracker dummies are a float and a double, encoded like the others.
+  // verbatim; the grain dummy is a float, encoded like the others; the tracker dummy holds the tracker accessors of
+  // the hit (digit, channel, maximum radius, which is the base width, and TDC), see tracker_dummy().
   struct track_hits_fill : public ufw::process {
     track_hits_fill();
     void run() override;
@@ -51,6 +53,13 @@ namespace sand::test {
       return std::to_string(b);
     }
 
+    // The tracker accessors in the dummy column: digit, raw channel, maximum radius (the base width, read through
+    // max_radius()) and TDC (bit patterns of the doubles), separated by ';' (the csv separator is ',').
+    std::string tracker_dummy(const sand::tracker::hit& h) {
+      return std::to_string(h.digit()) + ';' + std::to_string(h.channel().raw) + ';' + bits(h.max_radius()) + ';'
+           + bits(h.tdc());
+    }
+
   } // namespace
 
   track_hits_fill::track_hits_fill()
@@ -71,6 +80,8 @@ namespace sand::test {
     std::uniform_real_distribution<float> realf(0.f, 100.f);
     std::uniform_real_distribution<double> realw(0., 10.);
     std::uniform_int_distribution<int> string_id(0, 999999);
+    std::uniform_int_distribution<std::size_t> digit_index(0, 100000);
+    std::uniform_int_distribution<std::uint64_t> raw_channel(1, std::numeric_limits<std::uint64_t>::max() - 1);
 
     // Same path convention as the streamer's root file: relative paths expand against the basepath.
     const auto csv_file = ufw::config::expand_path(csv_path, ufw::config::io::write | ufw::config::io::file);
@@ -103,13 +114,17 @@ namespace sand::test {
     }
     std::vector<sand::tracker::tracker_hits_index> tkeys;
     for (std::size_t i = 0; i < n_tracker; ++i) {
-      auto h = sand::tracker::hit{pos_3d(real(gen), real(gen), real(gen)),
+      sand::channel_id ch;
+      ch.raw = raw_channel(gen);
+      auto h = sand::tracker::hit{digit_index(gen),
+                                  ch,
+                                  pos_3d(real(gen), real(gen), real(gen)),
                                   dir_3d(real(gen), real(gen), real(gen)),
                                   reco::timerange(real(gen), 1.0),
                                   realw(gen),
                                   real(gen)};
       tkeys.push_back(th.push_back(h));
-      emit("tracker", i, h, bits(h.test_double()));
+      emit("tracker", i, h, tracker_dummy(h));
     }
     std::vector<sand::ecal::ecal_hits_index> ekeys;
     for (std::size_t i = 0; i < n_ecal; ++i) {

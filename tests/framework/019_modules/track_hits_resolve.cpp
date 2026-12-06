@@ -203,7 +203,17 @@ namespace sand::test {
       same(errs, pattern(h.test_float()), std::stoull(e.dummy), "grain.test_float");
     });
     check_store("tracker", th, tr.tracker_hits(), [](const auto& h, const expected_hit& e, field_errors& errs) {
-      same(errs, pattern(h.test_double()), std::stoull(e.dummy), "tracker.test_double");
+      // digit;channel;max_radius;tdc, as written by tracker_dummy() of the fill run
+      std::istringstream dummy(e.dummy);
+      std::string cell;
+      auto next = [&]() {
+        std::getline(dummy, cell, ';');
+        return std::stoull(cell);
+      };
+      same(errs, h.digit(), next(), "tracker.digit");
+      same(errs, h.channel().raw, next(), "tracker.channel");
+      same(errs, pattern(h.max_radius()), next(), "tracker.max_radius");
+      same(errs, pattern(h.tdc()), next(), "tracker.tdc");
     });
     check_store("ecal", eh, tr.ecal_hits(), [](const auto& h, const expected_hit& e, field_errors& errs) {
       if (h.test_string() != e.dummy) {

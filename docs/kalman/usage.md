@@ -34,8 +34,10 @@ The library is two targets in `src/data/tracker/kalman/`, with headers included 
   the material table (`sand_material_table`, which links the geometry and the Geant4 materials library), nor on the
   particle table, so its tests load no geometry;
 - the engine layer, `sand_tracker_kalman_engine`: `engine.hpp` (the complex data object), `hypothesis.hpp`
-  (`hypothesis_from_pdg()`) and `station_material.hpp` (`station_material_budget`, [Material models](propagation.md#material-models)). It depends on the
-  core, on `sand_geoinfo`, on `sand_particle_table` and on `sand_material_table`.
+  (`hypothesis_from_pdg()`), `station_material.hpp` (`station_material_budget`, [Material models](propagation.md#material-models)), `tracker_hit.hpp`
+  (`make_hit()`, the tracker hit of a digit) and `track_conversion.hpp` (the conversions between `kalman::track` and
+  `sand::tracker::track`, [Conversion to tracker::track](#conversion-to-trackertrack)). It depends on the core, on `sand_geoinfo`, on
+  `sand_particle_table` and on `sand_material_table`.
 
 Both use ufw, through the helper that declares the complex data libraries. A reconstruction module links
 `sand_tracker_kalman_engine`, which brings the core.
@@ -89,12 +91,13 @@ bound: this is what the standalone tests do, without geometry.
 
 **Track.** Header `track.hpp`, target `sand_tracker_kalman` (the core). `sand::tracker::kalman::track` is the track
 that the core fits. It is internal to the Kalman library: it is not ufw data and does not pass between modules. The
-module that fits converts it to its own output type (`tracker::track`, in a later merge request). Its members:
+module that fits converts it to `sand::tracker::track` ([Conversion to tracker::track](#conversion-to-trackertrack)). Its members:
 
 | Member | Input or result | Content |
 |--------|-----------------|---------|
 | `hypothesis` | input | particle hypothesis, `particle_hypothesis` (mass and \|q\|, [State x and covariance C](conventions.md#state-x-and-covariance-c)) |
 | `sites` | input | sites with their competing candidates, ordered along the motion, or against it for a fit against the motion ([Fit direction](daf.md#fit-direction)) |
+| `initial_weights` | input, optional | weights of the first pass, one per candidate; empty: those of the configuration ([Initial weights](daf.md#initial-weights)) |
 | `fit` | result | `daf_result`: smoothed states, weights, residuals, skipped sites, chi2, smoothed chi2, ndf, passes, convergence, in the order of the sites as given, and the direction of the fit |
 
 The particle hypothesis is in the track, not in the session: one session fits tracks with different hypotheses.
@@ -268,10 +271,86 @@ weights and the smoothing itself.
 
 ## Conversion to tracker::track
 
-Planned: a reconstruction module that builds the sites from the digits, fits with `session::fit()` and converts
-`kalman::track` to `tracker::track`. The competition of several tracks for the same digits is not planned yet.
-Neither conversion, to `tracker::track` nor to `sand::reco::track` (`include/common/track.h`), exists in the code yet:
-`kalman::track` is internal to the library ([Engine and session](#engine-and-session), paragraph "Track").
+`kalman::track` is internal to the library ([Engine and session](#engine-and-session), paragraph "Track"). The persistent track is
+`sand::tracker::track` (`include/tracker/track.h`), which holds plain types only and keys into the store of tracker
+hits, `tracker_hits` (`include/tracker/hit.h`, one hit per digit, filled by the module
+`sand::tracker::tracker_hit_builder`). The conversions are in the engine layer, header `track_conversion.hpp`.
+
+One convention links the two: the `id` of a candidate is the position of its hit in the `tracker_hits` store, which is
+also the position of its digit. A module that builds the sites from the store sets it, and gets the key of a hit
+with `key()` of the store.
+
+**To tracker::track.** `to_tracker_track()` always gives a track:
+
+- with the outcome of a fit (`to_tracker_track(trk, outcome, fit_hypothesis, z_direction, dir, hits, calibration)`): with an ok
+  outcome, the smoothed states with their covariance (lower triangle), chi2, ndf and, for each candidate, weight,
+  residual, resolved drift radius and pull; with a failed one, its status and reason, and NaN in the fit quantities;
+- without a fit (`to_tracker_track(trk, fit_hypothesis, z_direction, order, hits)`, for example from the track finder): sites
+  and hits, status `not_fitted`, NaN in the fit quantities.
+
+The sites are stored along the motion, whatever the direction of the fit: a fit against the motion stores its sites,
+states, weights and residuals reversed, and the track records the direction of the fit. Each candidate is a
+`hit_on_track`, both sides of a wire included, so that the stored track holds everything a refit needs. The side the
+fit chose is the one with the larger weight. `z_direction` is the sign of p_z (the direction of the seed), which a
+state needs and the sites alone do not give for a track of one site.
+
+**Fit hypothesis.** A `sand::tracker::track` is a fit of the hits of one charged particle, not an identified particle.
+The mass hypothesis is a condition of the fit, like the material model: it sets the energy loss, the multiple
+scattering and the time of flight. The track stores it as `fit_hypothesis`, the PDG code of the mass hypothesis
+**without sign** (13, 211, 321, 2212); the sign of the charge is the sign of q/p in the states. `to_tracker_track()`
+stores the absolute value of the code it is given and rejects zero; `to_kalman_track()` rejects a stored code that is
+not positive. `hypothesis_from_pdg()` uses only the mass and \|q\| of the code, so the code without sign gives the same
+Kalman hypothesis as the signed one. Particle identification comes later, in another object.
+
+**Hypothesis summaries.** The track also keeps a short summary of the fit with each mass hypothesis tried,
+`track::hypotheses`, as input for the identification: one `hypothesis_fit` per hypothesis, with the positive PDG code,
+the status and reason of that fit, its chi2 and ndf, and `qop` and `qop_sigma`, q/p and its standard deviation **at the
+start of the track**. The start of the track is the first site along the motion, `sites.front()`: the momentum changes
+along the track, so the hypotheses are compared at one common point (NaN if that fit failed). The momentum at the
+production vertex will come from the vertex fit, not from the track.
+
+- `to_tracker_track()` with an outcome fills one summary, the one of its own fit;
+- `add_hypothesis_fit(tt, other_trk, other_outcome, code)` adds the summary of a fit of the same sites with another
+  hypothesis, in either direction: q/p is taken from `states.front()` of a fit along the motion and from
+  `states.back()` of a fit against it. It rejects a hypothesis already there and a fit of other sites;
+- `find_hypothesis(code)` returns the summary of a hypothesis, or null;
+- `validate()` checks the rules: positive and distinct codes; no summary of the own hypothesis for a track not fitted
+  (which may have none at all); for a track with a fit, the summary of `fit_hypothesis` in step with the track (status,
+  reason, chi2, ndf, and q/p and its standard deviation on `sites.front()`). The duplication is deliberate: every
+  hypothesis is read the same way, and `validate()` keeps the two in step.
+
+Nothing in the library chooses between the hypotheses: the module of the final fit and a later identification step
+do.
+
+**From tracker::track.** `to_kalman_track(trk, hits, geometry, particle_table, weights)` rebuilds the sites in the
+order of the stored fit direction: the wires from `sand::geoinfo::tracker_info::wire_at()` of the channel of each hit,
+the TDC from the hit, the hypothesis from `fit_hypothesis`; an overload takes a wire lookup and a hypothesis instead,
+for tests without geometry. With `refit_weights::stored` the weights of the track become `track::initial_weights`
+([Initial weights](daf.md#initial-weights)); with `refit_weights::configured` the refit uses the configured initial weights.
+`to_kalman_state()` gives the smoothed state of a site, for example as the seed of a refit.
+
+```cpp
+#include <kalman/track_conversion.hpp>
+
+auto const& hits = sand::tracker::tracker_hits_store();
+auto const outcome = m_kf.fit(trk, seed, dir);
+auto tt = to_tracker_track(trk, outcome, 13, seed.direction, dir, hits, m_kf.calibration());
+
+// the same sites fitted as a proton: its summary next to the muon fit
+kalman::track as_proton{hypothesis_from_pdg(instance<sand::particle_table>(), 2212), trk.sites, {}};
+add_hypothesis_fit(tt, as_proton, m_kf.fit(as_proton, seed, dir), 2212);
+
+// later, a refit from the stored track
+auto again = to_kalman_track(tt, hits, instance<sand::geoinfo>().tracker(), instance<sand::particle_table>(),
+                             refit_weights::stored);
+auto const dir2 = to_kalman_direction(tt.direction);
+auto const first = dir2 == fit_direction::along_motion ? 0 : tt.sites.size() - 1; // seed where the fit starts
+auto const refit = m_kf.fit(again, to_kalman_state(tt, first), dir2);
+```
+
+The refit of a converted track with the seed, the direction and the settings of the first fit, and the configured
+initial weights, gives the first fit bit for bit (tests `track_conversion` and `404_tracker_hits_write` /
+`405_tracker_hits_read`). The conversion to `sand::reco::track` (`include/common/track.h`) waits for a consumer.
 
 ## Public interface and namespace detail
 

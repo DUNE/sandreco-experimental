@@ -150,10 +150,21 @@ auto key    = store.push_back(vertex); // the key is minted by the insertion its
 ```
 
 The single-value insertions (`push_back`, `emplace_back`, single-element `insert`) return the
-key of the inserted element. A key cannot be constructed any other way: the raw-index
-constructor of `NAME_index` is private (the store is its only friend) and its `reset()` is
-deleted, so keys only ever come from store insertions (or are copied from existing keys). The
-multi-element `insert` overloads are deleted.
+key of the inserted element. The raw-index constructor of `NAME_index` is private (the store is
+its only friend) and its `reset()` is deleted, so a key cannot be made from an arbitrary
+integer: keys come from store insertions, are copied from existing keys, or are asked to the
+store for an element it holds. The multi-element `insert` overloads are deleted.
+
+A process that reads a store filled by another process (for example a track finder reading the
+hits) gets the key of the element at position `i` with `key(i)`, which throws
+`std::out_of_range` unless `i < size()`:
+
+```cpp
+const auto& hits = sand::tracker::tracker_hits_store();
+for (std::size_t i = 0; i < hits.size(); ++i) {
+  auto const k = hits.key(i); // key of an element the store holds
+}
+```
 
 ### Resolving keys
 
@@ -177,8 +188,9 @@ and its store.
 Objects of several related stores may need to be consumed together, polymorphically, through a
 common base. The convention in this codebase is one store per concrete type (here: one per
 subdetector hit type — `SAND_SHARED_COLLECTION(sand::grain, hit, grain_hits)` and
-equivalents for `sand::tracker` and `sand::ecal`; the element types currently stub `sand::reco::hit`, whose accessors are
-virtual precisely so this works). A record that spans the stores holds **one vector of typed
+equivalents for `sand::tracker` and `sand::ecal`; the element types derive from `sand::reco::hit`, whose accessors are
+virtual precisely so this works; the grain and ECAL ones are still stubs, the tracker one is filled by the module
+`sand::tracker::tracker_hit_builder`, one hit per digit). A record that spans the stores holds **one vector of typed
 keys per store** and exposes a facade that iterates over them as if they were a single container
 of the base type. `sand::reco::track` is the reference example:
 
