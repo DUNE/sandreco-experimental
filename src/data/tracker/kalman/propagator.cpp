@@ -7,6 +7,8 @@
 #include <cmath>
 #include <stdexcept>
 
+#include <ufw/utils.hpp>
+
 namespace sand::tracker::kalman {
 
   namespace {
@@ -64,13 +66,15 @@ namespace sand::tracker::kalman {
                                               sand::field_probe& probe, const propagator_config& cfg) {
     // The settings have no defaults: a value-initialised config (zeros) would divide by zero below
     if (!(cfg.max_step > 0.) || !(cfg.max_slope > 0.)) {
-      throw std::invalid_argument("sand::tracker::kalman::propagate: max_step and max_slope must be positive (set them "
-                                  "from the configuration)");
+      UFW_EXCEPT(std::invalid_argument,
+                 "sand::tracker::kalman::propagate: max_step and max_slope must be positive (set them "
+                 "from the configuration)");
     }
     // |q| divides the mass in the time of flight; written with ! so that NaN is rejected too
     if (!(hyp.abs_charge > 0.) || !(hyp.mass >= 0.)) {
-      throw std::invalid_argument("sand::tracker::kalman::propagate: the particle hypothesis needs abs_charge > 0 and "
-                                  "mass >= 0");
+      UFW_EXCEPT(std::invalid_argument,
+                 "sand::tracker::kalman::propagate: the particle hypothesis needs abs_charge > 0 and "
+                 "mass >= 0");
     }
     propagation_result res;
     res.F           = ROOT::Math::SMatrixIdentity();
