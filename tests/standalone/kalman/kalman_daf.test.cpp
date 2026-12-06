@@ -1014,6 +1014,62 @@ BOOST_AUTO_TEST_CASE(session_fit_direction) {
   BOOST_CHECK(wrong.fit.direction == fit_direction::along_motion);
 }
 
+// Initial weights given with the track (track::initial_weights) replace the configured choice: weights 1/n give the
+// fit with equal initial weights bit for bit, whatever the configuration says; with the configured "prediction" the
+// fit is different, so the weights of the track are what the fit used.
+BOOST_AUTO_TEST_CASE(initial_weights_of_the_track) {
+  small_case c(1760);
+  std::vector<std::vector<double>> equal_weights;
+  for (auto const& s : c.sites) {
+    equal_weights.emplace_back(s.candidates.size(), 1. / s.candidates.size());
+  }
+  daf_config by_prediction      = standard_daf();
+  by_prediction.initial_weights = daf_initial_weights::prediction;
+
+  auto fit_with = [&](const daf_config& cfg, const std::vector<std::vector<double>>& w0) {
+    track trk{mu, c.sites, {}, w0};
+    auto outcome = daf_fit(trk, c.prior, c.bf.probe, c.mb.probe, cal, prop, cfg);
+    BOOST_CHECK(trk.initial_weights == w0); // not changed by the fit
+    return fitted{std::move(outcome), std::move(trk.fit)};
+  };
+  auto const configured_equal = fit_with(standard_daf(), {});
+  auto const configured_pred  = fit_with(by_prediction, {});
+  auto const given_equal      = fit_with(by_prediction, equal_weights);
+  check_same(configured_equal, given_equal);
+  BOOST_REQUIRE(configured_pred.ok());
+  BOOST_CHECK(!(configured_pred.fit.states.front().par == configured_equal.fit.states.front().par));
+}
+
+// Initial weights that do not match the candidates, or are not in [0, 1], make the input invalid.
+BOOST_AUTO_TEST_CASE(invalid_initial_weights) {
+  small_case c(1761);
+  std::vector<std::vector<double>> good;
+  for (auto const& s : c.sites) {
+    good.emplace_back(s.candidates.size(), 0.5);
+  }
+  auto status_with = [&](const std::vector<std::vector<double>>& w0) {
+    track trk{mu, c.sites, {}, w0};
+    auto const outcome = daf_fit(trk, c.prior, c.bf.probe, c.mb.probe, cal, prop, standard_daf());
+    if (!outcome.ok()) {
+      BOOST_CHECK(trk.fit.states.empty());
+      BOOST_TEST_MESSAGE("invalid initial weights: " << outcome.reason);
+    }
+    return outcome.status;
+  };
+  BOOST_CHECK(status_with(good) == daf_status::ok);
+  auto fewer_sites = good;
+  fewer_sites.pop_back();
+  BOOST_CHECK(status_with(fewer_sites) == daf_status::invalid_input);
+  auto more_candidates = good;
+  more_candidates[3].push_back(0.5);
+  BOOST_CHECK(status_with(more_candidates) == daf_status::invalid_input);
+  for (double bad : {-0.1, 1.5, std::numeric_limits<double>::quiet_NaN()}) {
+    auto w  = good;
+    w[2][1] = bad;
+    BOOST_CHECK(status_with(w) == daf_status::invalid_input);
+  }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 FIX_TEST_EXIT

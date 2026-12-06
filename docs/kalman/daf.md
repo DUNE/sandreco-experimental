@@ -78,6 +78,11 @@ temperatures sharpen them. Without the variance annealing the first pass forces 
 In the toy, `prediction` gives the same left-right efficiency as `equal` with a 5 mm, 10 ns seed, and 2-2.6% less
 with a 1 mm, 2 ns seed ([toy results](validation.md#deterministic-annealing-filter-on-toy-tracks)). The tests use `equal`.
 
+A track can also bring its own weights for the first pass, `track::initial_weights` (one per candidate, each in [0, 1]):
+when not empty they replace the configured choice for that track only. The refit of a stored track uses them to start
+from the weights of its previous fit ([Conversion to tracker::track](usage.md#conversion-to-trackertrack)). Weights that do not match the candidates of the
+track, in number or range, make the input invalid.
+
 ## Final pass
 
 Then one more filter and smoother at T = 1, with the converged weights fixed and the
@@ -118,7 +123,7 @@ pass and the site. Failures do not throw. The result is valid only if the outcom
 |----------|------|
 | `ok` | the fit succeeded |
 | `invalid_config` | the `daf_config` is not valid (`check()` explains why), or the calibration or the propagation settings are not positive (a value-initialised struct) |
-| `invalid_input` | a particle hypothesis with \|q\| <= 0 or a negative mass, a seed direction other than ±1, a fit direction other than the two values, no sites, a site without candidates, a side other than ±1, a wire off the plane of its site, sites not strictly monotonic in z in the order that the fit direction and the seed direction require ([Fit direction](#fit-direction)) |
+| `invalid_input` | a particle hypothesis with \|q\| <= 0 or a negative mass, a seed direction other than ±1, a fit direction other than the two values, no sites, a site without candidates, a side other than ±1, a wire off the plane of its site, sites not strictly monotonic in z in the order that the fit direction and the seed direction require ([Fit direction](#fit-direction)), initial weights of the track (`track::initial_weights`) not one per candidate or not in [0, 1] |
 | `propagation_failed` | a propagation failed (track too steep; along the motion, particle stopped in the material), in a pass or when propagating the seed for the initial weights |
 | `not_positive_definite` | the seed, a filtered or a smoothed covariance is not positive definite, or the smoother could not invert a predicted covariance |
 | `no_measurements` | in a pass every candidate of every site was below `min_weight` |

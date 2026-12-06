@@ -87,7 +87,7 @@ namespace sand::tracker::kalman {
    * that fits converts it to its own output type.
    *
    * \par Input
-   * hypothesis and sites, set by the caller before the fit. The particle hypothesis belongs to the track, not to the
+   * hypothesis and sites, set by the caller before the fit, and optionally initial_weights. The particle hypothesis belongs to the track, not to the
    * session: the same session fits tracks with different hypotheses. It is used by every propagation of the fit (time
    * of flight, energy loss, multiple scattering). The sites are ordered along the motion of the particle, or against
    * it for a fit against the motion (fit_direction), strictly in z.
@@ -104,6 +104,13 @@ namespace sand::tracker::kalman {
     particle_hypothesis hypothesis; ///< Input: particle hypothesis (mass and |q|)
     std::vector<site> sites;        ///< Input: sites ordered along (or, fitting against it, against) the motion
     daf_result fit;                 ///< Result of the last fit, valid only if its outcome is ok
+    /**
+     * Input, optional: weights of the first pass of the fit, initial_weights[k][i] for candidate i of site k, each in
+     * [0, 1]. Empty (the default): the first pass uses the initial weights of the configuration
+     * (daf_config::initial_weights). Not empty: they replace them, for example the weights of a previous fit of the
+     * same track, to refit it (see docs/kalman/daf.md, section "Initial weights"). Not changed by the fit.
+     */
+    std::vector<std::vector<double>> initial_weights;
   };
 
 } // namespace sand::tracker::kalman
