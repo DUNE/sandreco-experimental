@@ -3,6 +3,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include <ufw/utils.hpp>
+
 namespace sand::tracker::kalman {
 
   namespace {
@@ -22,7 +24,7 @@ namespace sand::tracker::kalman {
                    const daf_config& daf)
     : m_probe(std::move(probe)), m_propagator(prop), m_calibration(cal), m_daf(daf) {
     if (!m_probe) {
-      throw std::invalid_argument("sand::tracker::kalman::session: the field probe is unbound");
+      UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::session: the field probe is unbound");
     }
   }
 
@@ -30,8 +32,8 @@ namespace sand::tracker::kalman {
                    const reco_calibration& cal, const daf_config& daf)
     : session(std::move(probe), prop, cal, daf) {
     if (!material) {
-      throw std::invalid_argument("sand::tracker::kalman::session: the material probe is unbound (for a session "
-                                  "without material use the constructor without it)");
+      UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::session: the material probe is unbound (for a session "
+                                        "without material use the constructor without it)");
     }
     m_material = std::move(material);
   }
@@ -44,8 +46,8 @@ namespace sand::tracker::kalman {
 
   void session::check_bound() const {
     if (!m_probe) {
-      throw std::logic_error("sand::tracker::kalman::session: the session is unbound (make it with "
-                             "sand::tracker::kalman::engine::make_session())");
+      UFW_EXCEPT(std::logic_error, "sand::tracker::kalman::session: the session is unbound (make it with "
+                                   "sand::tracker::kalman::engine::make_session())");
     }
   }
 
