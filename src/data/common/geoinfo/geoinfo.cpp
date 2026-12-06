@@ -122,9 +122,8 @@ namespace sand {
 
   const magnetic_field& geoinfo::field() const {
     if (!m_field) {
-      field_not_configured e;
-      SPDLOG_ERROR("{}", e.what());
-      throw e;
+      // A temporary as the argument: UFW_EXCEPT(field_not_configured) would declare a function (most vexing parse)
+      UFW_EXCEPT(field_not_configured, field_not_configured{});
     }
     return *m_field;
   }
