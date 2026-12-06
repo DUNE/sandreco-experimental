@@ -65,6 +65,57 @@ Remember to write a doxygen comment for the class which includes a table of the 
 
 For particle properties (mass, charge, class by PDG code) use `instance<sand::particle_table>()` and link `sand_particle_table`, never ROOT's `TDatabasePDG` directly; the job then needs `"sand::particle_table": {}` in `globals`. See `src/data/common/particle_table/README.md`.
 
+### Logging and exceptions
+
+Log and throw only through the ufw macros of `ufw/utils.hpp`: no raw `throw`, no `std::cout`, `std::cerr` or `printf`,
+no direct `spdlog` calls, no `abort` or `exit`. The framework then reports file, line and severity in the same way for
+every module.
+
+Logging, with fmt format strings: `UFW_DEBUG`, `UFW_INFO`, `UFW_WARN`.
+
+```cpp
+UFW_INFO("Magnetic field: {}.", m_field->description());
+```
+
+Errors: `UFW_ERROR` logs the message and throws `ufw::exception`.
+
+```cpp
+UFW_ERROR("Unknown key '{}' in the configuration of {}.", key, name);
+```
+
+When callers or tests rely on the exception type (a documented `@throws std::invalid_argument`, a class of its own),
+use `UFW_EXCEPT(type, constructor arguments...)`: it logs `what()` and throws that type.
+
+```cpp
+if (!(weight > 0.)) {
+  UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::update: the weight must be positive");
+}
+```
+
+An exception with a default constructor only is passed as a temporary, `UFW_EXCEPT(my_error, my_error{})`:
+`UFW_EXCEPT(my_error)` would declare a function. Inside a `catch`, rethrow with `throw;`. `UFW_EXCEPT` cannot be used in
+a `constexpr` function; `static_assert` is fine for compile-time facts.
+
+Assertions: `UFW_ASSERT(cond, "message {}", arg)` terminates the job. Use it for invariants that no input can break;
+check inputs with `UFW_EXCEPT` or `UFW_ERROR`, which a caller can catch and a test can check.
+
+```cpp
+UFW_ASSERT(cov.size() == state_size * state_size, "covariance of size {}", cov.size());
+```
+
+Expected failures are results, not exceptions: a track that cannot be fitted is returned with a status and a reason
+(the DAF's `daf_outcome`), and the module goes on with the next track.
+
+```cpp
+auto const outcome = session.fit(trk, seed); // sand::tracker::kalman::session
+if (!outcome.ok()) {
+  UFW_DEBUG("Track {} not fitted: {}.", i, outcome.reason);
+}
+```
+
+The ctest `framework_logging` checks the tracker components for raw throws, direct printing and direct spdlog calls
+(scope and allow-list in `tests/code_rules/check_framework_logging.py`).
+
 ## Streamers
 
 Streamers are tricky. Use the existing ones unless you really need a different file type and cannot convert. Fully featured streamers need to handle I/O of everything under `include/`. If you are an experienced developer, check `tree_streamer` for guidance. A streamer that handles only a handful of types could be made as well, such as `png_streamer`, that only writes 2D images.
