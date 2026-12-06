@@ -7,6 +7,8 @@
 #include <cmath>
 #include <stdexcept>
 
+#include <ufw/utils.hpp>
+
 namespace sand::tracker::kalman {
 
   double layer_path_length(const sand::material_layer& l, double tx, double ty) {
@@ -75,8 +77,9 @@ namespace sand::tracker::kalman {
                                                 const particle_hypothesis& hyp, int loss_sign) {
     // Same check as propagate(): written with ! so that NaN is rejected too
     if (!(hyp.abs_charge > 0.) || !(hyp.mass >= 0.)) {
-      throw std::invalid_argument("sand::tracker::kalman::material_step: the particle hypothesis needs abs_charge > 0 "
-                                  "and mass >= 0");
+      UFW_EXCEPT(std::invalid_argument,
+                 "sand::tracker::kalman::material_step: the particle hypothesis needs abs_charge > 0 "
+                 "and mass >= 0");
     }
     material_effects res;
     res.par           = par;

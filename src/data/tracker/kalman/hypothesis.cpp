@@ -4,22 +4,24 @@
 #include <stdexcept>
 #include <string>
 
+#include <ufw/utils.hpp>
+
 namespace sand::tracker::kalman {
 
   particle_hypothesis hypothesis_from_pdg(const sand::particle_table& table, int pdg) {
     if (!table.contains(pdg)) {
-      throw std::invalid_argument("sand::tracker::kalman::hypothesis_from_pdg: PDG code " + std::to_string(pdg)
-                                  + " is not in the particle table");
+      UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::hypothesis_from_pdg: PDG code " + std::to_string(pdg)
+                                            + " is not in the particle table");
     }
     particle_hypothesis const h{table.mass(pdg), std::abs(table.charge(pdg))};
     // Written with ! so that NaN is rejected too
     if (!(h.abs_charge > 0.)) {
-      throw std::invalid_argument("sand::tracker::kalman::hypothesis_from_pdg: PDG code " + std::to_string(pdg)
-                                  + " is a neutral particle");
+      UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::hypothesis_from_pdg: PDG code " + std::to_string(pdg)
+                                            + " is a neutral particle");
     }
     if (!(h.mass >= 0.)) {
-      throw std::invalid_argument("sand::tracker::kalman::hypothesis_from_pdg: PDG code " + std::to_string(pdg)
-                                  + " has a negative mass in the particle table");
+      UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::hypothesis_from_pdg: PDG code " + std::to_string(pdg)
+                                            + " has a negative mass in the particle table");
     }
     return h;
   }

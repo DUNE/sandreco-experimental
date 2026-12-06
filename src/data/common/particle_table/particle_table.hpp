@@ -55,6 +55,7 @@ namespace sand {
      * @brief Builds the table.
      * @param cfg optional key `extra_table`: path (resolved with `ufw::config::path_at`) of a JSON file (see the
      *            README), whose particles are added to the table or replace those with the same code.
+     * @throws invalid_table if `extra_table` is not a string, or its file cannot be read or is not a valid table.
      */
     explicit particle_table(ufw::config const& cfg);
 

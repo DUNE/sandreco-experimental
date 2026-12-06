@@ -48,6 +48,15 @@ Each algorithm, data type, or streamer is its own module (shared library). Use t
 - prefer `m_member` in new code, match existing otherwise
 - prefer using exisitng functions and libraries over new code
 
+### Logging and exceptions
+Everything goes through the ufw macros (`ufw/utils.hpp`): no raw `throw`, no `std::cout`/`std::cerr`/`printf`, no direct `spdlog` calls, no `abort`/`exit`.
+- **Logging**: `UFW_DEBUG`, `UFW_INFO`, `UFW_WARN`, with fmt format strings: `UFW_INFO("Magnetic field: {}.", f.description());`
+- **Errors**: `UFW_ERROR(...)` logs and throws `ufw::exception`. When callers or tests rely on the type (documented `@throws`), use `UFW_EXCEPT(type, args...)`, which logs and throws that type: `UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::update: the weight must be positive");`
+- **Rethrow** inside a `catch` with `throw;`. `static_assert` is fine for compile-time facts; `UFW_EXCEPT` cannot be used in a `constexpr` function.
+- **Assertions**: `UFW_ASSERT(cond, "message {}", arg)` for invariants that cannot fail on any input: it terminates the job. Check inputs with `UFW_EXCEPT` instead.
+- **Expected failures are returned, not thrown**: a per-track fit failure is a status and a reason in the result (e.g. the DAF's `daf_outcome`).
+- The ctest `framework_logging` enforces this in the tracker components (scope and allow-list in `tests/code_rules/check_framework_logging.py`).
+
 ## Dependencies
 Critical external libraries: `ROOT`, `ufw`, `spdlog`, `pybind11`, `duneanaobj`, `Boost` (tests). Complex data libraries like `sand_geoinfo` are internal dependencies listed in each module's `target_link_libraries`.
 

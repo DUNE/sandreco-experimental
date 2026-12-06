@@ -232,6 +232,18 @@ BOOST_AUTO_TEST_CASE(extra_table_invalid_json) {
   check_invalid(extra.path, {"not valid JSON"});
 }
 
+BOOST_AUTO_TEST_CASE(extra_table_not_a_string) {
+  ufw::config cfg    = ufw::json::object();
+  cfg["extra_table"] = 5;
+  try {
+    sand::particle_table const table{cfg};
+    BOOST_ERROR("no invalid_table for a non-string extra_table");
+  } catch (sand::particle_table::invalid_table const& e) {
+    std::string const what = e.what();
+    BOOST_TEST_CONTEXT(what) { BOOST_TEST(what.find("'extra_table' must be a string") != std::string::npos); }
+  }
+}
+
 BOOST_AUTO_TEST_CASE(light_nuclei_file) {
   struct nucleus {
     int pdg;
