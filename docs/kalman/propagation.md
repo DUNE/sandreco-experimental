@@ -179,9 +179,9 @@ gradients) are neglected in A, which is exact for a uniform field.
 ## Process noise matrix Q
 
 **Definition.** Q_k is the 6 x 6 covariance added to the predicted state on plane k for the material crossed from
-plane k - 1. It is the multiple scattering in the layers of the material ([Material effects](#material-effects)). Scattering spreads
-the slopes, and through them the positions on the following planes. Without material, or with the field-only
-`propagate()`, Q_k = 0.
+plane k - 1. It is the multiple scattering and the fluctuations of the energy loss in the layers of the material
+([Material effects](#material-effects)). Scattering spreads the slopes, and through them the positions on the following
+planes; the energy-loss fluctuations spread q/p. Without material, or with the field-only `propagate()`, Q_k = 0.
 
 **Formula.** In a layer of radiation length X0, crossed over the path Delta s = Delta z |v| ([Relation to the helix parametrisation](conventions.md#relation-to-the-helix-parametrisation)), the rms of the
 projected scattering angle is the Highland formula (reference [4]):
@@ -197,6 +197,13 @@ independent, each with rms theta0. On the slopes they give the noise of a thin s
 Q(tx, tx) = theta0^2 (1 + tx^2) |v|^2
 Q(ty, ty) = theta0^2 (1 + ty^2) |v|^2
 Q(tx, ty) = theta0^2 tx ty |v|^2
+```
+
+The fluctuations of the energy loss in the layer give the noise of q/p
+([Energy-loss fluctuations](#energy-loss-fluctuations)):
+
+```
+Q(q/p, q/p) = (d(q/p)/dE)^2 var(E),    d(q/p)/dE = -q E / p^3
 ```
 
 All the other elements are zero. The noise of a layer is added after the layer and transported to the target plane by
@@ -215,14 +222,16 @@ midpoint momentum ([Material effects](#material-effects)). The empirical constan
 - theta0 is computed with the momentum in the middle of the layer, after half of the energy loss;
 - the logarithmic term is computed per layer. For many thin layers in sequence, the sum of the variances is smaller
   than the variance of the whole thickness, because the logarithm uses the thin Delta s / X0 of each layer;
-- Q has only the slope elements. Energy-loss fluctuations (straggling) are not included, so q/p gets no noise;
+- the slopes and q/p get independent noise: the correlation between the scattering angle and the energy lost in the
+  same collisions is neglected;
 - the Highland formula is accurate to 11% or better for 1e-3 < Delta s / X0 < 100 (reference [4]).
 
 ## Material effects
 
 **Definition.** The material is a sequence of thin layers perpendicular to z. The overload
 `propagate(state, z_target, hyp, probe, material, config)` crosses the layers between the two planes. At the centre of
-each layer the mean energy loss changes q/p, and multiple scattering adds the noise Q of [Process noise matrix Q](#process-noise-matrix-q).
+each layer the mean energy loss changes q/p, and multiple scattering and the fluctuations of the energy loss add the
+noise Q of [Process noise matrix Q](#process-noise-matrix-q).
 `session::propagate(state, z_target, hyp, material)` calls it with the probe and the settings of the session.
 
 **Layers.** The types of the material are in the material component, `src/data/common/material`
@@ -329,8 +338,9 @@ E1 = E0 - eta Delta s dE/dx(Em),    Em = (E0 + E1) / 2
 
 by fixed-point iteration. The scheme is symmetric: losing and then gaining the energy in the same layer gives back E0
 to the precision of the iteration, so a forward and a backward propagation are inverse to each other. The new q/p is
-sign(q) |q| / p1. theta0 ([Process noise matrix Q](#process-noise-matrix-q)) uses the momentum at Em. The time is not changed by the step. A straight track
-(q/p = 0) is unchanged and gets no noise.
+sign(q) |q| / p1. theta0 ([Process noise matrix Q](#process-noise-matrix-q)) and the noise of q/p
+([Energy-loss fluctuations](#energy-loss-fluctuations)) use the momentum at Em. The time is not changed by the step. A
+straight track (q/p = 0) is unchanged and gets no noise.
 
 Accuracy: on the layers crossed by the simulated protons of 100 and 200 MeV
 ([With the material of the stations](validation.md#with-the-material-of-the-stations)), the energy loss of one step is compared with a reference
@@ -348,8 +358,8 @@ fraction of the kinetic energy lost in the layer:
 The largest errors are in the last layers before the proton stops. Losing and then gaining the energy in the same layer
 gives back the kinetic energy within 5e-5.
 
-**Charge.** |q| enters three times: in the momentum p = |q| / |q/p|, as the factor |q| of Highland (q^2 in its
-logarithm) and as the factor q^2 of Bethe-Bloch.
+**Charge.** |q| enters four times: in the momentum p = |q| / |q/p|, as the factor |q| of Highland (q^2 in its
+logarithm), as the factor q^2 of Bethe-Bloch and as the factor q^2 of xi.
 
 **Jacobian of the step.** The identity, except the q/p row. With f = dE/dx(Em) and f' = df/dE, taken by central
 differences (step 1e-4 of the kinetic energy at Em):
@@ -372,9 +382,10 @@ d(q/p)_1 / dty      = d(q/p)/dE (at E1) dE1/d(Delta s) Delta z ty / |v|
 The noise is not differentiated.
 
 **Implementation.** `material.hpp`, `material.cpp`: `layer_path_length()`, `highland_theta0()`, `scattering_noise()`,
-`density_effect_delta()`, `bethe_bloch()`, `energy_loss_sign()` and `material_step()`, which take a
-`sand::material_layer`, and the constants `s_bethe_k` and `s_highland_*`; the output of `material_step()` is
-`material_effects` (`par`, `F`, `noise`, `energy_change`). The overload of `propagate()` is in `propagator.cpp`, the
+`density_effect_delta()`, `bethe_bloch()`, `max_energy_transfer()`, `landau_xi()`, `bohr_energy_variance()`,
+`energy_loss_in_layer()`, `energy_loss_sign()` and `material_step()`, which take a `sand::material_layer`, and the
+constants `s_bethe_k` and `s_highland_*`; the output of `material_step()` is `material_effects` (`par`, `F`, `noise`,
+`energy_change`, `energy_variance`). The overload of `propagate()` is in `propagator.cpp`, the
 one of `session::propagate()` in `session.cpp`. `material_step()` throws `std::invalid_argument` for an invalid
 hypothesis, as `propagate()`.
 
@@ -382,11 +393,70 @@ hypothesis, as `propagate()`.
 
 - thin layers: energy loss and scattering at the centre of the layer, with the slopes there. The path in the layer is
   straight, Delta s = Delta z |v|;
-- mean energy loss only, with no straggling;
+- energy-loss fluctuations as a Gaussian noise with the Bohr variance: the Landau tail of thin layers is not modelled,
+  and the variance of the whole track is the sum of those of the layers;
 - Bethe-Bloch without shell corrections and higher-order terms. The PDG parameters of delta are fitted separately in
   each range of X, so delta has a small step at X = x0 for conductors (about 0.01 in graphite, 0.1% of dE/dx near
   beta gamma = 1);
 - below the validity range of the formula the bracket can be negative. A non-positive dE/dx is a stopped particle.
+
+### Energy-loss fluctuations
+
+The energy lost in a layer fluctuates around the mean of Bethe-Bloch. Its variance var(E) enters the noise of q/p
+([Process noise matrix Q](#process-noise-matrix-q)):
+
+```
+Q(q/p, q/p) = (d(q/p)/dE)^2 var(E),    d(q/p)/dE = -q E / p^3      (q signed)
+```
+
+with E, p and var(E) at the midpoint energy Em of the step. Em is the same whether the layer is crossed along or
+against the motion, so the forward filter and the backward fit (and the smoother) add the same noise: against the
+motion the mean loss is given back, the noise is still added.
+
+**Model.** var(E) is the Bohr variance (reference [4], section "Fluctuations in energy loss"; reference [9]):
+
+```
+var(E) = xi Tmax (1 - beta^2 / 2)
+xi     = (K / 2) q^2 <Z/A> rho Delta s / beta^2
+```
+
+with K and Tmax of the Bethe-Bloch formula ([Material effects](#material-effects)) and Delta s the path in the layer.
+It is the variance of the loss to free electrons with the Rutherford cross section of a spin-1/2 particle, from zero
+to Tmax; Geant4 uses the same width (`G4UniversalFluctuation::Dispersion()`, with the production cut equal to Tmax).
+There are no empirical constants: K is `s_bethe_k`, me is `CLHEP::electron_mass_c2`.
+
+The shape of the distribution depends on kappa = xi / Tmax. For the slow protons that stop in the tracker kappa is
+large (about 100 at 10 MeV of kinetic energy) and the distribution is close to a Gaussian with this variance. For muons
+and pions of 0.5-2 GeV/c in a layer of a few millimetres kappa is 1e-4 to 1e-2 and the distribution is a Landau: a
+narrow core of width about 4 xi and a long tail of rare collisions near Tmax, which dominate the variance. Those
+collisions produce delta electrons that leave the track and change its momentum, so they are part of the noise of
+q/p. The Kalman filter uses only the variance: the tail is not modelled.
+
+**Choice of the model.** Three models of var(E) were compared, with the mean loss unchanged, on the particle-gun samples
+([Energy-loss fluctuations in the fits](validation.md#energy-loss-fluctuations-in-the-fits)):
+
+- Bohr, as above;
+- the Gaussian with the full width at half maximum of the Landau-Vavilov distribution, sigma = 4 xi / (2 sqrt(2 ln 2))
+  = 1.70 xi, as in ACTS (reference [8], `computeEnergyLossLandauSigma()`; the factor 4 xi is from reference [4],
+  figure of the straggling in silicon);
+- the smaller of the two, since each is the width of the distribution in its own regime.
+
+With the Landau width the noise of muons and pions is negligible (sigma about 70 keV per 5 mm layer, against about 1-3
+MeV with Bohr) and their q/p pulls do not change. For the stopping protons it is about 15 times the Bohr width at 10
+MeV: their q/p errors become too large (pull widths 0.20 and 0.87 at 100 and 200 MeV against the motion), and the bias
+of the protons of 100 MeV along the motion grows from +6.6% to +6.8%. The minimum is the Landau width for muons and
+pions and the Bohr variance for the stopping protons, so for muons and pions it gives the pulls of no noise. The Bohr
+variance narrows the q/p pulls of the muons from 1.21-1.26 to 1.18-1.23 and those of the pions slightly, with fewer
+beyond 3 sigma, and brings the q/p pulls of the stopping protons fitted against the motion from 5.5 and 10.3 to 0.48 and
+1.45; the momentum bias and resolution of every sample change by at most 0.04 percentage points. It is the model of the
+library.
+
+**Implementation.** `energy_loss_in_layer(p, hyp, layer, length)` returns the energy-loss model of the step,
+`energy_loss { rate, variance }`: the mean dE/dx (`bethe_bloch()`) and var(E) (`bohr_energy_variance()`, from
+`landau_xi()` and `max_energy_transfer()`). `material_step()` integrates the rate and puts the variance in the noise;
+`material_effects::energy_variance` is the var(E) used. Another energy-loss process, such as the bremsstrahlung of
+electrons (issue [174](https://baltig.infn.it/dune/sandreco/-/issues/174)), is one more term in the two members of
+`energy_loss`.
 
 ## Material models
 
@@ -430,15 +500,18 @@ navigator in the lookup state of the probe, which would also describe the gaps b
   the energy-loss step stops the particle before the last site, correctly for that energy; the energy-loss step itself
   is accurate ([Material effects](#material-effects)). Fitted against the motion, where the energy only grows, 99.6-99.7%
   succeed ([Fit direction](daf.md#fit-direction), results in [Fit direction](validation.md#fit-direction)). The
-  direction is chosen by the caller; the q/p errors of these fits stay too small until issue
-  [170](https://baltig.infn.it/dune/sandreco/-/issues/170). Issue [169](https://baltig.infn.it/dune/sandreco/-/issues/169).
-- Energy-loss fluctuations: the material step applies the mean energy loss only, without straggling, and q/p gets no
-  noise ([Process noise matrix Q](#process-noise-matrix-q), [Material effects](#material-effects)); the q/p pulls of the
-  fits of the particle-gun samples are wider than 1. Issue [170](https://baltig.infn.it/dune/sandreco/-/issues/170).
+  direction is chosen by the caller. Issue [169](https://baltig.infn.it/dune/sandreco/-/issues/169).
+- Energy-loss fluctuations ([Energy-loss fluctuations](#energy-loss-fluctuations), issue
+  [170](https://baltig.infn.it/dune/sandreco/-/issues/170)): a Gaussian noise with the Bohr variance. The q/p pulls of
+  muons and pions are still 1.18-1.29 wide, so most of their excess has another origin; the q/p errors of the stopping
+  protons fitted against the motion are now too large at 100 MeV (pull width 0.48) and slightly small at 200 MeV
+  (1.45), with tails beyond 3 sigma in 10-12% of the fits; the Landau tail is not modelled (a Gaussian-sum filter
+  would). Electrons and positrons are outside the model (bremsstrahlung, issue
+  [174](https://baltig.infn.it/dune/sandreco/-/issues/174)).
 - Field map: the field comes from `sand::geoinfo` ([Units, frame and field](conventions.md#units-frame-and-field)). A
   non-uniform map will be another type of `sand::magnetic_field`, read through the same `sand::field_probe`. The
   bias of dy in the comparison with the edep-sim truth ([Open: the dy bias](validation.md#open-the-dy-bias)) will be
   revisited with it.
 - Material between the stations: not described by `"stations"` ([Material models](#material-models)).
 
-References [3], [4], [6] and [7] are listed in [References](README.md#references).
+References [3], [4], [6], [7], [8] and [9] are listed in [References](README.md#references).

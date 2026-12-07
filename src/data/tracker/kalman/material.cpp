@@ -58,14 +58,42 @@ namespace sand::tracker::kalman {
     double const e     = std::sqrt(p * p + mass * mass);
     double const beta2 = p * p / (e * e);
     double const bg2   = p * p / (mass * mass);
-    double const gamma = e / mass;
-    double const r     = me / mass;
-    double const tmax  = 2. * me * bg2 / (1. + 2. * gamma * r + r * r);
+    double const tmax  = max_energy_transfer(p, hyp);
     double const arg   = 2. * me * bg2 * tmax / (l.material.mean_excitation * l.material.mean_excitation);
     double const delta = density_effect_delta(p / mass, l.material.sternheimer);
     // K [MeV mm2/mol] * Z/A [mol/g] * rho [g/cm3] is in MeV mm2/cm3: dividing by CLHEP::cm3 (mm3 per cm3) gives MeV/mm.
     double const k_rho = s_bethe_k * l.material.z_over_a * l.material.density / CLHEP::cm3;
     return k_rho * z2 / beta2 * (0.5 * std::log(arg) - beta2 - 0.5 * delta);
+  }
+
+  double max_energy_transfer(double p, const particle_hypothesis& hyp) {
+    double const me    = CLHEP::electron_mass_c2;
+    double const mass  = hyp.mass;
+    double const e     = std::sqrt(p * p + mass * mass);
+    double const bg2   = p * p / (mass * mass);
+    double const gamma = e / mass;
+    double const r     = me / mass;
+    return 2. * me * bg2 / (1. + 2. * gamma * r + r * r);
+  }
+
+  double landau_xi(double p, const particle_hypothesis& hyp, const sand::material_layer& l, double length) {
+    if (!(length > 0.)) {
+      return 0.;
+    }
+    double const beta2 = p * p / (p * p + hyp.mass * hyp.mass);
+    // As in bethe_bloch(): K Z/A rho / CLHEP::cm3 is in MeV/mm
+    double const k_rho = s_bethe_k * l.material.z_over_a * l.material.density / CLHEP::cm3;
+    return 0.5 * k_rho * hyp.abs_charge * hyp.abs_charge * length / beta2;
+  }
+
+  double bohr_energy_variance(double p, const particle_hypothesis& hyp, const sand::material_layer& l, double length) {
+    double const beta2 = p * p / (p * p + hyp.mass * hyp.mass);
+    return landau_xi(p, hyp, l, length) * max_energy_transfer(p, hyp) * (1. - 0.5 * beta2);
+  }
+
+  energy_loss energy_loss_in_layer(double p, const particle_hypothesis& hyp, const sand::material_layer& l,
+                                   double length) {
+    return {bethe_bloch(p, hyp, l), bohr_energy_variance(p, hyp, l, length)};
   }
 
   int energy_loss_sign(int direction, double z_from, double z_to) {
@@ -101,7 +129,7 @@ namespace sand::tracker::kalman {
       if (e <= mass) {
         return -1.;
       }
-      return bethe_bloch(std::sqrt(e * e - mass * mass), hyp, l);
+      return energy_loss_in_layer(std::sqrt(e * e - mass * mass), hyp, l, len).rate;
     };
 
     // Implicit midpoint by fixed-point iteration: the contraction factor L f'/2 is tiny for thin layers.
@@ -152,6 +180,11 @@ namespace sand::tracker::kalman {
     double const pm    = std::sqrt(em * em - mass * mass);
     double const theta = highland_theta0(pm, hyp, len, l.material.radiation_length);
     res.noise          = scattering_noise(theta, tx, ty);
+
+    // Energy-loss fluctuations at the midpoint, the same in both directions: var(q/p) = (d(q/p)/dE)^2 var(E)
+    double const dq_de  = -q * em / (pm * pm * pm);
+    res.energy_variance = energy_loss_in_layer(pm, hyp, l, len).variance;
+    res.noise(QOP, QOP) = dq_de * dq_de * res.energy_variance;
     return res;
   }
 

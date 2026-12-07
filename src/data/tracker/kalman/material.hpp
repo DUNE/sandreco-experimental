@@ -14,8 +14,8 @@
 
 /**
  * @file material.hpp
- * @brief Material effects for the tracker Kalman filter: multiple scattering (Highland) and mean energy loss
- * (Bethe-Bloch with the Sternheimer density effect) in a thin layer.
+ * @brief Material effects for the tracker Kalman filter: multiple scattering (Highland), mean energy loss (Bethe-Bloch
+ * with the Sternheimer density effect) and its fluctuations (Bohr variance) in a thin layer.
  *
  * Material is described as a sequence of thin slabs perpendicular to z, sand::material_layer, with the properties of
  * their material, sand::material_properties (src/data/common/material). The core does not know where the material
@@ -110,6 +110,68 @@ namespace sand::tracker::kalman {
   double bethe_bloch(double p, const particle_hypothesis& hyp, const sand::material_layer& l);
 
   /**
+   * @brief Maximum energy transfer to a free electron in a single collision.
+   * @param p   Momentum [MeV]
+   * @param hyp Particle hypothesis: the mass M
+   * @return Tmax = 2 me beta^2 gamma^2 / (1 + 2 gamma me/M + (me/M)^2) [MeV], me = CLHEP::electron_mass_c2. The value
+   *         used by bethe_bloch() and bohr_energy_variance().
+   */
+  double max_energy_transfer(double p, const particle_hypothesis& hyp);
+
+  /**
+   * @brief Scale xi of the energy-loss fluctuations in a path through a layer.
+   * @param p      Momentum [MeV]
+   * @param hyp    Particle hypothesis: the mass gives beta, abs_charge the factor q^2
+   * @param l      Layer (density and Z/A of its material are used)
+   * @param length Path length in the material [mm]
+   * @return xi = (K/2) q^2 <Z/A> rho length / beta^2 [MeV], with K = s_bethe_k (Particle Data Group, Review of Particle
+   *         Physics, "Passage of particles through matter", most probable energy loss); zero for length <= 0.
+   */
+  double landau_xi(double p, const particle_hypothesis& hyp, const sand::material_layer& l, double length);
+
+  /**
+   * @brief Variance of the energy loss in a layer, Gaussian (Bohr) limit.
+   * @param p      Momentum [MeV]
+   * @param hyp    Particle hypothesis
+   * @param l      Layer
+   * @param length Path length in the material [mm]
+   * @return var(E) = xi Tmax (1 - beta^2/2) [MeV^2], with xi from landau_xi() and Tmax from max_energy_transfer().
+   *
+   * It is the variance of the loss to free electrons with the Rutherford cross section up to Tmax (Particle Data
+   * Group, Review of Particle Physics, "Passage of particles through matter", section "Fluctuations in energy loss";
+   * the Gaussian width of Geant4, G4UniversalFluctuation::Dispersion(), with the cut at Tmax). When kappa = xi / Tmax
+   * is large (slow particles) it is the width of a Gaussian distribution; when kappa is small (fast muons and pions in
+   * thin layers) the distribution is a Landau and the variance is dominated by rare collisions near Tmax, which still
+   * change the momentum of the track.
+   */
+  double bohr_energy_variance(double p, const particle_hypothesis& hyp, const sand::material_layer& l, double length);
+
+  /// Mean energy loss and its variance, output of energy_loss_in_layer().
+  struct energy_loss {
+    double rate;     ///< Mean energy loss per unit length dE/dx [MeV/mm]
+    double variance; ///< Variance of the energy loss over the path [MeV^2]
+  };
+
+  /**
+   * @brief Energy-loss model of the material step: mean loss per unit length and variance of the loss in a layer.
+   * @param p      Momentum [MeV]
+   * @param hyp    Particle hypothesis
+   * @param l      Layer
+   * @param length Path length in the material [mm]
+   * @return rate = bethe_bloch(), variance = bohr_energy_variance(): the variance of the ionisation loss over the
+   *         whole range of energy transfers, which is the noise a Kalman filter needs (a Gaussian with the width of
+   *         the Landau core was compared and rejected, see the documentation).
+   *
+   * Every contribution to the energy loss of the particle is added here: material_step() integrates the rate and puts
+   * the variance in the process noise of q/p, so that another process (bremsstrahlung of e+-, issue 174) is one more
+   * term in both members. A non-positive rate is a stopped particle, as for bethe_bloch().
+   *
+   * See docs/kalman/propagation.md, section "Energy-loss fluctuations".
+   */
+  energy_loss energy_loss_in_layer(double p, const particle_hypothesis& hyp, const sand::material_layer& l,
+                                   double length);
+
+  /**
    * @brief Whether a propagation from z_from to z_to goes along the motion of the particle.
    * @param direction Sign of p_z of the particle
    * @param z_from    Starting plane [mm]
@@ -121,14 +183,16 @@ namespace sand::tracker::kalman {
 
   /// Output of material_step().
   struct material_effects {
-    vector_t par;            ///< State parameters after the layer (only q/p changes)
-    matrix_t F;              ///< Jacobian d(par out)/d(par in): identity except the q/p row
-    sym_matrix_t noise;      ///< Process noise Q from multiple scattering
-    double energy_change{0}; ///< E_out - E_in [MeV], negative for a loss
+    vector_t par;              ///< State parameters after the layer (only q/p changes)
+    matrix_t F;                ///< Jacobian d(par out)/d(par in): identity except the q/p row
+    sym_matrix_t noise;        ///< Process noise Q: multiple scattering on the slopes, energy-loss fluctuations on q/p
+    double energy_change{0};   ///< E_out - E_in [MeV], negative for a loss
+    double energy_variance{0}; ///< Variance of the energy loss in the layer [MeV^2], energy_loss::variance at Em
   };
 
   /**
-   * @brief Effect of one thin layer on the state: energy loss on q/p and multiple scattering noise on the slopes.
+   * @brief Effect of one thin layer on the state: energy loss on q/p, its fluctuations as noise on q/p and multiple
+   * scattering noise on the slopes.
    * @param par       State parameters at the layer
    * @param l         The layer
    * @param hyp       Particle hypothesis: p = |q| / |q/p|, and the mass and |q| of Highland and Bethe-Bloch
@@ -136,11 +200,15 @@ namespace sand::tracker::kalman {
    * @return The new parameters, Jacobian and noise, or nothing if the particle stops in the layer.
    * @throws std::invalid_argument if hyp.abs_charge is not positive or hyp.mass is negative or NaN, as propagate().
    *
-   * The energy after the layer solves E1 = E0 - loss_sign * L * dE/dx(Em) with Em = (E0 + E1) / 2 (implicit midpoint).
-   * The scheme is symmetric: losing and then gaining the energy in the same layer returns the initial energy to the
-   * precision of the iteration, so a forward and a backward propagation are exact inverses. The scattering angle is
-   * also evaluated at the midpoint momentum. The new q/p is sign(q) |q| / p1. A track with q/p = 0 (infinite momentum)
-   * is left unchanged and gets no noise.
+   * The energy after the layer solves E1 = E0 - loss_sign * L * dE/dx(Em) with Em = (E0 + E1) / 2 (implicit midpoint),
+   * dE/dx being energy_loss_in_layer()::rate. The scheme is symmetric: losing and then gaining the energy in the same
+   * layer returns the initial energy to the precision of the iteration, so a forward and a backward propagation are
+   * exact inverses. The scattering angle is also evaluated at the midpoint momentum. The new q/p is sign(q) |q| / p1.
+   * A track with q/p = 0 (infinite momentum) is left unchanged and gets no noise.
+   *
+   * The energy-loss fluctuations add to the noise Q(q/p, q/p) = (d(q/p)/dE)^2 var(E), with var(E) =
+   * energy_loss_in_layer()::variance and d(q/p)/dE = -q E / p^3, both at the midpoint Em. Since Em is the same for
+   * the two directions, a forward and a backward step through the layer add the same noise, whatever loss_sign.
    *
    * The q/p row of the Jacobian is analytic given dE/dx and its derivative with respect to the energy, which is
    * taken by central differences:
