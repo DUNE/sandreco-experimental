@@ -190,6 +190,151 @@ BOOST_AUTO_TEST_CASE(material_step_checks_hypothesis) {
   BOOST_CHECK_THROW(material_step(par, l, particle_hypothesis{mu.mass, qnan}, +1), std::invalid_argument);
 }
 
+// Variance of the energy loss in a layer against the formulas written out with the PDG constants (K = 0.307075 MeV
+// cm2/mol, me = 0.51099895 MeV), for a muon and a proton at momenta from kappa = xi / Tmax small (Landau-shaped loss)
+// to kappa large (Gaussian loss). The constants of the library come from CLHEP: s_bethe_k agrees with the PDG value
+// within 2e-6 (bethe_constant_vs_pdg), and Tmax, beta and the logarithm-free formulas carry that difference, hence a
+// tolerance of 1e-5 relative.
+BOOST_AUTO_TEST_CASE(energy_loss_variance_vs_formula) {
+  using sand::tracker::kalman::test::proton;
+  sand::material_layer const l = graphite(0., 4.);
+  double const len             = 4.3; // mm, longer than the thickness as for an inclined track
+  double const me = 0.51099895, k = 0.307075, z_over_a = 0.49955, rho = 2.21;
+  struct particle_case {
+    const char* name;
+    particle_hypothesis hyp;
+    double p;
+  };
+  for (auto const& c :
+       {particle_case{"mu", mu, 200.}, particle_case{"mu", mu, 1000.}, particle_case{"mu", mu, 3000.},
+        particle_case{"p", proton, 150.}, particle_case{"p", proton, 450.}, particle_case{"p", proton, 1100.}}) {
+    double const m = c.hyp.mass, e = std::sqrt(c.p * c.p + m * m);
+    double const b2 = c.p * c.p / (e * e), bg2 = c.p * c.p / (m * m), g = e / m, r = me / m;
+    double const tmax = 2. * me * bg2 / (1. + 2. * g * r + r * r);
+    double const xi   = 0.5 * k * z_over_a * rho * (len / 10.) / b2; // length in cm
+    double const bohr = xi * tmax * (1. - 0.5 * b2);
+    BOOST_TEST_MESSAGE(c.name << " p " << c.p << ": kappa " << xi / tmax << ", sigma Bohr " << std::sqrt(bohr)
+                              << " MeV");
+    BOOST_CHECK_CLOSE(max_energy_transfer(c.p, c.hyp), tmax, 1e-3); // percent
+    BOOST_CHECK_CLOSE(landau_xi(c.p, c.hyp, l, len), xi, 1e-3);
+    BOOST_CHECK_CLOSE(bohr_energy_variance(c.p, c.hyp, l, len), bohr, 1e-3);
+    auto const loss = energy_loss_in_layer(c.p, c.hyp, l, len);
+    BOOST_CHECK_EQUAL(loss.rate, bethe_bloch(c.p, c.hyp, l));
+    BOOST_CHECK_EQUAL(loss.variance, bohr_energy_variance(c.p, c.hyp, l, len));
+  }
+  // xi has the factor q^2: an alpha has four times the xi of a unit charge with the same mass and momentum
+  particle_hypothesis const alpha_q1{alpha.mass, 1.};
+  BOOST_CHECK_CLOSE(landau_xi(8000., alpha, l, len), 4. * landau_xi(8000., alpha_q1, l, len), 1e-12);
+  BOOST_CHECK_EQUAL(landau_xi(1000., mu, l, 0.), 0.);
+}
+
+// The noise of the material step: the scattering noise on the slopes, unchanged, and on q/p (d(q/p)/dE)^2 var(E) with
+// both factors at the midpoint energy; nothing else.
+BOOST_AUTO_TEST_CASE(material_step_qop_noise) {
+  using sand::tracker::kalman::test::proton;
+  sand::material_layer const l = graphite(0., 4.);
+  for (auto const& hyp : {mu, proton}) {
+    for (double qop : {-1. / 1000., 1. / 300.}) {
+      vector_t par;
+      par[TX]        = 0.2;
+      par[TY]        = -0.3;
+      par[QOP]       = qop;
+      auto const res = material_step(par, l, hyp, +1);
+      BOOST_REQUIRE(res);
+      double const m = hyp.mass, p0 = 1. / std::abs(qop), e0 = std::sqrt(p0 * p0 + m * m);
+      double const em = e0 + 0.5 * res->energy_change, pm = std::sqrt(em * em - m * m);
+      double const len = layer_path_length(l, par[TX], par[TY]);
+      double const q   = qop > 0 ? 1. : -1.;
+      double const var = energy_loss_in_layer(pm, hyp, l, len).variance;
+      BOOST_CHECK_GT(var, 0.);
+      // em is the midpoint of the library to the last bits (E0 + E1)/2 against E0 + (E1 - E0)/2: 1e-10 relative
+      BOOST_CHECK_CLOSE(res->energy_variance, var, 1e-8);
+      double const dq_de = -q * em / (pm * pm * pm);
+      BOOST_CHECK_CLOSE(res->noise(QOP, QOP), dq_de * dq_de * var, 1e-8);
+      auto const scat = scattering_noise(highland_theta0(pm, hyp, len, l.material.radiation_length), par[TX], par[TY]);
+      for (unsigned int i = 0; i < s_dim; ++i) {
+        for (unsigned int j = 0; j < s_dim; ++j) {
+          if (i == QOP && j == QOP) {
+            continue;
+          }
+          BOOST_CHECK_EQUAL(res->noise(i, j), scat(i, j));
+        }
+      }
+    }
+  }
+  // A straight track (q/p = 0) still gets no noise
+  vector_t straight;
+  auto const none = material_step(straight, l, mu, +1);
+  BOOST_REQUIRE(none);
+  BOOST_CHECK_EQUAL(none->noise(QOP, QOP), 0.);
+  BOOST_CHECK_EQUAL(none->energy_variance, 0.);
+}
+
+// Through a layer, var(q/p) is the propagation of the input covariance with the Jacobian plus the new term: the field
+// does not change q/p, so after the layer the term is added unchanged to F C F^T.
+BOOST_AUTO_TEST_CASE(qop_variance_after_a_layer) {
+  uniform_probe bf(0.6, 0.05, -0.02);
+  fixed_material mb({graphite(500.)});
+  auto in = make_state(10., -20., 0.3, -0.2, -1. / 700., 5.);
+  for (unsigned int i = 0; i < s_dim; ++i) {
+    in.cov(i, i) = 1e-2 * (i + 1);
+  }
+  in.cov(QOP, QOP) = 1e-10;
+  in.cov(TX, QOP)  = 1e-8;
+  auto const res   = propagate(in, 1000., mu, bf.probe, mb.probe, prop);
+  BOOST_REQUIRE(res);
+  // the material step as the propagator does it, to get its noise
+  auto const seg = propagate(in, 500., mu, bf.probe, prop);
+  BOOST_REQUIRE(seg);
+  auto const mat = material_step(seg->out.par, graphite(500.), mu, +1);
+  BOOST_REQUIRE(mat);
+  BOOST_CHECK_GT(mat->noise(QOP, QOP), 0.);
+  sym_matrix_t const transported = ROOT::Math::Similarity(res->F, in.cov);
+  // q/p is constant in the field, so the noise reaches the end plane unchanged; the difference of two numbers of order
+  // 1e-10 computed in different orders, with the noise about 1e-14: tolerance 1e-6 relative on the noise
+  BOOST_CHECK_CLOSE(res->out.cov(QOP, QOP) - transported(QOP, QOP), mat->noise(QOP, QOP), 1e-4);
+}
+
+// Forward and then backward through the same layers: the covariance grows by the same q/p noise in both directions
+// (the noise is added, not subtracted, when the particle gains energy), for a particle moving along +z and -z.
+BOOST_AUTO_TEST_CASE(qop_noise_both_directions) {
+  using sand::tracker::kalman::test::proton;
+  sand::material_layer const l = graphite(0., 4.);
+  for (auto const& hyp : {mu, proton}) {
+    vector_t par;
+    par[TX]       = 0.1;
+    par[TY]       = 0.2;
+    par[QOP]      = 1. / 400.;
+    auto const fw = material_step(par, l, hyp, +1);
+    BOOST_REQUIRE(fw);
+    auto const bw = material_step(fw->par, l, hyp, -1);
+    BOOST_REQUIRE(bw);
+    BOOST_CHECK_GT(fw->noise(QOP, QOP), 0.);
+    BOOST_CHECK_GT(bw->noise(QOP, QOP), 0.);
+    // Same midpoint up to the convergence of the iteration (1e-14 of E): 1e-10 relative
+    BOOST_CHECK_CLOSE(bw->noise(QOP, QOP), fw->noise(QOP, QOP), 1e-8);
+    BOOST_CHECK_CLOSE(bw->energy_variance, fw->energy_variance, 1e-8);
+  }
+  // Same through the propagator, one layer, for both directions of motion. With zero input covariance, var(q/p) on
+  // the end plane is the noise of the layer (the field does not change q/p): the forward pass, along the motion, and
+  // the backward pass from its result, against the motion, give the same positive value.
+  uniform_probe bf(0.6, 0., 0.);
+  for (int dir : {+1, -1}) {
+    double const z1 = dir * 1000.;
+    fixed_material mb({graphite(0.5 * z1)});
+    auto const in = make_state(0., 0., 0.1, -0.05, 1. / 400., 0., dir);
+    auto const fw = propagate(in, z1, proton, bf.probe, mb.probe, prop);
+    BOOST_REQUIRE(fw);
+    auto back_in  = fw->out;
+    back_in.cov   = sym_matrix_t();
+    auto const bw = propagate(back_in, 0., proton, bf.probe, mb.probe, prop);
+    BOOST_REQUIRE(bw);
+    BOOST_CHECK_GT(fw->out.cov(QOP, QOP), 0.);
+    BOOST_CHECK_GT(bw->out.cov(QOP, QOP), 0.);
+    BOOST_CHECK_CLOSE(bw->out.cov(QOP, QOP), fw->out.cov(QOP, QOP), 1e-8);
+  }
+}
+
 // Sternheimer delta: zero when not set, continuous at x1, logarithmic above.
 BOOST_AUTO_TEST_CASE(density_effect_parametrisation) {
   BOOST_CHECK_EQUAL(density_effect_delta(10., sand::density_effect{}), 0.);
@@ -331,54 +476,70 @@ BOOST_AUTO_TEST_CASE(jacobian_vs_finite_differences) {
   }
 }
 
-// Toy Monte Carlo: true tracks scattered at each layer with the Highland angle and the same mean energy loss; the
-// library propagates the mean state with its covariance. The pulls at the end must be standard normal.
+// Toy Monte Carlo: true tracks scattered at each layer with the Highland angle, and with the mean energy loss plus a
+// Gaussian fluctuation of variance energy_variance; the library propagates the mean state with its covariance. The
+// pulls at the end must be standard normal, q/p included: a 1 GeV/c muon (kappa about 1e-3) and a 600 MeV/c proton
+// (kappa about 0.5). The energy fluctuations use their own random sequence, so the
+// scattering of the muon is the same as without them.
 BOOST_AUTO_TEST_CASE(toy_pulls) {
+  using sand::tracker::kalman::test::proton;
   uniform_probe bf(0.6, 0., 0.);
   auto const layers = ten_layers();
   fixed_material mb(layers);
   double const z_end = 1100.;
-  auto const in      = make_state(0., 0., 0.1, -0.05, -1. / 1000., 0.);
-  auto const mean    = propagate(in, z_end, mu, bf.probe, mb.probe, prop);
-  BOOST_REQUIRE(mean);
+  struct particle_case {
+    const char* name;
+    particle_hypothesis hyp;
+    double qop;
+  };
+  for (auto const& pc : {particle_case{"mu", mu, -1. / 1000.}, particle_case{"p", proton, 1. / 600.}}) {
+    auto const in   = make_state(0., 0., 0.1, -0.05, pc.qop, 0.);
+    auto const mean = propagate(in, z_end, pc.hyp, bf.probe, mb.probe, prop);
+    BOOST_REQUIRE(mean);
 
-  std::mt19937 rng(4242);
-  std::normal_distribution<double> g(0., 1.);
-  int const n                = 2000;
-  unsigned int const idx[4]  = {X, Y, TX, TY};
-  char const* const names[4] = {"x", "y", "tx", "ty"};
-  double sum[4] = {0, 0, 0, 0}, sum2[4] = {0, 0, 0, 0};
-  for (int k = 0; k < n; ++k) {
-    state truth = in;
-    for (auto const& l : layers) {
-      auto const r = propagate(truth, l.z, mu, bf.probe, prop);
-      BOOST_REQUIRE(r);
-      auto const m = material_step(r->out.par, l, mu, +1);
-      BOOST_REQUIRE(m);
-      truth     = r->out;
-      truth.par = m->par;
-      // Correlated Gaussian kick on (tx, ty) with covariance Q, by Cholesky decomposition
-      double const a = m->noise(TX, TX), b = m->noise(TX, TY), c = m->noise(TY, TY);
-      double const l11 = std::sqrt(a), l21 = b / l11, l22 = std::sqrt(c - l21 * l21);
-      double const g1 = g(rng), g2 = g(rng);
-      truth.par[TX] += l11 * g1;
-      truth.par[TY] += l21 * g1 + l22 * g2;
+    std::mt19937 rng(4242), rng_energy(4343);
+    std::normal_distribution<double> g(0., 1.), g_energy(0., 1.); // separate objects: each caches a deviate
+    int const n                = 2000;
+    unsigned int const idx[5]  = {X, Y, TX, TY, QOP};
+    char const* const names[5] = {"x", "y", "tx", "ty", "q/p"};
+    double sum[5] = {0, 0, 0, 0, 0}, sum2[5] = {0, 0, 0, 0, 0};
+    double const m = pc.hyp.mass, q = pc.qop > 0 ? 1. : -1.;
+    for (int k = 0; k < n; ++k) {
+      state truth = in;
+      for (auto const& l : layers) {
+        auto const r = propagate(truth, l.z, pc.hyp, bf.probe, prop);
+        BOOST_REQUIRE(r);
+        auto const ms = material_step(r->out.par, l, pc.hyp, +1);
+        BOOST_REQUIRE(ms);
+        truth     = r->out;
+        truth.par = ms->par;
+        // Correlated Gaussian kick on (tx, ty) with covariance Q, by Cholesky decomposition
+        double const a = ms->noise(TX, TX), b = ms->noise(TX, TY), c = ms->noise(TY, TY);
+        double const l11 = std::sqrt(a), l21 = b / l11, l22 = std::sqrt(c - l21 * l21);
+        double const g1 = g(rng), g2 = g(rng);
+        truth.par[TX] += l11 * g1;
+        truth.par[TY] += l21 * g1 + l22 * g2;
+        // Fluctuation of the energy after the layer
+        double const p1 = 1. / std::abs(truth.par[QOP]);
+        double const e1 = std::sqrt(p1 * p1 + m * m) + std::sqrt(ms->energy_variance) * g_energy(rng_energy);
+        truth.par[QOP]  = q / std::sqrt(e1 * e1 - m * m);
+      }
+      auto const end = propagate(truth, z_end, pc.hyp, bf.probe, prop);
+      BOOST_REQUIRE(end);
+      for (int i = 0; i < 5; ++i) {
+        double const pull = (end->out.par[idx[i]] - mean->out.par[idx[i]]) / std::sqrt(mean->out.cov(idx[i], idx[i]));
+        sum[i] += pull;
+        sum2[i] += pull * pull;
+      }
     }
-    auto const end = propagate(truth, z_end, mu, bf.probe, prop);
-    BOOST_REQUIRE(end);
-    for (int i = 0; i < 4; ++i) {
-      double const pull = (end->out.par[idx[i]] - mean->out.par[idx[i]]) / std::sqrt(mean->out.cov(idx[i], idx[i]));
-      sum[i] += pull;
-      sum2[i] += pull * pull;
+    for (int i = 0; i < 5; ++i) {
+      double const mean_pull = sum[i] / n;
+      double const rms       = std::sqrt(sum2[i] / n - mean_pull * mean_pull);
+      BOOST_TEST_MESSAGE(pc.name << " pull " << names[i] << ": mean " << mean_pull << " width " << rms);
+      BOOST_CHECK_SMALL(mean_pull, 0.1);
+      BOOST_CHECK_GT(rms, 0.9);
+      BOOST_CHECK_LT(rms, 1.1);
     }
-  }
-  for (int i = 0; i < 4; ++i) {
-    double const mean_pull = sum[i] / n;
-    double const rms       = std::sqrt(sum2[i] / n - mean_pull * mean_pull);
-    BOOST_TEST_MESSAGE("pull " << names[i] << ": mean " << mean_pull << " width " << rms);
-    BOOST_CHECK_SMALL(mean_pull, 0.1);
-    BOOST_CHECK_GT(rms, 0.9);
-    BOOST_CHECK_LT(rms, 1.1);
   }
 }
 
