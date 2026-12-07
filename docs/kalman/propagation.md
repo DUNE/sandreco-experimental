@@ -473,34 +473,40 @@ component on the state, and the propagator uses their reduction to one Gaussian.
 mixture is there so that the bremsstrahlung of electrons (issue [174](https://baltig.infn.it/dune/sandreco/-/issues/174))
 and a Gaussian-sum filter can be added without changing the material step, the propagator or the filter.
 
-**Components.** A component (`energy_loss_component`) has a weight, a continuous loss and a kept fraction:
+**Components.** A component (`energy_loss_component`) has a weight and a kept fraction; the ionisation is the same
+for all components and the material step applies it to each:
 
-- the continuous loss (`continuous`, a function of the momentum, the hypothesis, the layer and the path length that
-  returns `energy_loss { rate, variance }`) is integrated through the layer with the implicit midpoint, and its
-  variance gives the noise of q/p at the midpoint energy Em, as in [Material effects](#material-effects);
+- the ionisation (`ionisation_energy_loss()`, `energy_loss { rate, variance }`) is integrated through the layer with
+  the implicit midpoint, and its variance gives the noise of q/p at the midpoint energy Em, as in
+  [Material effects](#material-effects);
 - the kept fraction z (`kept_fraction`, mean of z, and `kept_fraction_variance`, var(z); 1 and 0 by default) is a
-  discrete loss, E_out = z E_in: along the motion it multiplies the energy Ec left after the continuous loss,
+  discrete loss, E_out = z E_in: along the motion it multiplies the energy Ec left after the ionisation,
 
 ```
 eta = +1:   Ec = E0 - Delta s dE/dx(Em),    Em = (E0 + Ec) / 2,    E1 = z Ec
 eta = -1:   Ec = E0 / z,                    E1 = Ec + Delta s dE/dx(Em),    Em = (Ec + E1) / 2
 ```
 
-  Against the motion the energy is first divided by z and the continuous loss is then given back, so that a forward
-  and a backward step through the layer are inverse to each other, as for the continuous loss alone. The noise of z is
+  Against the motion the energy is first divided by z and the ionisation loss is then given back, so that a forward
+  and a backward step through the layer are inverse to each other, as for the ionisation alone. The noise of z is
   var(E) = Ec^2 var(z) on the energy that z multiplies: along the motion it is added on E1, Q(q/p, q/p) +=
   (d(q/p)/dE (E1))^2 Ec^2 var(z); against the motion it is var(E0 / z) = E0^2 var(z) / z^4 on Ec, carried to E1 by
   dE1/dEc. In the Jacobian, dE1/dE0 and dE1/d(Delta s) of the continuous part are multiplied by z along the motion,
   and dE1/dE0 is divided by z against it.
 
-Multiple scattering is the same for all components: theta0 at the mean of the midpoint energies Em of the components
-that do not stop, weighted by their weights (for one component, its own Em).
+The components of a Bethe-Heitler mixture differ only in the weight and in z, which is why a component carries no
+continuous loss of its own. Multiple scattering is the same for all components: theta0 at the mean of the midpoint
+energies Em of the components that do not stop, weighted by their weights (for one component, its own Em).
 
-**Processes.** Each energy-loss process contributes on its own, as a mixture of components, and the model of the
-layer (`energy_loss_model(hyp, layer, length)`) is their combination, `combine_energy_loss(a, b)`: one component for
-each pair, with the product of the weights, the sum of the continuous losses (rates and variances add) and the product
-of the kept fractions, of mean z_a z_b and variance z_a^2 var_b + z_b^2 var_a + var_a var_b. Today the model is the
-ionisation alone.
+**Processes.** The model of the layer is `energy_loss_model(hyp, layer, length)`. The ionisation is not a component:
+it is applied to every component. Today the model is one component of weight 1 and z = 1, the ionisation alone; for
+electrons and positrons issue 174 returns the components of the bremsstrahlung, each with the ionisation. There is no
+other discrete process, so there is no combination of mixtures.
+
+**Capacity.** The mixtures (`energy_loss_mixture`, `material_mixture`) are `fixed_capacity_vector` of capacity
+`max_energy_loss_components` = 6, with the storage inside the object: a layer crossed allocates nothing on the heap.
+6 is the largest Bethe-Heitler mixture issue 174 needs (the Gaussian-mixture approximations of the Bethe-Heitler
+distribution used by Gaussian-sum filters have up to 6 components). A seventh component throws `std::length_error`.
 
 **Reduction.** `reduce_material_mixture()` collapses the effects of the components to one, by moment matching. The
 components that stop in the layer are dropped and the weights w_k of the others renormalised to sum to 1; if all stop,
@@ -520,22 +526,21 @@ not the derivative of the mean when the weights depend on the state). With one c
 it unchanged, without arithmetic, so the results of today do not change.
 
 **Bremsstrahlung and Gaussian-sum filter.** Issue [174](https://baltig.infn.it/dune/sandreco/-/issues/174) adds a
-bremsstrahlung process for electrons and positrons in `energy_loss_model()`, combined with the ionisation:
+bremsstrahlung process for electrons and positrons in `energy_loss_model()`, with the ionisation applied to each of
+its components:
 
 - as one Gaussian, a component with a kept fraction of mean and variance those of the Bethe-Heitler distribution of z
-  for t = Delta s / X0 (or a continuous term with the mean loss rate E / X0); the reduction is then the single-Gaussian
-  electron model;
-- as a mixture, the Bethe-Heitler distribution approximated by a few Gaussians in z (weights, means and variances, as
-  functions of t), each one a component; with the ionisation as one component, the combination gives one component
-  for each Gaussian.
+  for t = Delta s / X0; the reduction is then the single-Gaussian electron model;
+- as a mixture, the Bethe-Heitler distribution approximated by at most 6 Gaussians in z (weights, means and
+  variances, as functions of t), each one a component.
 
 In both cases the material step, its output and the propagator are unchanged: the propagator, and therefore the
 filter, the smoother and the DAF, use the reduced effects. A Gaussian-sum filter (step 33 of the plan) will instead
 call `material_step_mixture()` and keep one Kalman filter per component, with the weights of the components.
 
 **Implementation.** `material.hpp`, `material.cpp`: `energy_loss_component`, `energy_loss_mixture`,
-`continuous_energy_loss`, `energy_loss_model()`, `combine_energy_loss()`, `material_step_mixture(par, layer, hyp, eta,
-model)`, whose output is a `material_mixture` of `material_component` (`weight`, and `effects`, empty if the component
+`max_energy_loss_components`, `fixed_capacity_vector`, `energy_loss_model()`, `material_step_mixture(par, layer, hyp,
+eta, model)`, whose output is a `material_mixture` of `material_component` (`weight`, and `effects`, empty if the component
 stops), and `reduce_material_mixture()`. `material_step(par, layer, hyp, eta)` is the reduction of
 `material_step_mixture()` with `energy_loss_model()`. Electrons and positrons have, like the other particles, the
 ionisation component only: nothing rejects them, and their results are not physical (no bremsstrahlung, and the
