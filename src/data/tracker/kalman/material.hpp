@@ -9,6 +9,7 @@
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -146,30 +147,82 @@ namespace sand::tracker::kalman {
    */
   double bohr_energy_variance(double p, const particle_hypothesis& hyp, const sand::material_layer& l, double length);
 
-  /// Mean energy loss and its variance, output of energy_loss_in_layer().
+  /// Mean energy loss per unit length and variance of the loss over a path: a continuous energy-loss term.
   struct energy_loss {
     double rate;     ///< Mean energy loss per unit length dE/dx [MeV/mm]
     double variance; ///< Variance of the energy loss over the path [MeV^2]
   };
 
   /**
-   * @brief Energy-loss model of the material step: mean loss per unit length and variance of the loss in a layer.
+   * @brief Ionisation term of the energy-loss model: mean loss per unit length and variance of the loss in a layer.
    * @param p      Momentum [MeV]
    * @param hyp    Particle hypothesis
    * @param l      Layer
    * @param length Path length in the material [mm]
    * @return rate = bethe_bloch(), variance = bohr_energy_variance(): the variance of the ionisation loss over the
    *         whole range of energy transfers, which is the noise a Kalman filter needs (a Gaussian with the width of
-   *         the Landau core was compared and rejected, see the documentation).
+   *         the Landau core was compared and rejected, see the documentation). A non-positive rate is a stopped
+   *         particle, as for bethe_bloch().
    *
-   * Every contribution to the energy loss of the particle is added here: material_step() integrates the rate and puts
-   * the variance in the process noise of q/p, so that another process (bremsstrahlung of e+-, issue 174) is one more
-   * term in both members. A non-positive rate is a stopped particle, as for bethe_bloch().
+   * It is the continuous term of the only component of energy_loss_model() for the particles supported today.
    *
    * See docs/kalman/propagation.md, section "Energy-loss fluctuations".
    */
-  energy_loss energy_loss_in_layer(double p, const particle_hypothesis& hyp, const sand::material_layer& l,
-                                   double length);
+  energy_loss ionisation_energy_loss(double p, const particle_hypothesis& hyp, const sand::material_layer& l,
+                                     double length);
+
+  /// Continuous energy loss of a component of the energy-loss model, with the arguments of ionisation_energy_loss():
+  /// momentum [MeV], hypothesis, layer and path length [mm].
+  using continuous_energy_loss = std::function<energy_loss(double p, const particle_hypothesis& hyp,
+                                                           const sand::material_layer& l, double length)>;
+
+  /**
+   * @brief One component of the energy-loss model of a layer: a continuous loss and a discrete fraction of the energy.
+   *
+   * Along the motion the component first loses energy continuously, at the rate of `continuous` integrated through
+   * the layer, then keeps the fraction z of the energy left, E_out = z E_in, with mean `kept_fraction` and variance
+   * `kept_fraction_variance` (the form of a bremsstrahlung loss, issue 174). Against the motion the step is inverted:
+   * the energy is divided by the mean of z, then the continuous loss is given back. With kept_fraction = 1 and
+   * kept_fraction_variance = 0 (the default) the component is the continuous loss only, as for every particle today.
+   *
+   * See docs/kalman/propagation.md, section "Mixture of energy-loss components".
+   */
+  struct energy_loss_component {
+    double weight;                     ///< Weight in the mixture: positive and finite; the weights of a model sum to 1
+    continuous_energy_loss continuous; ///< Continuous loss: mean rate and variance of all the continuous processes
+    double kept_fraction{1.};          ///< Mean of z = E_out / E_in of the discrete loss along the motion; positive
+    double kept_fraction_variance{0.}; ///< Variance of z; zero or positive
+  };
+
+  /// Energy-loss model of a layer: a mixture of components, combination of the energy-loss processes.
+  using energy_loss_mixture = std::vector<energy_loss_component>;
+
+  /**
+   * @brief Energy-loss model of a path through a layer, as a mixture of components.
+   * @param hyp    Particle hypothesis
+   * @param l      Layer
+   * @param length Path length in the material [mm]
+   * @return Today one component of weight 1 with the ionisation term, ionisation_energy_loss(), and no discrete
+   *         fraction, whatever the arguments: every particle supported today has one component.
+   *
+   * Each energy-loss process contributes on its own as a mixture of components, and the model is their combination,
+   * combine_energy_loss(). The bremsstrahlung of e+- (issue 174) is the next process: its mixture, a function of
+   * length / X0, will be combined with the ionisation one here for electrons and positrons. The arguments are those
+   * that such a process needs.
+   *
+   * See docs/kalman/propagation.md, section "Mixture of energy-loss components".
+   */
+  energy_loss_mixture energy_loss_model(const particle_hypothesis& hyp, const sand::material_layer& l, double length);
+
+  /**
+   * @brief Combination of the mixtures of two independent energy-loss processes.
+   * @param a, b Mixtures of the two processes
+   * @return One component for each pair (i, j), in the order i * b.size() + j: weight w_i w_j, continuous loss the sum
+   *         of the two (rates and variances add), kept fraction the product z_i z_j of mean z_i z_j and variance
+   *         z_i^2 var_j + z_j^2 var_i + var_i var_j (product of independent variables).
+   * @throws std::invalid_argument if a component of a or b has an empty continuous loss
+   */
+  energy_loss_mixture combine_energy_loss(const energy_loss_mixture& a, const energy_loss_mixture& b);
 
   /**
    * @brief Whether a propagation from z_from to z_to goes along the motion of the particle.
@@ -181,41 +234,104 @@ namespace sand::tracker::kalman {
    */
   int energy_loss_sign(int direction, double z_from, double z_to);
 
-  /// Output of material_step().
+  /// Effect of a layer on the state: output of material_step(), and of each component of material_step_mixture().
   struct material_effects {
-    vector_t par;              ///< State parameters after the layer (only q/p changes)
-    matrix_t F;                ///< Jacobian d(par out)/d(par in): identity except the q/p row
-    sym_matrix_t noise;        ///< Process noise Q: multiple scattering on the slopes, energy-loss fluctuations on q/p
-    double energy_change{0};   ///< E_out - E_in [MeV], negative for a loss
-    double energy_variance{0}; ///< Variance of the energy loss in the layer [MeV^2], energy_loss::variance at Em
+    vector_t par;            ///< State parameters after the layer (only q/p changes)
+    matrix_t F;              ///< Jacobian d(par out)/d(par in): identity except the q/p row
+    sym_matrix_t noise;      ///< Process noise Q: multiple scattering on the slopes, energy-loss fluctuations on q/p
+    double energy_change{0}; ///< E_out - E_in [MeV], negative for a loss
+    /// Variance of the energy loss in the layer [MeV^2]: energy_loss::variance at Em, plus Ec^2 var(z) for a component
+    /// with a kept fraction; the variance of the mixture after reduce_material_mixture()
+    double energy_variance{0};
   };
 
+  /// One component of the effect of a layer: its weight and its effect, or nothing if the particle stops in the layer.
+  struct material_component {
+    double weight;                           ///< Weight of the energy-loss component; positive and finite
+    std::optional<material_effects> effects; ///< Effect on the state; nothing if the component stops in the layer
+  };
+
+  /// Effect of a layer as a mixture: one material_component for each component of the energy-loss model.
+  using material_mixture = std::vector<material_component>;
+
   /**
-   * @brief Effect of one thin layer on the state: energy loss on q/p, its fluctuations as noise on q/p and multiple
-   * scattering noise on the slopes.
+   * @brief Effect of one thin layer on the state, for each component of an energy-loss model: energy loss on q/p,
+   * its fluctuations as noise on q/p and multiple scattering noise on the slopes.
    * @param par       State parameters at the layer
    * @param l         The layer
    * @param hyp       Particle hypothesis: p = |q| / |q/p|, and the mass and |q| of Highland and Bethe-Bloch
    * @param loss_sign +1 to lose energy, -1 to gain it (see energy_loss_sign())
-   * @return The new parameters, Jacobian and noise, or nothing if the particle stops in the layer.
-   * @throws std::invalid_argument if hyp.abs_charge is not positive or hyp.mass is negative or NaN, as propagate().
+   * @param model     Energy-loss model of the path through the layer at the slopes of par, normally
+   *                  energy_loss_model(hyp, l, layer_path_length(l, par[TX], par[TY]))
+   * @return One component for each component of the model, in the same order and with the same weight; the effects
+   *         of a component are nothing if the particle stops in the layer with that component.
+   * @throws std::invalid_argument if hyp.abs_charge is not positive or hyp.mass is negative or NaN, as propagate(); if
+   *         the model is empty, or one of its components has a weight that is not positive and finite, an empty
+   *         continuous loss, a kept fraction that is not positive and finite or a negative or not finite variance of it.
    *
-   * The energy after the layer solves E1 = E0 - loss_sign * L * dE/dx(Em) with Em = (E0 + E1) / 2 (implicit midpoint),
-   * dE/dx being energy_loss_in_layer()::rate. The scheme is symmetric: losing and then gaining the energy in the same
-   * layer returns the initial energy to the precision of the iteration, so a forward and a backward propagation are
-   * exact inverses. The scattering angle is also evaluated at the midpoint momentum. The new q/p is sign(q) |q| / p1.
-   * A track with q/p = 0 (infinite momentum) is left unchanged and gets no noise.
+   * For each component, the energy after the continuous part solves E1 = E0 - loss_sign * L * dE/dx(Em) with
+   * Em = (E0 + E1) / 2 (implicit midpoint), dE/dx being the rate of the component's continuous loss. The scheme is
+   * symmetric: losing and then gaining the energy in the same layer returns the initial energy to the precision of
+   * the iteration, so a forward and a backward propagation are exact inverses. The kept fraction z multiplies the
+   * energy after the continuous part along the motion (loss_sign = +1); against the motion the energy is first divided
+   * by z, so that the inverse property holds for it too. The new q/p is sign(q) |q| / p1. A track with q/p = 0 (infinite
+   * momentum) is left unchanged and gets no noise.
    *
-   * The energy-loss fluctuations add to the noise Q(q/p, q/p) = (d(q/p)/dE)^2 var(E), with var(E) =
-   * energy_loss_in_layer()::variance and d(q/p)/dE = -q E / p^3, both at the midpoint Em. Since Em is the same for
-   * the two directions, a forward and a backward step through the layer add the same noise, whatever loss_sign.
+   * The energy-loss fluctuations add to the noise Q(q/p, q/p) = (d(q/p)/dE)^2 var(E), with var(E) the variance of the
+   * continuous loss and d(q/p)/dE = -q E / p^3, both at the midpoint Em. Since Em is the same for the two directions, a
+   * forward and a backward step through the layer add the same noise, whatever loss_sign. The variance of z adds
+   * (d(q/p)/dE)^2 Ec^2 var(z) at the output energy, Ec being the energy to which z applies, propagated through the
+   * continuous part against the motion.
+   *
+   * Multiple scattering is the same for all components: the Highland angle at the mean midpoint momentum of the
+   * components that do not stop, weighted by their weights (for one component, its own midpoint momentum).
    *
    * The q/p row of the Jacobian is analytic given dE/dx and its derivative with respect to the energy, which is
    * taken by central differences:
    *   dE1/dE0 = (1 - s L f'/2) / (1 + s L f'/2),  dE1/dL = -s f / (1 + s L f'/2),  f = dE/dx(Em), f' = df/dE,
-   * then d(q/p)/dE = -q E / p^3 (q signed, so |q| cancels in d(q/p)_1/d(q/p)_0) and dL/dtx = thickness * tx / N.
+   * multiplied by z (along the motion) or divided by z (against it, dE1/dE0 only), then d(q/p)/dE = -q E / p^3 (q
+   * signed, so |q| cancels in d(q/p)_1/d(q/p)_0) and dL/dtx = thickness * tx / N.
    *
-   * See docs/kalman/propagation.md, section "Material effects".
+   * See docs/kalman/propagation.md, sections "Material effects" and "Mixture of energy-loss components".
+   */
+  material_mixture material_step_mixture(const vector_t& par, const sand::material_layer& l,
+                                         const particle_hypothesis& hyp, int loss_sign,
+                                         const energy_loss_mixture& model);
+
+  /**
+   * @brief Reduction of a mixture of material effects to one, by moment matching.
+   * @param mixture Effects of the components
+   * @return The effects of the only component that does not stop, unchanged (no arithmetic), if there is one; the
+   *         reduced effects if several do not stop; nothing if all stop.
+   * @throws std::invalid_argument if the mixture is empty, if a weight is not positive and finite, or if the
+   *         components that do not stop differ in a parameter other than q/p
+   *
+   * The components that stop are dropped and the weights w_k of the others are renormalised to sum to 1. Then
+   *   q/p             = sum w_k (q/p)_k                     (the other parameters are the same for all)
+   *   noise           = sum w_k Q_k + sum w_k ((q/p)_k - q/p)^2 on the (q/p, q/p) element
+   *   F               = sum w_k F_k
+   *   energy_change   = sum w_k dE_k
+   *   energy_variance = sum w_k var_k + sum w_k (dE_k - energy_change)^2
+   * The mean and covariance of q/p are those of the mixture. The mean Jacobian is exact for one component and the
+   * standard approximation otherwise: the derivative of the mean is not the mean of the derivatives when the weights
+   * depend on the state.
+   *
+   * See docs/kalman/propagation.md, section "Mixture of energy-loss components".
+   */
+  std::optional<material_effects> reduce_material_mixture(const material_mixture& mixture);
+
+  /**
+   * @brief Effect of one thin layer on the state, reduced to one Gaussian: the material effect of the propagator.
+   * @param par       State parameters at the layer
+   * @param l         The layer
+   * @param hyp       Particle hypothesis: p = |q| / |q/p|, and the mass and |q| of Highland and Bethe-Bloch
+   * @param loss_sign +1 to lose energy, -1 to gain it (see energy_loss_sign())
+   * @return reduce_material_mixture() of material_step_mixture() with energy_loss_model(hyp, l, L), L =
+   *         layer_path_length(l, par[TX], par[TY]): the new parameters, Jacobian and noise, or nothing if the particle
+   *         stops in the layer. With one component (every particle supported today) they are those of that component.
+   * @throws std::invalid_argument if hyp.abs_charge is not positive or hyp.mass is negative or NaN, as propagate().
+   *
+   * See material_step_mixture() for the step and docs/kalman/propagation.md, section "Material effects".
    */
   std::optional<material_effects> material_step(const vector_t& par, const sand::material_layer& l,
                                                 const particle_hypothesis& hyp, int loss_sign);
