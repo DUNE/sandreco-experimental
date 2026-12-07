@@ -96,35 +96,14 @@ namespace sand::tracker::kalman {
     return {bethe_bloch(p, hyp, l), bohr_energy_variance(p, hyp, l, length)};
   }
 
-  energy_loss_mixture energy_loss_model(const particle_hypothesis&, const sand::material_layer&, double) {
-    // Ionisation, the only process today: one component. Issue 174 combines it with the bremsstrahlung of e+-.
-    return {energy_loss_component{1., &ionisation_energy_loss}};
+  void fixed_capacity_exceeded(std::size_t capacity) {
+    UFW_EXCEPT(std::length_error,
+               fmt::format("sand::tracker::kalman::fixed_capacity_vector: more than {} elements", capacity));
   }
 
-  energy_loss_mixture combine_energy_loss(const energy_loss_mixture& a, const energy_loss_mixture& b) {
-    energy_loss_mixture res;
-    res.reserve(a.size() * b.size());
-    for (auto const& ca : a) {
-      for (auto const& cb : b) {
-        if (!ca.continuous || !cb.continuous) {
-          UFW_EXCEPT(std::invalid_argument,
-                     "sand::tracker::kalman::combine_energy_loss: a component has an empty continuous loss");
-        }
-        continuous_energy_loss sum = [fa = ca.continuous, fb = cb.continuous](double p, const particle_hypothesis& hyp,
-                                                                              const sand::material_layer& l,
-                                                                              double length) -> energy_loss {
-          auto const ea = fa(p, hyp, l, length);
-          auto const eb = fb(p, hyp, l, length);
-          return {ea.rate + eb.rate, ea.variance + eb.variance};
-        };
-        double const za = ca.kept_fraction;
-        double const zb = cb.kept_fraction;
-        double const va = ca.kept_fraction_variance;
-        double const vb = cb.kept_fraction_variance;
-        res.push_back({ca.weight * cb.weight, std::move(sum), za * zb, za * za * vb + zb * zb * va + va * vb});
-      }
-    }
-    return res;
+  energy_loss_mixture energy_loss_model(const particle_hypothesis&, const sand::material_layer&, double) {
+    // Ionisation, the only process today: one component. Issue 174 returns the Bethe-Heitler mixture for e+-.
+    return {energy_loss_component{1.}};
   }
 
   int energy_loss_sign(int direction, double z_from, double z_to) {
@@ -134,13 +113,15 @@ namespace sand::tracker::kalman {
 
   namespace {
 
+    // Midpoint energy returned by energy_loss_step() for a particle that stops: energies are positive
+    constexpr double s_stopped = -1.;
+
     // The energy-loss part of material_step_mixture() for one component (see its documentation), written in res: par,
     // F, the q/p element of the noise, energy_change and energy_variance. Returns the midpoint energy of the continuous
-    // part [MeV], or nothing if the particle stops in the layer (res is then unspecified). The effects are written in
-    // place, so that the 6 x 6 matrices are not copied.
-    std::optional<double> energy_loss_step(const vector_t& par, const sand::material_layer& l,
-                                           const particle_hypothesis& hyp, double s, double len,
-                                           const energy_loss_component& c, material_effects& res) {
+    // part [MeV], or s_stopped if the particle stops in the layer (res is then unspecified). The effects are written
+    // in place, so that the 6 x 6 matrices are not copied.
+    double energy_loss_step(const vector_t& par, const sand::material_layer& l, const particle_hypothesis& hyp,
+                            double s, double len, const energy_loss_component& c, material_effects& res) {
       res.par           = par;
       res.F             = ROOT::Math::SMatrixIdentity();
       double const qop0 = par[QOP];
@@ -156,27 +137,27 @@ namespace sand::tracker::kalman {
       // motion it is inverted first
       double const ea = s > 0 ? e0 : e0 / z;
       if (ea <= mass) {
-        return std::nullopt;
+        return s_stopped;
       }
 
       auto dedx_at = [&](double e) -> double {
         if (e <= mass) {
           return -1.;
         }
-        return c.continuous(std::sqrt(e * e - mass * mass), hyp, l, len).rate;
+        return ionisation_energy_loss(std::sqrt(e * e - mass * mass), hyp, l, len).rate;
       };
 
       // Implicit midpoint by fixed-point iteration: the contraction factor L f'/2 is tiny for thin layers.
       double f0 = dedx_at(ea);
       if (!(f0 > 0.) || !std::isfinite(f0)) {
-        return std::nullopt;
+        return s_stopped;
       }
       double eb = ea - s * len * f0;
       for (int it = 0; it < 50; ++it) {
         double const em = 0.5 * (ea + eb);
         double const f  = dedx_at(em);
         if (!(f > 0.) || !std::isfinite(f) || eb <= mass) {
-          return std::nullopt;
+          return s_stopped;
         }
         double const next = ea - s * len * f;
         bool const done   = std::abs(next - eb) < 1e-14 * ea;
@@ -186,17 +167,17 @@ namespace sand::tracker::kalman {
         }
       }
       if (eb <= mass) {
-        return std::nullopt;
+        return s_stopped;
       }
       double const em = 0.5 * (ea + eb);
       double const f  = dedx_at(em);
       if (!(f > 0.) || !std::isfinite(f)) {
-        return std::nullopt;
+        return s_stopped;
       }
       // Energy after the step: along the motion the fraction z applies at the end
       double const e1 = s > 0 ? z * eb : eb;
       if (e1 <= mass) {
-        return std::nullopt;
+        return s_stopped;
       }
       double const p1 = std::sqrt(e1 * e1 - mass * mass);
 
@@ -222,7 +203,7 @@ namespace sand::tracker::kalman {
       // var(q/p) = (d(q/p)/dE)^2 var(E)
       double const pm     = std::sqrt(em * em - mass * mass);
       double const dq_de  = -q * em / (pm * pm * pm);
-      res.energy_variance = c.continuous(pm, hyp, l, len).variance;
+      res.energy_variance = ionisation_energy_loss(pm, hyp, l, len).variance;
       res.noise(QOP, QOP) = dq_de * dq_de * res.energy_variance;
       if (vz > 0.) {
         // Fluctuations of z, var(E) = Ec^2 var(z) on the energy Ec that z multiplies along the motion. Along the
@@ -237,87 +218,89 @@ namespace sand::tracker::kalman {
 
     bool positive_finite(double x) { return x > 0. && std::isfinite(x); }
 
-  } // namespace
-
-  material_mixture material_step_mixture(const vector_t& par, const sand::material_layer& l,
-                                         const particle_hypothesis& hyp, int loss_sign,
-                                         const energy_loss_mixture& model) {
     // Same check as propagate(): written with ! so that NaN is rejected too
-    if (!(hyp.abs_charge > 0.) || !(hyp.mass >= 0.)) {
-      UFW_EXCEPT(std::invalid_argument,
-                 "sand::tracker::kalman::material_step: the particle hypothesis needs abs_charge > 0 "
-                 "and mass >= 0");
-    }
-    if (model.empty()) {
-      UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::material_step_mixture: the energy-loss model is empty");
-    }
-    for (auto const& c : model) {
-      if (!positive_finite(c.weight) || !c.continuous || !positive_finite(c.kept_fraction)
-          || !(c.kept_fraction_variance >= 0.) || !std::isfinite(c.kept_fraction_variance)) {
+    void check_hypothesis(const particle_hypothesis& hyp) {
+      if (!(hyp.abs_charge > 0.) || !(hyp.mass >= 0.)) {
         UFW_EXCEPT(std::invalid_argument,
-                   "sand::tracker::kalman::material_step_mixture: an energy-loss component needs a positive weight, "
-                   "a continuous loss, a positive kept fraction and a variance >= 0, all finite");
-      }
-    }
-    material_mixture res;
-    res.reserve(model.size());
-    double const tx  = par[TX];
-    double const ty  = par[TY];
-    double const len = layer_path_length(l, tx, ty);
-    if (par[QOP] == 0. || len <= 0.) {
-      material_effects unchanged;
-      unchanged.par = par;
-      unchanged.F   = ROOT::Math::SMatrixIdentity();
-      for (auto const& c : model) {
-        res.push_back({c.weight, unchanged});
-      }
-      return res;
-    }
-
-    // Energy loss of each component, in place in res; midpoint energies in em_of
-    std::vector<double> em_of(model.size(), 0.);
-    for (std::size_t k = 0; k < model.size(); ++k) {
-      res.push_back({model[k].weight, material_effects{}});
-      auto const em = energy_loss_step(par, l, hyp, loss_sign, len, model[k], *res.back().effects);
-      if (em) {
-        em_of[k] = *em;
-      } else {
-        res.back().effects.reset();
+                   "sand::tracker::kalman::material_step: the particle hypothesis needs abs_charge > 0 "
+                   "and mass >= 0");
       }
     }
 
-    // Multiple scattering, the same for all components: at the midpoint energy of the only component that does not
-    // stop, or at the mean of the midpoint energies weighted by the weights
-    std::size_t alive = 0;
-    double w_sum      = 0.;
-    double w_em       = 0.;
-    double em         = 0.;
-    for (std::size_t k = 0; k < model.size(); ++k) {
-      if (res[k].effects) {
-        ++alive;
-        em = em_of[k];
-        w_sum += model[k].weight;
-        w_em += model[k].weight * em_of[k];
+    // material_step_mixture() for a hypothesis and a model already checked
+    material_mixture checked_step_mixture(const vector_t& par, const sand::material_layer& l,
+                                          const particle_hypothesis& hyp, int loss_sign,
+                                          const energy_loss_mixture& model) {
+      material_mixture res;
+      double const tx  = par[TX];
+      double const ty  = par[TY];
+      double const len = layer_path_length(l, tx, ty);
+      if (par[QOP] == 0. || len <= 0.) {
+        material_effects unchanged;
+        unchanged.par = par;
+        unchanged.F   = ROOT::Math::SMatrixIdentity();
+        for (auto const& c : model) {
+          res.push_back({c.weight, unchanged});
+        }
+        return res;
       }
-    }
-    sym_matrix_t scattering;
-    if (alive > 0) {
+
+      // Energy loss of each component, in place in res. Multiple scattering is the same for all components: at the
+      // midpoint energy of the only component that does not stop, or at the mean of the midpoint energies weighted by
+      // the weights.
+      std::size_t alive = 0;
+      double w_sum      = 0.;
+      double w_em       = 0.;
+      double em         = 0.;
+      for (auto const& m : model) {
+        auto& c          = res.emplace_back();
+        c.weight         = m.weight;
+        double const emk = energy_loss_step(par, l, hyp, loss_sign, len, m, c.effects.emplace());
+        if (emk != s_stopped) {
+          ++alive;
+          em = emk;
+          w_sum += m.weight;
+          w_em += m.weight * emk;
+        } else {
+          c.effects.reset();
+        }
+      }
+      if (alive == 0) {
+        return res;
+      }
       if (alive > 1) {
         em = w_em / w_sum;
       }
       double const pm    = std::sqrt(em * em - hyp.mass * hyp.mass);
       double const theta = highland_theta0(pm, hyp, len, l.material.radiation_length);
-      scattering         = scattering_noise(theta, tx, ty);
+      for (auto& c : res) {
+        if (c.effects) {
+          double const qq            = c.effects->noise(QOP, QOP);
+          c.effects->noise           = scattering_noise(theta, tx, ty);
+          c.effects->noise(QOP, QOP) = qq;
+        }
+      }
+      return res;
     }
 
-    for (auto& c : res) {
-      if (c.effects) {
-        double const qq            = c.effects->noise(QOP, QOP);
-        c.effects->noise           = scattering;
-        c.effects->noise(QOP, QOP) = qq;
+  } // namespace
+
+  material_mixture material_step_mixture(const vector_t& par, const sand::material_layer& l,
+                                         const particle_hypothesis& hyp, int loss_sign,
+                                         const energy_loss_mixture& model) {
+    check_hypothesis(hyp);
+    if (model.empty()) {
+      UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::material_step_mixture: the energy-loss model is empty");
+    }
+    for (auto const& c : model) {
+      if (!positive_finite(c.weight) || !positive_finite(c.kept_fraction) || !(c.kept_fraction_variance >= 0.)
+          || !std::isfinite(c.kept_fraction_variance)) {
+        UFW_EXCEPT(std::invalid_argument,
+                   "sand::tracker::kalman::material_step_mixture: an energy-loss component needs a positive weight, "
+                   "a positive kept fraction and a variance >= 0, all finite");
       }
     }
-    return res;
+    return checked_step_mixture(par, l, hyp, loss_sign, model);
   }
 
   std::optional<material_effects> reduce_material_mixture(const material_mixture& mixture) {
@@ -388,8 +371,10 @@ namespace sand::tracker::kalman {
 
   std::optional<material_effects> material_step(const vector_t& par, const sand::material_layer& l,
                                                 const particle_hypothesis& hyp, int loss_sign) {
+    check_hypothesis(hyp);
+    // The model of energy_loss_model() is valid by construction: it is not checked again
     double const len = layer_path_length(l, par[TX], par[TY]);
-    return reduce_material_mixture(material_step_mixture(par, l, hyp, loss_sign, energy_loss_model(hyp, l, len)));
+    return reduce_material_mixture(checked_step_mixture(par, l, hyp, loss_sign, energy_loss_model(hyp, l, len)));
   }
 
 } // namespace sand::tracker::kalman

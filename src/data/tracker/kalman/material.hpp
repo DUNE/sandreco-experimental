@@ -9,8 +9,12 @@
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
-#include <functional>
+#include <array>
+#include <cstddef>
+#include <initializer_list>
+#include <new>
 #include <optional>
+#include <type_traits>
 #include <vector>
 
 /**
@@ -164,65 +168,174 @@ namespace sand::tracker::kalman {
    *         the Landau core was compared and rejected, see the documentation). A non-positive rate is a stopped
    *         particle, as for bethe_bloch().
    *
-   * It is the continuous term of the only component of energy_loss_model() for the particles supported today.
+   * It is the continuous loss of every component of energy_loss_model(), applied by material_step_mixture().
    *
    * See docs/kalman/propagation.md, section "Energy-loss fluctuations".
    */
   energy_loss ionisation_energy_loss(double p, const particle_hypothesis& hyp, const sand::material_layer& l,
                                      double length);
 
-  /// Continuous energy loss of a component of the energy-loss model, with the arguments of ionisation_energy_loss():
-  /// momentum [MeV], hypothesis, layer and path length [mm].
-  using continuous_energy_loss = std::function<energy_loss(double p, const particle_hypothesis& hyp,
-                                                           const sand::material_layer& l, double length)>;
+  /**
+   * @brief Largest number of components of an energy-loss model, and so of the mixture of material effects of a layer.
+   *
+   * Every particle supported today has one component. The bremsstrahlung of e+- (issue 174) replaces it with a
+   * Bethe-Heitler mixture of at most 6 components (the Gaussian-mixture approximations of the Bethe-Heitler
+   * distribution used by Gaussian-sum filters have up to 6 components), each with the ionisation: 6 is enough. The
+   * mixtures are fixed_capacity_vector of this capacity, so that a layer crossed needs no heap allocation.
+   */
+  inline constexpr std::size_t max_energy_loss_components = 6;
 
   /**
-   * @brief One component of the energy-loss model of a layer: a continuous loss and a discrete fraction of the energy.
+   * @brief Throws std::length_error, through UFW_EXCEPT: a fixed_capacity_vector of capacity `capacity` is full.
+   * @param capacity Capacity of the vector
+   * @throws std::length_error always
+   */
+  [[noreturn]] void fixed_capacity_exceeded(std::size_t capacity);
+
+  /**
+   * @brief Vector with the storage of N elements inside the object: no heap allocation.
+   * @tparam T Element type, trivially destructible and copy constructible
+   * @tparam N Capacity
    *
-   * Along the motion the component first loses energy continuously, at the rate of `continuous` integrated through
-   * the layer, then keeps the fraction z of the energy left, E_out = z E_in, with mean `kept_fraction` and variance
-   * `kept_fraction_variance` (the form of a bremsstrahlung loss, issue 174). Against the motion the step is inverted:
-   * the energy is divided by the mean of z, then the continuous loss is given back. With kept_fraction = 1 and
-   * kept_fraction_variance = 0 (the default) the component is the continuous loss only, as for every particle today.
+   * The storage is not initialised: an element is constructed only when it is added. Adding an element to a full
+   * vector throws std::length_error.
+   */
+  template <class T, std::size_t N>
+  class fixed_capacity_vector {
+    static_assert(std::is_trivially_destructible_v<T>, "fixed_capacity_vector never destroys its elements");
+
+   public:
+    /// Empty vector
+    fixed_capacity_vector() {}
+
+    /// @brief Vector of the given elements
+    /// @param init Elements
+    /// @throws std::length_error if there are more than N
+    fixed_capacity_vector(std::initializer_list<T> init) {
+      for (auto const& x : init) {
+        push_back(x);
+      }
+    }
+
+    /// @brief Copy of the elements of other
+    /// @param other Vector to copy
+    fixed_capacity_vector(const fixed_capacity_vector& other) {
+      for (auto const& x : other) {
+        push_back(x);
+      }
+    }
+
+    /// @brief Replaces the elements with copies of those of other
+    /// @param other Vector to copy
+    /// @return This vector
+    fixed_capacity_vector& operator= (const fixed_capacity_vector& other) {
+      if (this != &other) {
+        m_size = 0;
+        for (auto const& x : other) {
+          push_back(x);
+        }
+      }
+      return *this;
+    }
+
+    /// @brief Appends a copy of x
+    /// @param x Element
+    /// @throws std::length_error if the vector is full
+    void push_back(const T& x) {
+      check_room();
+      new (&m_storage.items[m_size]) T(x);
+      ++m_size;
+    }
+
+    /// @brief Appends a value-initialised element
+    /// @return The new element
+    /// @throws std::length_error if the vector is full
+    T& emplace_back() {
+      check_room();
+      T* const p = new (&m_storage.items[m_size]) T{};
+      ++m_size;
+      return *p;
+    }
+
+    /// @return Number of elements
+    std::size_t size() const { return m_size; }
+    /// @return Whether there are no elements
+    bool empty() const { return m_size == 0; }
+    /// @return Largest number of elements, N
+    static constexpr std::size_t capacity() { return N; }
+
+    /// @param i Index, i < size()
+    /// @return Element i
+    T& operator[] (std::size_t i) { return m_storage.items[i]; }
+    /// @param i Index, i < size()
+    /// @return Element i
+    const T& operator[] (std::size_t i) const { return m_storage.items[i]; }
+    /// @return Last element; the vector must not be empty
+    T& back() { return m_storage.items[m_size - 1]; }
+    /// @return Last element; the vector must not be empty
+    const T& back() const { return m_storage.items[m_size - 1]; }
+
+    /// @return Pointer to the first element
+    T* begin() { return m_storage.items; }
+    /// @return Pointer past the last element
+    T* end() { return m_storage.items + m_size; }
+    /// @return Pointer to the first element
+    const T* begin() const { return m_storage.items; }
+    /// @return Pointer past the last element
+    const T* end() const { return m_storage.items + m_size; }
+
+   private:
+    /// Throws std::length_error if the vector is full
+    void check_room() const {
+      if (m_size == N) {
+        fixed_capacity_exceeded(N);
+      }
+    }
+
+    /// Storage of N elements that are not constructed until added
+    union storage {
+      storage() {}
+      T items[N]; ///< The first m_size are in use
+    } m_storage;
+    std::size_t m_size{0}; ///< Number of elements
+  };
+
+  /**
+   * @brief One component of the energy-loss model of a layer: the ionisation and a discrete fraction of the energy.
+   *
+   * Along the motion the component first loses energy by ionisation, ionisation_energy_loss() integrated through the
+   * layer, then keeps the fraction z of the energy left, E_out = z E_in, with mean `kept_fraction` and variance
+   * `kept_fraction_variance` (the form of a Bethe-Heitler component of the bremsstrahlung, issue 174). Against the
+   * motion the step is inverted: the energy is divided by the mean of z, then the ionisation loss is given back. With
+   * kept_fraction = 1 and kept_fraction_variance = 0 (the default) the component is the ionisation only, as for every
+   * particle today. The ionisation is the same for all components: they differ only in the weight and in z.
    *
    * See docs/kalman/propagation.md, section "Mixture of energy-loss components".
    */
   struct energy_loss_component {
     double weight;                     ///< Weight in the mixture: positive and finite; the weights of a model sum to 1
-    continuous_energy_loss continuous; ///< Continuous loss: mean rate and variance of all the continuous processes
     double kept_fraction{1.};          ///< Mean of z = E_out / E_in of the discrete loss along the motion; positive
     double kept_fraction_variance{0.}; ///< Variance of z; zero or positive
   };
 
-  /// Energy-loss model of a layer: a mixture of components, combination of the energy-loss processes.
-  using energy_loss_mixture = std::vector<energy_loss_component>;
+  /// Energy-loss model of a layer: a mixture of at most max_energy_loss_components components.
+  using energy_loss_mixture = fixed_capacity_vector<energy_loss_component, max_energy_loss_components>;
 
   /**
    * @brief Energy-loss model of a path through a layer, as a mixture of components.
    * @param hyp    Particle hypothesis
    * @param l      Layer
    * @param length Path length in the material [mm]
-   * @return Today one component of weight 1 with the ionisation term, ionisation_energy_loss(), and no discrete
-   *         fraction, whatever the arguments: every particle supported today has one component.
+   * @return Today one component of weight 1, the ionisation with no discrete fraction, whatever the arguments: every
+   *         particle supported today has one component.
    *
-   * Each energy-loss process contributes on its own as a mixture of components, and the model is their combination,
-   * combine_energy_loss(). The bremsstrahlung of e+- (issue 174) is the next process: its mixture, a function of
-   * length / X0, will be combined with the ionisation one here for electrons and positrons. The arguments are those
+   * The bremsstrahlung of e+- (issue 174) is the next process: its Bethe-Heitler mixture, a function of length / X0,
+   * will be returned here for electrons and positrons, each component with the ionisation. The arguments are those
    * that such a process needs.
    *
    * See docs/kalman/propagation.md, section "Mixture of energy-loss components".
    */
   energy_loss_mixture energy_loss_model(const particle_hypothesis& hyp, const sand::material_layer& l, double length);
-
-  /**
-   * @brief Combination of the mixtures of two independent energy-loss processes.
-   * @param a, b Mixtures of the two processes
-   * @return One component for each pair (i, j), in the order i * b.size() + j: weight w_i w_j, continuous loss the sum
-   *         of the two (rates and variances add), kept fraction the product z_i z_j of mean z_i z_j and variance
-   *         z_i^2 var_j + z_j^2 var_i + var_i var_j (product of independent variables).
-   * @throws std::invalid_argument if a component of a or b has an empty continuous loss
-   */
-  energy_loss_mixture combine_energy_loss(const energy_loss_mixture& a, const energy_loss_mixture& b);
 
   /**
    * @brief Whether a propagation from z_from to z_to goes along the motion of the particle.
@@ -252,7 +365,7 @@ namespace sand::tracker::kalman {
   };
 
   /// Effect of a layer as a mixture: one material_component for each component of the energy-loss model.
-  using material_mixture = std::vector<material_component>;
+  using material_mixture = fixed_capacity_vector<material_component, max_energy_loss_components>;
 
   /**
    * @brief Effect of one thin layer on the state, for each component of an energy-loss model: energy loss on q/p,
@@ -266,19 +379,19 @@ namespace sand::tracker::kalman {
    * @return One component for each component of the model, in the same order and with the same weight; the effects
    *         of a component are nothing if the particle stops in the layer with that component.
    * @throws std::invalid_argument if hyp.abs_charge is not positive or hyp.mass is negative or NaN, as propagate(); if
-   *         the model is empty, or one of its components has a weight that is not positive and finite, an empty
-   *         continuous loss, a kept fraction that is not positive and finite or a negative or not finite variance of it.
+   *         the model is empty, or one of its components has a weight that is not positive and finite, a kept fraction
+   *         that is not positive and finite or a negative or not finite variance of it.
    *
    * For each component, the energy after the continuous part solves E1 = E0 - loss_sign * L * dE/dx(Em) with
-   * Em = (E0 + E1) / 2 (implicit midpoint), dE/dx being the rate of the component's continuous loss. The scheme is
+   * Em = (E0 + E1) / 2 (implicit midpoint), dE/dx being the rate of ionisation_energy_loss(). The scheme is
    * symmetric: losing and then gaining the energy in the same layer returns the initial energy to the precision of
    * the iteration, so a forward and a backward propagation are exact inverses. The kept fraction z multiplies the
    * energy after the continuous part along the motion (loss_sign = +1); against the motion the energy is first divided
    * by z, so that the inverse property holds for it too. The new q/p is sign(q) |q| / p1. A track with q/p = 0 (infinite
    * momentum) is left unchanged and gets no noise.
    *
-   * The energy-loss fluctuations add to the noise Q(q/p, q/p) = (d(q/p)/dE)^2 var(E), with var(E) the variance of the
-   * continuous loss and d(q/p)/dE = -q E / p^3, both at the midpoint Em. Since Em is the same for the two directions, a
+   * The energy-loss fluctuations add to the noise Q(q/p, q/p) = (d(q/p)/dE)^2 var(E), with var(E) the variance of
+   * ionisation_energy_loss() and d(q/p)/dE = -q E / p^3, both at the midpoint Em. Since Em is the same for the two directions, a
    * forward and a backward step through the layer add the same noise, whatever loss_sign. The variance of z adds
    * (d(q/p)/dE)^2 Ec^2 var(z) at the output energy, Ec being the energy to which z applies, propagated through the
    * continuous part against the motion.

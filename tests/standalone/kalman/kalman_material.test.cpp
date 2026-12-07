@@ -617,15 +617,6 @@ namespace {
     return e;
   }
 
-  /// Continuous loss: the ionisation of the layer with the rate and the variance scaled
-  continuous_energy_loss scaled_ionisation(double rate_scale, double variance_scale) {
-    return [rate_scale, variance_scale](double p, const particle_hypothesis& hyp, const sand::material_layer& l,
-                                        double length) -> energy_loss {
-      auto const e = ionisation_energy_loss(p, hyp, l, length);
-      return {rate_scale * e.rate, variance_scale * e.variance};
-    };
-  }
-
   /// Energy of the particle from q/p
   double energy_of(double qop, const particle_hypothesis& hyp) {
     double const p = hyp.abs_charge / std::abs(qop);
@@ -646,9 +637,6 @@ BOOST_AUTO_TEST_CASE(one_component_is_the_identity) {
     BOOST_CHECK_EQUAL(model[0].weight, 1.);
     BOOST_CHECK_EQUAL(model[0].kept_fraction, 1.);
     BOOST_CHECK_EQUAL(model[0].kept_fraction_variance, 0.);
-    auto const ion = model[0].continuous(500., hyp, l, 4.5);
-    BOOST_CHECK_EQUAL(ion.rate, ionisation_energy_loss(500., hyp, l, 4.5).rate);
-    BOOST_CHECK_EQUAL(ion.variance, ionisation_energy_loss(500., hyp, l, 4.5).variance);
     for (int sign : {+1, -1}) {
       vector_t par;
       par[TX]          = 0.3;
@@ -784,14 +772,15 @@ BOOST_AUTO_TEST_CASE(reduction_checks_input) {
   BOOST_CHECK_THROW(reduce_material_mixture({{0.5, a}, {0.5, b}}), std::invalid_argument);
 }
 
-// Two ionisation-like components with different rates and variances through a layer, both directions. Each
-// component: its energy solves the implicit midpoint equation; its q/p, Jacobian and q/p noise are those of the same
-// component alone, bit for bit (the energy loss of a component does not depend on the others); its q/p noise is
-// (d(q/p)/dE)^2 var(E) at its midpoint. The scattering noise is the same for both, at the weighted mean midpoint
-// energy. The reduced effects follow the moment formulas.
+// Two components with different kept fractions through a layer, both directions, as the components of a
+// Bethe-Heitler mixture (issue 174): the same ionisation, then E1 = z Ec. Each component: its q/p, Jacobian and q/p
+// noise are those of the same component alone, bit for bit (the energy loss of a component does not depend on the
+// others); its energy is z times that of the ionisation alone along the motion, and the inverse against it. The
+// scattering noise is the same for both, at the weighted mean midpoint energy. The reduced effects follow the moment
+// formulas.
 BOOST_AUTO_TEST_CASE(two_components_through_a_layer) {
   sand::material_layer const l = graphite(0., 4.);
-  energy_loss_mixture const model{{0.25, scaled_ionisation(0.8, 1.)}, {0.75, scaled_ionisation(1.5, 3.)}};
+  energy_loss_mixture const model{{0.25, 0.95, 1e-3}, {0.75, 0.7, 4e-3}};
   for (int sign : {+1, -1}) {
     vector_t par;
     par[TX]          = 0.3;
@@ -806,27 +795,35 @@ BOOST_AUTO_TEST_CASE(two_components_through_a_layer) {
       BOOST_CHECK_EQUAL(mix[k].weight, model[k].weight);
       BOOST_REQUIRE(mix[k].effects);
       auto const& eff = *mix[k].effects;
+      double const z  = model[k].kept_fraction;
       double const e1 = energy_of(eff.par[QOP], mu);
-      em[k]           = 0.5 * (e0 + e1);
-      double const pm = std::sqrt(em[k] * em[k] - mu.mass * mu.mass);
-      auto const loss = model[k].continuous(pm, mu, l, len);
-      // Implicit midpoint: the iteration stops at 1e-14 of E0, and e1 is recomputed from q/p (a few roundings)
-      BOOST_CHECK(within_roundings(e1, e0 - sign * len * loss.rate, 100., e0));
-      BOOST_CHECK(within_roundings(eff.energy_change, e1 - e0, 100., e0));
-      // pm recomputed from q/p: the variance within a few roundings of it
-      BOOST_CHECK(within_roundings(eff.energy_variance, loss.variance, 100.));
-      double const dq_de = mu.abs_charge * em[k] / (pm * pm * pm); // squared: the sign of q does not matter
-      BOOST_CHECK(within_roundings(eff.noise(QOP, QOP), dq_de * dq_de * loss.variance, 100.));
-      // The component alone: same energy loss, bit for bit
-      auto const alone = material_step_mixture(par, l, mu, sign, {{1., model[k].continuous}});
+      // The component alone: same effects on q/p, bit for bit
+      auto const alone = material_step_mixture(par, l, mu, sign, {{1., z, model[k].kept_fraction_variance}});
       BOOST_REQUIRE(alone[0].effects);
       BOOST_CHECK_EQUAL(eff.par[QOP], alone[0].effects->par[QOP]);
       BOOST_CHECK_EQUAL(eff.noise(QOP, QOP), alone[0].effects->noise(QOP, QOP));
+      BOOST_CHECK_EQUAL(eff.energy_change, alone[0].effects->energy_change);
+      BOOST_CHECK_EQUAL(eff.energy_variance, alone[0].effects->energy_variance);
       for (unsigned int j = 0; j < s_dim; ++j) {
         BOOST_CHECK_EQUAL(eff.F(QOP, j), alone[0].effects->F(QOP, j));
       }
+      // Energies: along the motion E1 = z Ec, Ec after the ionisation of E0; against it the ionisation gain of E0 / z
+      // (e1 recomputed from q/p, the iteration stops at 1e-14 of E: a few hundred roundings)
+      auto const ion = material_step_mixture(par, l, mu, sign, {{1.}});
+      if (sign > 0) {
+        double const ec = e0 + ion[0].effects->energy_change;
+        BOOST_CHECK(within_roundings(e1, z * ec, 100.));
+        em[k] = 0.5 * (e0 + ec);
+      } else {
+        vector_t start  = par;
+        start[QOP]      = -mu.abs_charge / std::sqrt(e0 * e0 / (z * z) - mu.mass * mu.mass);
+        auto const gain = material_step_mixture(start, l, mu, sign, {{1.}});
+        BOOST_REQUIRE(gain[0].effects);
+        BOOST_CHECK(within_roundings(e1, e0 / z + gain[0].effects->energy_change, 100.));
+        em[k] = 0.5 * (e0 / z + e1);
+      }
     }
-    // The faster loss loses (or gains) more energy
+    // The smaller kept fraction loses more energy along the motion, and gives back more against it
     BOOST_CHECK_GT(std::abs(mix[1].effects->energy_change), std::abs(mix[0].effects->energy_change));
     // Scattering: the same for both, at the weighted mean of the midpoint energies (em recomputed from q/p: the
     // angle is compared within 1e4 roundings, 2e-12)
@@ -858,56 +855,20 @@ BOOST_AUTO_TEST_CASE(two_components_through_a_layer) {
     BOOST_CHECK(within_roundings(red->F(QOP, QOP), 0.25 * a.F(QOP, QOP) + 0.75 * b.F(QOP, QOP), 4.));
     BOOST_CHECK(within_roundings(red->noise(TX, TX), a.noise(TX, TX), 4.));
   }
-  // A component that stops is dropped: a proton of 300 MeV/c (47 MeV of kinetic energy) crosses 4 mm of graphite with
-  // the ionisation, losing about 10 MeV, and stops with 100 times its rate
+  // A component that stops is dropped: a proton of 300 MeV/c (47 MeV of kinetic energy) crosses 4 mm of graphite
+  // with the ionisation, losing about 10 MeV, and stops if it then keeps 90% of its energy
   using sand::tracker::kalman::test::proton;
   vector_t slow;
   slow[QOP]      = 1. / 300.;
-  auto const mix = material_step_mixture(slow, l, proton, +1,
-                                         {{0.5, scaled_ionisation(1., 1.)}, {0.5, scaled_ionisation(100., 1.)}});
+  auto const mix = material_step_mixture(slow, l, proton, +1, {{0.5}, {0.5, 0.9, 0.}});
   BOOST_REQUIRE(mix[0].effects);
   BOOST_CHECK(!mix[1].effects);
   auto const red = reduce_material_mixture(mix);
   BOOST_REQUIRE(red);
   check_identical(*red, *mix[0].effects);
   // and its scattering is that of the component left alone
-  auto const alone = material_step_mixture(slow, l, proton, +1, {{1., scaled_ionisation(1., 1.)}});
+  auto const alone = material_step_mixture(slow, l, proton, +1, {{1.}});
   check_identical(*red, *alone[0].effects);
-}
-
-// Combination of the mixtures of two processes: weights multiply, continuous losses add, kept fractions multiply,
-// with the variance of a product of independent variables.
-BOOST_AUTO_TEST_CASE(combination_of_processes) {
-  sand::material_layer const l = graphite(0., 4.);
-  energy_loss_mixture const a{{0.4, scaled_ionisation(1., 1.)}, {0.6, scaled_ionisation(2., 0.5)}};
-  energy_loss_mixture const b{{0.3, scaled_ionisation(0.1, 0.2), 0.9, 0.01},
-                              {0.7, scaled_ionisation(0.2, 0.1), 0.5, 0.04}};
-  auto const c = combine_energy_loss(a, b);
-  BOOST_REQUIRE_EQUAL(c.size(), 4u);
-  for (std::size_t i = 0; i < 2; ++i) {
-    for (std::size_t j = 0; j < 2; ++j) {
-      auto const& k = c[i * 2 + j];
-      BOOST_CHECK_EQUAL(k.weight, a[i].weight * b[j].weight);
-      auto const ea = a[i].continuous(500., mu, l, 4.5);
-      auto const eb = b[j].continuous(500., mu, l, 4.5);
-      auto const ek = k.continuous(500., mu, l, 4.5);
-      BOOST_CHECK_EQUAL(ek.rate, ea.rate + eb.rate);
-      BOOST_CHECK_EQUAL(ek.variance, ea.variance + eb.variance);
-      double const za = a[i].kept_fraction, zb = b[j].kept_fraction;
-      double const va = a[i].kept_fraction_variance, vb = b[j].kept_fraction_variance;
-      BOOST_CHECK_EQUAL(k.kept_fraction, za * zb);
-      // var(z_a z_b) = E[za^2] E[zb^2] - za^2 zb^2 = (za^2 + va)(zb^2 + vb) - za^2 zb^2
-      BOOST_CHECK(within_roundings(k.kept_fraction_variance, (za * za + va) * (zb * zb + vb) - za * za * zb * zb, 8.,
-                                   za * za * zb * zb));
-    }
-  }
-  // The weights still sum to 1 (0.4 + 0.6 and 0.3 + 0.7 are 1 within a rounding)
-  double sum = 0.;
-  for (auto const& k : c) {
-    sum += k.weight;
-  }
-  BOOST_CHECK(within_roundings(sum, 1., 8.));
-  BOOST_CHECK_THROW(combine_energy_loss(a, {{1., continuous_energy_loss{}}}), std::invalid_argument);
 }
 
 // A component with a kept fraction z (the form of a bremsstrahlung component): along the motion E1 = z Ec, Ec being
@@ -917,8 +878,8 @@ BOOST_AUTO_TEST_CASE(combination_of_processes) {
 BOOST_AUTO_TEST_CASE(kept_fraction_component) {
   sand::material_layer const l = graphite(0., 4.);
   double const z = 0.9, vz = 0.01;
-  energy_loss_mixture const ion{{1., &ionisation_energy_loss}};
-  energy_loss_mixture const frac{{1., &ionisation_energy_loss, z, vz}};
+  energy_loss_mixture const ion{{1.}};
+  energy_loss_mixture const frac{{1., z, vz}};
   vector_t par;
   par[TX]          = 0.3;
   par[TY]          = -0.2;
@@ -953,7 +914,7 @@ BOOST_AUTO_TEST_CASE(kept_fraction_component) {
   // Against the motion, the noise of z is var(Ein / z) = Ein^2 var(z) / z^4 on the energy Ec = Ein / z before the
   // continuous gain, carried to the output by dEout/dEc. That derivative is taken from the q/p row of the Jacobian of
   // the same step with var(z) = 0: F(q/p, q/p) = (Eout pin^3) / (Ein pout^3) dEout/dEc / z.
-  auto const bz = material_step_mixture(ff[0].effects->par, l, mu, -1, {{1., &ionisation_energy_loss, z, 0.}});
+  auto const bz = material_step_mixture(ff[0].effects->par, l, mu, -1, {{1., z, 0.}});
   BOOST_REQUIRE(bz[0].effects);
   double const ein     = e1;
   double const pin     = p1;
@@ -994,22 +955,19 @@ BOOST_AUTO_TEST_CASE(kept_fraction_component) {
 BOOST_AUTO_TEST_CASE(material_step_mixture_checks_model) {
   sand::material_layer const l = graphite(0., 4.);
   vector_t par;
-  par[QOP]                         = -1. / 500.;
-  double const qnan                = std::numeric_limits<double>::quiet_NaN();
-  continuous_energy_loss const ion = &ionisation_energy_loss;
+  par[QOP]          = -1. / 500.;
+  double const qnan = std::numeric_limits<double>::quiet_NaN();
   BOOST_CHECK_THROW(material_step_mixture(par, l, mu, +1, {}), std::invalid_argument);
-  BOOST_CHECK_THROW(material_step_mixture(par, l, mu, +1, {{0., ion}}), std::invalid_argument);
-  BOOST_CHECK_THROW(material_step_mixture(par, l, mu, +1, {{qnan, ion}}), std::invalid_argument);
-  BOOST_CHECK_THROW(material_step_mixture(par, l, mu, +1, {{1., continuous_energy_loss{}}}), std::invalid_argument);
-  BOOST_CHECK_THROW(material_step_mixture(par, l, mu, +1, {{1., ion, 0., 0.}}), std::invalid_argument);
-  BOOST_CHECK_THROW(material_step_mixture(par, l, mu, +1, {{1., ion, qnan, 0.}}), std::invalid_argument);
-  BOOST_CHECK_THROW(material_step_mixture(par, l, mu, +1, {{1., ion, 0.9, -0.01}}), std::invalid_argument);
-  BOOST_CHECK_THROW(material_step_mixture(par, l, mu, +1, {{1., ion, 0.9, qnan}}), std::invalid_argument);
-  BOOST_CHECK_THROW(material_step_mixture(par, l, particle_hypothesis{mu.mass, 0.}, +1, {{1., ion}}),
-                    std::invalid_argument);
+  BOOST_CHECK_THROW(material_step_mixture(par, l, mu, +1, {{0.}}), std::invalid_argument);
+  BOOST_CHECK_THROW(material_step_mixture(par, l, mu, +1, {{qnan}}), std::invalid_argument);
+  BOOST_CHECK_THROW(material_step_mixture(par, l, mu, +1, {{1., 0., 0.}}), std::invalid_argument);
+  BOOST_CHECK_THROW(material_step_mixture(par, l, mu, +1, {{1., qnan, 0.}}), std::invalid_argument);
+  BOOST_CHECK_THROW(material_step_mixture(par, l, mu, +1, {{1., 0.9, -0.01}}), std::invalid_argument);
+  BOOST_CHECK_THROW(material_step_mixture(par, l, mu, +1, {{1., 0.9, qnan}}), std::invalid_argument);
+  BOOST_CHECK_THROW(material_step_mixture(par, l, particle_hypothesis{mu.mass, 0.}, +1, {{1.}}), std::invalid_argument);
   // A straight track: every component unchanged, with its weight
   vector_t straight;
-  auto const none = material_step_mixture(straight, l, mu, +1, {{0.25, ion}, {0.75, ion, 0.5, 0.1}});
+  auto const none = material_step_mixture(straight, l, mu, +1, {{0.25}, {0.75, 0.5, 0.1}});
   BOOST_REQUIRE_EQUAL(none.size(), 2u);
   for (auto const& c : none) {
     BOOST_REQUIRE(c.effects);
@@ -1017,6 +975,35 @@ BOOST_AUTO_TEST_CASE(material_step_mixture_checks_model) {
     BOOST_CHECK_EQUAL(c.effects->noise(QOP, QOP), 0.);
     BOOST_CHECK_EQUAL(c.effects->energy_change, 0.);
   }
+}
+
+// The mixtures hold up to max_energy_loss_components components, with no heap allocation: a full mixture goes through
+// the step and the reduction, and one more component is an error.
+BOOST_AUTO_TEST_CASE(mixture_capacity) {
+  BOOST_CHECK_EQUAL(max_energy_loss_components, 6u);
+  BOOST_CHECK_EQUAL(energy_loss_mixture::capacity(), max_energy_loss_components);
+  BOOST_CHECK_EQUAL(sand::tracker::kalman::material_mixture::capacity(), max_energy_loss_components);
+  sand::material_layer const l = graphite(0., 4.);
+  vector_t par;
+  par[QOP] = -1. / 500.;
+  energy_loss_mixture full;
+  for (std::size_t k = 0; k < max_energy_loss_components; ++k) {
+    full.push_back({1. / max_energy_loss_components, 1. - 0.05 * k, 1e-3});
+  }
+  BOOST_CHECK_EQUAL(full.size(), max_energy_loss_components);
+  auto const mix = material_step_mixture(par, l, mu, +1, full);
+  BOOST_REQUIRE_EQUAL(mix.size(), max_energy_loss_components);
+  for (auto const& c : mix) {
+    BOOST_CHECK(c.effects);
+  }
+  BOOST_CHECK(reduce_material_mixture(mix));
+  BOOST_CHECK_THROW(full.push_back({0.1}), std::length_error);
+  BOOST_CHECK_EQUAL(full.size(), max_energy_loss_components);
+  BOOST_CHECK_THROW((energy_loss_mixture{{0.1}, {0.1}, {0.1}, {0.1}, {0.1}, {0.1}, {0.1}}), std::length_error);
+  material_effects const a = synthetic_effects(-1. / 500., 1.);
+  BOOST_CHECK_THROW(
+      (sand::tracker::kalman::material_mixture{{0.1, a}, {0.1, a}, {0.1, a}, {0.1, a}, {0.1, a}, {0.1, a}, {0.1, a}}),
+      std::length_error);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
