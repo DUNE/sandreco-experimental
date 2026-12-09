@@ -336,9 +336,17 @@ The energy after the layer solves the implicit midpoint equation
 E1 = E0 - eta Delta s dE/dx(Em),    Em = (E0 + E1) / 2
 ```
 
-by fixed-point iteration. The scheme is symmetric: losing and then gaining the energy in the same layer gives back E0
-to the precision of the iteration, so a forward and a backward propagation are inverse to each other. The new q/p is
-sign(q) |q| / p1. theta0 ([Process noise matrix Q](#process-noise-matrix-q)) and the noise of q/p
+by fixed-point iteration (`implicit_midpoint_energy()`), starting from the explicit step and stopped when two
+successive iterates differ by less than 1e-14 E0. It converges when the contraction factor Delta s |f'| / 2 at the
+solution is below 1 (f' = d(dE/dx)/dE): in a few iterations for thin layers (3 for a 1 GeV/c muon and 7 for a
+500 MeV/c proton in 4 mm of graphite). Near the end of the range it converges slowly: the explicit start overshoots,
+and the contraction factor is then about 0.56 (52 iterations for a 100 MeV/c proton gaining energy through 4 mm of
+graphite). The iteration is capped at 200 iterations, well above the 126 measured at most in the fits of all the gun
+samples; if the cap is ever reached the step fails as for a particle that stops (no result, and a debug message), and
+a non-converged energy is never used. Should that happen, the remedy is a Newton step that uses the derivative of
+dE/dx already computed for the Jacobian. The scheme is symmetric: losing and then gaining the energy in the same layer
+gives back E0 to the precision of the iteration, so a forward and a backward propagation are inverse to each other.
+The new q/p is sign(q) |q| / p1. theta0 ([Process noise matrix Q](#process-noise-matrix-q)) and the noise of q/p
 ([Energy-loss fluctuations](#energy-loss-fluctuations)) use the momentum at Em. The time is not changed by the step. A
 straight track (q/p = 0) is unchanged and gets no noise.
 

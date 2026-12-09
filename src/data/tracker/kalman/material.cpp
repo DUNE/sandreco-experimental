@@ -113,6 +113,70 @@ namespace sand::tracker::kalman {
 
   namespace {
 
+    // Implicit midpoint by fixed-point iteration, E_b = E_a - s L f((E_a + E_b) / 2), f = dE/dx: the contraction
+    // factor L |f'| / 2 is tiny for thin layers, and the iteration converges in a few steps (see the test
+    // implicit_midpoint_iterations). Near the end of the range the explicit start overshoots and the iteration then
+    // converges slowly, with a contraction factor of about 0.56: at most 126 iterations in the 1.5e8 material steps of
+    // the fits of all the 20 gun samples (stopping protons of 100 and 200 MeV), and 126 also for a proton that stops
+    // just beyond a graphite layer, the worst case found. The cap is safely above them; if it is ever reached the step
+    // fails as for a particle that stops (a non-converged energy is never used), and a Newton step with the derivative
+    // of dE/dx already computed for the Jacobian is the remedy.
+    constexpr int s_max_midpoint_iterations = 200;   // maximum number of iterations
+    constexpr double s_midpoint_tolerance   = 1e-14; // relative tolerance on the energy, |E_b(n+1) - E_b(n)| / E_a
+
+  } // namespace
+
+  namespace detail {
+
+    midpoint_solution midpoint_iteration(double ea, const particle_hypothesis& hyp, const sand::material_layer& l,
+                                         double len, double s, int max_iterations) {
+      double const mass = hyp.mass;
+      auto dedx_at      = [&](double e) -> double {
+        if (e <= mass) {
+          return -1.;
+        }
+        return ionisation_energy_loss(std::sqrt(e * e - mass * mass), hyp, l, len).rate;
+      };
+      midpoint_solution res;
+      double f0 = dedx_at(ea);
+      if (!(f0 > 0.) || !std::isfinite(f0)) {
+        return res;
+      }
+      double eb      = ea - s * len * f0;
+      bool converged = false;
+      for (int it = 0; it < max_iterations; ++it) {
+        res.iterations  = it + 1;
+        double const em = 0.5 * (ea + eb);
+        double const f  = dedx_at(em);
+        if (!(f > 0.) || !std::isfinite(f) || eb <= mass) {
+          return res;
+        }
+        double const next = ea - s * len * f;
+        converged         = std::abs(next - eb) < s_midpoint_tolerance * ea;
+        eb                = next;
+        if (converged) {
+          break;
+        }
+      }
+      if (!converged) {
+        UFW_DEBUG("sand::tracker::kalman: the implicit-midpoint iteration of the energy loss did not converge in {} "
+                  "iterations (E = {} MeV, path {} mm in {}, loss sign {}): no result, as for a particle that stops",
+                  max_iterations, ea, len, l.material.name, s);
+        res.status = midpoint_status::not_converged;
+        return res;
+      }
+      if (eb <= mass) {
+        return res;
+      }
+      res.energy = eb;
+      res.status = midpoint_status::converged;
+      return res;
+    }
+
+  } // namespace detail
+
+  namespace {
+
     // Midpoint energy returned by energy_loss_step() for a particle that stops: energies are positive
     constexpr double s_stopped = -1.;
 
@@ -147,28 +211,11 @@ namespace sand::tracker::kalman {
         return ionisation_energy_loss(std::sqrt(e * e - mass * mass), hyp, l, len).rate;
       };
 
-      // Implicit midpoint by fixed-point iteration: the contraction factor L f'/2 is tiny for thin layers.
-      double f0 = dedx_at(ea);
-      if (!(f0 > 0.) || !std::isfinite(f0)) {
+      midpoint_solution const mid = detail::midpoint_iteration(ea, hyp, l, len, s, s_max_midpoint_iterations);
+      if (mid.status != midpoint_status::converged) {
         return s_stopped;
       }
-      double eb = ea - s * len * f0;
-      for (int it = 0; it < 50; ++it) {
-        double const em = 0.5 * (ea + eb);
-        double const f  = dedx_at(em);
-        if (!(f > 0.) || !std::isfinite(f) || eb <= mass) {
-          return s_stopped;
-        }
-        double const next = ea - s * len * f;
-        bool const done   = std::abs(next - eb) < 1e-14 * ea;
-        eb                = next;
-        if (done) {
-          break;
-        }
-      }
-      if (eb <= mass) {
-        return s_stopped;
-      }
+      double const eb = mid.energy;
       double const em = 0.5 * (ea + eb);
       double const f  = dedx_at(em);
       if (!(f > 0.) || !std::isfinite(f)) {
@@ -367,6 +414,12 @@ namespace sand::tracker::kalman {
     res.par[QOP]      = qop;
     res.energy_change = change;
     return res;
+  }
+
+  midpoint_solution implicit_midpoint_energy(double energy, const particle_hypothesis& hyp,
+                                             const sand::material_layer& l, double length, int loss_sign) {
+    check_hypothesis(hyp);
+    return detail::midpoint_iteration(energy, hyp, l, length, loss_sign, s_max_midpoint_iterations);
   }
 
   std::optional<material_effects> material_step(const vector_t& par, const sand::material_layer& l,

@@ -951,6 +951,84 @@ BOOST_AUTO_TEST_CASE(kept_fraction_component) {
   }
 }
 
+// The implicit-midpoint iteration of the energy loss: a few iterations for a muon and a proton crossing a thin layer,
+// in both directions, with the converged energy solving the midpoint equation to the tolerance of the iteration; slow
+// convergence at the end of the range; an explicit failure, with no energy, when the maximum number of iterations is
+// reached.
+BOOST_AUTO_TEST_CASE(implicit_midpoint_iterations) {
+  using sand::tracker::kalman::test::proton;
+  sand::material_layer const l = graphite(0., 4.);
+  double const len             = 4.;
+  auto energy = [](double p, const particle_hypothesis& hyp) { return std::sqrt(p * p + hyp.mass * hyp.mass); };
+  auto dedx   = [&](double e, const particle_hypothesis& hyp) {
+    return ionisation_energy_loss(std::sqrt(e * e - hyp.mass * hyp.mass), hyp, l, len).rate;
+  };
+  // Typical cases: number of iterations, the same in both directions (deterministic: exact counts)
+  struct typical {
+    particle_hypothesis hyp;
+    double p;
+    int iterations;
+  };
+  for (auto const& c : {typical{mu, 1000., 3}, typical{mu, 300., 4}, typical{proton, 500., 7}}) {
+    double const e0 = energy(c.p, c.hyp);
+    for (int sign : {+1, -1}) {
+      auto const r = implicit_midpoint_energy(e0, c.hyp, l, len, sign);
+      BOOST_REQUIRE(r.status == midpoint_status::converged);
+      BOOST_CHECK_EQUAL(r.iterations, c.iterations);
+      // Converged: E1 = E0 - sign L dE/dx(Em) to the tolerance of the iteration, 1e-14 E0 (the last correction),
+      // within a few roundings of E0
+      double const em = 0.5 * (e0 + r.energy);
+      BOOST_CHECK(std::abs(r.energy - (e0 - sign * len * dedx(em, c.hyp))) <= 1e-14 * e0 + 8. * s_eps * e0);
+      // and it is the energy of the material step
+      vector_t par;
+      par[QOP]      = 1. / c.p;
+      auto const fx = material_step_mixture(par, l, c.hyp, sign, {{1.}});
+      BOOST_REQUIRE(fx[0].effects);
+      double const p = c.hyp.abs_charge / fx[0].effects->par[QOP];
+      BOOST_CHECK(within_roundings(energy(p, c.hyp), r.energy, 100.));
+    }
+  }
+
+  // A proton of 100 MeV/c (5.3 MeV of kinetic energy) at the end of its range, against the motion through 4 mm of
+  // graphite: the explicit start overshoots (the contraction factor L |f'| / 2 is above 1 at the start), and the
+  // iteration then converges slowly, with a contraction factor of about 0.56 at the solution. It converges, in 52
+  // iterations, to the solution of the midpoint equation, and the material step gives that energy.
+  double const e0 = energy(100., proton);
+  double const h  = 1e-4 * (e0 - proton.mass);
+  double const fp = (dedx(e0 + h, proton) - dedx(e0 - h, proton)) / (2. * h);
+  BOOST_CHECK_GT(0.5 * len * std::abs(fp), 1.);
+  auto const r = implicit_midpoint_energy(e0, proton, l, len, -1);
+  BOOST_REQUIRE(r.status == midpoint_status::converged);
+  BOOST_CHECK_EQUAL(r.iterations, 52);
+  double const em  = 0.5 * (e0 + r.energy);
+  double const hm  = 1e-4 * (em - proton.mass);
+  double const fpm = (dedx(em + hm, proton) - dedx(em - hm, proton)) / (2. * hm);
+  BOOST_CHECK_LT(0.5 * len * std::abs(fpm), 0.6);
+  BOOST_CHECK(std::abs(r.energy - (e0 + len * dedx(em, proton))) <= 1e-14 * e0 + 8. * s_eps * e0);
+  vector_t slow;
+  slow[QOP]       = 1. / 100.;
+  auto const back = material_step(slow, l, proton, -1);
+  BOOST_REQUIRE(back);
+  BOOST_CHECK(within_roundings(energy(proton.abs_charge / back->par[QOP], proton), r.energy, 100.));
+
+  // The limit, forced with a lower maximum through the iteration itself: with 51 iterations the same case does not
+  // converge, and the result says so (no energy); with 52 it converges to the same energy, bit for bit.
+  auto const capped = sand::tracker::kalman::detail::midpoint_iteration(e0, proton, l, len, -1, 51);
+  BOOST_CHECK(capped.status == midpoint_status::not_converged);
+  BOOST_CHECK_EQUAL(capped.iterations, 51);
+  BOOST_CHECK_EQUAL(capped.energy, 0.);
+  auto const enough = sand::tracker::kalman::detail::midpoint_iteration(e0, proton, l, len, -1, 52);
+  BOOST_REQUIRE(enough.status == midpoint_status::converged);
+  BOOST_CHECK_EQUAL(enough.energy, r.energy);
+
+  // Along the motion the same proton stops: status stopped, and no result from the material step
+  BOOST_CHECK(implicit_midpoint_energy(e0, proton, l, len, +1).status == midpoint_status::stopped);
+  BOOST_CHECK(!material_step(slow, l, proton, +1));
+  // The hypothesis is checked as by the material step
+  BOOST_CHECK_THROW(implicit_midpoint_energy(e0, particle_hypothesis{proton.mass, 0.}, l, len, -1),
+                    std::invalid_argument);
+}
+
 // The material step rejects a model that is not a mixture.
 BOOST_AUTO_TEST_CASE(material_step_mixture_checks_model) {
   sand::material_layer const l = graphite(0., 4.);
