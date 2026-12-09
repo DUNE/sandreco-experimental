@@ -28,6 +28,11 @@ All are run by ctest. The table lists them by the page and section they check.
 - Material types, `tests/standalone/material/`, executable `material_types` (links only `sand_material`): the
   interval of the layers, the fixed budget and the probes. `material_table` and the framework test
   `043_material_table` check `sand::material_table`; they are described in the README of the material component.
+- Tracks from the truth: the standalone test `tracker_mc_truth` (`tests/standalone/mc_truth/`, links only
+  `sand_tracker_mc_truth`) checks the truth of the digits and of the particles on constructed data; the framework test
+  `406_tracker_ideal_tracks` (`tests/framework/406_tracker_ideal_tracks.json`, check module
+  `sand::test::ideal_tracks_check` in `406_modules/`) runs `drift_fast_digi`, `tracker_hit_builder` and
+  `tracker_ideal_tracks` with the `"stations"` model on the test events of the image.
 
 | Page and section | Test | Executable | What it checks |
 |---------|------|------------|----------------|
@@ -114,6 +119,11 @@ All are run by ctest. The table lists them by the page and section they check.
 | [Engine and session](usage.md#engine-and-session) | `042_kalman_engine` | `042_kalman_engine` | In a job: `make_session()` bound, settings of the engine in the session, the DAF settings included; propagation identical to `propagate()` with a probe of the same field; the helix of `helix_in_uniform_field` with the same numbers and tolerances; `max_step`, `max_slope` and `t0_offset` of the engine used; a simple fit with `session::fit()` (12 planes, both sides, exact times) succeeds, with the true side above 0.5 beyond 0.5 mm of drift and the q/p pull within 3; with `"none"` no material in the engine nor in the session, and `fit(track, seed)` identical, bit for bit, to `fit()` with an empty `fixed_material_budget`. |
 | [Relation to the helix parametrisation](conventions.md#relation-to-the-helix-parametrisation) | `helix_parametrisation` | `kalman_propagator` | State built from the helix parameters (both charge signs, positive, negative and zero dip, four values of phi_h, a unit charge and an alpha), propagated with the Runge-Kutta propagator to another point of the helix and compared with it: position within 10 nm, slopes within 1e-8, path length within 1e-4 relative; also \|v\|, the momentum and the inverse relations. |
 | [Equivalent forms of the covariance update](measurement_update.md#equivalent-forms-of-the-covariance-update) | `covariance_forms_agree` | `kalman_filter` | The Joseph form computed by `update()`, the short form and the information form equal for the optimal gain, with and without a weight. |
+| [Tracks from the truth](usage.md#tracks-from-the-truth) | `digits/*` | `tracker_mc_truth` | The owner of a digit is the particle of its earliest signal, among equal times the lowest deposit; a digit with signals of two particles is shared, one with two signals of one particle is not; a NaN time never owns; a digit without signals has no owner; the digits of a particle ordered by the true time on the plane of the wire, NaN last; the time of the deposit interpolated at the z of the wire and clamped to its ends. |
+| [Tracks from the truth](usage.md#tracks-from-the-truth) | `trajectory/ends`, `trajectory/inelastic_end` | `tracker_mc_truth` | End at rest, inelastic end (process 4, subtype 121) and decay in flight told apart; the true \|p\| on the last chord of an inelastic end extrapolated with the slope of the previous chord (270 MeV/c, not the 140 of the interpolation towards 0), interpolated at an end at rest and at a decay in flight; the projection on the closest chord off the trajectory. |
+| [Tracks from the truth](usage.md#tracks-from-the-truth) | `trajectory/crossings`, `trajectory/backward_and_at_rest`, `trajectory/state_on_the_plane` | `tracker_mc_truth` | The state on a plane (position, slopes, \|p\|, q/p, time, direction) against the values written out; a plane on the boundary of two deposits crossed once; a particle moving towards smaller z; the deposit extended to the plane of a wire it does not reach; a deposit parallel to the plane or a particle at rest gives no state. |
+| [Tracks from the truth](usage.md#tracks-from-the-truth) | `lookups/crossing_and_particle` | `tracker_mc_truth` | `crossing_at()` and `event_truth::find()`. |
+| [Tracks from the truth](usage.md#tracks-from-the-truth) | `406_tracker_ideal_tracks` | `406_tracker_ideal_tracks` | On 4 events: one track per true charged particle with at least `min_hits` digits (11), each digit of a track owned by its particle and in the order of the motion, two hits (both sides) per digit, sites monotonic in z, `validate()` of every track; the e± tracks (2) not fitted with the reason of the module and no hypothesis summary; the others fitted or failed with the true \|PDG\| as hypothesis, against the motion exactly when the particle stops in the tracker; at least one track fitted and one fitted against the motion. |
 
 `daf_toy_study` is not run by ctest: it is the manual study of the deterministic annealing filter on the
 toy of `kalman_daf` ([Deterministic annealing filter on toy tracks](#deterministic-annealing-filter-on-toy-tracks)), built with the tests and run by hand.
@@ -364,6 +374,18 @@ not have: the q/p pull of the 1000 forward tracks has core width 1.019 (1.029 wi
 chi2/ndf change by less than 0.002, and the tables of that section change within their statistical errors. The fits
 that end with a smoothed covariance that is not positive definite are 4 without the noise and 3 with it, on different
 tracks of the diffuse seeds.
+
+## Fits of truth-assigned tracks
+
+Issue [180](https://baltig.infn.it/dune/sandreco/-/issues/180). The module `sand::tracker::tracker_ideal_tracks`
+([Tracks from the truth](usage.md#tracks-from-the-truth)) in a full job on the 28 particle-gun samples: digitization
+by `sand::drift::drift_fast_digi` (drift velocity 0.05 mm/ns, wire velocity 200 mm/ns, TDC resolution 3.5 ns,
+integration time 100 ns, dead time 50 ns), `tracker_hit_builder`, then the module with `min_hits` 10 and its defaults
+(seed smearing 1 mm, 0.01, 10% of \|q/p\| and 2 ns; the true \|PDG\| as hypothesis; direction from the truth). The
+field is uniform, 0.6 T along x, the material model `"stations"`, the engine configured as in the studies of
+[Fit direction](#fit-direction) and [Energy-loss fluctuations in the fits](#energy-loss-fluctuations-in-the-fits), with
+which the fits are compared: on the first site along the motion, the success rate, the core mean and sigma of dp/p and
+the core widths of the pulls (mean and rms iterated within 3 rms, as in those studies).
 
 ## Toy fits
 
