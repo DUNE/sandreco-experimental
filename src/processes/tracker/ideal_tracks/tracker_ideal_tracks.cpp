@@ -8,6 +8,7 @@
 #include <kalman/track_conversion.hpp>
 #include <mc_truth/mc_truth.hpp>
 #include <particle_table/particle_table.hpp>
+#include <root_tgeomanager/root_tgeomanager.hpp>
 
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>
@@ -41,16 +42,20 @@ namespace sand::tracker {
    *   along the motion, with `z_direction` the sign of the z steps (of the true p_z for a track of one site).
    * - **Direction.** Key `direction`: `"along"` the motion, `"against"` it, or `"truth_rule"`: against the motion if
    *   the true particle stops in the tracker (sand::tracker::mc_truth::particle_truth::stops_in_tracker(): it ends at
-   *   rest in a tracker volume, not in an inelastic interaction nor in a decay in flight), along it otherwise. This is
-   *   the rule of docs/kalman/usage.md, section "Engine and session", with the truth in place of a reconstructed test.
+   *   rest, not in an inelastic interaction nor in a decay in flight, anywhere inside the tracker envelope, targets and
+   *   frames included), along it otherwise. This is the rule of docs/kalman/usage.md, section "Engine and session",
+   *   with the truth in place of a reconstructed test.
    * - **Seed.** On the first site of the fit order (the first along the motion for a fit along it, the last for a fit
    *   against it): the true state of the particle on that plane, from the deposit that set the TDC of the first digit
    *   of the site along the motion (sand::tracker::mc_truth::particle_truth::digit_states), smeared
    *   with independent Gaussian deviates of standard deviations `seed_smearing` (position for x and y, slope for tx and
    *   ty, qop_relative times |q/p| for q/p, time for t); its covariance is diagonal with the squares of the same
    *   standard deviations. The deviates come from the random engine of the framework, ufw::process::random_engine()
-   *   (std::mt19937_64 of the context, seeded by the key "seed" of "contexts"): six per track, drawn for every track,
-   *   fitted or not, in the order of the tracks, so that a job is reproducible.
+   *   (one std::mt19937_64 for the job, seeded once by the key "seed" of "contexts" and shared by the modules): six per
+   *   track, drawn for every track, fitted or not, in the order of the tracks, so that the module gives the same
+   *   tracks for the same digits and the same state of the engine. A job with sand::drift::drift_fast_digi is not
+   *   reproducible from run to run: that module orders the digits by the addresses of their wires and draws the TDC
+   *   smearing in that order (docs/kalman/validation.md, section "Fits of truth-assigned tracks").
    * - **Hypotheses.** Key `hypotheses`, or the true particle's PDG code without sign. The track holds the full fit with
    *   the first hypothesis; the fits with the others, on the same sites with the same seed and direction, are its
    *   hypothesis summaries (sand::tracker::kalman::add_hypothesis_fit()).
@@ -84,6 +89,7 @@ namespace sand::tracker {
    * |---------------------------------|--------------------------------------------------------------------------|
    * | `sand::edep_reader`             | Truth of the event, a local of "contexts"                                |
    * | `sand::geoinfo`                 | Wires of the tracker                                                     |
+   * | `sand::root_tgeomanager`        | Volume of the end of each particle (does it stop in the tracker?)        |
    * | `sand::particle_table`          | Charges of the true particles and the mass hypotheses                    |
    * | `sand::tracker::kalman::engine` | Field, material, calibration and fit settings; configured in "globals"   |
    *
@@ -224,8 +230,10 @@ namespace sand::tracker {
         kf::hypothesis_from_pdg(table, code); // throws for a code that is not a charged particle of the table
       }
     }
-    auto const& tracker = instance<sand::geoinfo>().tracker();
-    auto const truth    = mc_truth::make_event_truth(instance<sand::edep_reader>(), digits, tracker, table);
+    auto const& geo     = instance<sand::geoinfo>();
+    auto const& tracker = geo.tracker();
+    auto const truth    = mc_truth::make_event_truth(instance<sand::edep_reader>(), digits, geo,
+                                                     *instance<sand::root_tgeomanager>().navigator(), table);
 
     std::normal_distribution<double> gauss(0., 1.);
     std::size_t const before_tracks = m_tracks;

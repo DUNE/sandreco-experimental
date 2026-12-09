@@ -408,13 +408,17 @@ table; the Kalman library does not depend on it, nor it on the Kalman library.
   The fit needs sites strictly monotonic in z, so the track stops where the particle turns back in z (a loop or a
   backscatter): the digits after the turn are not on the track;
 - the direction of the fit follows the rule of [Engine and session](#engine-and-session), with the truth: against the
-  motion if the particle stops in the tracker (it ends at rest in a tracker volume, not in an inelastic interaction
-  nor in a decay in flight), along it otherwise. The key `direction` can force `"along"` or `"against"`;
+  motion if the particle stops in the tracker (it ends at rest, not in an inelastic interaction nor in a decay in
+  flight, anywhere inside the tracker envelope, targets and frames included), along it otherwise. The key `direction`
+  can force `"along"` or `"against"`;
 - the seed is on the first site of the fit order: the true state on its plane, smeared with independent Gaussian
   deviates (by default 1 mm, 0.01, 10% of \|q/p\| and 2 ns, as in the studies), with the squares of the same
   standard deviations on the diagonal of its covariance. The deviates come from the random engine of the framework,
-  `ufw::process::random_engine()` (the `std::mt19937_64` of the context, seeded by the `"seed"` key of
-  `"contexts"`): a job is reproducible;
+  `ufw::process::random_engine()` (one `std::mt19937_64` for the job, seeded once by the `"seed"` key of
+  `"contexts"` and shared by the modules), six per track in the order of the tracks: for the same digits the module
+  gives the same tracks. A job with `drift_fast_digi` is not reproducible from run to run, because that module orders
+  the digits by the addresses of their wires and draws the TDC smearing in that order
+  ([Fits of truth-assigned tracks](validation.md#fits-of-truth-assigned-tracks));
 - the hypotheses are the key `hypotheses`, or the true particle's PDG code without sign: the first is fitted in full,
   the others become hypothesis summaries (`add_hypothesis_fit()`);
 - the tracks of electrons and positrons are not fitted, since the library rejects them until issue

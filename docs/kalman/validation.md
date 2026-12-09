@@ -122,7 +122,9 @@ All are run by ctest. The table lists them by the page and section they check.
 | [Tracks from the truth](usage.md#tracks-from-the-truth) | `digits/*` | `tracker_mc_truth` | The owner of a digit is the particle of its earliest signal, among equal times the lowest deposit; a digit with signals of two particles is shared, one with two signals of one particle is not; a NaN time never owns; a digit without signals has no owner; the digits of a particle ordered by the true time on the plane of the wire, NaN last; the time of the deposit interpolated at the z of the wire and clamped to its ends. |
 | [Tracks from the truth](usage.md#tracks-from-the-truth) | `trajectory/ends`, `trajectory/inelastic_end` | `tracker_mc_truth` | End at rest, inelastic end (process 4, subtype 121) and decay in flight told apart; the true \|p\| on the last chord of an inelastic end extrapolated with the slope of the previous chord (270 MeV/c, not the 140 of the interpolation towards 0), interpolated at an end at rest and at a decay in flight; the projection on the closest chord off the trajectory. |
 | [Tracks from the truth](usage.md#tracks-from-the-truth) | `trajectory/crossings`, `trajectory/backward_and_at_rest`, `trajectory/state_on_the_plane` | `tracker_mc_truth` | The state on a plane (position, slopes, \|p\|, q/p, time, direction) against the values written out; a plane on the boundary of two deposits crossed once; a particle moving towards smaller z; the deposit extended to the plane of a wire it does not reach; a deposit parallel to the plane or a particle at rest gives no state. |
-| [Tracks from the truth](usage.md#tracks-from-the-truth) | `lookups/crossing_and_particle` | `tracker_mc_truth` | `crossing_at()` and `event_truth::find()`. |
+| [Tracks from the truth](usage.md#tracks-from-the-truth) | `trajectory/end_volumes` | `tracker_mc_truth` | `end_volume_kind()` on paths of the drift geometry of the samples: targets (C3H6 and C), drift cells (gas and wires), mylar, frames, modules and the tracker node itself inside the envelope; a straw and the target, view and frame of a generic station; outside it, the volume around the tracker, GRAIN, a sibling whose name starts with that of the tracker, and an empty tracker path; the full path of the tracker or its path relative to the root of the geometry, with or without a final `/`. |
+| [Tracks from the truth](usage.md#tracks-from-the-truth) | `trajectory/stop_in_a_target` | `tracker_mc_truth` | A proton ending at rest in a C target stops in the tracker; at rest outside the envelope it does not; ending in an inelastic interaction in the target it is in the tracker but does not stop. |
+| [Tracks from the truth](usage.md#tracks-from-the-truth) | `lookups/crossing_and_particle` | `tracker_mc_truth` | `crossing_at()`, `event_truth::find()`, and `stops_in_tracker()` from the end volume and the end at rest. |
 | [Tracks from the truth](usage.md#tracks-from-the-truth) | `406_tracker_ideal_tracks` | `406_tracker_ideal_tracks` | On 4 events: one track per true charged particle with at least `min_hits` digits (11), each digit of a track owned by its particle and in the order of the motion, two hits (both sides) per digit, sites monotonic in z, `validate()` of every track; the e± tracks (2) not fitted with the reason of the module and no hypothesis summary; the others fitted or failed with the true \|PDG\| as hypothesis, against the motion exactly when the particle stops in the tracker; at least one track fitted and one fitted against the motion. |
 
 `daf_toy_study` is not run by ctest: it is the manual study of the deterministic annealing filter on the
@@ -414,6 +416,24 @@ The pulls of x, y, tx, ty and t are 0.92-1.14 wide against 0.95-1.06 in the stud
 quantiles: its distribution is offset by the momentum bias, and its core width (0.94 / 0.48 at 100 MeV, 1.39 / 1.45 at
 200 MeV) depends on where the iteration settles.
 
+**Where the protons end.** A particle stops in the tracker if it ends at rest (zero momentum, not in an inelastic
+interaction) with its last point anywhere inside the tracker envelope, `SANDtracker_PV_0` with every volume in it
+(`particle_truth::end`, `end_volume_kind()`). All the primary protons of the two samples (1000 each; this needs no
+digitization, so no event is lost) by the volume of their last point:
+
+| Volume of the last point | p 100 MeV: at rest / inelastic | p 200 MeV: at rest / inelastic |
+|--------------------------|--------------------------------|--------------------------------|
+| drift cell (gas or wire) | 3 / 2 | 11 / 7 |
+| straw | 0 / 0 | 0 / 0 |
+| target (C3H6 or C) | 890 / 94 | 729 / 230 |
+| other in the envelope (mylar) | 10 / 1 | 16 / 6 |
+| outside the envelope | 0 / 0 | 0 / 1 |
+
+The stopping protons are 903 and 756, almost all in a target (in C3H6: 884 and 720 of them). The rule before, the
+last point among the last points in a DRIFT or STT volume of the edep-sim reader, gives the same answer for all 2000
+protons: the reader assigns a volume to DRIFT by its name, and every volume under `SANDtracker_PV_0` (targets, mylar,
+frames, the air of chambers and modules) has a name of its DRIFT list. The fits above are therefore unchanged.
+
 The other protons of 100 and 200 MeV (80 and 216) do not stop: most end in an inelastic interaction. Fitted along the
 motion, 86% and 81% succeed. They are not the population of the study, which fitted every proton along the motion (30%
 and 29% succeed), so their numbers are not compared.
@@ -436,6 +456,15 @@ at 100 MeV, 0.34% / 0.34% at 200 MeV). The momentum bias is larger: -1.16% again
 of the fit, and it gives the offset of the q/p pulls. It does not depend on the fraction of shared digits (-1.18% for
 the tracks with more than 60% of them), and the time pulls are centred (median +0.01). Its origin is open, as is that
 of the bias of the study ([Fit direction](#fit-direction)).
+
+**Reproducibility.** The job is not reproducible from run to run, with the same configuration and seed: in two runs
+of the first 30 events of the protons of 200 MeV, the order of the digits differs in 29 events, while the sum of their
+TDCs is the same to 1e-9 ns. `drift_fast_digi` groups the deposits in a `std::map` keyed by the addresses of the
+wires, so the order of the digits, and the deviate of the TDC smearing that each gets, follow the addresses of the
+wires, which change from run to run. Without the smearing the fitted states are the same and only chi2 changes, by a
+few 1e-4 relative, with the order of the digits. The numbers above are one realisation: a run with the same
+configuration gives the same results within their statistical errors, not the same values. The module itself draws
+six deviates per track, in the order of the tracks.
 
 ## Toy fits
 

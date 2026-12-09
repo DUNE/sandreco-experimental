@@ -8,9 +8,10 @@ validation of the fitted tracks: which particle each digit belongs to, which dig
 order, and where the particle was on each wire plane. It is a library of functions, not framework data: a process calls
 `make_event_truth()` with the objects of its context.
 
-It depends on the edep-sim reader (`sand_edep_reader`), the geometry (`sand_geoinfo`) and the particle table
-(`sand_particle_table`). It does not depend on the Kalman library (`src/data/tracker/kalman`), and the Kalman library
-does not depend on it: a module that fits truth-assigned tracks links both.
+It depends on the edep-sim reader (`sand_edep_reader`), the geometry (`sand_geoinfo`, and a ROOT `TGeoNavigator` to
+locate the end of each particle) and the particle table (`sand_particle_table`). It does not depend on the Kalman
+library (`src/data/tracker/kalman`), and the Kalman library does not depend on it: a module that fits truth-assigned
+tracks links both.
 
 ## Usage
 
@@ -22,7 +23,8 @@ In a process, after the digitization:
 namespace mc = sand::tracker::mc_truth;
 
 auto const& digits = get<sand::tracker::digits>("digi");
-auto const truth   = mc::make_event_truth(instance<sand::edep_reader>(), digits, instance<sand::geoinfo>().tracker(),
+auto const truth   = mc::make_event_truth(instance<sand::edep_reader>(), digits, instance<sand::geoinfo>(),
+                                          *instance<sand::root_tgeomanager>().navigator(),
                                           instance<sand::particle_table>());
 
 auto const& d = truth.digits[i];            // digit i of the collection
@@ -32,7 +34,8 @@ d.shared();                                 // signals of more than one particle
 for (auto const& p : truth.particles) {     // charged particles that own a digit, by track id
   p.digits;                                 // their digits along the motion
   p.digit_states;                           // true state on the plane of each of them
-  p.stops_in_tracker();                     // ends at rest in a tracker volume
+  p.end;                                    // kind of volume of its last point
+  p.stops_in_tracker();                     // ends at rest inside the tracker envelope
 }
 ```
 
@@ -42,7 +45,8 @@ for (auto const& p : truth.particles) {     // charged particles that own a digi
 |---|---|
 | `make_event_truth(tree, digits, tracker, table)` | `event_truth`: the truth of every digit and of every charged particle that owns one |
 | `digit_truth` | `owner`, the particle of the earliest signal of the digit, which set its TDC; `deposit`, the id of its energy deposit; `time`, the true time of that deposit on the plane of the wire; `particles`, all the particles with a signal, the owner first; `shared()` |
-| `particle_truth` | track id, PDG code, charge; `digits`, the digits it owns ordered along its motion; `digit_states`, its true state on the plane of each; `crossings`, every crossing of a wire plane, in time order; `ends_inelastic`, `ends_at_rest`, `ends_in_tracker` and `stops_in_tracker()` |
+| `particle_truth` | track id, PDG code, charge; `digits`, the digits it owns ordered along its motion; `digit_states`, its true state on the plane of each; `crossings`, every crossing of a wire plane, in time order; `ends_inelastic`, `ends_at_rest`, `end` (`end_volume`: drift, stt, target, other or outside_tracker), `ends_in_tracker()` and `stops_in_tracker()` |
+| `end_volume_kind(path, tracker_path)` | the kind of volume of a point from the full geometry path of its node |
 | `plane_crossing` | true state on a plane: z, x, y, tx, ty, \|p\|, q/p, t and the sign of p_z |
 | `make_digit_truth()`, `order_along_motion()`, `time_at_plane()`, `state_on_plane()`, `plane_crossings()`, `true_momentum()`, `ends_inelastic()`, `ends_at_rest()`, `wire_planes()` | the steps of `make_event_truth()`, usable alone on constructed data (the standalone test `tracker_mc_truth`) |
 
@@ -65,7 +69,11 @@ for (auto const& p : truth.particles) {     // charged particles that own a digi
   although the particle reached it with its momentum: on that last chord \|p\| is extrapolated with the slope d\|p\|/ds
   of the previous chord.
 - **Stops in the tracker.** The trajectory ends at rest (zero momentum at the last point, not an inelastic interaction;
-  a decay in flight keeps its momentum) and its last point is in a DRIFT or STT volume.
+  a decay in flight keeps its momentum) and its last point is anywhere inside the tracker envelope: the tracker volume
+  of `sand::geoinfo` (path `tracker().path()`) and every volume in it, targets, frames, mylar and
+  the air of chambers and modules included. The navigator finds the node of the last point; `end_volume_kind()` tells
+  its kind from its path: a target (name with `Target`, or `_t_` in a generic station), a drift cell (`DriftModule`,
+  gas or wires, or `_v_` in a generic station), a straw (`Straw`), or another volume of the tracker.
 - **Particles.** Only the charged particles of the particle table: a particle missing from it (a nucleus without the
   extra table of light nuclei) or neutral is left out, and its digits keep it as owner.
 - **Planes.** The z of a wire is the mean of the z of its ends, as `sand::tracker::kalman::wire_geometry::z()`; two z

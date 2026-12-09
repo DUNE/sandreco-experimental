@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <limits>
 #include <map>
+#include <string>
 #include <vector>
 
 // The truth helper of the tracker (src/data/tracker/mc_truth) on constructed cases, without geometry and without an
@@ -245,6 +246,71 @@ BOOST_AUTO_TEST_CASE(state_on_the_plane) {
   BOOST_TEST(!state_on_plane(deposit(0., 0., 290., 1., 0., 0., 300., 2.), rest, 300., 1.).has_value());
 }
 
+// The kind of volume of a point from its path, with paths of the drift geometry of the samples: inside the tracker
+// envelope wherever the path continues the path of the tracker, whatever the volume
+BOOST_AUTO_TEST_CASE(end_volumes) {
+  std::string const inner   = "/volWorld_PV_1/rockBox_lv_PV_0/volDetEnclosure_PV_0/volSAND_PV_0/MagIntVol_volume_PV_0/"
+                              "sand_inner_volume_PV_0";
+  std::string const tracker = inner + "/SANDtracker_PV_0";
+  std::string const module  = tracker + "/SuperMod_B_PV_0/C3H6Mod_B_PV_0";
+  std::string const cell    = module + "/C3H6DriftChamber_B_PV_0/C3H6DriftModule_0_B_PV_0";
+  BOOST_TEST((end_volume_kind(module + "/C3H6Target_B_PV_0", tracker) == end_volume::target));
+  BOOST_TEST((end_volume_kind(tracker + "/SuperMod_C_PV_0/CMod_C_PV_0/CTarget_C_PV_0", tracker) == end_volume::target));
+  BOOST_TEST((end_volume_kind(cell, tracker) == end_volume::drift));
+  BOOST_TEST((end_volume_kind(cell + "/C3H6DriftModule_0_B_Swire_PV_0", tracker) == end_volume::drift));
+  BOOST_TEST((end_volume_kind(module + "/C3H6DriftChamber_B_PV_0/C3H6Mylar_B_PV_0", tracker) == end_volume::other));
+  BOOST_TEST((end_volume_kind(tracker + "/SuperMod_B_PV_0/Frame_B_PV_0", tracker) == end_volume::other));
+  BOOST_TEST((end_volume_kind(tracker + "/Trk_PV_0/FrameTrk_PV_0", tracker) == end_volume::other));
+  BOOST_TEST((end_volume_kind(module, tracker) == end_volume::other));
+  BOOST_TEST((end_volume_kind(tracker, tracker) == end_volume::other));
+  // a straw, and the generic stations: target, view, frame
+  BOOST_TEST((end_volume_kind(tracker + "/STT_PV_0/Straw_PV_3", tracker) == end_volume::stt));
+  BOOST_TEST((end_volume_kind(tracker + "/s_12_PV_0/s_12_t_C_PV_0", tracker) == end_volume::target));
+  BOOST_TEST((end_volume_kind(tracker + "/s_12_PV_0/s_12_ch_PV_0/s_12_v_2_PV_0", tracker) == end_volume::drift));
+  BOOST_TEST((end_volume_kind(tracker + "/s_12_PV_0/s_12_fr_PV_0", tracker) == end_volume::other));
+  // outside: another volume, a sibling whose name starts with that of the tracker, an empty path of the tracker
+  BOOST_TEST((end_volume_kind(inner, tracker) == end_volume::outside_tracker));
+  BOOST_TEST((end_volume_kind(inner + "/GRAIN_PV_0/GRAIN_LAr_PV_0", tracker) == end_volume::outside_tracker));
+  BOOST_TEST((end_volume_kind(tracker + "1/C3H6Target_B_PV_0", tracker) == end_volume::outside_tracker));
+  BOOST_TEST((end_volume_kind(cell, "") == end_volume::outside_tracker));
+  // the path of tracker_info, relative to the root of the geometry, with or without the final '/'
+  for (std::string const rel :
+       {"sand_inner_volume_PV_0/SANDtracker_PV_0", "sand_inner_volume_PV_0/SANDtracker_PV_0/"}) {
+    BOOST_TEST((end_volume_kind(module + "/C3H6Target_B_PV_0", rel) == end_volume::target));
+    BOOST_TEST((end_volume_kind(tracker, rel) == end_volume::other));
+    BOOST_TEST((end_volume_kind(inner, rel) == end_volume::outside_tracker));
+    BOOST_TEST((end_volume_kind(tracker + "1/C3H6Target_B_PV_0", rel) == end_volume::outside_tracker));
+    BOOST_TEST((end_volume_kind("/x_sand_inner_volume_PV_0/SANDtracker_PV_0", rel) == end_volume::outside_tracker));
+  }
+}
+
+// A proton that ends at rest in a target stops in the tracker; at rest outside the envelope, or ending inelastic in a
+// target, it does not
+BOOST_AUTO_TEST_CASE(stop_in_a_target) {
+  std::string const tracker = "/volWorld_PV_1/sand_inner_volume_PV_0/SANDtracker_PV_0";
+  std::string const target  = tracker + "/SuperMod_A_PV_0/CMod_A_PV_0/CTarget_A_PV_0";
+  std::vector<EDEPTrajectoryPoint> const rest{point(0., 0., 0., 300.), point(0., 0., 200., 0., em, ionisation)};
+  std::vector<EDEPTrajectoryPoint> const inel{point(0., 0., 0., 300.), point(0., 0., 200., 0., hadronic, inelastic)};
+
+  particle_truth p;
+  p.ends_inelastic = ends_inelastic(rest);
+  p.ends_at_rest   = ends_at_rest(rest);
+  p.end            = end_volume_kind(target, tracker);
+  BOOST_TEST((p.end == end_volume::target));
+  BOOST_TEST(p.ends_in_tracker());
+  BOOST_TEST(p.stops_in_tracker());
+
+  p.end = end_volume_kind("/volWorld_PV_1/sand_inner_volume_PV_0/GRAIN_PV_0", tracker);
+  BOOST_TEST(!p.ends_in_tracker());
+  BOOST_TEST(!p.stops_in_tracker());
+
+  p.ends_inelastic = ends_inelastic(inel);
+  p.ends_at_rest   = ends_at_rest(inel);
+  p.end            = end_volume_kind(target, tracker);
+  BOOST_TEST(p.ends_in_tracker());
+  BOOST_TEST(!p.stops_in_tracker());
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE(lookups)
@@ -264,10 +330,11 @@ BOOST_AUTO_TEST_CASE(crossing_and_particle) {
   BOOST_TEST(p.crossing_at(100. + 2. * s_plane_tolerance, 0.) == nullptr);
   BOOST_TEST(p.crossing_at(150., 5.) == nullptr);
 
-  p.ends_at_rest    = true;
-  p.ends_in_tracker = false;
+  p.ends_at_rest = true;
+  p.end          = end_volume::outside_tracker;
+  BOOST_TEST(!p.ends_in_tracker());
   BOOST_TEST(!p.stops_in_tracker());
-  p.ends_in_tracker = true;
+  p.end = end_volume::drift;
   BOOST_TEST(p.stops_in_tracker());
 
   event_truth e;

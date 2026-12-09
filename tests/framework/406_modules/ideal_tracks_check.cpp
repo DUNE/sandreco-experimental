@@ -8,6 +8,7 @@
 #include <kalman/track_conversion.hpp>
 #include <mc_truth/mc_truth.hpp>
 #include <particle_table/particle_table.hpp>
+#include <root_tgeomanager/root_tgeomanager.hpp>
 
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>
@@ -65,8 +66,10 @@ namespace sand::test {
       using sand::tracker::track;
       auto const& digits  = get<sand::tracker::digits>("digi");
       auto const& tracks  = get<sand::tracker::tracks>("tracks");
-      auto const& tracker = instance<sand::geoinfo>().tracker();
-      auto const truth    = sand::tracker::mc_truth::make_event_truth(instance<sand::edep_reader>(), digits, tracker,
+      auto const& geo     = instance<sand::geoinfo>();
+      auto const& tracker = geo.tracker();
+      auto const truth    = sand::tracker::mc_truth::make_event_truth(instance<sand::edep_reader>(), digits, geo,
+                                                                      *instance<sand::root_tgeomanager>().navigator(),
                                                                       instance<sand::particle_table>());
       auto const plane_z  = [&](std::size_t i) {
         return kf::to_wire_geometry(tracker.wire_at(digits[i].channel())).z();

@@ -3,6 +3,7 @@
 #include <edep_reader/EDEPTree.h>
 
 #include <TG4Trajectory.h>
+#include <TGeoNavigator.h>
 
 #include <ufw/utils.hpp>
 
@@ -220,8 +221,43 @@ namespace sand::tracker::mc_truth {
     return out;
   }
 
-  event_truth make_event_truth(const EDEPTree& tree, const sand::tracker::digits& digits,
-                               const sand::geoinfo::tracker_info& tracker, const sand::particle_table& table) {
+  end_volume end_volume_kind(std::string_view path, std::string_view tracker_path) {
+    while (!tracker_path.empty() && tracker_path.front() == '/') {
+      tracker_path.remove_prefix(1);
+    }
+    while (!tracker_path.empty() && tracker_path.back() == '/') {
+      tracker_path.remove_suffix(1);
+    }
+    bool inside = false;
+    for (auto at = path.find(tracker_path); !tracker_path.empty() && at != std::string_view::npos;
+         at      = path.find(tracker_path, at + 1)) {
+      auto const end = at + tracker_path.size();
+      if ((at == 0 || path[at - 1] == '/') && (end == path.size() || path[end] == '/')) {
+        inside = true;
+        break;
+      }
+    }
+    if (!inside) {
+      return end_volume::outside_tracker;
+    }
+    auto const slash      = path.find_last_of('/');
+    std::string_view leaf = slash == std::string_view::npos ? path : path.substr(slash + 1);
+    auto const has        = [leaf](std::string_view s) { return leaf.find(s) != std::string_view::npos; };
+    if (has("Target") || has("_t_")) {
+      return end_volume::target;
+    }
+    if (has("DriftModule") || has("_v_")) {
+      return end_volume::drift;
+    }
+    if (has("Straw")) {
+      return end_volume::stt;
+    }
+    return end_volume::other;
+  }
+
+  event_truth make_event_truth(const EDEPTree& tree, const sand::tracker::digits& digits, const sand::geoinfo& geo,
+                               TGeoNavigator& navigator, const sand::particle_table& table) {
+    auto const& tracker = geo.tracker();
     event_truth out;
     auto const track_of = [&tree](std::size_t id) {
       auto const it = tree.GetTrajectoryWithHitId(static_cast<int>(id));
@@ -281,10 +317,9 @@ namespace sand::tracker::mc_truth {
       p.ends_inelastic = ends_inelastic(points);
       p.ends_at_rest   = ends_at_rest(points);
       if (!points.empty()) {
-        for (auto c : {sand::subdetector_t::DRIFT, sand::subdetector_t::STT}) {
-          auto const& last  = trj->GetLastPointsInDetector(c);
-          p.ends_in_tracker = p.ends_in_tracker || (!last.empty() && last.back() == points.back());
-        }
+        auto const& end = points.back().GetPosition();
+        navigator.FindNode(end.X(), end.Y(), end.Z());
+        p.end = end_volume_kind(navigator.GetPath(), tracker.path());
       }
       out.particles.push_back(std::move(p));
     }

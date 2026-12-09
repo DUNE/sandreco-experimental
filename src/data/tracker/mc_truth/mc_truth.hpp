@@ -3,6 +3,7 @@
 #include <edep_reader/EDEPHit.h>
 #include <edep_reader/EDEPTrajectoryPoint.h>
 
+#include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
 #include <particle_table/particle_table.hpp>
 
@@ -12,10 +13,12 @@
 #include <functional>
 #include <limits>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 class EDEPTree;
 class EDEPTrajectory;
+class TGeoNavigator;
 
 /**
  * @file mc_truth.hpp
@@ -84,6 +87,15 @@ namespace sand::tracker::mc_truth {
     int direction{+1}; ///< Sign of p_z: +1 or -1
   };
 
+  /// Kind of volume where a trajectory ends (end_volume_kind())
+  enum class end_volume {
+    outside_tracker, ///< Not inside the tracker envelope
+    drift,           ///< A drift cell: its gas or its wires (drift modules; views of the generic stations)
+    stt,             ///< A straw tube
+    target,          ///< A target (C or C3H6 slab)
+    other            ///< Any other volume inside the tracker envelope: frames, mylar, the air of chambers and modules
+  };
+
   /// Truth of one charged particle that owns at least one digit.
   struct particle_truth {
     int track_id{no_particle}; ///< Track id
@@ -103,11 +115,16 @@ namespace sand::tracker::mc_truth {
     std::vector<plane_crossing> crossings;
     bool ends_inelastic{false};  ///< The trajectory ends in a hadronic inelastic interaction (process 4, subtype 121)
     bool ends_at_rest{false};    ///< The trajectory ends with zero momentum and not in a hadronic inelastic interaction
-    bool ends_in_tracker{false}; ///< The last point of the trajectory is in a tracker volume (DRIFT or STT)
+    /// Volume of the last point of the trajectory (end_volume_kind()); outside_tracker if there are no points
+    end_volume end{end_volume::outside_tracker};
 
-    /// Whether the particle stops in the tracker: it ends at rest in a tracker volume (ends_at_rest and
-    /// ends_in_tracker). A particle that ends in an inelastic interaction, or decays in flight, does not stop
-    bool stops_in_tracker() const { return ends_at_rest && ends_in_tracker; }
+    /// Whether the last point of the trajectory is inside the tracker envelope: the tracker volume of the geometry
+    /// with everything in it, targets, frames and mylar included
+    bool ends_in_tracker() const { return end != end_volume::outside_tracker; }
+
+    /// Whether the particle stops in the tracker: it ends at rest (ends_at_rest) inside the tracker envelope
+    /// (ends_in_tracker()). A particle that ends in an inelastic interaction, or decays in flight, does not stop
+    bool stops_in_tracker() const { return ends_at_rest && ends_in_tracker(); }
 
     /**
      * @brief The crossing of a plane closest in time to a given time, or nullptr if the particle does not cross it.
@@ -219,22 +236,42 @@ namespace sand::tracker::mc_truth {
                                               const std::vector<double>& planes, double charge);
 
   /**
+   * @brief The kind of the volume of a point, from the full geometry path of its node.
+   *
+   * Inside the tracker envelope if the path contains tracker_path as a sequence of whole nodes (preceded by '/' or at
+   * the start, followed by '/' or at the end): the node of the tracker or one of its descendants. tracker_path may be
+   * the full path or the path relative to the root of the geometry, sand::geoinfo::tracker_info::path(); a '/' at its
+   * ends is ignored.
+   * the kind then comes from the name of the last node of the path: a target if it contains "Target" (C3H6Target_*,
+   * CTarget_*) or is a target of a generic station ("_t_"); a drift cell if it contains "DriftModule" (the gas and the
+   * wires of a module) or is a view of a generic station ("_v_"); a straw if it contains "Straw"; any other volume
+   * inside the envelope otherwise.
+   *
+   * @param path         Full path of the node of the point, as TGeoNavigator::GetPath() gives it
+   * @param tracker_path Path of the tracker volume: tracker_info::path(), or the full path
+   */
+  end_volume end_volume_kind(std::string_view path, std::string_view tracker_path);
+
+  /**
    * @brief The truth of the digits of the tracker and of their charged particles, for the event of the tree.
    *
    * For each digit, make_digit_truth() with the trajectories and deposits of the tree; the time of a deposit is
    * time_at_plane() at the z of the wire of the digit (the mean of the z of its ends). For each particle that owns a
    * digit and is a charged particle of the particle table: its digits ordered along the motion with their true states,
    * its crossings of the wire planes (plane_crossings() with its deposits in the DRIFT and STT volumes) and how its
-   * trajectory ends. The particles that are not in the table,
-   * or are neutral, are left out (their digits still have them as owner).
+   * trajectory ends: the volume of its last point is end_volume_kind() of the node found by the navigator at that
+   * point. The particles that are not in the table, or are neutral, are left out (their digits still have them as
+   * owner).
    *
-   * @param tree    The edep-sim event (sand::edep_reader of the context)
-   * @param digits  The tracker digits
-   * @param tracker The tracker geometry: the wire of each digit and the wire planes
-   * @param table   The particle table: the charge of each particle
+   * @param tree      The edep-sim event (sand::edep_reader of the context)
+   * @param digits    The tracker digits
+   * @param geo       The geometry: the tracker (the wire of each digit, the wire planes) and its path
+   * @param navigator A navigator of the geometry of the event (sand::root_tgeomanager::navigator()); its state is
+   *                  changed
+   * @param table     The particle table: the charge of each particle
    * @throws ufw::exception (sand::geoinfo::tracker_info::wire_at()) if a digit has no wire in the geometry
    */
-  event_truth make_event_truth(const EDEPTree& tree, const sand::tracker::digits& digits,
-                               const sand::geoinfo::tracker_info& tracker, const sand::particle_table& table);
+  event_truth make_event_truth(const EDEPTree& tree, const sand::tracker::digits& digits, const sand::geoinfo& geo,
+                               TGeoNavigator& navigator, const sand::particle_table& table);
 
 } // namespace sand::tracker::mc_truth
