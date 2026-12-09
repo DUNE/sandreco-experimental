@@ -21,6 +21,8 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace sand::test {
@@ -340,16 +342,36 @@ namespace sand::test {
     UFW_ASSERT(std::abs(h_mu.mass - 105.6584) < 1e-9, "muon mass {} MeV, expected ROOT's 105.6584 MeV", h_mu.mass);
     UFW_ASSERT(hypothesis_from_pdg(table, 2212).mass > hypothesis_from_pdg(table, 211).mass, "m_p > m_pi");
     UFW_ASSERT(hypothesis_from_pdg(table, 211).mass > hypothesis_from_pdg(table, 13).mass, "m_pi > m_mu");
-    UFW_ASSERT(hypothesis_from_pdg(table, 13).mass > hypothesis_from_pdg(table, 11).mass, "m_mu > m_e");
-    for (int pdg : {11, -11, 13, -13, 211, -211, 321, 2212, -2212}) {
+    for (int pdg : {13, -13, 211, -211, 321, -321, 2212, -2212}) {
       auto const h = hypothesis_from_pdg(table, pdg);
       UFW_ASSERT(h.abs_charge == 1., "|q| of {} is {}", pdg, h.abs_charge);
+      UFW_ASSERT(h.mass == table.mass(pdg), "mass of {}: {}, table {}", pdg, h.mass, table.mass(pdg));
+      UFW_ASSERT(h.mass >= s_min_heavy_particle_mass, "mass of {}: {} MeV, below the threshold of the material model",
+                 pdg, h.mass);
+    }
+    // The light nuclei of the extra table: unchanged, with their charge
+    for (auto const [pdg, charge] :
+         {std::pair{1000010020, 1.}, std::pair{1000010030, 1.}, std::pair{1000020030, 2.}, std::pair{1000020040, 2.}}) {
+      auto const h = hypothesis_from_pdg(table, pdg);
+      UFW_ASSERT(h.abs_charge == charge, "|q| of {} is {}", pdg, h.abs_charge);
       UFW_ASSERT(h.mass == table.mass(pdg), "mass of {}: {}, table {}", pdg, h.mass, table.mass(pdg));
     }
     // The alpha, from the extra table: CODATA 2022 alpha particle mass energy equivalent
     auto const alpha = hypothesis_from_pdg(table, 1000020040);
     UFW_ASSERT(alpha.abs_charge == 2., "|q| of the alpha is {}", alpha.abs_charge);
     UFW_ASSERT(close(alpha.mass, 3727.3794118, 1e-12), "alpha mass {} MeV", alpha.mass);
+    // Electrons and positrons are in the table but rejected until their energy-loss model exists (issue 174)
+    for (int pdg : {11, -11}) {
+      UFW_ASSERT(table.contains(pdg), "{} is not in the particle table", pdg);
+      std::string message;
+      try {
+        hypothesis_from_pdg(table, pdg);
+      } catch (const std::invalid_argument& e) {
+        message = e.what();
+      }
+      UFW_ASSERT(message.find("electron energy-loss model is not implemented yet (issue 174)") != std::string::npos,
+                 "PDG code {} not rejected with the message of issue 174: \"{}\"", pdg, message);
+    }
     // An unknown code, and neutral particles, which cannot be fitted
     UFW_ASSERT(throws_invalid_argument([&] { hypothesis_from_pdg(table, 999999); }), "no error for an unknown code");
     for (int pdg : {22, 2112, 111, 14}) {

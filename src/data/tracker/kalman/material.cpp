@@ -101,7 +101,20 @@ namespace sand::tracker::kalman {
                fmt::format("sand::tracker::kalman::fixed_capacity_vector: more than {} elements", capacity));
   }
 
-  energy_loss_mixture energy_loss_model(const particle_hypothesis&, const sand::material_layer&, double) {
+  void check_energy_loss_hypothesis(const particle_hypothesis& hyp, const char* caller) {
+    // Not written with !: a NaN mass is left to the checks of the validity of the hypothesis
+    if (hyp.mass < s_min_heavy_particle_mass) {
+      UFW_EXCEPT(
+          std::invalid_argument,
+          fmt::format("{}: the particle hypothesis has mass {} MeV, below {} MeV: the energy loss of the "
+                      "library is that of heavy charged particles, and electrons and positrons are not supported "
+                      "until their energy-loss model exists (issue 174)",
+                      caller, hyp.mass / CLHEP::MeV, s_min_heavy_particle_mass / CLHEP::MeV));
+    }
+  }
+
+  energy_loss_mixture energy_loss_model(const particle_hypothesis& hyp, const sand::material_layer&, double) {
+    check_energy_loss_hypothesis(hyp, "sand::tracker::kalman::energy_loss_model");
     // Ionisation, the only process today: one component. Issue 174 returns the Bethe-Heitler mixture for e+-.
     return {energy_loss_component{1.}};
   }
@@ -265,13 +278,14 @@ namespace sand::tracker::kalman {
 
     bool positive_finite(double x) { return x > 0. && std::isfinite(x); }
 
-    // Same check as propagate(): written with ! so that NaN is rejected too
+    // Same check as propagate(): written with ! so that NaN is rejected too; then the hypotheses outside the model
     void check_hypothesis(const particle_hypothesis& hyp) {
       if (!(hyp.abs_charge > 0.) || !(hyp.mass >= 0.)) {
         UFW_EXCEPT(std::invalid_argument,
                    "sand::tracker::kalman::material_step: the particle hypothesis needs abs_charge > 0 "
                    "and mass >= 0");
       }
+      check_energy_loss_hypothesis(hyp, "sand::tracker::kalman::material_step");
     }
 
     // material_step_mixture() for a hypothesis and a model already checked

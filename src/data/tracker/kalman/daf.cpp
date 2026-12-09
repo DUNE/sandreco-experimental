@@ -387,6 +387,9 @@ namespace sand::tracker::kalman {
     if (auto const problem = check_input(seed, trk, dir)) {
       return fail(daf_status::invalid_input, *problem);
     }
+    // A hypothesis outside the energy-loss model is a usage error, not a failure of this track: an exception, before
+    // any propagation, whatever the material probe
+    check_energy_loss_hypothesis(trk.hypothesis, "sand::tracker::kalman::daf_fit");
     if (!positive_definite(seed.cov)) {
       return fail(daf_status::not_positive_definite, "the covariance of the seed is not positive definite");
     }

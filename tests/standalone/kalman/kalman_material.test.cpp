@@ -19,6 +19,7 @@
 #include <optional>
 #include <random>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 using namespace sand::tracker::kalman;
@@ -188,6 +189,77 @@ BOOST_AUTO_TEST_CASE(material_step_checks_hypothesis) {
   BOOST_CHECK_THROW(material_step(par, l, particle_hypothesis{-1., 1.}, +1), std::invalid_argument);
   BOOST_CHECK_THROW(material_step(par, l, particle_hypothesis{qnan, 1.}, +1), std::invalid_argument);
   BOOST_CHECK_THROW(material_step(par, l, particle_hypothesis{mu.mass, qnan}, +1), std::invalid_argument);
+}
+
+namespace {
+  /// Whether f throws std::invalid_argument with a message that points to issue 174 (the electron model)
+  template <typename F>
+  bool rejected_until_issue_174(F&& f) {
+    try {
+      f();
+    } catch (const std::invalid_argument& e) {
+      return std::string(e.what()).find("issue 174") != std::string::npos;
+    }
+    return false;
+  }
+} // namespace
+
+// A hypothesis lighter than s_min_heavy_particle_mass (an electron built by hand) is outside the energy-loss model: it
+// is rejected where the model is chosen, in the material steps, and at the entry of propagate() with material, whether
+// layers are crossed or not. The muon is accepted. Without material the hypothesis only enters the time of flight, and
+// the electron is accepted.
+BOOST_AUTO_TEST_CASE(light_hypotheses_rejected) {
+  using sand::tracker::kalman::test::proton;
+  particle_hypothesis const electron{CLHEP::electron_mass_c2, 1.};
+  particle_hypothesis const just_below{std::nextafter(s_min_heavy_particle_mass, 0.), 1.};
+  particle_hypothesis const at_threshold{s_min_heavy_particle_mass, 1.};
+  // The threshold lies between the electron and the muon, with margin on both sides
+  BOOST_CHECK_GT(s_min_heavy_particle_mass, 10. * CLHEP::electron_mass_c2);
+  BOOST_CHECK_LT(s_min_heavy_particle_mass, mu.mass / 10.);
+
+  sand::material_layer const l = graphite(0.);
+  double const len             = l.thickness;
+  vector_t par;
+  par[QOP] = -1. / 500.;
+
+  for (auto const& hyp : {electron, just_below, particle_hypothesis{0., 1.}}) {
+    BOOST_CHECK(rejected_until_issue_174([&] { energy_loss_model(hyp, l, len); }));
+    BOOST_CHECK(rejected_until_issue_174([&] { check_energy_loss_hypothesis(hyp, "test"); }));
+    BOOST_CHECK(rejected_until_issue_174([&] { material_step(par, l, hyp, +1); }));
+    BOOST_CHECK(rejected_until_issue_174([&] { material_step_mixture(par, l, hyp, +1, {{1.}}); }));
+    BOOST_CHECK(rejected_until_issue_174([&] { implicit_midpoint_energy(600., hyp, l, len, +1); }));
+  }
+  for (auto const& hyp : {mu, proton, alpha, at_threshold}) {
+    BOOST_CHECK_NO_THROW(check_energy_loss_hypothesis(hyp, "test"));
+    BOOST_CHECK_EQUAL(energy_loss_model(hyp, l, len).size(), 1u);
+    BOOST_CHECK(material_step(par, l, hyp, +1));
+  }
+  // A NaN mass is reported by the checks of the validity of the hypothesis, as before
+  BOOST_CHECK_NO_THROW(
+      check_energy_loss_hypothesis(particle_hypothesis{std::numeric_limits<double>::quiet_NaN(), 1.}, "test"));
+
+  // propagate() with material: rejected before any computation, also when no layer is crossed
+  uniform_probe bf(0.6, 0., 0.);
+  auto const in = make_state(0., 0., 0.1, 0., -1. / 500., 0.);
+  fixed_material layers(ten_layers());
+  fixed_material empty({});
+  for (auto* mb : {&layers, &empty}) {
+    BOOST_CHECK(rejected_until_issue_174([&] { propagate(in, 1100., electron, bf.probe, mb->probe, prop); }));
+    BOOST_CHECK(propagate(in, 1100., mu, bf.probe, mb->probe, prop));
+  }
+  BOOST_CHECK(propagate(in, 1100., electron, bf.probe, prop));
+  // The validity checks come first: a negative mass gets their message, not the one of issue 174
+  BOOST_CHECK_THROW(propagate(in, 1100., particle_hypothesis{-1., 1.}, bf.probe, layers.probe, prop),
+                    std::invalid_argument);
+  BOOST_CHECK(!rejected_until_issue_174(
+      [&] { propagate(in, 1100., particle_hypothesis{-1., 1.}, bf.probe, layers.probe, prop); }));
+
+  // A session propagates as propagate(): with its material it rejects the electron, without material it accepts it
+  reco_calibration const cal{0.04, 180., 2.5, 12.};
+  session with(sand::field_probe(bf.field), sand::material_probe(layers.budget), prop, cal, test::standard_daf());
+  BOOST_CHECK(rejected_until_issue_174([&] { with.propagate(in, 1100., electron); }));
+  session without(sand::field_probe(bf.field), prop, cal, test::standard_daf());
+  BOOST_CHECK(without.propagate(in, 1100., electron));
 }
 
 // Variance of the energy loss in a layer against the formulas written out with the PDG constants (K = 0.307075 MeV

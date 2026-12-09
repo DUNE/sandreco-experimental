@@ -20,6 +20,7 @@
 #include <limits>
 #include <random>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -407,6 +408,35 @@ BOOST_AUTO_TEST_CASE(backward_track) {
   auto const st = run_sample(-1, 0., N_BACKWARD, 5055);
   st.print("left-right, backward tracks");
   check_lr_and_pulls(st, clean_limits);
+}
+
+// A hypothesis outside the energy-loss model (an electron built by hand) is a usage error, not a failure of the track:
+// daf_fit() and session::fit() throw before any propagation, with or without material. The muon is fitted.
+BOOST_AUTO_TEST_CASE(light_hypothesis_rejected) {
+  small_case c(606);
+  particle_hypothesis const electron{CLHEP::electron_mass_c2, 1.};
+  fixed_material empty({});
+  auto rejected = [](auto&& f) {
+    try {
+      f();
+    } catch (const std::invalid_argument& e) {
+      return std::string(e.what()).find("issue 174") != std::string::npos;
+    }
+    return false;
+  };
+  for (auto* mb : {&c.mb, &empty}) {
+    BOOST_CHECK(rejected([&] { fit_sites(c.prior, c.sites, c.bf.probe, mb->probe, standard_daf(), prop, electron); }));
+    BOOST_CHECK(fit_sites(c.prior, c.sites, c.bf.probe, mb->probe, standard_daf(), prop, mu).ok());
+  }
+  session with(sand::field_probe(c.bf.field), sand::material_probe(c.mb.budget), prop, cal, standard_daf());
+  session without(sand::field_probe(c.bf.field), prop, cal, standard_daf());
+  for (auto* s : {&with, &without}) {
+    track trk{electron, c.sites, {}};
+    BOOST_CHECK(rejected([&] { s->fit(trk, c.prior); }));
+    BOOST_CHECK(trk.fit.states.empty());
+    track good{mu, c.sites, {}};
+    BOOST_CHECK(s->fit(good, c.prior).ok());
+  }
 }
 
 // Failures are reported with a status and a reason, never with an exception.

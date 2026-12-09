@@ -20,6 +20,15 @@ namespace sand::tracker::kalman {
       sand::dir_3d const b = probe.field_at(sand::pos_3d(x, y, z));
       return {b.X(), b.Y(), b.Z()};
     }
+
+    /// |q| divides the mass in the time of flight; written with ! so that NaN is rejected too
+    void check_hypothesis(const particle_hypothesis& hyp) {
+      if (!(hyp.abs_charge > 0.) || !(hyp.mass >= 0.)) {
+        UFW_EXCEPT(std::invalid_argument,
+                   "sand::tracker::kalman::propagate: the particle hypothesis needs abs_charge > 0 and "
+                   "mass >= 0");
+      }
+    }
   } // namespace
 
   namespace detail {
@@ -70,12 +79,7 @@ namespace sand::tracker::kalman {
                  "sand::tracker::kalman::propagate: max_step and max_slope must be positive (set them "
                  "from the configuration)");
     }
-    // |q| divides the mass in the time of flight; written with ! so that NaN is rejected too
-    if (!(hyp.abs_charge > 0.) || !(hyp.mass >= 0.)) {
-      UFW_EXCEPT(std::invalid_argument,
-                 "sand::tracker::kalman::propagate: the particle hypothesis needs abs_charge > 0 and "
-                 "mass >= 0");
-    }
+    check_hypothesis(hyp);
     propagation_result res;
     res.F           = ROOT::Math::SMatrixIdentity();
     vector_t s      = in.par;
@@ -133,6 +137,9 @@ namespace sand::tracker::kalman {
   std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
                                               sand::field_probe& probe, sand::material_probe& material,
                                               const propagator_config& cfg) {
+    // Before any computation, whether layers are crossed or not: the result must not depend on the material found
+    check_hypothesis(hyp);
+    check_energy_loss_hypothesis(hyp, "sand::tracker::kalman::propagate");
     auto const layers = material.crossed_layers(sand::pos_3d(in.par[X], in.par[Y], in.z), in.par[TX], in.par[TY],
                                                 in.direction, z_target);
     if (layers.empty()) {
