@@ -29,8 +29,10 @@ namespace sand::tracker::kalman {
    * @param table Particle table of the job
    * @param pdg   PDG code; the sign is irrelevant for mass and |q|, but is passed to the table as given
    * @return Mass [MeV] and |q| [e]
-   * @throws std::invalid_argument if the code is not in the table, if the particle is neutral (the fit needs a
-   *         charged track), or if the table gives a negative or NaN mass
+   * @throws std::invalid_argument if |pdg| = 11: electrons and positrons are not supported until their energy-loss
+   *         model exists (issue 174; the core rejects them by mass too, see s_min_heavy_particle_mass in material.hpp);
+   *         if the code is not in the table, if the particle is neutral (the fit needs a charged track), or if the
+   *         table gives a negative or NaN mass
    */
   particle_hypothesis hypothesis_from_pdg(const sand::particle_table& table, int pdg);
 

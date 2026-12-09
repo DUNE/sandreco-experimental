@@ -133,6 +133,33 @@ The operations that use neither the field nor the calibration stay free function
 Since the library is compiled once, every module runs the same code, instead of its own copy of header-only functions
 (which could give slightly different numerical results).
 
+## Supported particle hypotheses
+
+The energy loss of the library is that of heavy charged particles: Bethe-Bloch, its Bohr variance, no bremsstrahlung
+([Material effects](propagation.md#material-effects)). The supported hypotheses are:
+
+- muons, charged pions, charged kaons, protons and antiprotons, and any other charged particle of the particle table
+  with a mass of at least 10 MeV;
+- the light nuclei of the extra table `particle_table/light_nuclei.json` (deuteron, triton, He3, alpha), with their
+  charge, |q| = 1 or 2.
+
+Electrons and positrons are rejected until their energy-loss model exists (issue
+[174](https://baltig.infn.it/dune/sandreco/-/issues/174)), with `std::invalid_argument`, a usage error and not an
+outcome of the fit:
+
+- `hypothesis_from_pdg()` rejects the PDG codes 11 and -11, so a job or module that asks for an electron fit fails at
+  once;
+- the core rejects any `particle_hypothesis` with a mass below `s_min_heavy_particle_mass` = 10 MeV (`material.hpp`),
+  also one built by hand, at the entry of `daf_fit()` (every `session::fit()`, with or without material) and of
+  `propagate()` with material, before any computation, and where the energy-loss model is chosen
+  (`energy_loss_model()`, `material_step()`, `material_step_mixture()`). The threshold is far from both the electron
+  (0.511 MeV) and the muon (105.7 MeV); it also rejects the entries of ROOT's table that are not tracks, the u and d
+  quarks and diquarks and the diffractive states of mass 0 (PDG 210, 2210).
+
+The field-only `propagate()` (and `session::propagate()` in a session without material) uses the hypothesis only for
+the time of flight and accepts any mass >= 0. Issue 174 lifts both rejections. The limit is listed in
+[Known limits and planned extensions](propagation.md#known-limits-and-planned-extensions).
+
 ## Configuration
 
 The engine is configured in the `"globals"` section of the job. It needs `sand::geoinfo` with a field, and

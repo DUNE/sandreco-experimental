@@ -479,7 +479,9 @@ component on the state, and the propagator uses their reduction to one Gaussian.
 [Energy-loss fluctuations](#energy-loss-fluctuations): the mixture is the step of
 [Material effects](#material-effects), and the results of the library are the same, bit for bit, as without it. The
 mixture is there so that the bremsstrahlung of electrons (issue [174](https://baltig.infn.it/dune/sandreco/-/issues/174))
-and a Gaussian-sum filter can be added without changing the material step, the propagator or the filter.
+and a Gaussian-sum filter can be added without changing the material step, the propagator or the filter. Until then
+`energy_loss_model()` rejects electrons and positrons, as every hypothesis lighter than `s_min_heavy_particle_mass`
+([Supported particle hypotheses](usage.md#supported-particle-hypotheses)).
 
 **Components.** A component (`energy_loss_component`) has a weight and a kept fraction; the ionisation is the same
 for all components and the material step applies it to each:
@@ -602,9 +604,13 @@ navigator in the lookup state of the probe, which would also describe the gaps b
   muons and pions are still 1.18-1.29 wide, so most of their excess has another origin; the q/p errors of the stopping
   protons fitted against the motion are now too large at 100 MeV (pull width 0.48) and slightly small at 200 MeV
   (1.45), with tails beyond 3 sigma in 10-12% of the fits; the Landau tail is not modelled (a Gaussian-sum filter
-  would). Electrons and positrons are outside the model (bremsstrahlung, issue
+  would).
+- Electrons and positrons: outside the model (Moller and Bhabha ionisation, bremsstrahlung, issue
   [174](https://baltig.infn.it/dune/sandreco/-/issues/174)), which is ready for them as a mixture of components
-  ([Mixture of energy-loss components](#mixture-of-energy-loss-components)).
+  ([Mixture of energy-loss components](#mixture-of-energy-loss-components)). Until then they are rejected with
+  `std::invalid_argument`: by PDG code (11, -11) in `hypothesis_from_pdg()`, and in the core for any hypothesis lighter
+  than `s_min_heavy_particle_mass` = 10 MeV, at the entry of `daf_fit()` and of `propagate()` with material and in
+  `energy_loss_model()` and the material steps ([Supported particle hypotheses](usage.md#supported-particle-hypotheses)).
 - Field map: the field comes from `sand::geoinfo` ([Units, frame and field](conventions.md#units-frame-and-field)). A
   non-uniform map will be another type of `sand::magnetic_field`, read through the same `sand::field_probe`. The
   bias of dy in the comparison with the edep-sim truth ([Open: the dy bias](validation.md#open-the-dy-bias)) will be

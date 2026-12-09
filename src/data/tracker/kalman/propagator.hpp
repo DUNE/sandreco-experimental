@@ -120,7 +120,9 @@ namespace sand::tracker::kalman {
    *                 sand::material_probe).
    * @param cfg      Runge-Kutta settings (no default: from the configuration).
    * @return The propagated state and Jacobian, or nothing if the track becomes too steep or stops in the material.
-   * @throws std::invalid_argument and ufw::exception as the field-only propagate(); ufw::exception if the material
+   * @throws std::invalid_argument and ufw::exception as the field-only propagate(); std::invalid_argument, before any
+   *         computation and whether layers are crossed or not, if hyp.mass is below s_min_heavy_particle_mass
+   *         (check_energy_loss_hypothesis(): electrons and positrons until issue 174); ufw::exception if the material
    *         probe is unbound (sand::material_probe::crossed_layers()).
    *
    * For each crossed layer, in order: propagate in the field (field-only propagate()) to the layer centre, apply the

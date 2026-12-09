@@ -322,16 +322,49 @@ namespace sand::tracker::kalman {
   using energy_loss_mixture = fixed_capacity_vector<energy_loss_component, max_energy_loss_components>;
 
   /**
+   * @brief Smallest mass of a particle hypothesis that the material effects support, 10 MeV.
+   *
+   * The energy loss of the library is that of heavy charged particles: Bethe-Bloch with the maximum energy transfer to
+   * a free electron of a distinguishable particle, the Bohr variance, and no bremsstrahlung. For electrons and positrons
+   * none of this holds: their collisions with the atomic electrons follow the Moller and Bhabha cross sections, and
+   * their radiative loss, which scales as (m_e / M)^2, dominates above a critical energy of a few tens of MeV in the
+   * materials of the tracker. Their model is issue 174.
+   *
+   * No physical charged particle lies between the electron (0.511 MeV) and the muon (105.66 MeV, the lightest particle
+   * the model is meant for), so any threshold between them separates the two; 10 MeV is close to their geometric mean
+   * (7.3 MeV), with a margin of a factor of 10 on the muon side and of 20 on the electron side, where the radiative loss
+   * is already suppressed by (m_e / M)^2 < 3e-3. It also rejects the light entries of the particle table that are not
+   * tracks (u and d quarks and diquarks, the diffractive states of mass 0).
+   */
+  inline constexpr double s_min_heavy_particle_mass = 10. * CLHEP::MeV;
+
+  /**
+   * @brief Reject a particle hypothesis outside the energy-loss model of the library.
+   *
+   * Called where the model is chosen (energy_loss_model(), the material steps) and, so that the error comes before any
+   * computation, at the entry of propagate() with material and of daf_fit(), hence of every fit of a session.
+   *
+   * @param hyp    Particle hypothesis
+   * @param caller Name of the calling function, for the message
+   * @throws std::invalid_argument if hyp.mass < s_min_heavy_particle_mass: electrons and positrons are rejected until
+   *         their energy-loss model exists (issue 174). A NaN mass is not rejected here: the checks of the validity of
+   *         the hypothesis (abs_charge > 0, mass >= 0) report it.
+   */
+  void check_energy_loss_hypothesis(const particle_hypothesis& hyp, const char* caller);
+
+  /**
    * @brief Energy-loss model of a path through a layer, as a mixture of components.
    * @param hyp    Particle hypothesis
    * @param l      Layer
    * @param length Path length in the material [mm]
    * @return Today one component of weight 1, the ionisation with no discrete fraction, whatever the arguments: every
    *         particle supported today has one component.
+   * @throws std::invalid_argument if the hypothesis is lighter than s_min_heavy_particle_mass
+   *         (check_energy_loss_hypothesis()): electrons and positrons until issue 174.
    *
    * The bremsstrahlung of e+- (issue 174) is the next process: its Bethe-Heitler mixture, a function of length / X0,
-   * will be returned here for electrons and positrons, each component with the ionisation. The arguments are those
-   * that such a process needs.
+   * will be returned here for electrons and positrons, each component with the ionisation, and the rejection of light
+   * hypotheses will be lifted for them. The arguments are those that such a process needs.
    *
    * See docs/kalman/propagation.md, section "Mixture of energy-loss components".
    */
@@ -373,7 +406,8 @@ namespace sand::tracker::kalman {
    *         positive and finite or the energy falls to the mass, or not_converged if the fixed-point iteration does not
    *         converge within its maximum number of iterations (200). Both are treated by the material step as a
    *         particle that stops: no result.
-   * @throws std::invalid_argument if hyp.abs_charge is not positive or hyp.mass is negative or NaN, as propagate().
+   * @throws std::invalid_argument if hyp.abs_charge is not positive or hyp.mass is negative or NaN, as propagate(), or
+   *         below s_min_heavy_particle_mass (check_energy_loss_hypothesis()).
    *
    * The fixed-point iteration starts from the explicit step E0 - loss_sign * length * dE/dx(E0) and stops when two
    * successive iterates differ by less than 1e-14 E0. It converges when the contraction factor length |f'| / 2 at the
@@ -434,7 +468,7 @@ namespace sand::tracker::kalman {
    *         of a component are nothing if the particle stops in the layer with that component, or if the implicit
    *         midpoint iteration does not converge for it (implicit_midpoint_energy()).
    * @throws std::invalid_argument if hyp.abs_charge is not positive or hyp.mass is negative or NaN, as propagate(); if
-   *         the model is empty, or one of its components has a weight that is not positive and finite, a kept fraction
+   *         hyp.mass is below s_min_heavy_particle_mass (check_energy_loss_hypothesis()); if the model is empty, or one of its components has a weight that is not positive and finite, a kept fraction
    *         that is not positive and finite or a negative or not finite variance of it.
    *
    * For each component, the energy after the continuous part solves E1 = E0 - loss_sign * L * dE/dx(Em) with
@@ -499,7 +533,8 @@ namespace sand::tracker::kalman {
    *         layer_path_length(l, par[TX], par[TY]): the new parameters, Jacobian and noise, or nothing if the particle
    *         stops in the layer or the implicit midpoint iteration does not converge. With one component (every
    *         particle supported today) they are those of that component.
-   * @throws std::invalid_argument if hyp.abs_charge is not positive or hyp.mass is negative or NaN, as propagate().
+   * @throws std::invalid_argument if hyp.abs_charge is not positive or hyp.mass is negative or NaN, as propagate(), or
+   *         below s_min_heavy_particle_mass (check_energy_loss_hypothesis()).
    *
    * See material_step_mixture() for the step and docs/kalman/propagation.md, section "Material effects".
    */

@@ -103,6 +103,11 @@ namespace sand::tracker::kalman {
    *         given, and the direction of the fit; otherwise trk.fit is empty and the outcome has a status and a reason.
    *         Failures are reported in the outcome, not with exceptions.
    * @throws ufw::exception if the field probe or the material probe is unbound, as propagate()
+   * @throws std::invalid_argument, before any propagation and whatever the material probe (also the empty probe of a
+   *         session without material), if trk.hypothesis.mass is below s_min_heavy_particle_mass
+   *         (check_energy_loss_hypothesis(): electrons and positrons until issue 174). An unsupported hypothesis is a
+   *         usage error and not an outcome; a negative or NaN mass or a non-positive charge is still reported as
+   *         daf_status::invalid_input.
    *
    * The particle hypothesis of the track (trk.hypothesis) enters every propagation: time of flight, energy loss and
    * multiple scattering.
