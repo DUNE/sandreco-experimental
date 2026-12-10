@@ -193,3 +193,11 @@ streamers, which write the data of the context. The validation numbers are not d
 writes its own file, opened at configuration (a path that cannot be written stops the job there) and written in its
 destructor at the end of the job, as the streamers do with theirs. The summary is JSON because the framework already
 reads and writes it (`ufw::json`) and a script can compare two of them without ROOT.
+
+**When the files are written.** ufw creates one instance of a process per entry of the job's `run` list, configures
+it once and runs all the entries in one thread, over the contexts one after the other; `ufw::process` has no
+end-of-job call (only `configure()`, `run()` and the destructor), so the destructor is where the job ends for a
+process. Two entries of the module in one job (two track collections, say) are two instances: each must name its own
+`output.root` and `output.summary`, and a path already held by a living instance stops the job at configuration. A
+failure to write at the end (a full disk, say) cannot stop the job any more: it is logged as an error and the files
+may be incomplete.

@@ -117,18 +117,21 @@ namespace sand::tracker {
     void run() override;
 
    private:
+    /// Reserves an output path for this instance; throws if another living instance of the module holds it.
+    void claim_output(const std::string& path);
     void book();
     void write_summary();
 
-    double m_min_purity{0.5};              ///< Purity threshold of a matched track
-    validation::reconstructable_cut m_cut; ///< Cuts of a reconstructable particle
-    double m_photon_threshold{10.};        ///< Least photon energy of the radiated fraction [MeV]
-    bool m_genie{false};                   ///< Use sand::genie_reader for the vertex
-    std::string m_label;                   ///< Label of the sample in the summary
-    std::string m_input;                   ///< Public id of the tracks, for the summary
-    std::string m_root_path;               ///< Path of the ROOT file
-    std::string m_summary_path;            ///< Path of the JSON summary
-    std::map<std::string, axis> m_axes;    ///< Binning of the histograms, by name
+    double m_min_purity{0.5};                 ///< Purity threshold of a matched track
+    validation::reconstructable_cut m_cut;    ///< Cuts of a reconstructable particle
+    double m_photon_threshold{10.};           ///< Least photon energy of the radiated fraction [MeV]
+    bool m_genie{false};                      ///< Use sand::genie_reader for the vertex
+    std::string m_label;                      ///< Label of the sample in the summary
+    std::string m_input;                      ///< Public id of the tracks, for the summary
+    std::string m_root_path;                  ///< Path of the ROOT file
+    std::string m_summary_path;               ///< Path of the JSON summary
+    std::map<std::string, axis> m_axes;       ///< Binning of the histograms, by name
+    std::vector<std::string> m_claimed_paths; ///< Output paths reserved by claim_output(), freed by the destructor
 
     std::unique_ptr<TFile> m_file;             ///< The ROOT file; owns the trees and histograms
     TTree* m_tracks_tree{nullptr};             ///< Ntuple of the tracks

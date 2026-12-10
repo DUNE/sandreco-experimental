@@ -25,7 +25,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <functional>
+#include <mutex>
 #include <set>
 #include <string_view>
 
@@ -114,7 +116,13 @@ namespace sand::tracker {
    * | `binning.radiated_fraction`     | `[n, min, max]` |   | [10, 0, 1]                 | Radiated fraction axis, also the bins of the electron summary |
    *
    * Unknown keys are rejected. The output files are opened at configuration: a path that cannot be written stops the
-   * job there.
+   * job there, and so does a path already written by another instance of this module in the same program (two entries
+   * of the module in one job must name their own `output.root` and `output.summary`).
+   *
+   * \subsection tracker_validation_writing Writing the output
+   * ufw creates one instance of the module per entry of the job, runs all of them in one thread and offers no
+   * end-of-job call to a process: the files are written in the destructor, at the end of the job. A failure there is
+   * logged as an error and the files may be incomplete; it cannot stop the job, which has already ended.
    *
    * \subsection Dependencies
    * | Type                     | Comment                                                                         |
@@ -258,6 +266,28 @@ namespace sand::tracker {
 
     const char* const s_pull_names[tt::state_size] = {"x", "y", "tx", "ty", "qop", "t"};
 
+    /// Output paths held by the instances of the module alive in the program, as absolute normal paths.
+    std::set<std::string> s_paths_in_use;
+    std::mutex s_paths_mutex; ///< Guards s_paths_in_use
+
+    /// Absolute normal form of `path`, to compare two spellings of the same file.
+    std::string normal_path(const std::string& path) {
+      try {
+        return std::filesystem::weakly_canonical(std::filesystem::absolute(path)).string();
+      } catch (const std::filesystem::filesystem_error& e) {
+        UFW_ERROR("{}: invalid output path '{}': {}", s_name, path, e.what());
+      }
+    }
+
+    /// Logs a failure to write an output at the end of the job, without throwing: it runs in a destructor.
+    void log_write_failure(std::string_view what, const std::string& path, std::string_view reason) noexcept {
+      try {
+        UFW_ERROR("{}: the {} '{}' could not be written: {}", s_name, what, path, reason);
+      } catch (...) {
+        // UFW_ERROR logs, then throws: the log is what is wanted
+      }
+    }
+
   } // namespace
 
   void tracker_validation::configure(const ufw::config& cfg) {
@@ -323,6 +353,8 @@ namespace sand::tracker {
       it->second = {v[0].get<int>(), v[1].get<double>(), v[2].get<double>()};
     }
 
+    claim_output(m_root_path);
+    claim_output(m_summary_path);
     m_summary.open(m_summary_path, std::ios::out | std::ios::trunc);
     if (!m_summary) {
       UFW_ERROR("{}: cannot open the summary file '{}' for writing.", s_name, m_summary_path);
@@ -333,6 +365,17 @@ namespace sand::tracker {
       UFW_ERROR("{}: cannot open the ROOT file '{}' for writing.", s_name, m_root_path);
     }
     book();
+  }
+
+  void tracker_validation::claim_output(const std::string& path) {
+    auto const key = normal_path(path);
+    std::lock_guard<std::mutex> const lock(s_paths_mutex);
+    if (!s_paths_in_use.insert(key).second) {
+      UFW_ERROR("{}: the output file '{}' is already written by this or another instance of {}; give each instance its "
+                "own output.root and output.summary.",
+                s_name, path, s_name);
+    }
+    m_claimed_paths.push_back(key);
   }
 
   void tracker_validation::book() {
@@ -1004,23 +1047,40 @@ namespace sand::tracker {
   }
 
   tracker_validation::~tracker_validation() {
-    // The end of the job: no exception may leave a destructor
-    try {
-      if (m_summary.is_open()) {
+    // The end of the job. No exception may leave a destructor: failures are logged as errors.
+    if (m_summary.is_open()) {
+      try {
         write_summary();
-        UFW_INFO("{}: {} events, {} tracks, {} reconstructable particles; summary in {}.", s_name, m_events,
-                 m_track_rows.size(), m_particle_rows.size(), m_summary_path);
+        if (m_summary.fail()) {
+          log_write_failure("summary", m_summary_path, "the stream failed");
+        } else {
+          UFW_INFO("{}: {} events, {} tracks, {} reconstructable particles; summary in {}.", s_name, m_events,
+                   m_track_rows.size(), m_particle_rows.size(), m_summary_path);
+        }
+      } catch (const std::exception& e) {
+        log_write_failure("summary", m_summary_path, e.what());
+      } catch (...) {
+        log_write_failure("summary", m_summary_path, "unknown exception");
       }
-    } catch (const std::exception& e) {
-      UFW_WARN("{}: the summary {} could not be written: {}", s_name, m_summary_path, e.what());
     }
-    try {
-      if (m_file) {
+    if (m_file) {
+      try {
         m_file->Write(nullptr, TObject::kOverwrite);
+        bool failed = m_file->TestBit(TFile::kWriteError);
         m_file->Close();
+        failed = failed || m_file->TestBit(TFile::kWriteError);
+        if (failed) {
+          log_write_failure("ROOT file", m_root_path, "ROOT reported a write error");
+        }
+      } catch (const std::exception& e) {
+        log_write_failure("ROOT file", m_root_path, e.what());
+      } catch (...) {
+        log_write_failure("ROOT file", m_root_path, "unknown exception");
       }
-    } catch (const std::exception& e) {
-      UFW_WARN("{}: the ROOT file {} could not be written: {}", s_name, m_root_path, e.what());
+    }
+    std::lock_guard<std::mutex> const lock(s_paths_mutex);
+    for (auto const& key : m_claimed_paths) {
+      s_paths_in_use.erase(key);
     }
   }
 
