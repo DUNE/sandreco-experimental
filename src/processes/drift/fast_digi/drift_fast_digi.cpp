@@ -13,7 +13,9 @@
 #include <ufw/process.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
+#include <optional>
 #include <random>
 #include <type_traits>
 #include <utility>
@@ -41,6 +43,11 @@ namespace sand::drift {
    * the raw arrival time, the deposited energy and the hit id for Monte Carlo truth matching.
    * The digi TDC is the earliest signal time Gaussian-smeared by `sigma_tdc`; the digi ADC is
    * the sum of the signal energies.
+   *
+   * The wires are digitized in DAQ channel order, so that the same job with the same seed gives
+   * the same digis, bit for bit. Hits that cannot be digitized are skipped with a warning and
+   * counted in each event: a hit with an end outside the drift modules (a hit lying on the outer
+   * surface of a module is found in the mother volume), and a hit whose arrival time is not finite.
    *
    * \subsection Configuration
    * | Parameter Name   | Type     | Unit  | Required/Default | Description                          |
@@ -93,10 +100,12 @@ namespace sand::drift {
    */
   void drift_fast_digi::run() {
     UFW_DEBUG("Running drift_fast_digi process at {}", fmt::ptr(this));
+    m_nonfinite_arrivals  = 0;
+    m_unknown_volume_hits = 0;
     // Two phases: first assign every DRIFT hit (splitting it across wires when
     // needed) to its wire, then turn the hits collected on each wire into one
     // digi per integration window, holding one signal per contributing hit.
-    std::map<const geoinfo::tracker_info::wire*, std::vector<EDEPHit>> hits_by_wire = group_hits_by_wire();
+    hits_by_wire_map hits_by_wire = group_hits_by_wire();
     digitize_hits_in_wires(hits_by_wire);
   }
 
@@ -108,14 +117,28 @@ namespace sand::drift {
    * closest wire to each end is found and the hit is either assigned to a single
    * wire or split across the wires it crosses with \ref split_hit.
    *
-   * \return A map from wire to the hits (whole or split) collected on that wire.
+   * \return A map from wire to the hits (whole or split) collected on that wire, in DAQ channel order.
    */
-  std::map<const geoinfo::tracker_info::wire*, std::vector<EDEPHit>> drift_fast_digi::group_hits_by_wire() {
+  drift_fast_digi::hits_by_wire_map drift_fast_digi::group_hits_by_wire() {
     const auto& gi   = instance<geoinfo>();
     const auto& tree = instance<sand::edep_reader>();
     auto& tgm        = instance<root_tgeomanager>();
-    std::map<const geoinfo::tracker_info::wire*, std::vector<EDEPHit>> hits_by_wire;
+    hits_by_wire_map hits_by_wire;
     const auto* drift = dynamic_cast<const sand::geoinfo::drift_info*>(&gi.tracker());
+
+    // The view of a hit end. drift_info::id() throws for a path that is not inside a drift module: a hit lying on the
+    // outer surface of a module (start and stop on the surface) is found in the mother volume. Such a hit is skipped
+    // with a warning, not the whole event.
+    auto view_id = [&](const geo_path& partial_path, const EDEPHit& hit) -> std::optional<geo_id> {
+      try {
+        return drift->id(partial_path);
+      } catch (const std::exception& e) {
+        UFW_WARN("Hit {} ends in '{}', which is not a drift module ({}): skipped.", hit.GetId(), partial_path,
+                 e.what());
+        ++m_unknown_volume_hits;
+        return std::nullopt;
+      }
+    };
 
     for (const auto& trj : tree) {
       const auto& hit_map = trj.GetHitMap(); // pointer, not value
@@ -141,7 +164,11 @@ namespace sand::drift {
         geo_path start_path(tgm.navigator()->GetPath());
         geo_path start_partial_path = drift->partial_path(start_path, gi);
         UFW_DEBUG("start_partial_path: {}", start_partial_path);
-        geo_id start_ID = drift->id(start_partial_path);
+        const auto start_view = view_id(start_partial_path, hit);
+        if (!start_view) {
+          continue;
+        }
+        geo_id start_ID = *start_view;
 
         sand::pos_3d hit_stop_3d(hit.GetStop().X(), hit.GetStop().Y(), hit.GetStop().Z());
         tgm.navigator()->set_track(hit_stop_3d, -direction_3d);
@@ -154,7 +181,11 @@ namespace sand::drift {
         geo_path stop_path(tgm.navigator()->GetPath());
         geo_path stop_partial_path = drift->partial_path(stop_path, gi);
         UFW_DEBUG("stop_partial_path: {}", stop_partial_path);
-        geo_id stop_ID = drift->id(stop_partial_path);
+        const auto stop_view = view_id(stop_partial_path, hit);
+        if (!stop_view) {
+          continue;
+        }
+        geo_id stop_ID = *stop_view;
 
         if (start_ID.drift.plane == 255 || stop_ID.drift.plane == 255) {
           UFW_DEBUG(" One of two hit_segment ends has invalid plane ID, skipping.");
@@ -213,6 +244,9 @@ namespace sand::drift {
     }
 
     UFW_INFO("Hits have been grouped associated to {} wires.", hits_by_wire.size());
+    if (m_unknown_volume_hits > 0) {
+      UFW_WARN("{} hits skipped in this event: not inside a drift module.", m_unknown_volume_hits);
+    }
     return hits_by_wire;
   }
 
@@ -358,6 +392,12 @@ namespace sand::drift {
    * segment endpoint is interpolated and the deposited energy, secondary energy
    * and track length are scaled by the segment length fraction.
    *
+   * The closest wires of the two hit ends are found by distance to the finite wires,
+   * the boundaries by transverse coordinate: when the two disagree (near the end of a
+   * wire) the hit can end before the boundary of the next wire, and the segment of a
+   * wire can be empty. An empty segment carries no energy and has no direction: it is
+   * not assigned to its wire.
+   *
    * \param closest_wire_start_index Index, within \p wires_in_view, of the wire closest to the hit start.
    * \param closest_wire_stop_index  Index, within \p wires_in_view, of the wire closest to the hit stop.
    * \param wires_in_view            The ordered list of wires of the view the hit belongs to.
@@ -367,8 +407,6 @@ namespace sand::drift {
   std::map<const geoinfo::tracker_info::wire*, EDEPHit>
   drift_fast_digi::split_hit(size_t closest_wire_start_index, size_t closest_wire_stop_index,
                              const geoinfo::tracker_info::wire_list& wires_in_view, const EDEPHit& hit) {
-    const auto& gi    = instance<geoinfo>();
-    const auto* drift = dynamic_cast<const sand::geoinfo::drift_info*>(&gi.tracker());
     std::map<const geoinfo::tracker_info::wire*, EDEPHit> split_hit;
 
     // Strategy: work in the wire-plane local frame, walk the crossed wires from
@@ -424,7 +462,7 @@ namespace sand::drift {
     double cumulative_energy           = 0;
     double cumulative_secondary_energy = 0;
     double cumulative_length           = 0;
-    vec_4d last_hit_stop;
+    vec_4d last_hit_stop               = need_to_reverse ? hit.GetStop() : hit.GetStart(); // the walk start
     for (size_t wire_index = first_wire_index; wire_index <= last_wire_index; ++wire_index) {
       const auto* current_wire = wires_in_view.at(wire_index);
       const bool is_last_wire  = (wire_index + 1 >= wires_in_view.size());
@@ -432,11 +470,16 @@ namespace sand::drift {
 
       if (next_wire == nullptr) {
         UFW_DEBUG(" Reached last wire in view during hit splitting.");
-        split_hit[current_wire] =
-            EDEPHit(last_hit_stop, hit.GetStop(), hit.GetEnergyDeposit() - cumulative_energy,
-                    hit.GetSecondaryDeposit() - cumulative_secondary_energy, hit.GetTrackLength() - cumulative_length,
-                    hit.GetContrib(), // TO-DO: How to split contributor?
-                    hit.GetPrimaryId(), hit.GetId());
+        // The last segment runs from the last boundary to the end of the walk: the hit stop, or the hit start when
+        // the walk is reversed.
+        const vec_4d walk_end = need_to_reverse ? hit.GetStart() : hit.GetStop();
+        if ((walk_end.Vect() - last_hit_stop.Vect()).Mag2() > 0) {
+          split_hit[current_wire] =
+              EDEPHit(last_hit_stop, walk_end, hit.GetEnergyDeposit() - cumulative_energy,
+                      hit.GetSecondaryDeposit() - cumulative_secondary_energy, hit.GetTrackLength() - cumulative_length,
+                      hit.GetContrib(), // TO-DO: How to split contributor?
+                      hit.GetPrimaryId(), hit.GetId());
+        }
         break;
       }
 
@@ -464,7 +507,12 @@ namespace sand::drift {
       const EDEPHit segment_hit = create_segment_hit(segment_start_global, segment_end_global, segment_start_time,
                                                      time_direction, total_time_span, segment_fraction, hit);
 
-      split_hit[current_wire] = segment_hit;
+      if (segment_length > 0) {
+        split_hit[current_wire] = segment_hit;
+      } else {
+        UFW_DEBUG(" Hit {} does not reach the cell of wire index {}: empty segment not assigned.", hit.GetId(),
+                  wire_index);
+      }
 
       cumulative_energy += segment_hit.GetEnergyDeposit();
       cumulative_secondary_energy += segment_hit.GetSecondaryDeposit();
@@ -483,11 +531,14 @@ namespace sand::drift {
   // TO-DO: For now identical to stt implementation, need to modify for drift specifics
   /**
    * \brief Builds the digis of every fired wire and appends them to the \c digi product.
+   *
+   * The wires are visited in DAQ channel order: the TDC smearing draws its random numbers and the digis are appended
+   * in that order, so that the same job with the same seed gives the same digis.
+   *
    * \param hits_by_wire The hits of the event grouped per wire.
    * \todo Currently identical to the STT implementation; to be specialized for the drift chamber.
    */
-  void drift_fast_digi::digitize_hits_in_wires(
-      const std::map<const geoinfo::tracker_info::wire*, std::vector<EDEPHit>>& hits_by_wire) {
+  void drift_fast_digi::digitize_hits_in_wires(const hits_by_wire_map& hits_by_wire) {
     auto& digi_out       = set<sand::tracker::digits>("digi");
     std::size_t nsignals = 0;
 
@@ -504,6 +555,9 @@ namespace sand::drift {
       }
     }
     UFW_INFO("Digitization complete. Created {} digis with {} signals in total.", digi_out.size(), nsignals);
+    if (m_nonfinite_arrivals > 0) {
+      UFW_WARN("{} hits dropped in this event: their arrival time is not finite.", m_nonfinite_arrivals);
+    }
   }
 
   /**
@@ -528,6 +582,10 @@ namespace sand::drift {
    * Each collected arrival becomes a signal holding the raw time, energy and hit
    * id. The digi TDC is the earliest signal time smeared by \c sigma_tdc, the
    * digi ADC the sum of the signal energies.
+   *
+   * A hit whose arrival time is not finite cannot be ordered in time: it is dropped
+   * with a warning and counted. The arrival that opens a digi always belongs to it,
+   * so that every digi consumes at least one arrival and the loop ends for any input.
    *
    * \param hits The hits collected on the wire.
    * \param wire The geometry of the wire.
@@ -555,6 +613,13 @@ namespace sand::drift {
       const double arrival_time = get_min_time(closest_point_wire, m_wire_velocity, wire);
       UFW_DEBUG("  Hit {}: closest point on hit {}, on wire {}, arrival time {}", hit.GetId(), closest_point_hit,
                 closest_point_wire, arrival_time);
+      if (!std::isfinite(arrival_time)) {
+        // A NaN breaks the ordering of the sort and every time comparison below: drop the hit.
+        UFW_WARN("Hit {} on wire channel {} has arrival time {}: dropped.", hit.GetId(), wire.daq_channel,
+                 arrival_time);
+        ++m_nonfinite_arrivals;
+        continue;
+      }
       arrivals.push_back({arrival_time, hit.GetEnergyDeposit(), hit.GetId()});
     }
 
@@ -572,7 +637,9 @@ namespace sand::drift {
       tracker::digi::truth_type signals;
       double digi_energy = 0.0;
       double digi_time   = std::numeric_limits<double>::max();
-      for (; i < arrivals.size() && arrivals[i].time < window_end; ++i) {
+      // The arrival at window_start opens the digi and always belongs to it, so that i advances at every turn.
+      const std::size_t first = i;
+      for (; i < arrivals.size() && (i == first || arrivals[i].time < window_end); ++i) {
         signals.emplace(tracker::signal(wire.daq_channel, arrivals[i].hit_id, arrivals[i].edep, arrivals[i].time));
         digi_energy += arrivals[i].edep;
         digi_time    = std::min(digi_time, arrivals[i].time);
@@ -636,7 +703,10 @@ namespace sand::drift {
     // Calculate the corresponding point on the wire
     pos_3d closest_point_wire = w.head + w.direction() * t_prime;
 
-    double fraction = sqrt((closest_point_hit - start).Mag2() / (stop - start).Mag2());
+    // A zero-length hit is a point: closest_approach_segment returns t = 0.5 for it, and its time is the mean of the
+    // start and stop times (the ratio of lengths below would be 0/0).
+    const double hit_length2 = (stop - start).Mag2();
+    double fraction          = hit_length2 > 0 ? sqrt((closest_point_hit - start).Mag2() / hit_length2) : t;
     vec_4d closest_point_hit_l(closest_point_hit.X(), closest_point_hit.Y(), closest_point_hit.Z(),
                                hit_start.T() + fraction * (hit_stop.T() - hit_start.T()));
 
