@@ -184,14 +184,25 @@ plane k - 1. It is the multiple scattering and the fluctuations of the energy lo
 planes; the energy-loss fluctuations spread q/p. Without material, or with the field-only `propagate()`, Q_k = 0.
 
 **Formula.** In a layer of radiation length X0, crossed over the path Delta s = Delta z |v| ([Relation to the helix parametrisation](conventions.md#relation-to-the-helix-parametrisation)), the rms of the
-projected scattering angle is the Highland formula (reference [4]):
+projected scattering angle is the Highland formula (reference [4]) with its logarithm on the thickness T of the whole
+track:
 
 ```
-theta0 = 13.6 MeV / (beta p) * |q| * sqrt(Delta s / X0) * [ 1 + 0.038 ln( Delta s q^2 / (X0 beta^2) ) ]
+theta0 = 13.6 MeV / (beta p) * |q| * sqrt(Delta s / X0) * [ 1 + 0.038 ln( T' q^2 / beta^2 ) ],   T' = max(T, Delta s / X0)
 ```
 
-with p = |q| / |q/p| and beta = p / E for the particle hypothesis ([State x and covariance C](conventions.md#state-x-and-covariance-c)). The two projected angles are
-independent, each with rms theta0. On the slopes they give the noise of a thin scatterer:
+with p = |q| / |q/p| and beta = p / E for the particle hypothesis ([State x and covariance C](conventions.md#state-x-and-covariance-c)), both at the centre of the
+layer, and T in radiation lengths. Reference [4] gives the formula for a thickness x crossed at once, with x / X0 in
+the logarithm (`highland_theta0(p, hyp, length, x0)`); the logarithm describes the core of the distribution of the
+whole thickness and is not additive. A track crosses hundreds of thin layers (645 in the drift chambers): with the
+logarithm of each layer the angles add up to 21% less than the formula on the thickness of the track
+([Material scan and Highland per layer](validation.md#material-scan-and-highland-per-layer)). So each layer keeps a
+variance proportional to its own Delta s / X0, and the logarithm is that of the track: for constant momentum the
+squares of the angles of layers whose Delta s / X0 sum to T add up exactly to the square of the angle of the thickness
+T. T' is at least the thickness of the layer, which the track crosses in any case; with T = 0 the formula is the one
+of the layer alone.
+
+The two projected angles are independent, each with rms theta0. On the slopes they give the noise of a thin scatterer:
 
 ```
 Q(tx, tx) = theta0^2 (1 + tx^2) |v|^2
@@ -209,33 +220,72 @@ Q(q/p, q/p) = (d(q/p)/dE)^2 var(E),    d(q/p)/dE = -q E / p^3
 All the other elements are zero. The noise of a layer is added after the layer and transported to the target plane by
 the field propagation that follows ([Material effects](#material-effects)).
 
-**Implementation.** `material.hpp`, `material.cpp`: `highland_theta0(p, hyp, length, x0)` gives theta0 and
-`scattering_noise(theta0, tx, ty)` the matrix. `material_step()` evaluates them at the centre of the layer with the
-midpoint momentum ([Material effects](#material-effects)). The empirical constants are `s_highland_e0` (13.6 MeV) and
-`s_highland_log_coefficient` (0.038). theta0 is set to zero where the bracket is negative (Delta s / X0 below about
-4e-12).
+**Thickness of the track.** T is passed explicitly to every material step, as a `scattering_context`
+(`material.hpp`): `material_step()`, `material_step_mixture()` and `propagate(state, z_target, hyp, probe, material,
+ms, config)` take it as an argument, and nothing else in the library holds it. Where it comes from:
+
+- in a fit, `daf_fit()` (and so `session::fit()`) computes it once, before the first pass, with
+  `track_thickness(seed, z of the last site, hyp, probe, material, config)`: the sum of Delta s / X0 of the layers
+  crossed from the plane of the seed to the last site, with Delta s at the slopes of the track on each layer. The
+  slopes are those of the seed propagated through the field and the mean energy loss (the parameters of the material
+  step do not depend on T), lost along the motion and gained against it. The seed is normally on the first site: along
+  the motion T is the material between the first and the last site the particle crosses; against the motion the seed
+  is on the last site the particle crosses and the same layers are counted (the interval rule of
+  [Material effects](#material-effects) depends on the direction of motion only). The fit uses the same T in every
+  pass and propagation and returns it in `daf_result::track_thickness`. If the seed trajectory cannot be followed to
+  the end (too steep, or stopped in the material), the remaining layers are counted at the last slopes: T is always
+  defined, and an error on it enters the angles only through 0.038 ln T;
+- in a propagation outside a fit, `session::propagate(state, z_target, hyp)`, there is no track to measure: the
+  session uses the configured value, the key `material_model.propagation_track_thickness` of the engine
+  ([Configuration](usage.md#configuration)), required with `"stations"`. The recommended value is 0.62, the thickness
+  of a particle-gun track across the tracker in the `"stations"` model (51 stations, 0.618 X0 at normal incidence). A
+  wrong value by a factor 2 changes theta0 by about 3%;
+- the overloads that take a material probe from the caller (`session::propagate(state, z_target, hyp, material, ms)`,
+  the free `propagate()`) take T from the caller too.
+
+The fit never sees the configured value: `daf_fit()` has no argument for it, and a session with another configured
+value fits a track to the same result, bit for bit (test `fit_with_station_material`). With `"none"` there is no
+material, no scattering and no thickness.
+
+**Implementation.** `material.hpp`, `material.cpp`: `highland_theta0(p, hyp, length, x0, track_thickness)` gives
+theta0 and `scattering_noise(theta0, tx, ty)` the matrix; `highland_theta0(p, hyp, length, x0)` is the formula of a
+thickness crossed alone. `material_step()` evaluates them at the centre of the layer with the midpoint momentum
+([Material effects](#material-effects)); since the midpoint and T are the same in the two directions, a forward and a
+backward step through a layer add the same noise. `track_thickness()` is in `propagator.hpp`. The empirical constants
+are `s_highland_e0` (13.6 MeV) and `s_highland_log_coefficient` (0.038). theta0 is set to zero where the bracket is
+negative (T' below about 4e-12).
 
 **Approximations.**
 
 - thin layer: the scattering is a change of the slopes at the centre of the layer. The displacement inside the layer
   is neglected;
-- theta0 is computed with the momentum in the middle of the layer, after half of the energy loss;
-- the logarithmic term is computed per layer. For many thin layers in sequence, the sum of the variances is smaller
-  than the variance of the whole thickness, because the logarithm uses the thin Delta s / X0 of each layer. In the
-  tracker the formula applied to the whole thickness of a track gives an angle 21% larger than the layers together,
-  and the q/p pulls are about 1.2 wide
-  ([Material scan and Highland per layer](validation.md#material-scan-and-highland-per-layer));
+- theta0 is computed with the momentum in the middle of the layer, after half of the energy loss. The logarithm is
+  the one of the whole track, but beta is that of the layer, so for a particle that slows down the sum of the
+  variances is not exactly the Highland variance of the track at any single momentum; the variance of each layer
+  scales as 1 / (beta p)^2 as in the usual sum of Highland terms;
+- one Gaussian per layer, with the logarithm of the track: the q/p error of the fit, which collects the scattering of
+  the whole track, gets the width that the formula gives for the whole thickness (q/p pulls 1.01-1.05 for the muons,
+  1.01 and 1.11 for the protons of 500 and 750 MeV, from 1.16-1.25 with the logarithm per layer,
+  [Highland on the track thickness](validation.md#highland-on-the-track-thickness)); the slopes on the first site
+  depend on the few stations near it, whose angle is smaller than the share of the track that the formula gives them,
+  so their errors are slightly too large (slope pulls 0.87-1.00 for the muons, up to 15% over-covered). This is the
+  safe side for the vertex: the extrapolation of a track to its vertex is slightly over-covered rather than
+  under-covered;
+- a track that ends inside the tracker (a hadronic interaction, a decay) has a smaller T and gets less noise per layer,
+  as the formula says for its thickness; its pulls stay wider than 1 for other reasons (the q/p pulls of the protons
+  of 750 MeV are 1.11 with T per track, 1.08 with T fixed at 0.62);
 - the slopes and q/p get independent noise: the correlation between the scattering angle and the energy lost in the
   same collisions is neglected;
-- the Highland formula is accurate to 11% or better for 1e-3 < Delta s / X0 < 100 (reference [4]).
+- the Highland formula is accurate to 11% or better for 1e-3 < T < 100 (reference [4]).
 
 ## Material effects
 
 **Definition.** The material is a sequence of thin layers perpendicular to z. The overload
-`propagate(state, z_target, hyp, probe, material, config)` crosses the layers between the two planes. At the centre of
-each layer the mean energy loss changes q/p, and multiple scattering and the fluctuations of the energy loss add the
-noise Q of [Process noise matrix Q](#process-noise-matrix-q).
-`session::propagate(state, z_target, hyp, material)` calls it with the probe and the settings of the session.
+`propagate(state, z_target, hyp, probe, material, ms, config)` crosses the layers between the two planes. At the
+centre of each layer the mean energy loss changes q/p, and multiple scattering and the fluctuations of the energy loss
+add the noise Q of [Process noise matrix Q](#process-noise-matrix-q), with the thickness of the track `ms`.
+`session::propagate(state, z_target, hyp, material, ms)` calls it with the field probe and the settings of the
+session; `session::propagate(state, z_target, hyp)` with the material of the session and its configured thickness.
 
 **Layers.** The types of the material are in the material component, `src/data/common/material`
 ([README](../../src/data/common/material/README.md)), library `sand_material`, which the core links; the core has no
@@ -291,7 +341,7 @@ is excluded and one on the target plane included. Against the motion (backward f
 round. A propagation and its reverse cross the same layers, and no layer is counted twice.
 
 **Algorithm.** For each layer, in order: field propagation to the centre of the layer ([Propagator f](#propagator-f)), then
-`material_step()`. After the last layer, field propagation to z_target. With F_f the Jacobian of a field step and F_m
+`material_step()` with the thickness of the track. After the last layer, field propagation to z_target. With F_f the Jacobian of a field step and F_m
 the one of a material step:
 
 ```
@@ -332,7 +382,7 @@ graphite.
 motion, sign(z_to - z_from) = sigma, and -1 otherwise. The particle loses energy along the motion. Against the motion
 (backward fit, smoother) it gains back the energy it lost.
 
-**Material step.** `material_step(par, layer, hyp, eta)`. The momentum is p0 = |q| / |q/p| and E0 = sqrt(p0^2 + m^2).
+**Material step.** `material_step(par, layer, hyp, eta, ms)`. The momentum is p0 = |q| / |q/p| and E0 = sqrt(p0^2 + m^2).
 The energy after the layer solves the implicit midpoint equation
 
 ```
@@ -403,7 +453,8 @@ constants `s_bethe_k` and `s_highland_*`; the output of `material_step()` is `ma
 `energy_change`, `energy_variance`). The mixture and its reduction are described in
 [Mixture of energy-loss components](#mixture-of-energy-loss-components). The overload of `propagate()` is in `propagator.cpp`, the
 one of `session::propagate()` in `session.cpp`. `material_step()` throws `std::invalid_argument` for an invalid
-hypothesis, as `propagate()`.
+hypothesis, as `propagate()`, and for a thickness of the track that is negative or not finite
+(`check_scattering_context()`).
 
 **Approximations.**
 
@@ -553,8 +604,8 @@ call `material_step_mixture()` and keep one Kalman filter per component, with th
 
 **Implementation.** `material.hpp`, `material.cpp`: `energy_loss_component`, `energy_loss_mixture`,
 `max_energy_loss_components`, `fixed_capacity_vector`, `energy_loss_model()`, `material_step_mixture(par, layer, hyp,
-eta, model)`, whose output is a `material_mixture` of `material_component` (`weight`, and `effects`, empty if the component
-stops), and `reduce_material_mixture()`. `material_step(par, layer, hyp, eta)` is the reduction of
+eta, model, ms)`, whose output is a `material_mixture` of `material_component` (`weight`, and `effects`, empty if the component
+stops), and `reduce_material_mixture()`. `material_step(par, layer, hyp, eta, ms)` is the reduction of
 `material_step_mixture()` with `energy_loss_model()`. Electrons and positrons have, like the other particles, the
 ionisation component only: nothing rejects them, and their results are not physical (no bremsstrahlung, and the
 Bethe-Bloch formula of heavy particles).
@@ -603,12 +654,14 @@ navigator in the lookup state of the probe, which would also describe the gaps b
   succeed ([Fit direction](daf.md#fit-direction), results in [Fit direction](validation.md#fit-direction)). The
   direction is chosen by the caller. Issue [169](https://baltig.infn.it/dune/sandreco/-/issues/169).
 - Energy-loss fluctuations ([Energy-loss fluctuations](#energy-loss-fluctuations), issue
-  [170](https://baltig.infn.it/dune/sandreco/-/issues/170)): a Gaussian noise with the Bohr variance. The q/p pulls of
-  muons and pions are still 1.18-1.29 wide, so most of their excess has another origin, the logarithm of the Highland
-  formula taken per layer ([Material scan and Highland per layer](validation.md#material-scan-and-highland-per-layer));
-  the q/p errors of the stopping protons fitted against the motion are now too large at 100 MeV (pull width 0.48) and
-  slightly small at 200 MeV (1.45), with tails beyond 3 sigma in 10-12% of the fits; the Landau tail is not modelled
-  (a Gaussian-sum filter would).
+  [170](https://baltig.infn.it/dune/sandreco/-/issues/170)): a Gaussian noise with the Bohr variance. The excess of
+  the q/p pulls of muons and pions over 1 came mostly from the logarithm of the Highland formula taken per layer,
+  replaced by the logarithm on the thickness of the track (issue
+  [185](https://baltig.infn.it/dune/sandreco/-/issues/185),
+  [Highland on the track thickness](validation.md#highland-on-the-track-thickness)). For the stopping protons fitted
+  against the motion the study of issue 170, before issue 185, found q/p errors too large at 100 MeV (pull width 0.48)
+  and slightly small at 200 MeV (1.45), with tails beyond 3 sigma in 10-12% of the fits; the Landau tail is not
+  modelled (a Gaussian-sum filter would).
 - Electrons and positrons: outside the model (Moller and Bhabha ionisation, bremsstrahlung, issue
   [174](https://baltig.infn.it/dune/sandreco/-/issues/174)), which is ready for them as a mixture of components
   ([Mixture of energy-loss components](#mixture-of-energy-loss-components)). Until then they are rejected with

@@ -84,7 +84,7 @@ sand::material_probe probe(budget);               // one per caller, kept across
 auto const crossed = probe.crossed_layers(sand::pos_3d(x, y, z), tx, ty, direction, z_target);
 ```
 
-The Kalman library takes the probe: `propagate(state, z_target, hyp, field_probe, material_probe, config)`,
+The Kalman library takes the probe: `propagate(state, z_target, hyp, field_probe, material_probe, ms, config)`,
 `daf_fit(...)` and `session::propagate()`, `session::fit()`.
 
 ## `sand::material_table`
@@ -295,7 +295,7 @@ HP_ArCH4, NomexHoneycomb, PVF and KevlarPrepreg):
 
 - `sand::tracker::kalman::station_material_budget` (`src/data/tracker/kalman/station_material.hpp`): the layers of the
   stations of `tracker_info`, with the properties of `sand::material_table`, held by the Kalman engine
-  (`"material_model" : { "type" : "stations" }`), with its probe in each session. See
+  (`"material_model" : { "type" : "stations", "propagation_track_thickness" : 0.62 }`), with its probe in each session. See
   [Material models](../../../../docs/kalman/propagation.md#material-models).
 
 ## Plans
