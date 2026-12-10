@@ -389,31 +389,31 @@ field is uniform, 0.6 T along x, the material model `"stations"`, the engine con
 which the fits are compared: on the first site along the motion, the success rate, the core mean and sigma of dp/p and
 the core widths of the pulls (mean and rms iterated within 3 rms, as in those studies).
 
-Only the primary particle of each event is compared. 106 of the 28000 events were not processed, because of
-errors in `drift_fast_digi`, before the module: 98 in a NaN loop that ends in `bad_alloc`, 8 where the path of a
-deposit is not recognised as a drift module. In the electron and positron samples every electron and positron track
-(2237-3217 tracks per sample) is stored not fitted, with the reason of the module.
+Only the primary particle of each event is compared. All the 28000 events are processed: `drift_fast_digi` no
+longer stops on any of them (issue [182](https://baltig.infn.it/dune/sandreco/-/issues/182); 8 events have a few
+deposits outside the drift modules, skipped with a warning). In the electron and positron samples every electron and
+positron track (2243-3231 tracks per sample) is stored not fitted, with the reason of the module.
 
 **Along the motion**: the primaries that do not stop in the tracker. Each entry is module / study; the pull widths are
 those of x, y, tx, ty, q/p and t:
 
 | Sample | Fits | Success | dp/p mean | dp/p sigma | Pull widths | chi2/ndf median |
 |--------|------|---------|-----------|------------|-------------|-----------------|
-| μ⁺, μ⁻ 0.5-2 GeV | 995-1000 | 100% / 100% | -0.12% to +0.14% / -0.10% to +0.15% | 3.11-3.36% / 3.09-3.40% | 0.97-1.14, q/p 1.15-1.24 / 0.97-1.12, q/p 1.19-1.22 | 0.90-0.95 / 0.84-0.91 |
-| π⁺, π⁻ 0.5-2 GeV | 964-984 | 99.5-100% / 98.8-100% | -0.23% to +0.19% / -0.38% to +0.18% | 3.69-4.16% / 3.79-4.07% | 0.98-1.15, q/p 1.19-1.29 / 0.97-1.18, q/p 1.22-1.28 | 0.92-0.97 / 0.86-0.93 |
-| p 500 MeV | 979 | 98.9% / 98.6% | -0.09% / -0.10% | 4.37% / 4.32% | 1.01-1.06, q/p 1.17 / 1.03-1.07, q/p 1.18 | 0.94 / 0.88 |
-| p 750 MeV | 970 | 99.4% / 99.3% | -0.01% / -0.00% | 4.68% / 4.88% | 1.02-1.09, q/p 1.22 / 1.03-1.08, q/p 1.22 | 0.95 / 0.90 |
+| μ⁺, μ⁻ 0.5-2 GeV | 1000 | 100% / 100% | -0.10% to +0.14% / -0.10% to +0.15% | 3.14-3.39% / 3.09-3.40% | 0.96-1.13, q/p 1.19-1.24 / 0.97-1.12, q/p 1.19-1.22 | 0.91-0.95 / 0.84-0.91 |
+| π⁺, π⁻ 0.5-2 GeV | 965-986 | 99.5-100% / 98.8-100% | -0.30% to +0.16% / -0.38% to +0.18% | 3.74-4.22% / 3.79-4.07% | 0.98-1.16, q/p 1.17-1.31 / 0.97-1.18, q/p 1.22-1.28 | 0.93-0.97 / 0.86-0.93 |
+| p 500 MeV | 981 | 99.0% / 98.6% | -0.02% / -0.10% | 4.36% / 4.32% | 1.03-1.08, q/p 1.16 / 1.03-1.07, q/p 1.18 | 0.94 / 0.88 |
+| p 750 MeV | 971 | 99.4% / 99.3% | +0.02% / -0.00% | 4.60% / 4.88% | 1.00-1.10, q/p 1.25 / 1.03-1.08, q/p 1.22 | 0.96 / 0.90 |
 
 **Against the motion**: the primaries that stop in the tracker, the protons of 100 and 200 MeV (901 and 754 of them;
 the module fits 9 protons of 500 MeV and 2 of 750 MeV against the motion as well):
 
 | Sample | Success | dp/p mean | dp/p sigma | q/p pull: median, half width 16-84%, beyond 3 | chi2/ndf median |
 |--------|---------|-----------|------------|-----------------------------------------------|-----------------|
-| p 100 MeV | 99.6% / 99.6% | -1.16% / -0.80% | 0.15% / 0.16% | +2.96, 1.01, 46% / +2.09, 0.66, 10% | 0.95 / 0.70 |
-| p 200 MeV | 99.2% / 99.7% | -0.61% / -0.49% | 0.49% / 0.52% | +1.69, 1.44, 20% / +1.07, 1.56, 12% | 0.94 / 0.78 |
+| p 100 MeV | 99.6% / 99.6% | -1.16% / -0.80% | 0.16% / 0.16% | +2.96, 1.06, 47% / +2.09, 0.66, 10% | 0.96 / 0.70 |
+| p 200 MeV | 99.2% / 99.7% | -0.61% / -0.49% | 0.50% / 0.52% | +1.68, 1.46, 20% / +1.07, 1.56, 12% | 0.95 / 0.78 |
 
-The pulls of x, y, tx, ty and t are 0.92-1.14 wide against 0.95-1.06 in the study. The q/p pull is given by its
-quantiles: its distribution is offset by the momentum bias, and its core width (0.94 / 0.48 at 100 MeV, 1.39 / 1.45 at
+The pulls of x, y, tx, ty and t are 0.99-1.17 wide against 0.95-1.06 in the study. The q/p pull is given by its
+quantiles: its distribution is offset by the momentum bias, and its core width (1.02 / 0.48 at 100 MeV, 1.39 / 1.45 at
 200 MeV) depends on where the iteration settles.
 
 **Where the protons end.** A particle stops in the tracker if it ends at rest (zero momentum, not in an inelastic
@@ -435,7 +435,7 @@ protons: the reader assigns a volume to DRIFT by its name, and every volume unde
 frames, the air of chambers and modules) has a name of its DRIFT list. The fits above are therefore unchanged.
 
 The other protons of 100 and 200 MeV (80 and 216) do not stop: most end in an inelastic interaction. Fitted along the
-motion, 86% and 81% succeed. They are not the population of the study, which fitted every proton along the motion (30%
+motion, 88% and 81% succeed. They are not the population of the study, which fitted every proton along the motion (30%
 and 29% succeed), so their numbers are not compared.
 
 **Differences.** The module and the study differ in the input of the fit:
@@ -453,18 +453,16 @@ Along the motion the success rates, momentum bias and resolution, and pull width
 digitization of `drift_fast_digi` and the assignment from the truth add no visible effect. Against the motion the
 momentum resolution and the errors of the fit are the same (the median sigma(p)/p on the first site is 0.39% / 0.38%
 at 100 MeV, 0.34% / 0.34% at 200 MeV). The momentum bias is larger: -1.16% against -0.80% at 100 MeV, about one sigma
-of the fit, and it gives the offset of the q/p pulls. It does not depend on the fraction of shared digits (-1.18% for
-the tracks with more than 60% of them), and the time pulls are centred (median +0.01). Its origin is open, as is that
-of the bias of the study ([Fit direction](#fit-direction)).
+of the fit, and it gives the offset of the q/p pulls. It does not depend on the fraction of shared digits (-1.16% for
+the tracks with more than 60% of them), and the time pulls are centred (median +0.09 at 100 MeV, +0.05 at 200 MeV).
+Its origin is open, as is that of the bias of the study ([Fit direction](#fit-direction)).
 
-**Reproducibility.** The job is not reproducible from run to run, with the same configuration and seed: in two runs
-of the first 30 events of the protons of 200 MeV, the order of the digits differs in 29 events, while the sum of their
-TDCs is the same to 1e-9 ns. `drift_fast_digi` groups the deposits in a `std::map` keyed by the addresses of the
-wires, so the order of the digits, and the deviate of the TDC smearing that each gets, follow the addresses of the
-wires, which change from run to run. Without the smearing the fitted states are the same and only chi2 changes, by a
-few 1e-4 relative, with the order of the digits. The numbers above are one realisation: a run with the same
-configuration gives the same results within their statistical errors, not the same values. The module itself draws
-six deviates per track, in the order of the tracks.
+**Reproducibility.** The job is reproducible bit for bit with a fixed seed: two runs of the 28 samples with the same
+configuration give identical outputs. `drift_fast_digi` orders the wires by DAQ channel, so the order of the digits and
+the deviates of the TDC smearing do not depend on memory addresses (issue
+[182](https://baltig.infn.it/dune/sandreco/-/issues/182)), and the module draws six deviates per track, in the order
+of the tracks. Before that fix the order of the digits followed the addresses of the wires and changed from run to run;
+the numbers above replace those of that version, from which they differ within statistics.
 
 ## Toy fits
 

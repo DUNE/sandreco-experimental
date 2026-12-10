@@ -58,9 +58,9 @@ namespace sand::tracker {
    *   standard deviations. The deviates come from the random engine of the framework, ufw::process::random_engine()
    *   (one std::mt19937_64 for the job, seeded once by the key "seed" of "contexts" and shared by the modules): six per
    *   track, drawn for every track, fitted or not, in the order of the tracks, so that the module gives the same
-   *   tracks for the same digits and the same state of the engine. A job with sand::drift::drift_fast_digi is not
-   *   reproducible from run to run: that module orders the digits by the addresses of their wires and draws the TDC
-   *   smearing in that order (docs/kalman/validation.md, section "Fits of truth-assigned tracks").
+   *   tracks for the same digits and the same state of the engine. With sand::drift::drift_fast_digi, which orders the
+   *   wires by DAQ channel, the whole job is reproducible bit for bit with a fixed seed (docs/kalman/validation.md,
+   *   section "Fits of truth-assigned tracks").
    * - **Hypotheses.** Key `hypotheses`, or the true particle's PDG code without sign. The track holds the full fit with
    *   the first hypothesis; the fits with the others, on the same sites with the same seed and direction, are its
    *   hypothesis summaries (sand::tracker::kalman::add_hypothesis_fit()).

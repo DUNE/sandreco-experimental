@@ -419,9 +419,8 @@ table; the Kalman library does not depend on it, nor it on the Kalman library.
   standard deviations on the diagonal of its covariance. The deviates come from the random engine of the framework,
   `ufw::process::random_engine()` (one `std::mt19937_64` for the job, seeded once by the `"seed"` key of
   `"contexts"` and shared by the modules), six per track in the order of the tracks: for the same digits the module
-  gives the same tracks. A job with `drift_fast_digi` is not reproducible from run to run, because that module orders
-  the digits by the addresses of their wires and draws the TDC smearing in that order
-  ([Fits of truth-assigned tracks](validation.md#fits-of-truth-assigned-tracks));
+  gives the same tracks. With `drift_fast_digi`, which orders the wires by DAQ channel, the whole job is reproducible
+  bit for bit with a fixed seed ([Fits of truth-assigned tracks](validation.md#fits-of-truth-assigned-tracks));
 - the hypotheses are the key `hypotheses`, or the true particle's PDG code without sign: the first is fitted in full,
   the others become hypothesis summaries (`add_hypothesis_fit()`);
 - the tracks of electrons and positrons are not fitted, since the library rejects them until issue
