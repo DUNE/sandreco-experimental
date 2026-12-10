@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <random>
 #include <type_traits>
 #include <utility>
@@ -42,6 +43,11 @@ namespace sand::drift {
    * the raw arrival time, the deposited energy and the hit id for Monte Carlo truth matching.
    * The digi TDC is the earliest signal time Gaussian-smeared by `sigma_tdc`; the digi ADC is
    * the sum of the signal energies.
+   *
+   * The wires are digitized in DAQ channel order, so that the same job with the same seed gives
+   * the same digis, bit for bit. Hits that cannot be digitized are skipped with a warning and
+   * counted in each event: a hit with an end outside the drift modules (a hit lying on the outer
+   * surface of a module is found in the mother volume), and a hit whose arrival time is not finite.
    *
    * \subsection Configuration
    * | Parameter Name   | Type     | Unit  | Required/Default | Description                          |
@@ -94,7 +100,8 @@ namespace sand::drift {
    */
   void drift_fast_digi::run() {
     UFW_DEBUG("Running drift_fast_digi process at {}", fmt::ptr(this));
-    m_nonfinite_arrivals = 0;
+    m_nonfinite_arrivals  = 0;
+    m_unknown_volume_hits = 0;
     // Two phases: first assign every DRIFT hit (splitting it across wires when
     // needed) to its wire, then turn the hits collected on each wire into one
     // digi per integration window, holding one signal per contributing hit.
@@ -118,6 +125,20 @@ namespace sand::drift {
     auto& tgm        = instance<root_tgeomanager>();
     hits_by_wire_map hits_by_wire;
     const auto* drift = dynamic_cast<const sand::geoinfo::drift_info*>(&gi.tracker());
+
+    // The view of a hit end. drift_info::id() throws for a path that is not inside a drift module: a hit lying on the
+    // outer surface of a module (start and stop on the surface) is found in the mother volume. Such a hit is skipped
+    // with a warning, not the whole event.
+    auto view_id = [&](const geo_path& partial_path, const EDEPHit& hit) -> std::optional<geo_id> {
+      try {
+        return drift->id(partial_path);
+      } catch (const std::exception& e) {
+        UFW_WARN("Hit {} ends in '{}', which is not a drift module ({}): skipped.", hit.GetId(), partial_path,
+                 e.what());
+        ++m_unknown_volume_hits;
+        return std::nullopt;
+      }
+    };
 
     for (const auto& trj : tree) {
       const auto& hit_map = trj.GetHitMap(); // pointer, not value
@@ -143,7 +164,11 @@ namespace sand::drift {
         geo_path start_path(tgm.navigator()->GetPath());
         geo_path start_partial_path = drift->partial_path(start_path, gi);
         UFW_DEBUG("start_partial_path: {}", start_partial_path);
-        geo_id start_ID = drift->id(start_partial_path);
+        const auto start_view = view_id(start_partial_path, hit);
+        if (!start_view) {
+          continue;
+        }
+        geo_id start_ID = *start_view;
 
         sand::pos_3d hit_stop_3d(hit.GetStop().X(), hit.GetStop().Y(), hit.GetStop().Z());
         tgm.navigator()->set_track(hit_stop_3d, -direction_3d);
@@ -156,7 +181,11 @@ namespace sand::drift {
         geo_path stop_path(tgm.navigator()->GetPath());
         geo_path stop_partial_path = drift->partial_path(stop_path, gi);
         UFW_DEBUG("stop_partial_path: {}", stop_partial_path);
-        geo_id stop_ID = drift->id(stop_partial_path);
+        const auto stop_view = view_id(stop_partial_path, hit);
+        if (!stop_view) {
+          continue;
+        }
+        geo_id stop_ID = *stop_view;
 
         if (start_ID.drift.plane == 255 || stop_ID.drift.plane == 255) {
           UFW_DEBUG(" One of two hit_segment ends has invalid plane ID, skipping.");
@@ -215,6 +244,9 @@ namespace sand::drift {
     }
 
     UFW_INFO("Hits have been grouped associated to {} wires.", hits_by_wire.size());
+    if (m_unknown_volume_hits > 0) {
+      UFW_WARN("{} hits skipped in this event: not inside a drift module.", m_unknown_volume_hits);
+    }
     return hits_by_wire;
   }
 

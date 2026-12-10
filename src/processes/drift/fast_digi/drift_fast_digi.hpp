@@ -73,7 +73,8 @@ namespace sand::drift {
     double m_sigma_tdc;         //[ns]
     double m_integration_time;  //[ns]
     double m_dead_time;         //[ns]
-    std::size_t m_nonfinite_arrivals = 0; ///< Hits dropped in the current event: arrival time not finite
+    std::size_t m_nonfinite_arrivals  = 0; ///< Hits dropped in the current event: arrival time not finite
+    std::size_t m_unknown_volume_hits = 0; ///< Hits skipped in the current event: an end not in a drift module
   };
 
 } // namespace sand::drift
