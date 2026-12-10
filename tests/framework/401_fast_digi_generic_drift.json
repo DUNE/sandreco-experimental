@@ -13,6 +13,7 @@
     },
     "contexts" : {
         "keys" : 3,
+        "seed" : 401,
         "locals" : {
         "sand::edep_reader" : {"uri" : "test/SAND_opt3_flex_DRIFT.inner-volume.spills.8.root"}
         }
@@ -40,6 +41,11 @@
         "reqs" : {"digi": "drift_digi"},
         "prods" : {}
       }, 
+      {
+        "sand::test::drift_digi_reference_write" : { "reference" : "test/drift_fast_generic_digi_reference.txt" },
+        "reqs" : { "digi": "drift_digi" },
+        "prods" : {}
+      },
       {
         "sand::root::tree_streamer" : { 
           "uri" : "test/drift_fast_generic_digi.root",
