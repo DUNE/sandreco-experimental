@@ -9,8 +9,8 @@
 
 namespace sand::tracker::validation {
 
-  association associate(const std::vector<std::size_t>& digits, const std::vector<mc_truth::digit_truth>& truth,
-                        double min_purity) {
+  association associate(const std::vector<std::size_t>& digits,
+                        const std::vector<sand::tracker::mc_truth::digit_truth>& truth, double min_purity) {
     association a;
     a.hits = digits.size();
     std::map<int, std::size_t> count; // ordered by track id: the lowest id wins a tie
@@ -81,8 +81,8 @@ namespace sand::tracker::validation {
     return charge != 0. && hits >= cut.min_hits && stations >= cut.min_stations;
   }
 
-  state_comparison compare_state(const sand::tracker::track::site& s, const mc_truth::plane_crossing& truth,
-                                 double charge) {
+  state_comparison compare_state(const sand::tracker::track::site& s,
+                                 const sand::tracker::mc_truth::plane_crossing& truth, double charge) {
     using tt = sand::tracker::track;
     state_comparison c;
     double const p_fit = std::abs(charge) / std::abs(s.state[tt::QOP]);
@@ -96,7 +96,7 @@ namespace sand::tracker::validation {
   }
 
   state_comparison compare_hypothesis(const sand::tracker::track::hypothesis_fit& h,
-                                      const mc_truth::plane_crossing& truth, double charge) {
+                                      const sand::tracker::mc_truth::plane_crossing& truth, double charge) {
     using tt = sand::tracker::track;
     state_comparison c;
     c.dp_over_p      = (std::abs(charge) / std::abs(h.qop) - truth.p) / truth.p;

@@ -51,8 +51,8 @@ namespace sand::tracker::validation {
    *         least min_purity
    * @throws std::out_of_range if a position is not below truth.size()
    */
-  association associate(const std::vector<std::size_t>& digits, const std::vector<mc_truth::digit_truth>& truth,
-                        double min_purity);
+  association associate(const std::vector<std::size_t>& digits,
+                        const std::vector<sand::tracker::mc_truth::digit_truth>& truth, double min_purity);
 
   /**
    * @brief The distinct hit keys of a track, in the order of their first appearance (sites along the motion).
@@ -112,8 +112,8 @@ namespace sand::tracker::validation {
    * @param truth  The true state of the particle on the plane of the site
    * @param charge Charge of the particle [e]
    */
-  state_comparison compare_state(const sand::tracker::track::site& s, const mc_truth::plane_crossing& truth,
-                                 double charge);
+  state_comparison compare_state(const sand::tracker::track::site& s,
+                                 const sand::tracker::mc_truth::plane_crossing& truth, double charge);
 
   /**
    * @brief Comparison of the q/p of a hypothesis summary with the truth.
@@ -124,7 +124,7 @@ namespace sand::tracker::validation {
    *         the other pulls are NaN
    */
   state_comparison compare_hypothesis(const sand::tracker::track::hypothesis_fit& h,
-                                      const mc_truth::plane_crossing& truth, double charge);
+                                      const sand::tracker::mc_truth::plane_crossing& truth, double charge);
 
   /**
    * @brief The side of a wire on which a straight line passes, with the sign convention of the Kalman library: +1 if
