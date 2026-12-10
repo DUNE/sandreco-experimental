@@ -72,13 +72,13 @@ hyp)`, `wire_time(state, wire, side)` and `fit(track, seed)`, which call the fre
 session without material (`"none"`) propagates in the field only, exactly as the field-only `propagate()`, and fits as
 `daf_fit()` with an empty `sand::fixed_material_budget`.
 
-A session with material also holds the thickness of the track of its propagations, `propagation_scattering()` (the
-`propagation_track_thickness` of the engine): `propagate(state, z_target, hyp)` uses it, `fit(track, seed)` computes
-its own for each track ([Process noise matrix Q](propagation.md#process-noise-matrix-q)).
+Multiple scattering takes the logarithm of the Highland formula on the thickness of the track, which needs no
+configuration: `fit()` computes it once per track from the material between the first and the last site, and returns
+it in `daf_result::track_thickness`; `propagate()` uses the material of that propagation, from the plane of the state
+to `z_target` ([Process noise matrix Q](propagation.md#process-noise-matrix-q)).
 
-The overloads `propagate(state, z_target, hyp, material, ms)` and `fit(track, seed, material)` take a
-`sand::material_probe` given by the caller ([Material effects](propagation.md#material-effects)), and the propagation
-the thickness of the track `ms` too, and ignore the material of the session: the tests and the
+The overloads `propagate(state, z_target, hyp, material)` and `fit(track, seed, material)` take a
+`sand::material_probe` given by the caller ([Material effects](propagation.md#material-effects)) and ignore the material of the session: the tests and the
 studies use them with a `sand::fixed_material_budget`. The caller keeps that probe, bound to a
 `sand::material_budget`, with the same rules as the session. The rules:
 
@@ -185,7 +185,7 @@ Every key of the engine is required:
     "daf" : { "temperatures" : [81, 81, 9, 4, 1, 1], "chi2_cut" : 9.0, "max_iterations" : 10,
               "convergence_threshold" : 0.001, "min_weight" : 0.001, "anneal_variance" : true,
               "initial_weights" : "equal", "final_prior_scale" : 1e4 },
-    "material_model" : { "type" : "stations", "propagation_track_thickness" : 0.62 }
+    "material_model" : { "type" : "stations" }
   }
 }
 ```
@@ -207,7 +207,6 @@ Every key of the engine is required:
 | `daf.initial_weights`         | `string`   |       | Weights of the first pass: `"equal"` or `"prediction"`.           |
 | `daf.final_prior_scale`       | `double`   |       | Factor on the seed covariance in the final pass; 1: no final pass. |
 | `material_model.type`         | `string`   |       | Material of the sessions: `"stations"` or `"none"`.               |
-| `material_model.propagation_track_thickness` | `double` | X0 | `"stations"` only: thickness of the track for the Highland formula in the propagations outside a fit; recommended 0.62. |
 
 The material models:
 
@@ -216,22 +215,11 @@ The material models:
 | `"stations"` | the layers of the tracker stations, `station_material_budget` ([Material models](propagation.md#material-models)) | `sand::material_table` in `"globals"` |
 | `"none"` | no material: propagation in the field only | |
 
-**Thickness of the track.** Multiple scattering uses the Highland formula with its logarithm on the thickness of
-the track in radiation lengths ([Process noise matrix Q](propagation.md#process-noise-matrix-q)). A fit computes it for
-each track from the material between its sites, and returns it in `daf_result::track_thickness`. A propagation outside
-a fit, `session::propagate(state, z_target, hyp)`, has no track: it uses `propagation_track_thickness`, required with
-`"stations"`. Recommended value: 0.62, the thickness of a particle-gun track across the tracker in the `"stations"`
-model; the angles depend on it through 0.038 ln T only (a factor 2 on T is about 3% on the angle). It must be
-positive, and it is never used by a fit: two engines that differ only in this value give the same fits, bit for bit.
-`engine::propagation_scattering()` and `session::propagation_scattering()` return it.
-
-`"material_model"` accepts `"type"` and, with `"stations"`, `"propagation_track_thickness"`; with `"none"` (no
-material, no scattering) no other key than `"type"`. A missing `"material_model"`, a missing or unknown `"type"`, a
-missing or not positive `"propagation_track_thickness"` with `"stations"`, or another key inside it is an error, with
-messages like those of the other keys: the error for a missing key names that key, the error for an unknown `"type"`
-lists the two accepted values, and the error for another key names that key and the `material_model` configuration.
-A new type (a material that walks the ROOT geometry, [Material models](propagation.md#material-models)) is one more
-branch of `make_material()` in `engine.cpp`.
+`"material_model"` accepts no other key than `"type"`. A missing `"material_model"`, a missing or unknown `"type"`,
+or another key inside it is an error, with messages like those of the other keys: the error for a missing key names
+that key, the error for an unknown `"type"` lists the two accepted values, and the error for another key names that
+key and the `material_model` configuration. A new type (a material that walks the ROOT geometry,
+[Material models](propagation.md#material-models)) is one more branch of `make_material_budget()` in `engine.cpp`.
 
 Velocities, resolution, step and slope must be positive. The temperatures, the cutoff, the convergence threshold and
 the final prior scale must be positive, `max_iterations` a non-negative integer and `anneal_variance` a boolean. The
@@ -277,7 +265,7 @@ wire_geometry const w(head, tail);   // ends from the wire description of the ge
 double tdc;                          // from the digit
 int side;                            // left-right hypothesis
 
-auto prop = m_kf.propagate(current, w.z(), hyp); // material of the engine, propagation_track_thickness
+auto prop = m_kf.propagate(current, w.z(), hyp); // with the material of the engine ("material_model")
 if (!prop) {
   // track lost
 }

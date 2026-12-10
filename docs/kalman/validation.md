@@ -44,12 +44,11 @@ All are run by ctest. The table lists them by the page and section they check.
 | [Propagation matrix F](propagation.md#propagation-matrix-f) | `jacobian_vs_finite_differences` | `kalman_propagator` | The integrated F against finite differences, in both directions. |
 | [Process noise matrix Q](propagation.md#process-noise-matrix-q) | `path_length_and_noise` | `kalman_material` | Delta s = Delta z \|v\| and the slope elements of Q; all the other elements exactly zero. |
 | [Process noise matrix Q](propagation.md#process-noise-matrix-q) | `highland` | `kalman_material` | theta0 of a 1 GeV/c muon through 1% of X0: 1.12e-3 within 1%. |
-| [Process noise matrix Q](propagation.md#process-noise-matrix-q) | `highland_on_the_track_thickness` | `kalman_material` | 60 layers of graphite, gas and Mylar of different thicknesses, crossed with slopes: for constant momentum the squares of the angles of the layers with the logarithm on their total thickness T add up to the square of the angle of the thickness T (1e-12 relative), for a muon, a proton and an alpha at 150, 1000 and 8000 MeV/c; with T = 0 or T below the thickness of the layer, the formula of the layer alone, bit for bit; a thicker track, a larger angle. |
-| [Process noise matrix Q](propagation.md#process-noise-matrix-q) | `scattering_context_checks` | `kalman_material` | A negative, infinite or NaN thickness of the track rejected with `std::invalid_argument` by `material_step()`, `material_step_mixture()`, `check_scattering_context()` and `propagate()` with material, also when no layer is crossed; zero accepted. |
-| [Process noise matrix Q](propagation.md#process-noise-matrix-q) | `track_thickness_by_hand` | `kalman_material` | Without field, for both directions of motion and along and against it: `track_thickness()` equal to the sum written out of thickness x sqrt(1 + tx^2 + ty^2) / X0 (1e-14 relative), the layer on the plane where the particle enters and the one beyond the other plane not counted, the one on the plane where it leaves counted, the same layers against the motion; zero without layers; a proton that stops halfway counted to the end at its last slopes. |
-| [Process noise matrix Q](propagation.md#process-noise-matrix-q) | `track_thickness_in_a_field` | `kalman_material` | In a field, muon and proton: `track_thickness()` equal, bit for bit, to the sum at the slopes of the state propagated layer by layer (field and material step), and different from the sum at the initial slopes; from the end state back to the start, against the motion, the same within 1e-6 relative (the reversibility of the propagation, 1e-7 on the slopes). |
+| [Process noise matrix Q](propagation.md#process-noise-matrix-q) | `highland_on_the_track_thickness` | `kalman_material` | 60 layers of graphite, gas and Mylar of different thicknesses, crossed with slopes: for constant momentum the squares of the angles of the layers with the logarithm on their total thickness T add up to the square of the angle of the thickness T (1e-12 relative), for a muon, a proton and an alpha at 150, 1000 and 8000 MeV/c; with T = 0 or T below the thickness of the layer, the angle of the layer alone (T = its own L/X0), bit for bit; a thicker track, a larger angle. |
+| [Process noise matrix Q](propagation.md#process-noise-matrix-q) | `track_thickness_checks` | `kalman_material` | A negative, infinite or NaN thickness of the track rejected with `std::invalid_argument` by `material_step()`, `material_step_mixture()`, `check_track_thickness()` and `propagate()` with material, also when no layer is crossed; zero accepted. |
+| [Process noise matrix Q](propagation.md#process-noise-matrix-q), [Material effects](propagation.md#material-effects) | `hand_sum_along_z`, `inclined_line`, `no_layer`, `both_directions`, `point_of_the_line`, `override_and_unbound` | `material_types` | `sand::material_budget::thickness()`, the T of the Highland formula: the hand sum of thickness / X0 along z for both directions of motion, an inclined line with the factor sqrt(1 + tx^2 + ty^2), zero without layers, the same value from either plane, the point of the line on `z_from` for a position off the planes, an override returned by the probe, an unbound probe that throws (1e-14 relative). |
 | [Process noise matrix Q](propagation.md#process-noise-matrix-q), [Material effects](propagation.md#material-effects) | `alpha_charge` | `kalman_material` | An alpha (\|q\| = 2): Highland against the formula written out with \|q\| = 2 and 1; Bethe-Bloch 4 times the unit charge of the same mass and momentum, and against the formula written out with the PDG constants; `material_step()` with p = \|q\| / \|q/p\|: energy loss, new q/p and noise. |
-| [Process noise matrix Q](propagation.md#process-noise-matrix-q), [Material effects](propagation.md#material-effects) | `toy_pulls` | `kalman_material` | 2000 toy muons of 1 GeV/c and 2000 protons of 600 MeV/c through ten 4 mm graphite layers in 0.6 T, scattered at each layer with theta0 (the logarithm on the thickness of the ten layers, `track_thickness()`, in the toy and in the propagation) and given a Gaussian energy loss with the variance of the step: pulls of x, y, tx, ty and q/p at the end with means within 0.06 of 0 and widths between 0.95 and 1.04 (limits 0.1 and 0.9-1.1). Without the fluctuations, in the toy and in the fit, the q/p pull widths are 0.96 and 0.99: the check verifies the consistency of the noise with the simulated fluctuations, not the choice of the model. |
+| [Process noise matrix Q](propagation.md#process-noise-matrix-q), [Material effects](propagation.md#material-effects) | `toy_pulls` | `kalman_material` | 2000 toy muons of 1 GeV/c and 2000 protons of 600 MeV/c through ten 4 mm graphite layers in 0.6 T, scattered at each layer with theta0 (the logarithm on the thickness of the ten layers along the straight line of the start, `thickness()` of the material probe, in the toy and in the propagation) and given a Gaussian energy loss with the variance of the step: pulls of x, y, tx, ty and q/p at the end with means within 0.06 of 0 and widths between 0.95 and 1.04 (limits 0.1 and 0.9-1.1). Without the fluctuations, in the toy and in the fit, the q/p pull widths are 0.96 and 0.99: the check verifies the consistency of the noise with the simulated fluctuations, not the choice of the model. |
 | [Material effects](propagation.md#material-effects) | `bethe_constant_vs_pdg` | `kalman_material` | K derived from CLHEP against the PDG value 0.307075 MeV cm^2/mol, within 2e-6 relative. |
 | [Material effects](propagation.md#material-effects) | `bethe_bloch_graphite` | `kalman_material` | Muon in graphite against the PDG table (0.2%) and, without density effect, against the formula evaluated independently (0.01%). |
 | [Material effects](propagation.md#material-effects) | `density_effect_parametrisation` | `kalman_material` | Sternheimer delta: zero when not set, continuous at x1, logarithmic above, positive below x0 for a conductor. |
@@ -95,24 +94,24 @@ All are run by ctest. The table lists them by the page and section they check.
 | [Deterministic annealing filter](daf.md), [Engine and session](usage.md#engine-and-session) | `session_fit_with_own_material` | `kalman_daf` | `session.fit(track, seed)` with a material of its own identical, bit for bit, to `daf_fit()` with a probe of the same budget; without material, identical to `daf_fit()` with an empty `fixed_material_budget`; the two differ; an explicit probe replaces the material of the session; an unbound session throws. |
 | [Deterministic annealing filter](daf.md), [Engine and session](usage.md#engine-and-session) | `hypothesis_from_track` | `kalman_daf` | One session fits the same proton track with `track.hypothesis` = proton and = muon: each fit identical, bit for bit, to `daf_fit()` with that hypothesis; the fits differ, the proton is earlier on the first site and later on the last, and the elapsed time differs by the difference of the times of flight from the fitted momenta, within 0.1% ([Deterministic annealing filter on toy tracks](#deterministic-annealing-filter-on-toy-tracks)). |
 | [Fit direction](daf.md#fit-direction) | `stopping_proton_against_the_motion` | `kalman_daf` | 20 toy protons stopping in the layer after their last site (10 MeV there, about 85 MeV on the first site): along the motion, with the momentum 2% low, the first track fails with `propagation_failed` (18 of 20 do, always with that status); against the motion, from a seed on the last site with sigma(q/p) 10%, all succeed, the states are in the order given, sigma(q/p) / \|q/p\| falls across every layer and stays the same between layers (within 1e-6), the q/p pull on the first site is within 3, and the mean of dp/p within 3 statistical errors of 0 (+0.04%, width 0.27%). |
-| [Fit direction](daf.md#fit-direction) | `both_directions_agree` | `kalman_daf` | 20 toy muons of 1 GeV/c fitted along and against the motion: on the first site the difference of the states is below 0.05 sigma with the true sides and weights 1 (largest 0.018), and below 0.2 sigma with the sides competing on the tracks whose weights agree within 0.1 (largest 0.067), at least 15 of 20 tracks (18). |
-| [Process noise matrix Q](propagation.md#process-noise-matrix-q), [Fit direction](daf.md#fit-direction) | `track_thickness_of_the_fit` | `kalman_daf` | 5 toy muons of 1 GeV/c on their mean trajectory, with extra graphite layers on the first site, on the last site and beyond it: `session.fit()` along and against the motion records the value of `track_thickness()` from its seed to its last site, bit for bit, not the configured thickness of the session; both equal the sum of L / X0 written out on the layers between the first and the last site at the slopes of the track (the toy layers and the one on the last site), within 1e-8 relative (RK4 steps split differently, about 6e-11; found 1e-13). |
+| [Fit direction](daf.md#fit-direction) | `both_directions_agree` | `kalman_daf` | 20 toy muons of 1 GeV/c fitted along and against the motion: on the first site the difference of the states is below 0.05 sigma with the true sides and weights 1 (largest 0.023), and below 0.2 sigma with the sides competing on the tracks whose weights agree within 0.1 (largest 0.078), at least 15 of 20 tracks (17). |
+| [Process noise matrix Q](propagation.md#process-noise-matrix-q), [Fit direction](daf.md#fit-direction) | `track_thickness_of_the_fit` | `kalman_daf` | 5 toy muons of 1 GeV/c on their mean trajectory, in 0.6 T and without field, with extra graphite layers on the first site, on the last site and beyond it: `session.fit()` along and against the motion records `thickness()` of the material along the straight line of its seed between the first and the last site, bit for bit, equal to the sum of thickness x sqrt(1 + tx^2 + ty^2) / X0 at the slopes of the seed on the toy layers and the one on the last site (1e-14 relative); without field the two directions give the same T. |
 | [Fit direction](daf.md#fit-direction) | `direction_and_order` | `kalman_daf` | For both directions of motion: the order of the motion along it and the reverse order against it accepted; the other combinations, a seed moving the other way, sites not monotonic and a value that is not a direction rejected as `invalid_input`, with a reason naming the sites and the rule. |
 | [Fit direction](daf.md#fit-direction), [Engine and session](usage.md#engine-and-session) | `session_fit_direction` | `kalman_daf` | `session.fit` without the direction identical, bit for bit, to `daf_fit()` along the motion, for both overloads; with `against_motion` identical to `daf_fit()` against the motion; the direction recorded in the result; empty result after a failure. |
-| [Engine and session](usage.md#engine-and-session) | `unbound`, `bound`, `move` | `kalman_session` | Unbound session (operations throw, `propagation_scattering()` included; no session from an unbound field or material probe, nor with a negative, NaN or infinite thickness of the track), copies of the settings (DAF settings included), move leaving the source unbound; not copyable (`static_assert`). |
-| [Engine and session](usage.md#engine-and-session), [Process noise matrix Q](propagation.md#process-noise-matrix-q) | `propagate_with_own_material` | `kalman_session` | `session.propagate(state, z, hyp)` of a session with a material identical to `propagate()` with a probe of the same budget and the thickness of the track given to the session, forward, backward and against the motion; the material used; an explicit probe replaces it; a session with a thinner track gives the same parameters and a smaller ty variance; a session without material has no thickness (`std::logic_error`). |
+| [Engine and session](usage.md#engine-and-session) | `unbound`, `bound`, `move` | `kalman_session` | Unbound session (operations throw, no session from an unbound field or material probe), copies of the settings (DAF settings included), move leaving the source unbound; not copyable (`static_assert`). |
+| [Engine and session](usage.md#engine-and-session), [Process noise matrix Q](propagation.md#process-noise-matrix-q) | `propagate_with_own_material` | `kalman_session` | `session.propagate(state, z, hyp)` of a session with a material identical to `propagate()` with a probe of the same budget and the thickness of that propagation (the material along the straight line of the state to z), forward, backward and against the motion; the material used; an explicit probe replaces it. |
 | [Engine and session](usage.md#engine-and-session) | `move_with_material` | `kalman_session` | The material probe moves with the session: the source unbound and without material, the target propagating through the material; assigning a session without material removes it. |
 | [Engine and session](usage.md#engine-and-session) | `propagate_matches_free_function` | `kalman_session` | `session.propagate` identical to `propagate()` with a probe of the same field and the same settings, in both directions; another field gives another result. |
-| [Engine and session](usage.md#engine-and-session) | `session_propagate_with_material` | `kalman_material` | `session.propagate` with a material identical to `propagate()` with a probe of the same field and the same settings, in both directions; the material and the step of the session used; an unbound session throws. |
+| [Engine and session](usage.md#engine-and-session), [Process noise matrix Q](propagation.md#process-noise-matrix-q) | `session_propagate_with_material` | `kalman_material` | `session.propagate` with a material, given or held by the session, identical to `propagate()` with a probe of the same field, the same settings and the thickness of that propagation, through all the layers, half of them and none; a propagation through half of the layers scatters with the thickness of that half (smaller ty variance than with the whole, same q/p); the material and the step of the session used; an unbound session throws. |
 | [Engine and session](usage.md#engine-and-session) | `wire_time_matches_free_function` | `kalman_session` | `session.wire_time` identical to `wire_time()` with the same calibration. |
 | [Configuration](usage.md#configuration) | `missing_keys` | `kalman_engine` | An error naming each missing key, the `"daf"` and `"material_model"` sections and each of their keys included. |
-| [Configuration](usage.md#configuration) | `material_model_errors` | `kalman_engine` | An unknown `type` (also in another case, or not a string), another key inside `"material_model"`, a `"material_model"` that is not an object, a missing `type`: each rejected with its message. `propagation_track_thickness`: missing with `"stations"`, zero, negative, a string or null rejected, each with its message; with `"none"` an unknown key. |
-| [Engine and session](usage.md#engine-and-session) | `material_model_none`, `material_model_stations` | `kalman_engine` | `"none"`: no material and no thickness of the track in the engine nor in its sessions. `"stations"`: the engine owns a budget of all the layers of the tracker (`description()`), its sessions have a material and the configured thickness of the track (0.5 in the test), and propagate as `propagate()` with a probe of it and that thickness, bit for bit, losing energy and adding scattering noise; twice the thickness gives the same parameters and a larger ty variance. |
+| [Configuration](usage.md#configuration) | `material_model_errors` | `kalman_engine` | An unknown `type` (also in another case, or not a string), another key inside `"material_model"`, a `"material_model"` that is not an object, a missing `type`: each rejected with its message. |
+| [Engine and session](usage.md#engine-and-session) | `material_model_none`, `material_model_stations` | `kalman_engine` | `"none"`: no material in the engine nor in its sessions. `"stations"`: the engine owns a budget of all the layers of the tracker (`description()`), its sessions have a material and propagate as `propagate()` with a probe of it and the thickness of that propagation, losing energy and adding scattering noise. |
 | [Material models](propagation.md#material-models), [Engine and session](usage.md#engine-and-session) | `station_budget_layers` | `kalman_engine` | One layer of `station_material_budget` for each layer of `tracker_info`, sorted by z, with its centre, thickness and the properties of `sand::material_table` (every property, bit for bit); a 4 mm graphite target with X0 = 191.5 mm; no lookup state. |
 | [Material models](propagation.md#material-models) | `station_budget_crossed_layers` | `kalman_engine` | The layers between two planes, forward and backward in order, with partly crossed layers at both ends (in if the centre is in the interval, out otherwise), ends on layer centres, nothing inside a gap, outside the tracker or for an empty interval, all of them across the tracker. |
 | [Material models](propagation.md#material-models) | `station_budget_matches_fixed_budget` | `kalman_engine` | The binary search gives the layers of the linear scan of `fixed_material_budget` on the same layers, for 2000 random intervals in both directions. |
 | [Material models](propagation.md#material-models) | `station_budget_errors` | `kalman_engine` | A material not in the table (named in the message), a layer without thickness and an X0 different from that of the table stop the construction. |
-| [Deterministic annealing filter](daf.md), [Engine and session](usage.md#engine-and-session) | `fit_with_station_material` | `kalman_engine` | A 1 GeV/c muon simulated with a session of a `"stations"` engine through the first metre of the tracker, wire planes in three views at the gas layers, exact times, both sides: `session.fit(track, seed)` succeeds, with a positive thickness of the track equal, bit for bit, to `track_thickness()` from the seed to the last site; an engine with 4 times the configured thickness gives the same thickness and the same smoothed states, bit for bit. |
+| [Deterministic annealing filter](daf.md), [Engine and session](usage.md#engine-and-session) | `fit_with_station_material` | `kalman_engine` | A 1 GeV/c muon simulated with a session of a `"stations"` engine through the first metre of the tracker, wire planes in three views at the gas layers, exact times, both sides: `session.fit(track, seed)` succeeds. |
 | [Configuration](usage.md#configuration) | `configured_values` | `kalman_engine` | Configured values, the DAF settings included, and their copies in a session of the engine; the session propagates with the field of `sand::geoinfo` (three components, each of them used). |
 | [Configuration](usage.md#configuration) | `invalid_configurations`, `field_key_rejected`, `daf_unknown_key` | `kalman_engine` | Rejection of invalid configurations, invalid DAF values included; a `"field"` key is unknown and the message points to the `"field_model"` key of `sand::geoinfo`; an unknown key in `"daf"` is rejected and named. |
 | [Configuration](usage.md#configuration) | `geoinfo_without_field` | `kalman_engine_no_field` | Without a field in `sand::geoinfo` the engine is not built, and the message says how to configure it. |
@@ -433,7 +432,8 @@ layer that it replaced.
 ### Highland on the track thickness
 
 Issue [185](https://baltig.infn.it/dune/sandreco/-/issues/185). The fit takes the logarithm of the Highland formula on
-the thickness T of its track, computed once per fit along the seed trajectory
+the thickness T of its track: `sand::material_budget::thickness()` of the material along the straight line of the seed,
+from the first to the last site, computed once per fit
 ([Process noise matrix Q](propagation.md#process-noise-matrix-q)). The same jobs as in
 [Material scan and Highland per layer](#material-scan-and-highland-per-layer) (28 particle-gun samples, 1000 events
 each, `tracker_ideal_tracks` with `tracker_validation`, seed 180, uniform 0.6 T field, `"stations"`), run with the
@@ -449,7 +449,7 @@ fraction of the q/p pulls beyond 3):
 | track T | μ⁺, μ⁻ 0.5-2 GeV | 100% | 1.01-1.05 | 0.91-1.00 | 0.87-0.94 | 0.93-1.01 | 0.93-0.98 | 0.8-1.7% | -0.10% to +0.14% | 3.17-3.39% | 0.86-0.93 |
 | fixed 0.62 | μ⁺, μ⁻ 0.5-2 GeV | 100% | 1.01-1.05 | 0.91-1.00 | 0.87-0.94 | 0.93-1.01 | 0.93-0.98 | 0.7-1.7% | -0.10% to +0.14% | 3.17-3.39% | 0.86-0.93 |
 | per layer | π⁺, π⁻ 0.5-2 GeV | 99.5-100% | 1.17-1.31 | 1.03-1.16 | 1.04-1.13 | 1.00-1.12 | 1.00-1.10 | 7.6-11.4% | -0.30% to +0.16% | 3.74-4.22% | 0.93-0.97 |
-| track T | π⁺, π⁻ 0.5-2 GeV | 99.5-100% | 1.03-1.13 | 0.90-1.04 | 0.93-1.01 | 0.96-1.08 | 0.95-1.04 | 5.9-10.0% | -0.30% to +0.16% | 3.74-4.24% | 0.89-0.94 |
+| track T | π⁺, π⁻ 0.5-2 GeV | 99.5-100% | 1.03-1.13 | 0.90-1.04 | 0.93-1.01 | 0.96-1.08 | 0.95-1.05 | 5.9-10.0% | -0.30% to +0.16% | 3.74-4.24% | 0.89-0.94 |
 | fixed 0.62 | π⁺, π⁻ 0.5-2 GeV | 99.5-100% | 1.03-1.13 | 0.89-1.04 | 0.93-1.00 | 0.96-1.09 | 0.95-1.04 | 5.9-10.0% | -0.30% to +0.15% | 3.72-4.24% | 0.89-0.94 |
 | per layer | p 500, 750 MeV | 99.0-99.4% | 1.16-1.25 | 1.08-1.10 | 1.01-1.07 | 1.05-1.09 | 1.04-1.06 | 7.2-8.9% | -0.02% to +0.02% | 4.36-4.60% | 0.94-0.96 |
 | track T | p 500, 750 MeV | 99.0-99.4% | 1.01-1.11 | 0.95-0.96 | 0.92-0.96 | 1.00-1.03 | 0.99-1.01 | 6.4-7.7% | +0.01% to +0.03% | 4.44-4.63% | 0.90-0.93 |
@@ -464,30 +464,38 @@ fraction beyond 3 of the q/p pull, core widths of the slope pulls, chi2/ndf medi
 | Version | Sample | Success | dp/p mean | dp/p sigma | q/p pull: median, half width, beyond 3 | tx | ty | chi2/ndf |
 |---------|--------|---------|-----------|------------|----------------------------------------|----|----|----------|
 | per layer | p 100 MeV | 99.6% | -1.16% | 0.16% | +2.96, 1.06, 47% | 1.09 | 1.02 | 0.96 |
-| track T | p 100 MeV | 99.6% | -1.16% | 0.16% | +2.93, 1.08, 45% | 1.01 | 0.93 | 0.91 |
+| track T | p 100 MeV | 99.6% | -1.16% | 0.16% | +2.93, 1.08, 45% | 1.00 | 0.94 | 0.91 |
 | fixed 0.62 | p 100 MeV | 99.6% | -1.16% | 0.15% | +2.91, 1.09, 45% | 0.99 | 0.93 | 0.90 |
 | per layer | p 200 MeV | 99.2% | -0.61% | 0.50% | +1.68, 1.46, 20% | 1.06 | 0.99 | 0.95 |
-| track T | p 200 MeV | 99.2% | -0.61% | 0.49% | +1.68, 1.44, 20% | 0.95 | 0.88 | 0.88 |
+| track T | p 200 MeV | 99.2% | -0.61% | 0.49% | +1.68, 1.44, 20% | 0.94 | 0.88 | 0.87 |
 | fixed 0.62 | p 200 MeV | 99.2% | -0.61% | 0.49% | +1.68, 1.44, 20% | 0.95 | 0.88 | 0.87 |
 
 **Thickness of the tracks.** T of the fits of the primary that succeed, quantiles 5%, 16%, 50%, 84%, 95% [X0]:
 
 | Sample | Direction | T: 5%, 16%, median, 84%, 95% | Sites (median) |
 |--------|-----------|------------------------------|----------------|
-| μ± 500 MeV | along | 0.644, 0.649, 0.660, 0.673, 0.683 | 154 |
-| μ± 1 GeV | along | 0.625, 0.626, 0.629, 0.631, 0.633 | 153-154 |
-| μ± 2 GeV | along | 0.620, 0.620, 0.621, 0.622, 0.622 | 153 |
-| π± 0.5-2 GeV | along | 0.111-0.133, 0.30-0.38, 0.621-0.650, 0.621-0.664, 0.622-0.672 | 152-153 |
-| p 500, 750 MeV | along | 0.122-0.154, 0.37-0.40, 0.624-0.628, 0.626-0.632, 0.627-0.634 | 153 |
-| p 100 MeV | against | 0.156, 0.166, 0.166, 0.168, 0.176 | 38 |
-| p 200 MeV | against | 0.543, 0.551, 0.561, 0.575, 0.595 | 128 |
+| μ± 500 MeV | along | 0.607, 0.618, 0.618, 0.618, 0.618 | 154 |
+| μ± 1-2 GeV | along | 0.618, 0.618, 0.618, 0.618, 0.618 | 153-154 |
+| π± 0.5-2 GeV | along | 0.111-0.133, 0.30-0.38, 0.618, 0.618, 0.618 | 152-153 |
+| p 500, 750 MeV | along | 0.122-0.154, 0.37-0.40, 0.618, 0.618, 0.618 | 153 |
+| p 100 MeV | against | 0.160, 0.168, 0.172, 0.176, 0.184 | 38 |
+| p 200 MeV | against | 0.618, 0.645, 0.685, 0.741, 0.828 | 128 |
 
-Over all the 19620 fits of a primary, the median is 0.623 X0. The muons cross the whole tracker, T 0.62-0.68 (more at
-500 MeV, where the field bends the tracks more and their path through the layers is longer); 22-29% of the fits of the
-pions and of the protons of 500-750 MeV have T below 0.55, down to 0.1: their primary ends inside the tracker (it
-interacts or, for the pions, decays).
+Over all the 19621 fits of a primary, the median is 0.618 X0. The tracks that cross the whole tracker have T = 0.618:
+the slopes of the seed are small, and the straight line crosses the same layers. 22-29% of the fits of the pions and of
+the protons of 500-750 MeV have T below 0.55, down to 0.1: their primary ends inside the tracker (it interacts or, for
+the pions, decays). The stopping protons fitted against the motion have their seed on the last site, where they are
+slow and scattered: the straight line at those slopes is longer than the track at 200 MeV.
 
-**Against the fixed T of issue 178.** For the tracks with T above 0.55 the two versions agree within 1e-3 in every
+**Straight line against the trajectory.** A first version of the change computed T along the seed trajectory, with the
+field and the energy loss. On the same fits the straight line gives T within -7% and +4% of it (5% and 95% quantiles,
+median -0.8%; -6% for the muons of 500 MeV, which the field bends most; +22% for the protons of 200 MeV against the
+motion). T enters only through 0.038 ln T, so theta0 changes by -0.4% to +0.9% (1% and 99% quantiles). Bias,
+resolution, success rate and chi2/ndf do not change; the pull widths along the motion change by at most 0.008 in any
+sample of at least 100 fits. Against the motion the core width of the q/p pull of the protons of 100 MeV goes from
+1.05 to 1.10 (median and half width 16-84% unchanged), and the slope pulls change by less than 0.01.
+
+**Against the fixed T of issue 178.** For the tracks with T above 0.55 the two versions agree within 0.01 in every
 pull. They differ on the short tracks, where the track T is smaller than 0.62 and so is the noise. q/p, tx and ty pull
 widths (RMS of the pulls within ±4) by class of T:
 
@@ -495,14 +503,14 @@ widths (RMS of the pulls within ±4) by class of T:
 |--------|---------|--------|-----------|---------|------------|
 | p 750 MeV | below 0.3 | 122 | 1.16, 1.08, 1.11 | 1.05, 1.02, 1.03 | 1.01, 1.01, 1.00 |
 | p 750 MeV | 0.3-0.55 | 100 | 1.26, 1.06, 1.18 | 1.08, 1.03, 1.08 | 1.06, 1.02, 1.07 |
-| p 750 MeV | above 0.55 | 743 | 1.32, 1.16, 1.07 | 1.17, 1.02, 1.02 | 1.17, 1.01, 1.02 |
+| p 750 MeV | above 0.55 | 743 | 1.32, 1.16, 1.07 | 1.17, 1.01, 1.02 | 1.17, 1.01, 1.02 |
 | p 500 MeV | below 0.3 | 116 | 1.22, 1.11, 1.06 | 1.14, 1.05, 1.04 | 1.10, 1.03, 1.01 |
-| p 500 MeV | above 0.55 | 759 | 1.22, 1.12, 1.11 | 1.10, 0.98, 1.01 | 1.10, 0.98, 1.01 |
+| p 500 MeV | above 0.55 | 758 | 1.22, 1.12, 1.11 | 1.11, 0.97, 1.01 | 1.10, 0.98, 1.01 |
 | π⁺ 1 GeV | below 0.3 | 163 | 1.26, 1.14, 1.00 | 1.15, 1.11, 0.97 | 1.11, 1.09, 0.95 |
-| π⁺ 1 GeV | above 0.55 | 690 | 1.33, 1.20, 1.20 | 1.14, 1.07, 1.09 | 1.14, 1.07, 1.09 |
+| π⁺ 1 GeV | above 0.55 | 690 | 1.33, 1.20, 1.20 | 1.15, 1.07, 1.09 | 1.14, 1.07, 1.09 |
 
 - The q/p pulls of the muons are 1.01-1.05 wide, as with T fixed: the muons cross the whole tracker, and their T is
-  0.62-0.68. Bias, resolution and success rates do not change; the chi2/ndf median decreases by 0.02-0.05.
+  0.61-0.62. Bias, resolution and success rates do not change; the chi2/ndf median decreases by 0.02-0.05.
 - The pions and the protons of 500-750 MeV gain as much as with T fixed on the tracks that cross the tracker. On the
   short tracks the noise is the one Highland gives for their thickness, 0.02-0.04 narrower in the pulls than with T
   fixed at 0.62, and their pulls stay 1.05-1.15 wide with either T: the end of these tracks is not modelled. This is why
@@ -510,11 +518,12 @@ widths (RMS of the pulls within ±4) by class of T:
 - The slope pulls on the first site are 0.87-1.00 for the muons and 0.92-0.96 for the protons of 500-750 MeV: their
   errors are up to 15% too large, the safe side for a vertex fit
   ([Process noise matrix Q](propagation.md#process-noise-matrix-q)). The x and y pulls narrow too, by 0.02-0.07.
-- The stopping protons fitted against the motion (T 0.17 at 100 MeV, 0.56 at 200 MeV) keep their bias, resolution and
-  q/p pulls; their slope pulls go from 1.02-1.09 to 0.88-1.01. The backward bias comes from the energy loss
+- The stopping protons fitted against the motion (T 0.17 at 100 MeV, 0.69 at 200 MeV) keep their bias, resolution and
+  q/p pulls; their slope pulls go from 1.02-1.09 to 0.88-1.00. The backward bias comes from the energy loss
   ([Material scan and Highland per layer](#material-scan-and-highland-per-layer)), not from the scattering.
-- The fits along the motion and against it compute the same T for the same layers (the layers crossed depend only on
-  the direction of motion), and every pass of a fit uses the same T (test `track_thickness_of_the_fit`).
+- Every pass of a fit uses the same T. Without field the fits along and against the motion compute the same T for the
+  same layers (the layers crossed depend only on the direction of motion); in a field their seeds have different
+  slopes, and T differs by a few percent (test `track_thickness_of_the_fit`).
 
 ### Fit direction
 
@@ -748,7 +757,7 @@ error of the means is about 0.065.
 | backward: mean       | 0.04  | 0.00  | 0.05  | 0.01  | -0.14 | 0.16 |
 | backward: core width | 0.90  | 1.02  | 0.99  | 0.99  | 1.03  | 1.02 |
 | backward: RMS        | 0.90  | 1.02  | 0.99  | 1.02  | 1.03  | 1.02 |
-| noise: mean          | 0.01  | -0.01 | -0.06 | -0.02 | -0.01 | 0.32 |
+| noise: mean          | 0.00  | -0.01 | -0.06 | -0.02 | -0.01 | 0.32 |
 | noise: core width    | 0.98  | 1.12  | 0.95  | 1.07  | 1.07  | 1.04 |
 | noise: RMS           | 0.98  | 1.42  | 1.09  | 1.16  | 1.12  | 1.04 |
 
@@ -774,8 +783,8 @@ final pass, 1.25 without it, 1.00 with a diffuse seed; 0.82 with the smoothed re
 **Station material.** The same 1000 forward tracks (same random seed) simulated and fitted with the material of the
 tracker stations instead of the toy graphite layers: a `station_material_budget` of the drift geometry, shifted along
 z so that the 30 planes see the first 1.5 m of the tracker (318 layers instead of 9). No failure; pull means within
-±0.03 except the time (+0.18); core widths 0.95-1.06, beyond 5: 0.5% of the y pulls; chi2/ndf 0.94, 0.73 with the
-smoothed residuals; 10.6 passes, 93.9% converged; true side above 0.5 in 97.1% of the sites (97.6% with the toy
+±0.03 except the time (+0.18); core widths 0.95-1.05, beyond 5: 0.5% of the y pulls; chi2/ndf 0.94, 0.73 with the
+smoothed residuals; 10.6 passes, 93.8% converged; true side above 0.5 in 97.0% of the sites (97.6% with the toy
 layers).
 
 **Seed.** 500 forward tracks per line, `standard_daf()`. Fraction of sites where the true side gets weight above 0.5,
@@ -784,11 +793,11 @@ q/p in the lines with 0.05 on the slopes, 10% in the others.
 
 | sigma(x, y) | sigma(tx, ty) | sigma(t) | 0.5-1 mm | 1-2 mm | 2-3 mm | 3-5 mm | t pull mean | q/p pull RMS |
 |-------------|---------------|----------|----------|--------|--------|--------|-------------|--------------|
-| 10 mm       | 0.05          | 20 ns    | 76.3%    | 77.9%  | 83.3%  | 84.1%  | 5.94        | 1.32         |
-| 5 mm        | 0.05          | 10 ns    | 95.1%    | 96.8%  | 97.9%  | 97.6%  | 0.78        | 1.08         |
-| 1 mm        | 0.01          | 10 ns    | 96.8%    | 97.4%  | 98.0%  | 98.4%  | 0.45        | 1.02         |
+| 10 mm       | 0.05          | 20 ns    | 76.3%    | 77.9%  | 83.2%  | 84.2%  | 5.95        | 1.32         |
+| 5 mm        | 0.05          | 10 ns    | 95.1%    | 96.8%  | 97.8%  | 97.6%  | 0.78        | 1.08         |
+| 1 mm        | 0.01          | 10 ns    | 96.8%    | 97.4%  | 98.0%  | 98.4%  | 0.46        | 1.02         |
 | 2 mm        | 0.02          | 5 ns     | 98.7%    | 99.2%  | 99.3%  | 99.2%  | 0.22        | 0.93         |
-| 5 mm        | 0.05          | 2 ns     | 98.8%    | 99.6%  | 99.5%  | 99.4%  | 0.24        | 1.04         |
+| 5 mm        | 0.05          | 2 ns     | 98.7%    | 99.6%  | 99.5%  | 99.4%  | 0.24        | 1.04         |
 | 2 mm        | 0.02          | 2 ns     | 99.2%    | 99.5%  | 99.6%  | 99.6%  | 0.21        | 1.03         |
 | 1 mm        | 0.01          | 2 ns     | 99.3%    | 99.4%  | 99.7%  | 99.5%  | 0.12        | 0.99         |
 | 0.5 mm      | 0.005         | 1 ns     | 99.3%    | 99.6%  | 99.6%  | 99.7%  | 0.15        | 1.02         |
@@ -797,17 +806,17 @@ q/p in the lines with 0.05 on the slopes, 10% in the others.
 
 | Seed           | Settings                              | 0.5-1 mm | 1-2 mm | 2-3 mm | 3-5 mm | Failed fits |
 |----------------|---------------------------------------|----------|--------|--------|--------|-------------|
-| 5 mm, 10 ns    | `standard_daf()`                      | 96.4%    | 97.5%  | 97.9%  | 98.5%  | 0           |
-| 5 mm, 10 ns    | no variance annealing                 | 71.6%    | 71.3%  | 78.6%  | 81.5%  | 3           |
-| 5 mm, 10 ns    | `prediction` initial weights          | 96.6%    | 97.4%  | 97.7%  | 98.1%  | 1           |
-| 5 mm, 10 ns    | one pass at 81: {81, 9, 4, 1, 1}      | 65.6%    | 71.4%  | 79.4%  | 81.5%  | 1           |
-| 1 mm, 2 ns     | `standard_daf()`                      | 99.1%    | 99.5%  | 99.3%  | 99.6%  | 0           |
+| 5 mm, 10 ns    | `standard_daf()`                      | 96.4%    | 97.5%  | 98.0%  | 98.5%  | 0           |
+| 5 mm, 10 ns    | no variance annealing                 | 71.7%    | 71.5%  | 78.7%  | 81.4%  | 3           |
+| 5 mm, 10 ns    | `prediction` initial weights          | 96.6%    | 97.3%  | 97.7%  | 98.0%  | 0           |
+| 5 mm, 10 ns    | one pass at 81: {81, 9, 4, 1, 1}      | 65.5%    | 71.4%  | 79.5%  | 81.5%  | 0           |
+| 1 mm, 2 ns     | `standard_daf()`                      | 99.1%    | 99.6%  | 99.3%  | 99.6%  | 0           |
 | 1 mm, 2 ns     | no variance annealing                 | 99.5%    | 99.2%  | 99.4%  | 99.6%  | 0           |
-| 1 mm, 2 ns     | `prediction` initial weights          | 97.6%    | 97.4%  | 97.6%  | 97.1%  | 0           |
+| 1 mm, 2 ns     | `prediction` initial weights          | 97.6%    | 97.5%  | 97.6%  | 97.1%  | 0           |
 | 1 mm, 2 ns     | one pass at 81: {81, 9, 4, 1, 1}      | 96.7%    | 98.0%  | 98.6%  | 98.3%  | 0           |
 | 1 mm, 2 ns     | true side only (one candidate a site) | 99.8%    | 99.9%  | 99.8%  | 99.8%  | 0           |
 
-The failed fits end with a smoothed covariance that is not positive definite, after 13-17 passes; two of the 500 fits
+The failed fits end with a smoothed covariance that is not positive definite, after 9-17 passes; three of the 500 fits
 of the seed table with sigma(x, y) = 10 mm fail in the same way. With the true side
 given, 99.81% of all the sites have weight above 0.5.
 

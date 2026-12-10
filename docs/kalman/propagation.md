@@ -193,7 +193,7 @@ theta0 = 13.6 MeV / (beta p) * |q| * sqrt(Delta s / X0) * [ 1 + 0.038 ln( T' q^2
 
 with p = |q| / |q/p| and beta = p / E for the particle hypothesis ([State x and covariance C](conventions.md#state-x-and-covariance-c)), both at the centre of the
 layer, and T in radiation lengths. Reference [4] gives the formula for a thickness x crossed at once, with x / X0 in
-the logarithm (`highland_theta0(p, hyp, length, x0)`); the logarithm describes the core of the distribution of the
+the logarithm (a single slab: T = its own Delta s / X0); the logarithm describes the core of the distribution of the
 whole thickness and is not additive. A track crosses hundreds of thin layers (645 in the drift chambers): with the
 logarithm of each layer the angles add up to 21% less than the formula on the thickness of the track
 ([Material scan and Highland per layer](validation.md#material-scan-and-highland-per-layer)). So each layer keeps a
@@ -220,40 +220,35 @@ Q(q/p, q/p) = (d(q/p)/dE)^2 var(E),    d(q/p)/dE = -q E / p^3
 All the other elements are zero. The noise of a layer is added after the layer and transported to the target plane by
 the field propagation that follows ([Material effects](#material-effects)).
 
-**Thickness of the track.** T is passed explicitly to every material step, as a `scattering_context`
-(`material.hpp`): `material_step()`, `material_step_mixture()` and `propagate(state, z_target, hyp, probe, material,
-ms, config)` take it as an argument, and nothing else in the library holds it. Where it comes from:
+**Thickness of the track.** T is the material crossed along a straight line between two planes, given by the
+material model: `sand::material_budget::thickness(st, position, tx, ty, direction, z_from, z_to)` (through a
+`sand::material_probe`), the sum of Delta s / X0 of the layers crossed between the planes, with Delta s = thickness x
+sqrt(1 + tx^2 + ty^2) at the slopes of the line. The base class implements it on top of `crossed_layers()`, so every
+model has it; a model that walks the geometry can override it. The layers on the two planes follow the interval rule
+of [Material effects](#material-effects), which depends on the direction of motion only: the same line between the
+same planes gives the same T whichever plane is `z_from`. A straight line is enough: T enters only through
+0.038 ln T, and an error of 10% on T is about 0.4% on theta0. Where T comes from:
 
-- in a fit, `daf_fit()` (and so `session::fit()`) computes it once, before the first pass, with
-  `track_thickness(seed, z of the last site, hyp, probe, material, config)`: the sum of Delta s / X0 of the layers
-  crossed from the plane of the seed to the last site, with Delta s at the slopes of the track on each layer. The
-  slopes are those of the seed propagated through the field and the mean energy loss (the parameters of the material
-  step do not depend on T), lost along the motion and gained against it. The seed is normally on the first site: along
-  the motion T is the material between the first and the last site the particle crosses; against the motion the seed
-  is on the last site the particle crosses and the same layers are counted (the interval rule of
-  [Material effects](#material-effects) depends on the direction of motion only). The fit uses the same T in every
-  pass and propagation and returns it in `daf_result::track_thickness`. If the seed trajectory cannot be followed to
-  the end (too steep, or stopped in the material), the remaining layers are counted at the last slopes: T is always
-  defined, and an error on it enters the angles only through 0.038 ln T;
-- in a propagation outside a fit, `session::propagate(state, z_target, hyp)`, there is no track to measure: the
-  session uses the configured value, the key `material_model.propagation_track_thickness` of the engine
-  ([Configuration](usage.md#configuration)), required with `"stations"`. The recommended value is 0.62, the thickness
-  of a particle-gun track across the tracker in the `"stations"` model (51 stations, 0.618 X0 at normal incidence). A
-  wrong value by a factor 2 changes theta0 by about 3%;
-- the overloads that take a material probe from the caller (`session::propagate(state, z_target, hyp, material, ms)`,
-  the free `propagate()`) take T from the caller too.
+- in a fit, `daf_fit()` (and so `session::fit()`) computes it once, before the first pass, along the straight line of
+  the seed (its position, slopes and direction of motion) from the first to the last site. It uses the same T in every
+  pass and propagation and returns it in `daf_result::track_thickness`. A fit along the motion and one against it count
+  the same layers; their seeds are at the two ends of the track, so in a field their slopes differ and T differs by
+  the change of the path-length factor (a few percent in the toy of `kalman_daf`, 0.3% on theta0);
+- in a propagation outside a fit, `session::propagate()`, T is the thickness of that propagation: the material from
+  the plane of the input state to the target plane, along the straight line of the input state. This is the material
+  that the propagation crosses, which is what the formula asks for;
+- the free `propagate(state, z_target, hyp, probe, material, track_thickness, config)` and the material steps take T
+  as a plain argument, `track_thickness`; nothing in the library holds it.
 
-The fit never sees the configured value: `daf_fit()` has no argument for it, and a session with another configured
-value fits a track to the same result, bit for bit (test `fit_with_station_material`). With `"none"` there is no
-material, no scattering and no thickness.
+There is no configuration key for T. With `"none"` there is no material, no scattering and no thickness.
 
 **Implementation.** `material.hpp`, `material.cpp`: `highland_theta0(p, hyp, length, x0, track_thickness)` gives
-theta0 and `scattering_noise(theta0, tx, ty)` the matrix; `highland_theta0(p, hyp, length, x0)` is the formula of a
-thickness crossed alone. `material_step()` evaluates them at the centre of the layer with the midpoint momentum
+theta0, the only form of the formula (a single slab is T = its own Delta s / X0), and `scattering_noise(theta0, tx,
+ty)` the matrix. `material_step()` evaluates them at the centre of the layer with the midpoint momentum
 ([Material effects](#material-effects)); since the midpoint and T are the same in the two directions, a forward and a
-backward step through a layer add the same noise. `track_thickness()` is in `propagator.hpp`. The empirical constants
-are `s_highland_e0` (13.6 MeV) and `s_highland_log_coefficient` (0.038). theta0 is set to zero where the bracket is
-negative (T' below about 4e-12).
+backward step through a layer add the same noise. A negative or not finite T is rejected with
+`std::invalid_argument` (`check_track_thickness()`). The empirical constants are `s_highland_e0` (13.6 MeV) and
+`s_highland_log_coefficient` (0.038). theta0 is set to zero where the bracket is negative (T' below about 4e-12).
 
 **Approximations.**
 
@@ -281,11 +276,12 @@ negative (T' below about 4e-12).
 ## Material effects
 
 **Definition.** The material is a sequence of thin layers perpendicular to z. The overload
-`propagate(state, z_target, hyp, probe, material, ms, config)` crosses the layers between the two planes. At the
-centre of each layer the mean energy loss changes q/p, and multiple scattering and the fluctuations of the energy loss
-add the noise Q of [Process noise matrix Q](#process-noise-matrix-q), with the thickness of the track `ms`.
-`session::propagate(state, z_target, hyp, material, ms)` calls it with the field probe and the settings of the
-session; `session::propagate(state, z_target, hyp)` with the material of the session and its configured thickness.
+`propagate(state, z_target, hyp, probe, material, track_thickness, config)` crosses the layers between the two
+planes. At the centre of each layer the mean energy loss changes q/p, and multiple scattering and the fluctuations of
+the energy loss add the noise Q of [Process noise matrix Q](#process-noise-matrix-q), with the thickness of the track
+`track_thickness`. `session::propagate(state, z_target, hyp, material)` calls it with the field probe and the settings
+of the session and the thickness of this propagation in that material; `session::propagate(state, z_target, hyp)`
+with the material of the session.
 
 **Layers.** The types of the material are in the material component, `src/data/common/material`
 ([README](../../src/data/common/material/README.md)), library `sand_material`, which the core links; the core has no
@@ -382,7 +378,7 @@ graphite.
 motion, sign(z_to - z_from) = sigma, and -1 otherwise. The particle loses energy along the motion. Against the motion
 (backward fit, smoother) it gains back the energy it lost.
 
-**Material step.** `material_step(par, layer, hyp, eta, ms)`. The momentum is p0 = |q| / |q/p| and E0 = sqrt(p0^2 + m^2).
+**Material step.** `material_step(par, layer, hyp, eta, track_thickness)`. The momentum is p0 = |q| / |q/p| and E0 = sqrt(p0^2 + m^2).
 The energy after the layer solves the implicit midpoint equation
 
 ```
@@ -454,7 +450,7 @@ constants `s_bethe_k` and `s_highland_*`; the output of `material_step()` is `ma
 [Mixture of energy-loss components](#mixture-of-energy-loss-components). The overload of `propagate()` is in `propagator.cpp`, the
 one of `session::propagate()` in `session.cpp`. `material_step()` throws `std::invalid_argument` for an invalid
 hypothesis, as `propagate()`, and for a thickness of the track that is negative or not finite
-(`check_scattering_context()`).
+(`check_track_thickness()`).
 
 **Approximations.**
 
@@ -604,8 +600,8 @@ call `material_step_mixture()` and keep one Kalman filter per component, with th
 
 **Implementation.** `material.hpp`, `material.cpp`: `energy_loss_component`, `energy_loss_mixture`,
 `max_energy_loss_components`, `fixed_capacity_vector`, `energy_loss_model()`, `material_step_mixture(par, layer, hyp,
-eta, model, ms)`, whose output is a `material_mixture` of `material_component` (`weight`, and `effects`, empty if the component
-stops), and `reduce_material_mixture()`. `material_step(par, layer, hyp, eta, ms)` is the reduction of
+eta, model, track_thickness)`, whose output is a `material_mixture` of `material_component` (`weight`, and `effects`, empty if the component
+stops), and `reduce_material_mixture()`. `material_step(par, layer, hyp, eta, track_thickness)` is the reduction of
 `material_step_mixture()` with `energy_loss_model()`. Electrons and positrons have, like the other particles, the
 ionisation component only: nothing rejects them, and their results are not physical (no bremsstrahlung, and the
 Bethe-Bloch formula of heavy particles).
