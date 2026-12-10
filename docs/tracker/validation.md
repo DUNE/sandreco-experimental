@@ -57,9 +57,10 @@ The **hits** of a track are its distinct digits: a digit enters a site twice, on
 ## Reconstructable particles and efficiency
 
 A true particle is **reconstructable** if it is charged and owns at least `reconstructable.min_hits` digits (default
-10) in at least `reconstructable.min_stations` stations of the tracker (default 2). The **stations** of a particle are
-those with a digit it owns: the parent station of the wire of the digit, by index in
-`sand::geoinfo::tracker_info::stations()`.
+10) in at least `reconstructable.min_stations_with_digits` **stations with digits** (default 2). The stations with
+digits of a particle are the tracker stations where it owns at least one digit (the parent station of the wire of the
+digit, by index in `sand::geoinfo::tracker_info::stations()`), not every station it crosses: a station crossed without
+an owned digit does not count.
 
 The **efficiency** is the fraction of the reconstructable particles that have a primary match. It is given in total,
 per species (`mu+`, `pi-`, `proton`, ...: the names of the particle table), for the primary particles of edep-sim (no
@@ -158,13 +159,13 @@ rest.
 ## Per true particle
 
 The ntuple `particles` has one row per reconstructable particle: species, charge, primary or secondary, owned digits,
-the stations, momentum and polar angle at production and at its first digit, whether it is found, with the purity and
-the clones, whether it stops in the tracker and the kind of volume of its last point, the two radiated fractions, and
-the **vertex of its interaction**: with `genie` true, the GENIE vertex (`EvtVtx` of `sand::genie_reader`, the event whose
-`InteractionNumber_` is that of the trajectory) and the PDG code of the target nucleus; otherwise the first point of its
-primary ancestor. The kind of volume of the vertex is `mc_truth::end_volume_kind()` of the node found there (target,
-drift cell, straw, other volume inside the tracker envelope, outside), and for a target its material from the name of
-the node: C3H6 (`C3H6Target`), graphite (`CTarget`), or unknown (a target of a generic station).
+the stations with digits, momentum and polar angle at production and at its first digit, whether it is found, with the
+purity and the clones, whether it stops in the tracker and the kind of volume of its last point, the two radiated
+fractions, and the **vertex of its interaction**: with `genie` true, the GENIE vertex (`EvtVtx` of `sand::genie_reader`,
+the event whose `InteractionNumber_` is that of the trajectory) and the PDG code of the target nucleus; otherwise the
+first point of its primary ancestor. The kind of volume of the vertex is `mc_truth::end_volume_kind()` of the node found
+there (target, drift cell, straw, other volume inside the tracker envelope, outside), and for a target its material from
+the name of the node: C3H6 (`C3H6Target`), graphite (`CTarget`), or unknown (a target of a generic station).
 
 ## Output
 

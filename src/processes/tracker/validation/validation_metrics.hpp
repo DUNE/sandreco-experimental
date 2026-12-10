@@ -81,19 +81,20 @@ namespace sand::tracker::validation {
 
   /// Cuts of a reconstructable true particle: the denominator of the efficiency.
   struct reconstructable_cut {
-    std::size_t min_hits{10};    ///< Least number of digits owned by the particle
-    std::size_t min_stations{2}; ///< Least number of tracker stations with a digit owned by the particle
+    std::size_t min_hits{10};                ///< Least number of digits owned by the particle
+    std::size_t min_stations_with_digits{2}; ///< Least number of tracker stations with a digit owned by the particle
   };
 
   /**
    * @brief Whether a true particle is reconstructable: charged, with at least cut.min_hits owned digits in at least
-   *        cut.min_stations stations.
+   *        cut.min_stations_with_digits stations.
    * @param charge   Charge of the particle [e]
    * @param hits     Digits owned by the particle
-   * @param stations Stations with a digit owned by the particle
+   * @param stations_with_digits Stations with a digit owned by the particle
    * @param cut      The cuts
    */
-  bool reconstructable(double charge, std::size_t hits, std::size_t stations, const reconstructable_cut& cut);
+  bool reconstructable(double charge, std::size_t hits, std::size_t stations_with_digits,
+                       const reconstructable_cut& cut);
 
   /// The state of a fitted site against the true state of the particle on the same plane.
   struct state_comparison {

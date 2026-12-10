@@ -77,8 +77,9 @@ namespace sand::tracker::validation {
     return out;
   }
 
-  bool reconstructable(double charge, std::size_t hits, std::size_t stations, const reconstructable_cut& cut) {
-    return charge != 0. && hits >= cut.min_hits && stations >= cut.min_stations;
+  bool reconstructable(double charge, std::size_t hits, std::size_t stations_with_digits,
+                       const reconstructable_cut& cut) {
+    return charge != 0. && hits >= cut.min_hits && stations_with_digits >= cut.min_stations_with_digits;
   }
 
   state_comparison compare_state(const sand::tracker::track::site& s,

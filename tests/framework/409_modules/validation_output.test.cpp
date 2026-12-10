@@ -42,7 +42,7 @@ BOOST_AUTO_TEST_CASE(summary) {
   BOOST_TEST(s.at("events").get<int>() == 4);
   BOOST_TEST(s.at("settings").at("genie").get<bool>());
   BOOST_TEST(s.at("settings").at("min_hits").get<int>() == 5);
-  BOOST_TEST(s.at("settings").at("min_stations").get<int>() == 1);
+  BOOST_TEST(s.at("settings").at("min_stations_with_digits").get<int>() == 1);
   BOOST_TEST(s.at("settings").at("min_purity").get<double>() == 0.5);
 
   auto const& t = s.at("tracks");
@@ -100,7 +100,7 @@ BOOST_AUTO_TEST_CASE(root_file) {
   // GENIE: every vertex has its nucleus; at least one vertex in a C3H6 target
   BOOST_TEST(particles->GetEntries("nucleus_pdg == 0") == 0);
   BOOST_TEST(particles->GetEntries("vertex_volume == 3 && vertex_target == 1") >= 1);
-  BOOST_TEST(particles->GetEntries("n_stations >= 1 && hits >= 5") == 11);
+  BOOST_TEST(particles->GetEntries("n_stations_with_digits >= 1 && hits >= 5") == 11);
 
   for (auto const* name : {"efficiency_p", "efficiency_theta", "fake_rate_p", "clone_rate_p"}) {
     BOOST_TEST_INFO(name);

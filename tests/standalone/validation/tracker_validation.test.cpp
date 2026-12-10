@@ -173,7 +173,7 @@ BOOST_AUTO_TEST_CASE(reconstructable_cut) {
   BOOST_TEST(!val::reconstructable(-1., 9, 2, cut));
   BOOST_TEST(!val::reconstructable(-1., 10, 1, cut));
   BOOST_TEST(!val::reconstructable(0., 30, 5, cut));
-  BOOST_TEST((val::reconstructable_cut{}.min_hits == 10u && val::reconstructable_cut{}.min_stations == 2u));
+  BOOST_TEST((val::reconstructable_cut{}.min_hits == 10u && val::reconstructable_cut{}.min_stations_with_digits == 2u));
 }
 
 BOOST_AUTO_TEST_CASE(dp_over_p_and_pulls_on_a_known_state) {
@@ -319,7 +319,7 @@ BOOST_AUTO_TEST_CASE(configuration_errors) {
   for (auto const* text :
        {R"({"unknown": 1})", R"({"min_purity": 0})", R"({"min_purity": 1.5})", R"({"min_purity": "high"})",
         R"({"reconstructable": {"min_hits": 0}})", R"({"reconstructable": {"min_layers": 3}})",
-        R"({"reconstructable": {"min_stations": 1.5}})", R"({"electrons": {"photon_threshold": -1}})",
+        R"({"reconstructable": {"min_stations_with_digits": 1.5}})", R"({"electrons": {"photon_threshold": -1}})",
         R"({"electrons": {"threshold": 10}})", R"({"genie": 1})", R"({"label": 3})", R"({"output": {"file": "a"}})",
         R"({"output": {"root": 1}})", R"({"binning": {"energy": [10, 0, 1]}})",
         R"({"binning": {"momentum": [0, 0, 1]}})", R"({"binning": {"momentum": [10, 1, 1]}})",
@@ -350,7 +350,7 @@ BOOST_AUTO_TEST_CASE(files_of_a_job_without_events) {
   BOOST_TEST(s.at("events").get<int>() == 0);
   BOOST_TEST(s.at("tracks").at("tracks").get<int>() == 0);
   BOOST_TEST(s.at("tracks").at("fake_rate").is_null()); // NaN is null in JSON
-  BOOST_TEST(s.at("settings").at("min_stations").get<int>() == 2);
+  BOOST_TEST(s.at("settings").at("min_stations_with_digits").get<int>() == 2);
   BOOST_TEST(s.at("electrons").at("versus_photon_fraction").size() == 4u);
   std::unique_ptr<TFile> f(TFile::Open(root.c_str()));
   BOOST_REQUIRE(f && !f->IsZombie());

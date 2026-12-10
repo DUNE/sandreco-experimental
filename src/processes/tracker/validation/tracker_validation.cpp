@@ -54,7 +54,8 @@ namespace sand::tracker {
    *   hits, then the first in the collection, is the primary match, the others are clones. A track that is not
    *   matched is a fake (sand::tracker::validation::associate(), classify()).
    * - **Reconstructable.** A charged particle of the truth with at least `reconstructable.min_hits` owned digits in at
-   *   least `reconstructable.min_stations` tracker stations: the denominator of the efficiency. The efficiency is the
+   *   least `reconstructable.min_stations_with_digits` stations with digits (tracker stations where it owns at least
+   *   one digit, not every station it crosses): the denominator of the efficiency. The efficiency is the
    *   fraction of them with a primary match.
    * - **Start of the track.** Its first site along the motion, sites.front(). The true state there is the state of the
    *   particle on the plane of the site from the first digit of the site that it owns
@@ -72,7 +73,7 @@ namespace sand::tracker {
    *   emitted between the first and the last digit of the particle (photon_fraction, complete above the gamma
    *   threshold of edep-sim, 10 MeV), and the fraction of energy lost between them from the true momentum, ionisation
    *   included (loss_fraction).
-   * - **Per true particle.** The stations with an owned digit, how it ends, and the vertex of its interaction: from
+   * - **Per true particle.** The stations with digits, how it ends, and the vertex of its interaction: from
    *   sand::genie_reader if `genie` is true (EvtVtx and the target nucleus), otherwise the first point of its primary
    *   ancestor; the kind of volume of the vertex (sand::tracker::mc_truth::end_volume_kind()) and, in a target, its
    *   material.
@@ -98,7 +99,7 @@ namespace sand::tracker {
    * |---------------------------------|------------|------|------------------------------|-----------------------------------|
    * | `min_purity`                    | `double`   |      | 0.5                          | Least purity of a matched track, in (0, 1] |
    * | `reconstructable.min_hits`      | `int`      |      | 10                           | Least owned digits, >= 1          |
-   * | `reconstructable.min_stations`  | `int`      |      | 2                            | Least stations with an owned digit, >= 1 |
+   * | `reconstructable.min_stations_with_digits`  | `int`      |      | 2                            | Least stations with an owned digit, >= 1 |
    * | `electrons.photon_threshold`    | `double`   | MeV  | 10.0                         | Least energy of a radiated photon, >= 0 |
    * | `genie`                         | `bool`     |      | false                        | Vertex and nucleus from sand::genie_reader |
    * | `label`                         | `string`   |      | ""                           | Name of the sample in the summary |
@@ -273,9 +274,9 @@ namespace sand::tracker {
     }
 
     auto const& rc = object_or_empty(cfg, "reconstructable");
-    check_keys(rc, "reconstructable", {"min_hits", "min_stations"});
-    m_cut.min_hits     = count_or(rc, "reconstructable", "min_hits", 10);
-    m_cut.min_stations = count_or(rc, "reconstructable", "min_stations", 2);
+    check_keys(rc, "reconstructable", {"min_hits", "min_stations_with_digits"});
+    m_cut.min_hits                 = count_or(rc, "reconstructable", "min_hits", 10);
+    m_cut.min_stations_with_digits = count_or(rc, "reconstructable", "min_stations_with_digits", 2);
 
     auto const& el = object_or_empty(cfg, "electrons");
     check_keys(el, "electrons", {"photon_threshold"});
@@ -419,8 +420,8 @@ namespace sand::tracker {
     m_particles_tree->Branch("charge", &q.charge);
     m_particles_tree->Branch("primary", &q.primary);
     m_particles_tree->Branch("hits", &q.hits);
-    m_particles_tree->Branch("n_stations", &q.n_stations);
-    m_particles_tree->Branch("stations", &q.stations);
+    m_particles_tree->Branch("n_stations_with_digits", &q.n_stations_with_digits);
+    m_particles_tree->Branch("stations_with_digits", &q.stations_with_digits);
     m_particles_tree->Branch("p_production", &q.p_production);
     m_particles_tree->Branch("theta_production", &q.theta_production);
     m_particles_tree->Branch("p_first", &q.p_first);
@@ -481,7 +482,7 @@ namespace sand::tracker {
       double theta_production{val::s_nan};
       double photon_fraction{val::s_nan};
       double loss_fraction{val::s_nan};
-      std::set<int> stations;
+      std::set<int> stations_with_digits;
       bool reconstructable{false};
     };
     std::map<int, particle_info> info;
@@ -520,9 +521,9 @@ namespace sand::tracker {
         }
       }
       for (std::size_t d : p.digits) {
-        pi.stations.insert(station_index.at(tracker.wire_at(digits[d].channel()).parent));
+        pi.stations_with_digits.insert(station_index.at(tracker.wire_at(digits[d].channel()).parent));
       }
-      pi.reconstructable = val::reconstructable(p.charge, p.digits.size(), pi.stations.size(), m_cut);
+      pi.reconstructable = val::reconstructable(p.charge, p.digits.size(), pi.stations_with_digits.size(), m_cut);
       if (m_names.find(p.pdg) == m_names.end()) {
         m_names[p.pdg] = table.at(p.pdg).name;
       }
@@ -697,17 +698,17 @@ namespace sand::tracker {
       if (!pi.reconstructable) {
         continue;
       }
-      auto const& p = *pi.truth;
-      auto& q       = m_particle_row;
-      q             = particle_row{};
-      q.event       = event;
-      q.track_id    = id;
-      q.pdg         = p.pdg;
-      q.charge      = p.charge;
-      q.primary     = pi.primary;
-      q.hits        = static_cast<int>(p.digits.size());
-      q.n_stations  = static_cast<int>(pi.stations.size());
-      q.stations.assign(pi.stations.begin(), pi.stations.end());
+      auto const& p            = *pi.truth;
+      auto& q                  = m_particle_row;
+      q                        = particle_row{};
+      q.event                  = event;
+      q.track_id               = id;
+      q.pdg                    = p.pdg;
+      q.charge                 = p.charge;
+      q.primary                = pi.primary;
+      q.hits                   = static_cast<int>(p.digits.size());
+      q.n_stations_with_digits = static_cast<int>(pi.stations_with_digits.size());
+      q.stations_with_digits.assign(pi.stations_with_digits.begin(), pi.stations_with_digits.end());
       q.p_production     = pi.p_production;
       q.theta_production = pi.theta_production;
       q.p_first          = !p.digit_states.empty() && p.digit_states.front() ? p.digit_states.front()->p : val::s_nan;
@@ -780,7 +781,7 @@ namespace sand::tracker {
     s["events"]   = m_events;
     s["settings"] = {{"min_purity", m_min_purity},
                      {"min_hits", m_cut.min_hits},
-                     {"min_stations", m_cut.min_stations},
+                     {"min_stations_with_digits", m_cut.min_stations_with_digits},
                      {"photon_threshold", m_photon_threshold},
                      {"genie", m_genie}};
 

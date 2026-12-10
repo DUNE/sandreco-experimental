@@ -59,7 +59,7 @@
       "sand::tracker::tracker_validation" : {
         "label" : "409 test sample",
         "genie" : true,
-        "reconstructable" : { "min_hits" : 5, "min_stations" : 1 },
+        "reconstructable" : { "min_hits" : 5, "min_stations_with_digits" : 1 },
         "output" : { "root" : "409_tracker_validation.root", "summary" : "409_tracker_validation.json" }
       },
       "reqs" : { "digi" : "drift_digi", "hits" : "tracker_hits_store", "tracks" : "ideal_tracks" },
