@@ -219,7 +219,8 @@ samples, with a uniform 0.6 T field and the station layers of the simulated geom
   These are the numbers of the mean energy loss alone. With its fluctuations in the noise the q/p pulls of the muons
   are 1.18-1.23 wide, those of the pions 1.18-1.29 and those of the protons of 500-750 MeV 1.17-1.22
   ([Energy-loss fluctuations in the fits](#energy-loss-fluctuations-in-the-fits)): the excess over 1 has mostly
-  another origin, not understood yet.
+  another origin, the Highland formula applied per thin layer
+  ([Material scan and Highland per layer](#material-scan-and-highland-per-layer)).
 - Low-energy protons (100 and 200 MeV) mostly fail with `"stations"` (about 30% of the fits succeed; 71% and 56%
   with the seed q/p smeared by 1%). The failures happen mostly in the first DAF pass (temperature 81, equal weights):
   the fitted momentum drifts far below the true one (at the layer where the fit stops, the fitted kinetic energy is a
@@ -230,6 +231,203 @@ samples, with a uniform 0.6 T field and the station layers of the simulated geom
   ([Fit direction](#fit-direction)).
 - Cost, Debug build: 206 ms per fit of a 1 GeV muon with `"none"`, 332 ms with `"stations"` (x1.6), with 2.68 layers
   crossed on average per propagation step.
+
+### Material scan and Highland per layer
+
+Issue [178](https://baltig.infn.it/dune/sandreco/-/issues/178). Two systematic effects of the `"stations"` model: the
+q/p pulls of the tracks that leave the tracker are 1.17-1.31 wide (slopes up to 1.17), and the stopping protons fitted
+against the motion have a momentum bias of -1.16% (100 MeV) and -0.61% (200 MeV). The field is uniform in the
+simulation and in the fit. A study compares the material of the geometry with that of the model along straight lines,
+and fits the particle-gun samples with study versions of the material step and of the station budget: the switches
+are in a study copy of the library, not in the library.
+
+**Material along straight lines.** Along each line, the volumes of the geometry
+(`nd_hall_with_lar_tms_sand_drift1_v2026.03.06`), found by TGeo navigation, against the layers of
+`station_material_budget` with the path length of the fit (thickness times sqrt(1 + tx² + ty²)). Both take the
+properties of `sand::material_table` by the name of the material. For each line: the sum of x/X0, and the mean energy
+loss of a 1 GeV muon and of a 200 MeV proton at fixed energy (`bethe_bloch()` times the path, a measure of the
+material and not of the range), from the upstream face of the first station (z = 22867.94 mm) to the downstream face
+of the last (z = 25790.00 mm). The tracker has 81 stations: a chamber of two planes without target (0.00038 X0), 8
+graphite stations (0.02143 X0 each) and 72 C3H6 stations (0.01110 X0 each), in 9 supermodules. All stations extend
+over |x| < 1610 mm; in y their half height around the axis of SAND (y = -2384.73 mm) is 631 to 1878 mm, depending on
+the supermodule. The gun point is (0, -2384.73, 23910) mm.
+
+| Line | Geometry in the tracker: X0, dE μ, dE p [MeV] | Model: X0, dE μ, dE p [MeV] | Wires X0 | Frames X0 | Model outside the extent X0 | Geometry beyond the tracker X0 |
+|------|------|------|------|------|------|------|
+| axis, along z | 0.972, 90.5, 196.3 | 0.971, 90.5, 196.2 | 0 | 0 | 0 | 0 |
+| axis + 2.5 mm in y (a row of wires), along z | 1.201, 92.4, 199.7 | 0.971, 90.5, 196.2 | 0.230 | 0 | 0 | 0 |
+| gun point, tx 0.3 | 1.027, 94.6, 205.1 | 1.014, 94.4, 204.8 | 0.012 | 0 | 0 | 0 |
+| gun point, ty -0.3 | 1.074, 95.0, 205.8 | 1.014, 94.4, 204.8 | 0.059 | 0 | 0 | 0 |
+| gun point, tx 0.5, ty 0.5 | 1.105, 97.6, 211.4 | 1.190, 110.8, 240.3 | 0.062 | 0 | 0.149 | 8.59 |
+| axis + 650 mm in y, along z | 4.418, 237.0, 509.4 | 0.971, 90.5, 196.2 | 1.741 | 1.827 | 0.121 | 0 |
+| axis + 1000 mm in y, along z | 0.851, 79.2, 171.8 | 0.971, 90.5, 196.2 | 0 | 0 | 0.121 | 11.75 |
+| axis + 1700 mm in y, along z | 0.488, 45.4, 98.4 | 0.971, 90.5, 196.2 | 0 | 0 | 0.486 | 31.93 |
+| x = 1600 mm, along z | 0.972, 90.5, 196.3 | 0.971, 90.5, 196.2 | 0 | 0 | 0 | 0 |
+| x = 1650 mm, along z | 14.721, 1156.4, 2508.6 | 0.971, 90.5, 196.2 | 0 | 14.720 | 0.971 | 0 |
+| average of 2000 lines near the gun axis | 1.287, 106.2, 230.0 | 0.988, 92.0, 199.5 | 0.126 | 0.204 | 0.031 | 0.47 |
+| average of 4000 lines along z, whole tracker | 1.916, 154.2, 334.3 | 0.971, 90.5, 196.2 | 0.100 | 1.073 | 0.229 | 15.68 |
+
+The lines near the gun axis start within 50 mm of it, with |tx| < 0.1 and |ty| < 0.3. The first column is the total
+X0 crossed by each line in the tracker (issue [174](https://baltig.infn.it/dune/sandreco/-/issues/174)); a gun track
+crosses 51 stations, 0.618 X0 in the model (0.70 with the wires on average).
+
+Per station, inside the extent of the station (mean over the stations of each kind; the random lines count only where
+they are inside the station):
+
+| Line | Station | Geometry X0 | Model X0 | Geometry dE μ [MeV] | Model dE μ [MeV] | Geometry dE p [MeV] | Model dE p [MeV] |
+|------|---------|-------------|----------|---------------------|------------------|---------------------|------------------|
+| axis | graphite | 0.02143 | 0.02143 | 1.673 | 1.673 | 3.625 | 3.625 |
+| axis | C3H6 | 0.01110 | 0.01110 | 1.070 | 1.070 | 2.322 | 2.322 |
+| near the gun axis | graphite | 0.02337 | 0.02178 | 1.713 | 1.700 | 3.708 | 3.684 |
+| near the gun axis | C3H6 | 0.01289 | 0.01128 | 1.101 | 1.087 | 2.383 | 2.359 |
+
+By material, in the tracker, average of the lines near the gun axis (the model has slightly more target and Mylar
+because about 10% of these lines leave the extent of the last supermodule, where the model keeps its layers):
+
+| Material | Geometry X0 | Model X0 | Geometry dE μ [MeV] | Model dE μ [MeV] | Geometry dE p [MeV] | Model dE p [MeV] |
+|----------|-------------|----------|---------------------|------------------|---------------------|------------------|
+| targets | 0.9145 | 0.9434 | 86.64 | 89.40 | 188.16 | 194.16 |
+| Mylar | 0.0221 | 0.0229 | 1.75 | 1.80 | 3.72 | 3.84 |
+| gas | 0.0208 | 0.0214 | 0.77 | 0.79 | 1.46 | 1.51 |
+| wires | 0.1257 | 0 | 1.03 | 0 | 1.90 | 0 |
+| frames | 0.2037 | 0 | 16.01 | 0 | 34.72 | 0 |
+| air | 0.0005 | 0 | 0.04 | 0 | 0.07 | 0 |
+
+- Inside the stations and between the wires the model is the geometry: along the axis the two agree in every
+  station to the last digit, 0.97131 X0 in total.
+- The wires are missing. Each drift plane has gold field wires (radius 0.1 mm) and sense wires (radius 0.04 mm), one
+  of each per cell of 20.28 mm: averaged over the plane, 1.797 μm of gold, 5.37e-4 X0, three planes per station, so
+  0.0016 X0 per station. Near the gun axis they add 0.126 X0 to 0.988 (13%) but only 1.1% of the mean energy loss.
+  The wires of all modules are aligned, so a straight line along z on a row of wires crosses one in every module
+  (0.23-0.44 X0). A track meets few wires: on average 2.4 field and 1.0 sense wires over the whole tracker, 1.5 and
+  0.6 for a gun track, discrete kicks rather than a uniform layer.
+- Between the stations there is only the air (`Air35C`) of the 14.8 mm gaps between supermodules: 0.00033 X0 and
+  0.025 MeV for a 1 GeV muon along the axis. Negligible.
+- Outside the extent of the stations the geometry has the graphite frames of the supermodules, 80 mm wide and 350 mm
+  deep (1.83 X0 along z), and beyond them the calorimeter; the model keeps its layers there. Among the gun samples,
+  21-22% of the muons of 500 MeV cross a frame at the downstream end (median 23 mm of graphite, about 0.12 X0), none
+  at 1 GeV or above. Their q/p pulls are as wide as at 1-2 GeV, and dropping the model layers outside the extent of
+  each station changes the numbers of the fits on the first site by at most 1.3e-5 (a pull width): the frames and the
+  layers outside the extent do not cause the wide pulls. Splitting the 500 MeV muons by whether they cross a frame
+  does not isolate the frame: the selection is a consequence of the scattering, and the two classes have q/p pull
+  means of -1.4 and +0.4.
+
+**Energy loss against the truth.** For pairs of consecutive true points of the primary that do not end at rest, the
+true loss of kinetic energy against the mean loss integrated with `bethe_bloch()` from the true energy at the first
+point along the chord, through the volumes of the geometry and through the model layers, per station crossed, protons
+of 200 MeV:
+
+| Kinetic energy at the first point [MeV] | Stations | Truth [MeV] | Geometry | Geometry without wires | Model | Model with wires |
+|-----------------------------------------|----------|-------------|----------|------------------------|-------|------------------|
+| 25-50 | 257 | 13.62 | 13.53 | 13.33 | 13.18 | 13.34 |
+| 50-100 | 5692 | 6.21 | 6.22 | 6.16 | 6.18 | 6.24 |
+| 100-150 | 10327 | 3.80 | 3.81 | 3.77 | 3.77 | 3.81 |
+| 150-200 | 14922 | 2.72 | 2.74 | 2.71 | 2.71 | 2.74 |
+
+With the material of the geometry, the library's Bethe-Bloch agrees with the simulation within 1% from 25 to 200 MeV
+(1.0010 of the truth for the muons of 1 GeV); without the wires, the model loses 0.3-0.8% less than the truth, 1.1%
+less for the muons of 1 GeV. The large deficits of the model, up to a factor 2 below 25 MeV, appear only in the pairs
+that end where the proton stops, where the chord is much shorter than the true path; the hint of issue 158 (20 MeV of
+the model against 31 MeV of the truth per pair of planes) is not reproduced at any energy above 25 MeV. Integrated
+backwards, from the true energy at the last point before the stop to the first point, the model gives a momentum on
+the first point lower than the true one by 0.18% at 200 MeV and higher by 0.11% with the wires.
+
+**Highland per layer.** The fit applies the Highland formula to each layer, with its own x/X0 in the logarithm
+([Process noise matrix Q](propagation.md#process-noise-matrix-q)). For a 1 GeV muon along the axis, the quadratic sum
+of the angles of the 645 layers is 10.09 mrad, that of the 81 stations (each taken whole) 10.20 mrad, and the formula
+applied once to the 0.971 X0 of the line 12.23 mrad, 21% more. A station is almost only its target (0.0209 of 0.0214
+X0 in graphite), so taking it whole changes little; the deficit comes from the logarithm of the thin layers.
+
+**Fits.** The truth-assigned tracks of the particle-gun samples (module `tracker_ideal_tracks` with
+`tracker_validation`, issues 180 and 181: `drift_fast_digi`, `min_hits` 10, seed 180), muons, pions and protons, 1000
+events each, on the first site. The study versions of the library, without any switch, give every number of the
+summaries bit for bit. Variants:
+
+- per station: the logarithm of Highland on the x/X0 of the station of the layer, the variance of each layer
+  proportional to its x/X0 (the angle of the station shared among its layers);
+- total T: the logarithm on a fixed total thickness T (0.20, 0.35 or 0.62 X0, the last that of a gun track), the
+  variance of each layer proportional to its x/X0;
+- wires: a gold layer of 1.797 μm at the centre of each gas layer, with its energy loss and its scattering, or with its
+  energy loss only. In gold (I = 790 eV) Bethe-Bloch is not positive for protons below about 0.36 MeV, close to the
+  kinetic energy on the last site of the stopping protons (median 0.6-0.8 MeV): the first version stopped the
+  backward fits there (79% and 84% success); in the versions below a wire layer loses no energy where Bethe-Bloch is
+  not positive.
+
+Along the motion, the core widths of the q/p and slope pulls, and the core mean and sigma of dp/p (ranges over the
+samples of each group):
+
+| Variant | Group | q/p | tx | ty | dp/p mean | dp/p sigma | chi2/ndf median |
+|---------|-------|-----|----|----|-----------|------------|-----------------|
+| library | μ⁺, μ⁻ 0.5-2 GeV | 1.19-1.24 | 1.03-1.13 | 0.98-1.05 | -0.10% to +0.14% | 3.14-3.39% | 0.91-0.95 |
+| library | π⁺, π⁻ 0.5-2 GeV | 1.17-1.31 | 1.03-1.16 | 1.04-1.13 | -0.30% to +0.16% | 3.74-4.22% | 0.93-0.97 |
+| library | p 500, 750 MeV | 1.16-1.25 | 1.08-1.10 | 1.01-1.07 | -0.02% to +0.02% | 4.36-4.60% | 0.94-0.96 |
+| per station | μ⁺, μ⁻ 0.5-2 GeV | 1.18-1.22 | 1.03-1.12 | 0.97-1.05 | -0.10% to +0.14% | 3.14-3.39% | 0.90-0.95 |
+| per station | π⁺, π⁻ 0.5-2 GeV | 1.16-1.30 | 1.02-1.15 | 1.03-1.12 | -0.31% to +0.16% | 3.74-4.22% | 0.92-0.96 |
+| per station | p 500, 750 MeV | 1.15-1.24 | 1.07-1.09 | 1.00-1.07 | -0.02% to +0.03% | 4.36-4.61% | 0.94-0.96 |
+| total 0.20 | μ⁺, μ⁻ 0.5-2 GeV | 1.05-1.09 | 0.94-1.03 | 0.90-0.96 | -0.10% to +0.14% | 3.17-3.39% | 0.87-0.93 |
+| total 0.20 | π⁺, π⁻ 0.5-2 GeV | 1.06-1.18 | 0.94-1.05 | 0.96-1.04 | -0.30% to +0.16% | 3.74-4.24% | 0.89-0.95 |
+| total 0.20 | p 500, 750 MeV | 1.04-1.11 | 0.98-1.00 | 0.94-0.99 | -0.00% to +0.04% | 4.41-4.60% | 0.91-0.94 |
+| total 0.35 | μ⁺, μ⁻ 0.5-2 GeV | 1.03-1.07 | 0.92-1.01 | 0.88-0.95 | -0.10% to +0.14% | 3.17-3.39% | 0.86-0.93 |
+| total 0.35 | π⁺, π⁻ 0.5-2 GeV | 1.05-1.15 | 0.91-1.03 | 0.94-1.03 | -0.30% to +0.15% | 3.72-4.24% | 0.89-0.95 |
+| total 0.35 | p 500, 750 MeV | 1.02-1.10 | 0.96-0.98 | 0.93-0.98 | -0.00% to +0.01% | 4.42-4.64% | 0.91-0.93 |
+| total 0.62 | μ⁺, μ⁻ 0.5-2 GeV | 1.01-1.05 | 0.91-1.00 | 0.87-0.94 | -0.10% to +0.14% | 3.17-3.39% | 0.86-0.93 |
+| total 0.62 | π⁺, π⁻ 0.5-2 GeV | 1.03-1.13 | 0.89-1.04 | 0.93-1.00 | -0.30% to +0.15% | 3.72-4.24% | 0.89-0.94 |
+| total 0.62 | p 500, 750 MeV | 1.00-1.08 | 0.95-0.96 | 0.91-0.96 | +0.01% to +0.03% | 4.44-4.63% | 0.90-0.93 |
+| wires | μ⁺, μ⁻ 0.5-2 GeV | 1.14-1.18 | 1.00-1.09 | 0.94-1.02 | -0.08% to +0.16% | 3.14-3.39% | 0.89-0.94 |
+| wires | π⁺, π⁻ 0.5-2 GeV | 1.12-1.26 | 0.98-1.12 | 1.01-1.09 | -0.27% to +0.18% | 3.74-4.23% | 0.91-0.96 |
+| wires | p 500, 750 MeV | 1.11-1.20 | 1.04-1.06 | 0.98-1.03 | +0.06% to +0.07% | 4.40-4.59% | 0.93-0.95 |
+| wires, energy loss only | μ⁺, μ⁻ 0.5-2 GeV | 1.19-1.24 | 1.04-1.13 | 0.98-1.05 | -0.08% to +0.16% | 3.14-3.39% | 0.91-0.95 |
+| wires, energy loss only | π⁺, π⁻ 0.5-2 GeV | 1.17-1.31 | 1.03-1.17 | 1.04-1.13 | -0.26% to +0.17% | 3.74-4.22% | 0.92-0.97 |
+| wires, energy loss only | p 500, 750 MeV | 1.16-1.25 | 1.08-1.09 | 1.01-1.08 | +0.03% to +0.04% | 4.36-4.61% | 0.94-0.96 |
+| wires + total 0.62 | μ⁺, μ⁻ 0.5-2 GeV | 0.95-0.99 | 0.87-0.95 | 0.83-0.90 | -0.08% to +0.17% | 3.18-3.39% | 0.84-0.92 |
+| wires + total 0.62 | π⁺, π⁻ 0.5-2 GeV | 0.96-1.06 | 0.86-0.99 | 0.87-0.96 | -0.28% to +0.16% | 3.74-4.26% | 0.87-0.94 |
+| wires + total 0.62 | p 500, 750 MeV | 0.95-1.04 | 0.91 | 0.87-0.92 | +0.05% | 4.45-4.66% | 0.89-0.92 |
+| wires, energy loss only, + total 0.62 | μ⁺, μ⁻ 0.5-2 GeV | 1.01-1.05 | 0.91-1.00 | 0.87-0.94 | -0.08% to +0.16% | 3.17-3.39% | 0.86-0.93 |
+| wires, energy loss only, + total 0.62 | π⁺, π⁻ 0.5-2 GeV | 1.03-1.13 | 0.89-1.03 | 0.93-1.00 | -0.27% to +0.16% | 3.72-4.24% | 0.89-0.94 |
+| wires, energy loss only, + total 0.62 | p 500, 750 MeV | 1.00-1.10 | 0.95-0.96 | 0.91-0.96 | +0.05% to +0.06% | 4.44-4.63% | 0.90-0.93 |
+
+Against the motion, the protons that stop (success, core mean and sigma of dp/p, median, half width 16-84% and
+fraction beyond 3 of the q/p pull):
+
+| Variant | Sample | Success | dp/p mean | dp/p sigma | q/p pull: median, half width, beyond 3 |
+|---------|--------|---------|-----------|------------|----------------------------------------|
+| library | p 100 MeV | 99.6% | -1.16% | 0.16% | +2.96, 1.06, 47% |
+| library | p 200 MeV | 99.2% | -0.61% | 0.50% | +1.68, 1.46, 20% |
+| total 0.62 | p 100 MeV | 99.6% | -1.16% | 0.15% | +2.91, 1.09, 45% |
+| total 0.62 | p 200 MeV | 99.2% | -0.61% | 0.49% | +1.68, 1.44, 20% |
+| wires | p 100 MeV | 99.1% | -0.89% | 0.15% | +2.11, 0.90, 9% |
+| wires | p 200 MeV | 98.3% | -0.32% | 0.50% | +0.84, 1.39, 8% |
+| wires, energy loss only | p 100 MeV | 99.6% | -0.88% | 0.18% | +2.19, 0.89, 9% |
+| wires, energy loss only | p 200 MeV | 99.2% | -0.30% | 0.50% | +0.80, 1.41, 8% |
+| wires, energy loss only, + total 0.62 | p 100 MeV | 99.6% | -0.88% | 0.17% | +2.13, 0.88, 8% |
+| wires, energy loss only, + total 0.62 | p 200 MeV | 99.1% | -0.31% | 0.49% | +0.82, 1.37, 8% |
+
+- The width of the q/p pulls comes from the Highland formula applied per layer. With the logarithm on the thickness of
+  the track (0.62 X0) the q/p pulls of the muons are 1.01-1.05, those of the protons of 500-750 MeV 1.00-1.08 and of
+  the pions 1.03-1.13 (1.09-1.13 for the π± of 1 GeV and the π⁻ of 2 GeV, probably the hadronic kinks of
+  [Fit direction](#fit-direction)); bias and resolution do not change, chi2/ndf decreases by 0.02-0.05. The
+  dependence on T is weak: 1.05-1.09 for the muons with T = 0.20.
+- The slope pulls do not follow: they are 0.98-1.16 with the formula per layer and 0.87-1.04 with the logarithm on the
+  track. The q/p error of the fit collects the scattering of the whole track, where the tails of the single thin
+  layers add up to a wider core, as the formula for the whole thickness describes; the slopes on the first site
+  depend on the few stations near it. One Gaussian noise per layer cannot match both: with the logarithm on the
+  track, the slope errors are up to 15% too large.
+- Taking each station whole (the angle of the station shared among its layers) changes the widths by 0.01-0.03: the
+  station is its target.
+- The wires make the energy loss of the model complete: the backward bias goes from -1.16% to -0.88% at 100 MeV and
+  from -0.61% to -0.30% at 200 MeV, the fraction of q/p pulls beyond 3 from 47% and 20% to 8-9%. As scatterers
+  (averaged over the plane) they narrow the q/p pulls by 0.05 and, with the logarithm on the track, make those of the
+  muons 0.95-0.99: the two wires that a gun track meets on average are rare large kicks, not a uniform layer. They
+  also lower the backward success to 99.1% and 98.3%.
+- The rest of the backward bias, -0.9% at 100 MeV and -0.3% at 200 MeV, does not come from the material or from the
+  mean energy loss (within 1% of the simulation from 25 MeV, and the backward integration of the complete material
+  ends within 0.1% at 200 MeV): its origin is in the fit near the stopping point, below 25 MeV, or in its digits
+  (40-58% of the digits of these protons are shared with their δ electrons).
+
+Some pulls have nonzero means on the first site: with the library, ty -0.25 to -0.48 for the positive particles and
++0.34 to +0.49 for the negative ones, t +0.14 to +0.29, tx and q/p within ±0.09; with the logarithm on the track and
+the wires, ty -0.23 to -0.42 and +0.31 to +0.43. The sign of ty follows the charge, as the bias of dy in the
+propagator check ([Open: the dy bias](#open-the-dy-bias)); not studied here.
 
 ### Fit direction
 
@@ -306,8 +504,10 @@ interaction, and those are the tracks with the kinks.
   fluctuations; with them (issue [170](https://baltig.infn.it/dune/sandreco/-/issues/170)) the core widths are 0.48
   at 100 MeV and 1.45 at 200 MeV, with 10% and 12% of the pulls beyond 3: the errors are now too large at 100 MeV and
   the distribution has tails ([Energy-loss fluctuations in the fits](#energy-loss-fluctuations-in-the-fits)).
-- Against the motion the momentum of the stopping protons is biased by -0.5% to -0.8%, not explained yet. The
-  energy-loss fluctuations do not change it (the mean loss is the same): -0.80% and -0.49% with and without them.
+- Against the motion the momentum of the stopping protons is biased by -0.5% to -0.8%. The energy-loss fluctuations
+  do not change it (the mean loss is the same): -0.80% and -0.49% with and without them. The wires of the drift
+  planes, missing from the `"stations"` model, explain about 0.3 points of it; the rest is not explained yet
+  ([Material scan and Highland per layer](#material-scan-and-highland-per-layer)).
 - In the study the seed on the last site is the true state there, smeared; a real seed needs the stopping point and
   an end momentum within about 10-50% (with 50% the success rate is 89-95%).
 
