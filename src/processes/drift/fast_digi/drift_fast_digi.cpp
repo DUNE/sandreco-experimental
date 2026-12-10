@@ -360,6 +360,12 @@ namespace sand::drift {
    * segment endpoint is interpolated and the deposited energy, secondary energy
    * and track length are scaled by the segment length fraction.
    *
+   * The closest wires of the two hit ends are found by distance to the finite wires,
+   * the boundaries by transverse coordinate: when the two disagree (near the end of a
+   * wire) the hit can end before the boundary of the next wire, and the segment of a
+   * wire can be empty. An empty segment carries no energy and has no direction: it is
+   * not assigned to its wire.
+   *
    * \param closest_wire_start_index Index, within \p wires_in_view, of the wire closest to the hit start.
    * \param closest_wire_stop_index  Index, within \p wires_in_view, of the wire closest to the hit stop.
    * \param wires_in_view            The ordered list of wires of the view the hit belongs to.
@@ -369,8 +375,6 @@ namespace sand::drift {
   std::map<const geoinfo::tracker_info::wire*, EDEPHit>
   drift_fast_digi::split_hit(size_t closest_wire_start_index, size_t closest_wire_stop_index,
                              const geoinfo::tracker_info::wire_list& wires_in_view, const EDEPHit& hit) {
-    const auto& gi    = instance<geoinfo>();
-    const auto* drift = dynamic_cast<const sand::geoinfo::drift_info*>(&gi.tracker());
     std::map<const geoinfo::tracker_info::wire*, EDEPHit> split_hit;
 
     // Strategy: work in the wire-plane local frame, walk the crossed wires from
@@ -466,7 +470,12 @@ namespace sand::drift {
       const EDEPHit segment_hit = create_segment_hit(segment_start_global, segment_end_global, segment_start_time,
                                                      time_direction, total_time_span, segment_fraction, hit);
 
-      split_hit[current_wire] = segment_hit;
+      if (segment_length > 0) {
+        split_hit[current_wire] = segment_hit;
+      } else {
+        UFW_DEBUG(" Hit {} does not reach the cell of wire index {}: empty segment not assigned.", hit.GetId(),
+                  wire_index);
+      }
 
       cumulative_energy += segment_hit.GetEnergyDeposit();
       cumulative_secondary_energy += segment_hit.GetSecondaryDeposit();
@@ -657,7 +666,10 @@ namespace sand::drift {
     // Calculate the corresponding point on the wire
     pos_3d closest_point_wire = w.head + w.direction() * t_prime;
 
-    double fraction = sqrt((closest_point_hit - start).Mag2() / (stop - start).Mag2());
+    // A zero-length hit is a point: closest_approach_segment returns t = 0.5 for it, and its time is the mean of the
+    // start and stop times (the ratio of lengths below would be 0/0).
+    const double hit_length2 = (stop - start).Mag2();
+    double fraction          = hit_length2 > 0 ? sqrt((closest_point_hit - start).Mag2() / hit_length2) : t;
     vec_4d closest_point_hit_l(closest_point_hit.X(), closest_point_hit.Y(), closest_point_hit.Z(),
                                hit_start.T() + fraction * (hit_stop.T() - hit_start.T()));
 

@@ -78,6 +78,33 @@ namespace {
 
 } // namespace
 
+// A zero-length hit is a point: its closest point is the hit itself, at the mean of its start and stop times.
+BOOST_AUTO_TEST_CASE(zero_length_hit_is_a_point) {
+  auto p = make_process();
+  test_station s(1);
+  const sand::vec_4d point(0., 85., 3., 10.);
+  const sand::vec_4d later(0., 85., 3., 12.);
+
+  const auto [on_hit, on_wire] = p->closest_points_hit_wire(point, later, v_drift, *s.list[0]);
+  BOOST_CHECK_EQUAL(on_hit.X(), 0.);
+  BOOST_CHECK_EQUAL(on_hit.Y(), 85.);
+  BOOST_CHECK_EQUAL(on_hit.Z(), 3.);
+  BOOST_CHECK_EQUAL(on_hit.T(), 11.);
+  BOOST_CHECK_EQUAL(on_wire.X(), 0.);
+  BOOST_CHECK_EQUAL(on_wire.Y(), 90.);
+  // drift over (0, 5, -3)
+  BOOST_CHECK_EQUAL(on_wire.T(), 11. + std::sqrt(34.) / v_drift);
+
+  // The digi of a zero-length hit: one signal, at the drift time plus the propagation over 1000 mm to the head.
+  const auto digis = p->process_hits_for_wire({make_hit(point, later, 0.002, 7)}, *s.list[0]);
+  BOOST_REQUIRE_EQUAL(digis.size(), 1u);
+  BOOST_REQUIRE_EQUAL(digis[0].true_hits().size(), 1u);
+  const auto& signal = *digis[0].true_hits().begin();
+  BOOST_CHECK_EQUAL(signal.arrival_time, (11. + std::sqrt(34.) / v_drift) + 1000. / v_wire);
+  BOOST_CHECK_EQUAL(signal.energy, 0.002);
+  BOOST_CHECK(std::isfinite(digis[0].tdc()));
+}
+
 // A hit with a time that is not a number is dropped; the other hits of the wire are digitized as usual.
 BOOST_AUTO_TEST_CASE(nan_time_is_dropped) {
   auto p = make_process();
@@ -117,6 +144,29 @@ BOOST_AUTO_TEST_CASE(window_opened_by_a_single_hit) {
       BOOST_CHECK_EQUAL(d.true_hits().size(), 1u);
     }
   }
+}
+
+// A hit that ends before the boundary of the next wire leaves an empty segment on that wire: it is not assigned (its
+// arrival time was 0/0 and the digitization of the wire never ended). Wire 1 (y = 70) ends at x = 0. The hit runs
+// from (100, 62) to (-100, 75): its start is nearest to wire 1 by transverse coordinate, but beyond the end of wire
+// 1, so the wire closest to it is wire 2 (y = 50). Both ends are in the cell of wire 1 (y between 60 and 80).
+BOOST_AUTO_TEST_CASE(empty_segment_not_assigned) {
+  auto p = make_process();
+  test_station s(4);
+  // shorten wire 1
+  const_cast<wire*>(s.list[1])->tail = sand::pos_3d(0., 70., 0.);
+  const auto hit = make_hit(sand::vec_4d(100., 62., 0., 0.), sand::vec_4d(-100., 75., 0., 1.), 0.002, 4);
+
+  // the indices of the wires closest to the start (2) and to the stop (1)
+  const auto parts = p->split_hit(2, 1, s.list, hit);
+  BOOST_REQUIRE_EQUAL(parts.size(), 1u);
+  BOOST_REQUIRE(parts.count(s.list[1]) == 1);
+  const auto& part = parts.at(s.list[1]);
+  BOOST_CHECK_EQUAL(part.GetEnergyDeposit(), 0.002);
+
+  const auto digis = p->process_hits_for_wire({part}, *s.list[1]);
+  BOOST_REQUIRE_EQUAL(digis.size(), 1u);
+  BOOST_CHECK(std::isfinite(digis[0].tdc()));
 }
 
 FIX_TEST_EXIT
