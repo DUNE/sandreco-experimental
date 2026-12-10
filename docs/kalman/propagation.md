@@ -221,7 +221,10 @@ midpoint momentum ([Material effects](#material-effects)). The empirical constan
   is neglected;
 - theta0 is computed with the momentum in the middle of the layer, after half of the energy loss;
 - the logarithmic term is computed per layer. For many thin layers in sequence, the sum of the variances is smaller
-  than the variance of the whole thickness, because the logarithm uses the thin Delta s / X0 of each layer;
+  than the variance of the whole thickness, because the logarithm uses the thin Delta s / X0 of each layer. In the
+  tracker the formula applied to the whole thickness of a track gives an angle 21% larger than the layers together,
+  and the q/p pulls are about 1.2 wide
+  ([Material scan and Highland per layer](validation.md#material-scan-and-highland-per-layer));
 - the slopes and q/p get independent noise: the correlation between the scattering angle and the energy lost in the
   same collisions is neglected;
 - the Highland formula is accurate to 11% or better for 1e-3 < Delta s / X0 < 100 (reference [4]).
@@ -601,10 +604,11 @@ navigator in the lookup state of the probe, which would also describe the gaps b
   direction is chosen by the caller. Issue [169](https://baltig.infn.it/dune/sandreco/-/issues/169).
 - Energy-loss fluctuations ([Energy-loss fluctuations](#energy-loss-fluctuations), issue
   [170](https://baltig.infn.it/dune/sandreco/-/issues/170)): a Gaussian noise with the Bohr variance. The q/p pulls of
-  muons and pions are still 1.18-1.29 wide, so most of their excess has another origin; the q/p errors of the stopping
-  protons fitted against the motion are now too large at 100 MeV (pull width 0.48) and slightly small at 200 MeV
-  (1.45), with tails beyond 3 sigma in 10-12% of the fits; the Landau tail is not modelled (a Gaussian-sum filter
-  would).
+  muons and pions are still 1.18-1.29 wide, so most of their excess has another origin, the logarithm of the Highland
+  formula taken per layer ([Material scan and Highland per layer](validation.md#material-scan-and-highland-per-layer));
+  the q/p errors of the stopping protons fitted against the motion are now too large at 100 MeV (pull width 0.48) and
+  slightly small at 200 MeV (1.45), with tails beyond 3 sigma in 10-12% of the fits; the Landau tail is not modelled
+  (a Gaussian-sum filter would).
 - Electrons and positrons: outside the model (Moller and Bhabha ionisation, bremsstrahlung, issue
   [174](https://baltig.infn.it/dune/sandreco/-/issues/174)), which is ready for them as a mixture of components
   ([Mixture of energy-loss components](#mixture-of-energy-loss-components)). Until then they are rejected with
@@ -615,6 +619,10 @@ navigator in the lookup state of the probe, which would also describe the gaps b
   non-uniform map will be another type of `sand::magnetic_field`, read through the same `sand::field_probe`. The
   bias of dy in the comparison with the edep-sim truth ([Open: the dy bias](validation.md#open-the-dy-bias)) will be
   revisited with it.
-- Material between the stations: not described by `"stations"` ([Material models](#material-models)).
+- Material between the stations: not described by `"stations"` ([Material models](#material-models)). Along z it is
+  only the air of the gaps between supermodules (0.00033 X0 over the tracker); outside the extent of the stations
+  there are the graphite frames of the supermodules, where `"stations"` keeps the station layers. The wires of the
+  drift planes are not in the layers either: 0.0016 X0 per station on average, 13% of the X0 and 1.1% of the mean
+  energy loss of a track ([Material scan and Highland per layer](validation.md#material-scan-and-highland-per-layer)).
 
 References [3], [4], [6], [7], [8] and [9] are listed in [References](README.md#references).
