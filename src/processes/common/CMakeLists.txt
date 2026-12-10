@@ -1,5 +1,6 @@
 add_subdirectory(geoinfo_test)
 add_subdirectory(genie_reader_test)
 add_subdirectory(truth_filler)
+add_subdirectory(true_track_filler)
 add_subdirectory(gauss_smearing)
 add_subdirectory(gluckstern_smearing)
