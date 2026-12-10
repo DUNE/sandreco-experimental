@@ -8,6 +8,22 @@ validation of the fitted tracks: which particle each digit belongs to, which dig
 order, and where the particle was on each wire plane. It is a library of functions, not framework data: a process calls
 `make_event_truth()` with the objects of its context.
 
+## For validation only
+
+The truth does not exist on real data. A reconstruction component (seed, track finder, final fit, vertex, and every
+library they use) must not use this library, directly or through another library: its results would look good on
+simulation and could not be reproduced on data. Only these may use it:
+
+- the module `tracker_ideal_tracks` (`src/processes/tracker/ideal_tracks`);
+- the validation of the fitted tracks (issue 181), once its directory is added to the allow-list;
+- tests: standalone tests and framework test modules (`tests/`).
+
+The ctest `mc_truth_boundary` enforces it. It fails, naming the target and its link path, when a target outside the
+allow-list links `sand_tracker_mc_truth`, directly or through other targets (the link graph is written at configure
+time); and, naming file and line, when a code file of `include/` or `src/` outside the allow-list includes a header
+of this folder. The allow-list, with the reason of each entry, is `ALLOWED` in
+`tests/code_rules/check_mc_truth_boundary.py`.
+
 It depends on the edep-sim reader (`sand_edep_reader`), the geometry (`sand_geoinfo`, and a ROOT `TGeoNavigator` to
 locate the end of each particle) and the particle table (`sand_particle_table`). It does not depend on the Kalman
 library (`src/data/tracker/kalman`), and the Kalman library does not depend on it: a module that fits truth-assigned
@@ -43,7 +59,7 @@ for (auto const& p : truth.particles) {     // charged particles that own a digi
 
 | Function or type | Gives |
 |---|---|
-| `make_event_truth(tree, digits, tracker, table)` | `event_truth`: the truth of every digit and of every charged particle that owns one |
+| `make_event_truth(tree, digits, geo, navigator, table)` | `event_truth`: the truth of every digit and of every charged particle that owns one |
 | `digit_truth` | `owner`, the particle of the earliest signal of the digit, which set its TDC; `deposit`, the id of its energy deposit; `time`, the true time of that deposit on the plane of the wire; `particles`, all the particles with a signal, the owner first; `shared()` |
 | `particle_truth` | track id, PDG code, charge; `digits`, the digits it owns ordered along its motion; `digit_states`, its true state on the plane of each; `crossings`, every crossing of a wire plane, in time order; `ends_inelastic`, `ends_at_rest`, `end` (`end_volume`: drift, stt, target, other or outside_tracker), `ends_in_tracker()` and `stops_in_tracker()` |
 | `end_volume_kind(path, tracker_path)` | the kind of volume of a point from the full geometry path of its node |

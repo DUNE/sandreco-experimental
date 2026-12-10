@@ -30,6 +30,11 @@ namespace sand::tracker {
    * \brief Tracks of the true charged particles, with the hits assigned by the Monte Carlo truth (the "ideal pattern
    * recognition"), fitted with the Kalman engine.
    *
+   * A validation module, not a reconstruction step: it reads the Monte Carlo truth, which does not exist on real data.
+   * It is on the allow-list of sand_tracker_mc_truth (ALLOWED in tests/code_rules/check_mc_truth_boundary.py); no
+   * reconstruction module may use its tracks or link it, since that would reach the truth through it, and the ctest
+   * mc_truth_boundary would fail.
+   *
    * The truth of the digits and of their particles comes from sand::tracker::mc_truth::make_event_truth(): each digit
    * belongs to the particle that set its TDC, the particle of its earliest signal (a digit with signals of several
    * particles is shared, and still belongs to that one only). For each charged particle that owns at least `min_hits`

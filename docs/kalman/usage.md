@@ -387,7 +387,10 @@ hits of each track are assigned by the Monte Carlo truth, and the fit is the one
 the validation of the fit on simulated events ([Fits of truth-assigned tracks](validation.md#fits-of-truth-assigned-tracks)).
 
 **Truth.** The library `sand_tracker_mc_truth` (`src/data/tracker/mc_truth/`, header `<mc_truth/mc_truth.hpp>`, its
-[README](../../src/data/tracker/mc_truth/README.md)) gives, for an event or a spill, `make_event_truth()`:
+[README](../../src/data/tracker/mc_truth/README.md)) gives, for an event or a spill, `make_event_truth()`. It is for
+validation only: the reconstruction (seed, finder, final fit, vertex and their libraries) must not use it, directly or
+through another library, and the ctest `mc_truth_boundary` enforces that (allow-list in
+`tests/code_rules/check_mc_truth_boundary.py`). It gives:
 
 - for each digit, its owner: the particle that set its TDC, the particle of its earliest signal (`drift_fast_digi`
   sets the TDC from the earliest arrival). A digit with signals of other particles is a shared digit: it belongs to its
