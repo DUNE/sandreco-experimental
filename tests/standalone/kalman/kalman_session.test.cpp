@@ -9,6 +9,7 @@
 
 #include <magnetic_field/magnetic_field.hpp>
 
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <cmath>
@@ -19,6 +20,7 @@
 using namespace sand::tracker::kalman;
 using sand::tracker::kalman::test::fixed_material;
 using sand::tracker::kalman::test::mu;
+using sand::tracker::kalman::test::scattering;
 using sand::tracker::kalman::test::standard_daf;
 using sand::tracker::kalman::test::uniform_probe;
 
@@ -93,14 +95,22 @@ BOOST_AUTO_TEST_CASE(unbound) {
   BOOST_CHECK_THROW(s.calibration(), std::logic_error);
   BOOST_CHECK_THROW(s.propagator_settings(), std::logic_error);
   BOOST_CHECK_THROW(s.daf_settings(), std::logic_error);
+  BOOST_CHECK_THROW(s.propagation_scattering(), std::logic_error);
   BOOST_CHECK(!s.has_material());
   // A session cannot be made with an unbound probe, field or material
   BOOST_CHECK_THROW(session(sand::field_probe(), prop, cal, standard_daf()), std::invalid_argument);
   fixed_material mb(ten_layers());
-  BOOST_CHECK_THROW(session(sand::field_probe(), sand::material_probe(mb.budget), prop, cal, standard_daf()),
+  BOOST_CHECK_THROW(
+      session(sand::field_probe(), sand::material_probe(mb.budget), scattering, prop, cal, standard_daf()),
+      std::invalid_argument);
+  BOOST_CHECK_THROW(session(sand::field_probe(field), sand::material_probe(), scattering, prop, cal, standard_daf()),
                     std::invalid_argument);
-  BOOST_CHECK_THROW(session(sand::field_probe(field), sand::material_probe(), prop, cal, standard_daf()),
-                    std::invalid_argument);
+  // The thickness of the track of the propagations outside a fit: zero or positive, finite
+  for (double bad : {-0.1, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
+    BOOST_CHECK_THROW(session(sand::field_probe(field), sand::material_probe(mb.budget), scattering_context{bad}, prop,
+                              cal, standard_daf()),
+                      std::invalid_argument);
+  }
 }
 
 // A bound session keeps copies of the settings it was given.
@@ -146,17 +156,17 @@ BOOST_AUTO_TEST_CASE(propagate_matches_free_function) {
 // uses that probe and ignores the material of the session.
 BOOST_AUTO_TEST_CASE(propagate_with_own_material) {
   fixed_material mb(ten_layers());
-  session s(sand::field_probe(field), sand::material_probe(mb.budget), prop, cal, standard_daf());
+  session s(sand::field_probe(field), sand::material_probe(mb.budget), scattering, prop, cal, standard_daf());
   BOOST_CHECK(s.has_material());
   sand::field_probe probe(field);
   auto in = make_state();
   for (double z : {1100., -300.}) {
-    check_identical(s.propagate(in, z, mu), propagate(in, z, mu, probe, mb.probe, prop));
+    check_identical(s.propagate(in, z, mu), propagate(in, z, mu, probe, mb.probe, scattering, prop));
   }
   // Backwards through the layers too
   in.z         = 1100.;
   in.direction = -1;
-  check_identical(s.propagate(in, 0., mu), propagate(in, 0., mu, probe, mb.probe, prop));
+  check_identical(s.propagate(in, 0., mu), propagate(in, 0., mu, probe, mb.probe, scattering, prop));
   in = make_state();
   // The material is used: the result differs from the field-only propagation
   auto const with    = s.propagate(in, 1100., mu);
@@ -165,7 +175,20 @@ BOOST_AUTO_TEST_CASE(propagate_with_own_material) {
   BOOST_CHECK_GT(std::abs(with->out.par[QOP]), std::abs(without->out.par[QOP]));
   // An explicit probe replaces the material of the session: with an empty budget, the field-only result
   fixed_material none({});
-  check_identical(s.propagate(in, 1100., mu, none.probe), without);
+  check_identical(s.propagate(in, 1100., mu, none.probe, scattering), without);
+
+  // The thickness of the track of propagate(in, z, hyp) is the one given to the session; a session without material
+  // has none
+  BOOST_CHECK_EQUAL(s.propagation_scattering().track_thickness, scattering.track_thickness);
+  scattering_context const thin{0.05};
+  session t(sand::field_probe(field), sand::material_probe(mb.budget), thin, prop, cal, standard_daf());
+  check_identical(t.propagate(in, 1100., mu), propagate(in, 1100., mu, probe, mb.probe, thin, prop));
+  auto const thinner = t.propagate(in, 1100., mu);
+  BOOST_REQUIRE(thinner);
+  BOOST_CHECK_EQUAL(thinner->out.par[QOP], with->out.par[QOP]);
+  BOOST_CHECK_LT(thinner->out.cov(TY, TY), with->out.cov(TY, TY));
+  session const field_only(sand::field_probe(field), prop, cal, standard_daf());
+  BOOST_CHECK_THROW(field_only.propagation_scattering(), std::logic_error);
 }
 
 // session.wire_time must be the free wire_time with the calibration of the session.
@@ -211,9 +234,9 @@ BOOST_AUTO_TEST_CASE(move_with_material) {
   fixed_material mb(ten_layers());
   sand::field_probe probe(field);
   auto const in  = make_state();
-  auto const ref = propagate(in, 1100., mu, probe, mb.probe, prop);
+  auto const ref = propagate(in, 1100., mu, probe, mb.probe, scattering, prop);
 
-  session a(sand::field_probe(field), sand::material_probe(mb.budget), prop, cal, standard_daf());
+  session a(sand::field_probe(field), sand::material_probe(mb.budget), scattering, prop, cal, standard_daf());
   session b(std::move(a));
   BOOST_CHECK(!a);
   BOOST_CHECK(!a.has_material());

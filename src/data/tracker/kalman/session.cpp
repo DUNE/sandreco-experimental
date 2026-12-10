@@ -18,24 +18,26 @@ namespace sand::tracker::kalman {
 
   // Unbound: the probe is unbound and the settings are zero (no temperatures for the DAF), which propagate() and
   // daf_fit() would reject anyway.
-  session::session() : m_propagator{}, m_calibration{}, m_daf{} {}
+  session::session() : m_propagation_scattering{0.}, m_propagator{}, m_calibration{}, m_daf{} {}
 
   session::session(sand::field_probe probe, const propagator_config& prop, const reco_calibration& cal,
                    const daf_config& daf)
-    : m_probe(std::move(probe)), m_propagator(prop), m_calibration(cal), m_daf(daf) {
+    : m_probe(std::move(probe)), m_propagation_scattering{0.}, m_propagator(prop), m_calibration(cal), m_daf(daf) {
     if (!m_probe) {
       UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::session: the field probe is unbound");
     }
   }
 
-  session::session(sand::field_probe probe, sand::material_probe material, const propagator_config& prop,
-                   const reco_calibration& cal, const daf_config& daf)
+  session::session(sand::field_probe probe, sand::material_probe material, const scattering_context& propagation,
+                   const propagator_config& prop, const reco_calibration& cal, const daf_config& daf)
     : session(std::move(probe), prop, cal, daf) {
     if (!material) {
       UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::session: the material probe is unbound (for a session "
                                         "without material use the constructor without it)");
     }
-    m_material = std::move(material);
+    check_scattering_context(propagation, "sand::tracker::kalman::session");
+    m_material               = std::move(material);
+    m_propagation_scattering = propagation;
   }
 
   session::~session() = default;
@@ -55,15 +57,15 @@ namespace sand::tracker::kalman {
                                                        const particle_hypothesis& hyp) {
     check_bound();
     if (m_material) {
-      return kalman::propagate(in, z_target, hyp, m_probe, m_material, m_propagator);
+      return kalman::propagate(in, z_target, hyp, m_probe, m_material, m_propagation_scattering, m_propagator);
     }
     return kalman::propagate(in, z_target, hyp, m_probe, m_propagator);
   }
 
   std::optional<propagation_result> session::propagate(const state& in, double z_target, const particle_hypothesis& hyp,
-                                                       sand::material_probe& material) {
+                                                       sand::material_probe& material, const scattering_context& ms) {
     check_bound();
-    return kalman::propagate(in, z_target, hyp, m_probe, material, m_propagator);
+    return kalman::propagate(in, z_target, hyp, m_probe, material, ms, m_propagator);
   }
 
   daf_outcome session::fit(track& trk, const state& seed, fit_direction dir) {
@@ -98,6 +100,15 @@ namespace sand::tracker::kalman {
   const daf_config& session::daf_settings() const {
     check_bound();
     return m_daf;
+  }
+
+  const scattering_context& session::propagation_scattering() const {
+    check_bound();
+    if (!m_material) {
+      UFW_EXCEPT(std::logic_error, "sand::tracker::kalman::session: a session without material has no thickness of "
+                                   "the track for the Highland formula");
+    }
+    return m_propagation_scattering;
   }
 
 } // namespace sand::tracker::kalman

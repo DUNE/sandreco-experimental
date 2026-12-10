@@ -9,8 +9,10 @@
 
 #include <initializer_list>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace sand::tracker::kalman {
@@ -126,26 +128,37 @@ namespace sand::tracker::kalman {
       return v;
     }
 
+    /// What the "material_model" configuration gives: the material and the thickness of the track of the
+    /// propagations outside a fit, both absent for no material.
+    struct material_choice {
+      std::unique_ptr<const sand::material_budget> budget;
+      std::optional<scattering_context> propagation;
+    };
+
     /**
-     * The material budget of the "material_model" configuration, built from the global data of the current context;
-     * nullptr for no material. One branch per type, which checks the keys of that type: a new type is one more branch
-     * here.
+     * The material budget of the "material_model" configuration, built from the global data of the current context,
+     * and the thickness of the track of the propagations outside a fit; neither for no material. One branch per type,
+     * which checks the keys of that type: a new type is one more branch here.
      */
-    std::unique_ptr<const sand::material_budget> make_material_budget(const ufw::json& cfg) {
+    material_choice make_material(const ufw::json& cfg) {
       if (!cfg.is_object()) {
         UFW_ERROR("The material_model configuration of sand::tracker::kalman::engine must be an object, got {}.",
                   cfg.dump());
       }
       auto const& type = required_value(cfg, "material_model", "type");
       if (type == "none") {
+        // No material, no scattering: a thickness of the track would have no use
         check_keys(cfg, "material_model", {"type"});
-        return nullptr;
+        return {};
       }
       if (type == "stations") {
-        check_keys(cfg, "material_model", {"type"});
+        check_keys(cfg, "material_model", {"type", "propagation_track_thickness"});
+        // Positive: a configured zero would silently give back the formula per layer. JSON has no NaN or infinity.
+        scattering_context const propagation{required_positive(cfg, "material_model", "propagation_track_thickness")};
         auto& ctx = *ufw::context::current();
-        return std::make_unique<station_material_budget>(ctx.instance<sand::geoinfo>().tracker(),
-                                                         ctx.instance<sand::material_table>());
+        return {std::make_unique<station_material_budget>(ctx.instance<sand::geoinfo>().tracker(),
+                                                          ctx.instance<sand::material_table>()),
+                propagation};
       }
       UFW_ERROR("sand::tracker::kalman::engine: 'material_model.type' must be \"stations\" or \"none\", got {}.",
                 type.dump());
@@ -196,13 +209,20 @@ namespace sand::tracker::kalman {
     m_field = &gi.field();
 
     // After the field: the material of the stations needs sand::geoinfo too
-    m_material = make_material_budget(material_model);
+    auto material            = make_material(material_model);
+    m_material               = std::move(material.budget);
+    m_propagation_scattering = material.propagation;
 
     UFW_INFO("sand::tracker::kalman::engine: field of sand::geoinfo: {}; material: {}; drift velocity {} mm/ns, wire "
              "velocity {} mm/ns, time resolution {} ns, t0 offset {} ns, max step {} mm, max slope {}.",
              m_field->description(), m_material ? m_material->description() : "none", m_calibration.drift_velocity,
              m_calibration.wire_velocity, m_calibration.time_resolution, m_calibration.t0_offset, m_propagator.max_step,
              m_propagator.max_slope);
+    if (m_propagation_scattering) {
+      UFW_INFO("sand::tracker::kalman::engine: multiple scattering with the logarithm of the Highland formula on the "
+               "thickness of the track: computed by each fit; {} X0 in the propagations outside a fit.",
+               m_propagation_scattering->track_thickness);
+    }
     std::string schedule;
     for (double t : m_daf.temperatures) {
       schedule += (schedule.empty() ? "" : ", ") + fmt::format("{}", t);
@@ -220,8 +240,8 @@ namespace sand::tracker::kalman {
 
   session engine::make_session() const {
     if (m_material) {
-      return session(sand::field_probe(*m_field), sand::material_probe(*m_material), m_propagator, m_calibration,
-                     m_daf);
+      return session(sand::field_probe(*m_field), sand::material_probe(*m_material), *m_propagation_scattering,
+                     m_propagator, m_calibration, m_daf);
     }
     return session(sand::field_probe(*m_field), m_propagator, m_calibration, m_daf);
   }

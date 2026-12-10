@@ -1,6 +1,7 @@
 #pragma once
 
 #include <kalman/daf.hpp>
+#include <kalman/material.hpp>
 #include <kalman/particle.hpp>
 
 #include <magnetic_field/magnetic_field.hpp>
@@ -29,6 +30,13 @@ namespace sand::tracker::kalman::test {
   /// Alpha particle (4He nucleus), |q| = 2. Mass: 3727.3794118 MeV, CODATA 2022 alpha particle mass energy
   /// equivalent (NIST), the value of particle_table/light_nuclei.json. CLHEP has no alpha mass.
   inline particle_hypothesis const alpha{3727.3794118 * CLHEP::MeV, 2.};
+
+  /**
+   * Thickness of the track for the logarithm of the Highland formula in the propagations of the tests that do not
+   * depend on its value: 0.62 X0, the recommended value of the configuration (a particle-gun track across the
+   * tracker). The fits compute their own (track_thickness()).
+   */
+  inline scattering_context const scattering{0.62};
 
   /**
    * The settings of the deterministic annealing filter used by the tests, written in full: daf_config has no default

@@ -95,10 +95,15 @@ namespace {
     })");
   }
 
+  /// Thickness of the track of the propagations outside a fit in stations_config(): not the recommended 0.62 of the
+  /// test helpers, so that a value taken from elsewhere would be seen
+  double constexpr propagation_thickness = 0.5;
+
   /// full_config() with the material of the stations
   ufw::config stations_config() {
-    ufw::config cfg               = full_config();
-    cfg["material_model"]["type"] = "stations";
+    ufw::config cfg                                      = full_config();
+    cfg["material_model"]["type"]                        = "stations";
+    cfg["material_model"]["propagation_track_thickness"] = propagation_thickness;
     return cfg;
   }
 
@@ -305,6 +310,20 @@ BOOST_AUTO_TEST_CASE(material_model_errors) {
       {ufw::json::parse(R"("stations")"), "The material_model configuration of sand::tracker::kalman::engine must be "
                                           "an object"},
       {ufw::json::parse(R"({})"), "missing required key 'material_model.type'"},
+      // The thickness of the track of the propagations outside a fit: required and positive with "stations", unknown
+      // with "none" (no material, no scattering)
+      {ufw::json::parse(R"({ "type" : "stations" })"),
+       "missing required key 'material_model.propagation_track_thickness'"},
+      {ufw::json::parse(R"({ "type" : "stations", "propagation_track_thickness" : 0 })"),
+       "'material_model.propagation_track_thickness' must be positive"},
+      {ufw::json::parse(R"({ "type" : "stations", "propagation_track_thickness" : -0.62 })"),
+       "'material_model.propagation_track_thickness' must be positive"},
+      {ufw::json::parse(R"({ "type" : "stations", "propagation_track_thickness" : "0.62" })"),
+       "'material_model.propagation_track_thickness' must be a number"},
+      {ufw::json::parse(R"({ "type" : "stations", "propagation_track_thickness" : null })"),
+       "'material_model.propagation_track_thickness' must be a number"},
+      {ufw::json::parse(R"({ "type" : "none", "propagation_track_thickness" : 0.62 })"),
+       "Unknown key 'propagation_track_thickness' in the material_model configuration"},
   };
   for (auto const& c : cases) {
     ufw::config cfg       = full_config();
@@ -320,9 +339,11 @@ BOOST_AUTO_TEST_CASE(material_model_errors) {
 BOOST_AUTO_TEST_CASE(material_model_none) {
   engine const kf(full_config());
   BOOST_CHECK(kf.material() == nullptr);
+  BOOST_CHECK(!kf.propagation_scattering());
   auto s = kf.make_session();
   BOOST_REQUIRE(static_cast<bool>(s));
   BOOST_CHECK(!s.has_material());
+  BOOST_CHECK_THROW(s.propagation_scattering(), std::logic_error);
 }
 
 namespace {
@@ -523,6 +544,10 @@ BOOST_AUTO_TEST_CASE(material_model_stations) {
   BOOST_CHECK_EQUAL(kf.material()->description(), "stations (" + std::to_string(n_tracker_layers()) + " layers)");
   auto s = kf.make_session();
   BOOST_REQUIRE(s.has_material());
+  // The configured thickness of the track, in the engine and in its sessions
+  BOOST_REQUIRE(kf.propagation_scattering());
+  BOOST_CHECK_EQUAL(kf.propagation_scattering()->track_thickness, propagation_thickness);
+  BOOST_CHECK_EQUAL(s.propagation_scattering().track_thickness, propagation_thickness);
 
   auto const& L = dynamic_cast<const station_material_budget&>(*kf.material()).layers();
   sand::uniform_field const field(sand::dir_3d(bx, by, bz));
@@ -533,13 +558,21 @@ BOOST_AUTO_TEST_CASE(material_model_stations) {
   in.par[Y]             = -2384.73;
   double const z_end    = L.front().z + 1000.;
   auto const a          = s.propagate(in, z_end, mu);
-  auto const b          = propagate(in, z_end, mu, probe, material, kf.propagator_settings());
+  auto const b =
+      propagate(in, z_end, mu, probe, material, scattering_context{propagation_thickness}, kf.propagator_settings());
   auto const field_only = propagate(in, z_end, mu, probe, kf.propagator_settings());
   BOOST_REQUIRE(a && b && field_only);
   for (unsigned int i = 0; i < s_dim; ++i) {
     BOOST_CHECK_EQUAL(a->out.par[i], b->out.par[i]);
     BOOST_CHECK_EQUAL(a->out.cov(i, i), b->out.cov(i, i));
   }
+  // The configured value is the one used: another thickness gives another scattering noise (larger for a thicker
+  // track, the logarithm growing), with the same parameters
+  auto const thicker = propagate(in, z_end, mu, probe, material, scattering_context{2. * propagation_thickness},
+                                 kf.propagator_settings());
+  BOOST_REQUIRE(thicker);
+  BOOST_CHECK_EQUAL(thicker->out.par[QOP], a->out.par[QOP]);
+  BOOST_CHECK_GT(thicker->out.cov(TY, TY), a->out.cov(TY, TY));
   // The material is crossed: energy loss and scattering noise
   BOOST_CHECK_GT(std::abs(a->out.par[QOP]), std::abs(field_only->out.par[QOP]));
   BOOST_CHECK_GT(a->out.cov(TX, TX), field_only->out.cov(TX, TX));
@@ -606,9 +639,33 @@ BOOST_AUTO_TEST_CASE(fit_with_station_material) {
   }
   auto const outcome = s.fit(trk, seed);
   BOOST_CHECK_MESSAGE(outcome.ok(), "fit through the station material failed: " << outcome.reason);
-  BOOST_TEST_MESSAGE("fit with the station material: " << trk.sites.size() << " sites, " << trk.fit.iterations
-                                                       << " passes, chi2 " << trk.fit.chi2 << " for ndf "
-                                                       << trk.fit.ndf);
+  BOOST_TEST_MESSAGE("fit with the station material: "
+                     << trk.sites.size() << " sites, " << trk.fit.iterations << " passes, chi2 " << trk.fit.chi2
+                     << " for ndf " << trk.fit.ndf << ", thickness of the track " << trk.fit.track_thickness << " X0");
+
+  // The fit computes its own thickness of the track, from the material of the stations between the seed and the last
+  // site: positive, the one of track_thickness(), and not the configured value of the propagations
+  sand::uniform_field const field(sand::dir_3d(bx, by, bz)); // the field of sand::geoinfo in context()
+  sand::field_probe probe(field);
+  sand::material_probe material(*kf.material());
+  BOOST_CHECK_GT(trk.fit.track_thickness, 0.);
+  BOOST_CHECK_EQUAL(trk.fit.track_thickness,
+                    track_thickness(seed, trk.sites.back().z, mu, probe, material, kf.propagator_settings()));
+  // An engine with another configured value fits the same track to the same result, bit for bit
+  ufw::config other_cfg                                      = stations_config();
+  other_cfg["material_model"]["propagation_track_thickness"] = 4. * propagation_thickness;
+  engine const other(other_cfg);
+  auto s2      = other.make_session();
+  track trk2   = trk;
+  auto const o = s2.fit(trk2, seed);
+  BOOST_REQUIRE(outcome.ok() && o.ok());
+  BOOST_CHECK_EQUAL(trk2.fit.track_thickness, trk.fit.track_thickness);
+  for (std::size_t k = 0; k < trk.sites.size(); ++k) {
+    for (unsigned int i = 0; i < s_dim; ++i) {
+      BOOST_CHECK_EQUAL(trk2.fit.states[k].par[i], trk.fit.states[k].par[i]);
+      BOOST_CHECK_EQUAL(trk2.fit.states[k].cov(i, i), trk.fit.states[k].cov(i, i));
+    }
+  }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

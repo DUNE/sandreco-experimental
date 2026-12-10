@@ -136,10 +136,11 @@ namespace sand::tracker::kalman {
 
   std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
                                               sand::field_probe& probe, sand::material_probe& material,
-                                              const propagator_config& cfg) {
+                                              const scattering_context& ms, const propagator_config& cfg) {
     // Before any computation, whether layers are crossed or not: the result must not depend on the material found
     check_hypothesis(hyp);
     check_energy_loss_hypothesis(hyp, "sand::tracker::kalman::propagate");
+    check_scattering_context(ms, "sand::tracker::kalman::propagate");
     auto const layers = material.crossed_layers(sand::pos_3d(in.par[X], in.par[Y], in.z), in.par[TX], in.par[TY],
                                                 in.direction, z_target);
     if (layers.empty()) {
@@ -155,7 +156,7 @@ namespace sand::tracker::kalman {
       if (!seg) {
         return std::nullopt;
       }
-      auto const mat = material_step(seg->out.par, l, hyp, loss_sign);
+      auto const mat = material_step(seg->out.par, l, hyp, loss_sign, ms);
       if (!mat) {
         return std::nullopt;
       }
@@ -173,6 +174,39 @@ namespace sand::tracker::kalman {
     res.F   = last->F * res.F;
     res.path_length += last->path_length;
     return res;
+  }
+
+  double track_thickness(const state& in, double z_target, const particle_hypothesis& hyp, sand::field_probe& probe,
+                         sand::material_probe& material, const propagator_config& cfg) {
+    check_hypothesis(hyp);
+    check_energy_loss_hypothesis(hyp, "sand::tracker::kalman::track_thickness");
+    auto const layers   = material.crossed_layers(sand::pos_3d(in.par[X], in.par[Y], in.z), in.par[TX], in.par[TY],
+                                                  in.direction, z_target);
+    int const loss_sign = energy_loss_sign(in.direction, in.z, z_target);
+    // The parameters of the material step do not depend on the thickness of the track: any valid value follows the
+    // same trajectory, and the noise is not used
+    scattering_context const any{0.};
+    state cur      = in;
+    bool following = true; // whether cur is still on the trajectory
+    double total   = 0.;
+    for (auto const& l : layers) {
+      if (following) {
+        auto const seg = propagate(cur, l.z, hyp, probe, cfg);
+        following      = static_cast<bool>(seg);
+        if (seg) {
+          cur = seg->out;
+        }
+      }
+      total += layer_path_length(l, cur.par[TX], cur.par[TY]) / l.material.radiation_length;
+      if (following) {
+        auto const mat = material_step(cur.par, l, hyp, loss_sign, any);
+        following      = static_cast<bool>(mat);
+        if (mat) {
+          cur.par = mat->par;
+        }
+      }
+    }
+    return total;
   }
 
 } // namespace sand::tracker::kalman

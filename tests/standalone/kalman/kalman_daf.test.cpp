@@ -37,13 +37,15 @@ namespace {
   int constexpr N_HYPOTHESIS = 40;
   int constexpr N_DIRECTION  = 20;
 
-  /// Plain forward filter with the given candidate of each site, and smoother.
+  /// Plain forward filter with the given candidate of each site, and smoother, with the thickness of the track of
+  /// daf_fit(): track_thickness() from the prior to the last site.
   std::vector<state> plain_fit(const state& prior, const std::vector<site>& sites, sand::field_probe& probe,
                                sand::material_probe& mb) {
     std::vector<filter_step> steps;
     state cur = prior;
+    scattering_context const ms{track_thickness(prior, sites.back().z, mu, probe, mb, prop)};
     for (auto const& s : sites) {
-      auto const pr = propagate(cur, s.z, mu, probe, mb, prop);
+      auto const pr = propagate(cur, s.z, mu, probe, mb, ms, prop);
       BOOST_REQUIRE(pr);
       auto const& c   = s.candidates.front();
       auto const pred = wire_time(pr->out, c.wire, c.side, cal);
@@ -182,7 +184,7 @@ namespace {
       truth.par[T]    = 50. * g(rng);
       std::vector<state> states{truth};
       for (int i = last_plane - 1; i >= 0; --i) {
-        auto const r = propagate(states.back(), plane_z(i), proton, bf.probe, mb.probe, prop);
+        auto const r = propagate(states.back(), plane_z(i), proton, bf.probe, mb.probe, scattering, prop);
         BOOST_REQUIRE(r);
         states.push_back(r->out);
       }
@@ -428,7 +430,7 @@ BOOST_AUTO_TEST_CASE(light_hypothesis_rejected) {
     BOOST_CHECK(rejected([&] { fit_sites(c.prior, c.sites, c.bf.probe, mb->probe, standard_daf(), prop, electron); }));
     BOOST_CHECK(fit_sites(c.prior, c.sites, c.bf.probe, mb->probe, standard_daf(), prop, mu).ok());
   }
-  session with(sand::field_probe(c.bf.field), sand::material_probe(c.mb.budget), prop, cal, standard_daf());
+  session with(sand::field_probe(c.bf.field), sand::material_probe(c.mb.budget), scattering, prop, cal, standard_daf());
   session without(sand::field_probe(c.bf.field), prop, cal, standard_daf());
   for (auto* s : {&with, &without}) {
     track trk{electron, c.sites, {}};
@@ -588,7 +590,7 @@ BOOST_AUTO_TEST_CASE(candidate_order) {
 BOOST_AUTO_TEST_CASE(prior_off_the_first_site) {
   small_case c(808);
   auto const fat = fit_sites(c.prior, c.sites, c.bf.probe, c.mb.probe, standard_daf());
-  auto const up  = propagate(c.prior, c.prior.z - 30., mu, c.bf.probe, c.mb.probe, prop);
+  auto const up  = propagate(c.prior, c.prior.z - 30., mu, c.bf.probe, c.mb.probe, scattering, prop);
   BOOST_REQUIRE(up);
   auto const fbefore = fit_sites(up->out, c.sites, c.bf.probe, c.mb.probe, standard_daf());
   BOOST_REQUIRE(fat.ok() && fbefore.ok());
@@ -671,7 +673,7 @@ BOOST_AUTO_TEST_CASE(session_fit_with_own_material) {
   };
 
   // The toy material, held by the session
-  session with(sand::field_probe(c.bf.field), sand::material_probe(c.mb.budget), prop, cal, standard_daf());
+  session with(sand::field_probe(c.bf.field), sand::material_probe(c.mb.budget), scattering, prop, cal, standard_daf());
   BOOST_CHECK(with.has_material());
   auto const a = fit_with(with);
   check_identical(a, reference(c.mb.probe));
@@ -809,8 +811,8 @@ BOOST_AUTO_TEST_CASE(stopping_proton_against_the_motion) {
   for (int k = 0; k < N_DIRECTION; ++k) {
     stopping_case c(7000 + k, 10.);
     // The true proton stops in the next layer, before plane 24
-    BOOST_REQUIRE(
-        !propagate(c.hits.back().truth, plane_z(stopping_case::last_plane + 1), proton, c.bf.probe, c.mb.probe, prop));
+    BOOST_REQUIRE(!propagate(c.hits.back().truth, plane_z(stopping_case::last_plane + 1), proton, c.bf.probe,
+                             c.mb.probe, scattering, prop));
     auto const sites = ambiguous_sites(c.hits, 0., rng);
 
     // Along the motion, the seed on the first site: the true state with the momentum 2% low
@@ -958,6 +960,83 @@ BOOST_AUTO_TEST_CASE(both_directions_agree) {
   BOOST_CHECK_GE(n_amb, 15);
 }
 
+// 9. The thickness of the track for the Highland formula (issue 185): a session fits with the thickness that the fit
+// computes, track_thickness() from the seed to the last site, not with its configured value. It is the sum of L / X0
+// of the layers between the first and the last site at the slopes of the track, written out here on the mean
+// trajectory of 1 GeV/c muons, and it is the same for the fit along the motion and for the fit against it: with the
+// layers of the toy, one on the first site (where the particle enters: not counted), one on the last site (counted)
+// and one beyond it (not counted).
+BOOST_AUTO_TEST_CASE(track_thickness_of_the_fit) {
+  uniform_probe bf{B, 0., 0.};
+  auto layers = toy_layers();
+  layers.push_back(graphite(plane_z(0)));
+  layers.push_back(graphite(plane_z(n_planes - 1)));
+  layers.push_back(graphite(plane_z(n_planes - 1) + 20.));
+  fixed_material mb(layers);
+  session s(sand::field_probe(bf.field), sand::material_probe(mb.budget), scattering, prop, cal, standard_daf());
+  std::mt19937 rng(9500);
+  for (int k = 0; k < 5; ++k) {
+    // The mean trajectory (no scattering, exact TDC times): the state on every plane, and the sum by hand of L / X0 at
+    // the slopes of the track on each layer crossed
+    state truth          = random_start(+1, rng);
+    double by_hand       = 0.;
+    std::size_t n_layers = 0;
+    std::vector<toy_hit> hits;
+    for (int i = 0; i < n_planes; ++i) {
+      if (i > 0) {
+        sand::pos_3d const position(truth.par[X], truth.par[Y], truth.z);
+        for (auto const& l : mb.probe.crossed_layers(position, truth.par[TX], truth.par[TY], +1, plane_z(i))) {
+          auto const r = propagate(truth, l.z, mu, bf.probe, prop);
+          BOOST_REQUIRE(r);
+          truth = r->out;
+          by_hand += layer_path_length(l, truth.par[TX], truth.par[TY]) / l.material.radiation_length;
+          ++n_layers;
+          auto const m = material_step(truth.par, l, mu, +1, scattering);
+          BOOST_REQUIRE(m);
+          truth.par = m->par;
+        }
+        auto const r = propagate(truth, plane_z(i), mu, bf.probe, prop);
+        BOOST_REQUIRE(r);
+        truth = r->out;
+      }
+      double const a  = plane_angle(i);
+      double const wc = wire_pitch * std::round(across(a, truth.par[X], truth.par[Y]) / wire_pitch);
+      toy_hit h{truth, make_wire(truth.z, a, wc), i};
+      double d, L;
+      detail::wire_distance(truth.par, h.wire, d, L);
+      h.side  = d >= 0 ? +1 : -1;
+      h.drift = std::abs(d);
+      h.tdc   = wire_time(truth, h.wire, h.side, cal).value;
+      hits.push_back(h);
+    }
+    // The toy layers and the one on the last site
+    BOOST_CHECK_EQUAL(n_layers, toy_layers().size() + 1);
+
+    auto const sites = known_side_sites(hits);
+    state seed_along = hits.front().truth, seed_against = hits.back().truth;
+    seed_along.cov = seed_against.cov = prior_cov();
+    track along{mu, sites, {}}, against{mu, reversed(sites), {}};
+    auto const oa = s.fit(along, seed_along);
+    auto const ob = s.fit(against, seed_against, fit_direction::against_motion);
+    BOOST_REQUIRE_MESSAGE(oa.ok() && ob.ok(), oa.reason << ob.reason);
+    // The value of track_thickness() from the seed to the last site of each fit, bit for bit
+    BOOST_CHECK_EQUAL(along.fit.track_thickness,
+                      track_thickness(seed_along, sites.back().z, mu, bf.probe, mb.probe, prop));
+    BOOST_CHECK_EQUAL(against.fit.track_thickness,
+                      track_thickness(seed_against, sites.front().z, mu, bf.probe, mb.probe, prop));
+    BOOST_CHECK_NE(along.fit.track_thickness, scattering.track_thickness);
+    // Against the sum by hand. The walks of the fits propagate from layer to layer, the sum by hand from plane to
+    // layer: RK4 steps of at most 50 mm on a radius of 5.6 m differ by about (50 / 5600)^5 = 6e-11 relative when the
+    // path is split differently; against the motion the propagation is the inverse one, exact to the same order and
+    // to 1e-14 for the energy. 1e-8 relative bounds both.
+    BOOST_CHECK_CLOSE(along.fit.track_thickness, by_hand, 1e-6); // percent: relative 1e-8
+    BOOST_CHECK_CLOSE(against.fit.track_thickness, by_hand, 1e-6);
+    BOOST_TEST_MESSAGE("track " << k << ": T by hand " << by_hand << " X0, along the motion "
+                                << along.fit.track_thickness - by_hand << ", against it "
+                                << against.fit.track_thickness - by_hand);
+  }
+}
+
 // 9. The order of the sites must match the direction of the fit and the direction of the seed: z increasing from
 // site to site for a seed with direction +1 fitted along the motion, or with direction -1 fitted against it; z
 // decreasing otherwise. A mismatch is invalid input, with a reason that names the sites and the rule.
@@ -1007,7 +1086,7 @@ BOOST_AUTO_TEST_CASE(session_fit_direction) {
   small_case c(1616);
   std::mt19937 rng(1717);
   auto const end_prior = make_prior(c.hits.back().truth, rng);
-  session with(sand::field_probe(c.bf.field), sand::material_probe(c.mb.budget), prop, cal, standard_daf());
+  session with(sand::field_probe(c.bf.field), sand::material_probe(c.mb.budget), scattering, prop, cal, standard_daf());
   sand::field_probe probe(c.bf.field);
 
   auto const reference = [&](const state& seed, const std::vector<site>& sites, fit_direction dir) {

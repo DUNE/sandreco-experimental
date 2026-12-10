@@ -76,6 +76,9 @@ namespace sand::tracker::kalman {
     /// follows part of the scattering
     double smoothed_chi2{0};
     double ndf{0};         ///< Sum of all the weights minus 6, the number of track parameters
+    /// Thickness T of the track in radiation lengths used by the fit for the logarithm of the Highland formula, the
+    /// same in every pass: track_thickness() from the seed to the last site (zero without material)
+    double track_thickness{0};
     int iterations{0};     ///< Number of passes (filter and smoother) done, the final pass included
     bool converged{false}; ///< Whether the last pass changed no weight by more than the threshold
   };

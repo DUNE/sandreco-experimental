@@ -16,14 +16,30 @@ namespace sand::tracker::kalman {
   }
 
   double highland_theta0(double p, const particle_hypothesis& hyp, double length, double x0) {
+    return highland_theta0(p, hyp, length, x0, 0.);
+  }
+
+  double highland_theta0(double p, const particle_hypothesis& hyp, double length, double x0, double track_thickness) {
     if (length <= 0. || p <= 0. || !std::isfinite(p)) {
       return 0.;
     }
     double const z    = hyp.abs_charge;
     double const beta = p / std::sqrt(p * p + hyp.mass * hyp.mass);
     double const t    = length / x0;
-    double const corr = 1. + s_highland_log_coefficient * std::log(t * z * z / (beta * beta));
+    // The logarithm on the thickness of the track, at least this layer: with T <= t, the formula of the layer alone
+    double const big_t = std::max(track_thickness, t);
+    double const corr  = 1. + s_highland_log_coefficient * std::log(big_t * z * z / (beta * beta));
     return std::max(0., s_highland_e0 / (beta * p) * z * std::sqrt(t) * corr);
+  }
+
+  void check_scattering_context(const scattering_context& ms, const char* caller) {
+    // Written with ! so that NaN is rejected too
+    if (!(ms.track_thickness >= 0.) || !std::isfinite(ms.track_thickness)) {
+      UFW_EXCEPT(std::invalid_argument,
+                 fmt::format("{}: the thickness of the track for the Highland formula must be zero or positive and "
+                             "finite, got {}",
+                             caller, ms.track_thickness));
+    }
   }
 
   sym_matrix_t scattering_noise(double theta0, double tx, double ty) {
@@ -288,10 +304,10 @@ namespace sand::tracker::kalman {
       check_energy_loss_hypothesis(hyp, "sand::tracker::kalman::material_step");
     }
 
-    // material_step_mixture() for a hypothesis and a model already checked
+    // material_step_mixture() for a hypothesis, a model and a scattering context already checked
     material_mixture checked_step_mixture(const vector_t& par, const sand::material_layer& l,
                                           const particle_hypothesis& hyp, int loss_sign,
-                                          const energy_loss_mixture& model) {
+                                          const energy_loss_mixture& model, const scattering_context& ms) {
       material_mixture res;
       double const tx  = par[TX];
       double const ty  = par[TY];
@@ -333,7 +349,7 @@ namespace sand::tracker::kalman {
         em = w_em / w_sum;
       }
       double const pm    = std::sqrt(em * em - hyp.mass * hyp.mass);
-      double const theta = highland_theta0(pm, hyp, len, l.material.radiation_length);
+      double const theta = highland_theta0(pm, hyp, len, l.material.radiation_length, ms.track_thickness);
       for (auto& c : res) {
         if (c.effects) {
           double const qq            = c.effects->noise(QOP, QOP);
@@ -348,8 +364,9 @@ namespace sand::tracker::kalman {
 
   material_mixture material_step_mixture(const vector_t& par, const sand::material_layer& l,
                                          const particle_hypothesis& hyp, int loss_sign,
-                                         const energy_loss_mixture& model) {
+                                         const energy_loss_mixture& model, const scattering_context& ms) {
     check_hypothesis(hyp);
+    check_scattering_context(ms, "sand::tracker::kalman::material_step_mixture");
     if (model.empty()) {
       UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::material_step_mixture: the energy-loss model is empty");
     }
@@ -361,7 +378,7 @@ namespace sand::tracker::kalman {
                    "a positive kept fraction and a variance >= 0, all finite");
       }
     }
-    return checked_step_mixture(par, l, hyp, loss_sign, model);
+    return checked_step_mixture(par, l, hyp, loss_sign, model, ms);
   }
 
   std::optional<material_effects> reduce_material_mixture(const material_mixture& mixture) {
@@ -437,11 +454,13 @@ namespace sand::tracker::kalman {
   }
 
   std::optional<material_effects> material_step(const vector_t& par, const sand::material_layer& l,
-                                                const particle_hypothesis& hyp, int loss_sign) {
+                                                const particle_hypothesis& hyp, int loss_sign,
+                                                const scattering_context& ms) {
     check_hypothesis(hyp);
+    check_scattering_context(ms, "sand::tracker::kalman::material_step");
     // The model of energy_loss_model() is valid by construction: it is not checked again
     double const len = layer_path_length(l, par[TX], par[TY]);
-    return reduce_material_mixture(checked_step_mixture(par, l, hyp, loss_sign, energy_loss_model(hyp, l, len)));
+    return reduce_material_mixture(checked_step_mixture(par, l, hyp, loss_sign, energy_loss_model(hyp, l, len), ms));
   }
 
 } // namespace sand::tracker::kalman
