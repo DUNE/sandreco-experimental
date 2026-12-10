@@ -20,8 +20,8 @@ namespace sand::test {
    * digits are written both to a ROOT file and, by this process, to a text file that does not go
    * through any ROOT dictionary. 403_drift_digi_streamer_read.json reads the digits back with the
    * ROOT streamer and compares them with this reference
-   * (\ref sand::test::drift_digi_reference_check). 407_drift_digi_reproducible.json compares a
-   * second digitization with the same seed with this reference.
+   * (\ref sand::test::drift_digi_reference_check). 401_fast_digi_generic_drift.json writes one too,
+   * and 407/408 compare a second digitization with the same seed with the references of 402/401.
    *
    * One line per digi: context id, then the digi channel, data source, bit pattern of the TDC, bit
    * pattern of the ADC, and the number of signals; then, for each signal in order, its channel, the

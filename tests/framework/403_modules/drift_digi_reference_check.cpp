@@ -27,9 +27,10 @@ namespace sand::test {
    * energy and true hit index), in the same order. Doubles are compared bit by bit. The reference
    * must hold at least one digi with signals, so that the test cannot pass on empty input.
    *
-   * 407_drift_digi_reproducible.json uses it on a second digitization of the same events with the same
-   * seed, made in another job (the reference comes from 402): sand::drift::drift_fast_digi must give the
-   * same digis, bit by bit and in the same order.
+   * 407_drift_digi_reproducible.json and 408_fast_digi_generic_drift_reproducible.json use it on a second
+   * digitization of the same events with the same seed, made in another job (the reference comes from 402
+   * and 401): sand::drift::drift_fast_digi and sand::drift::drift_fast_generic_digi must give the same
+   * digis, bit by bit and in the same order.
    *
    * \subsection Configuration
    * | Parameter Name | Type     | Unit | Required/Default | Description                                  |
