@@ -14,6 +14,13 @@ namespace sand::tracker::kalman {
       static sand::fixed_material_budget const budget({});
       return budget;
     }
+
+    /// Radiation lengths traversed in a propagation outside a fit, for the logarithm of the Highland formula: the
+    /// material crossed by that propagation, along the straight line of the starting state from its plane to z_target
+    double propagation_radiation_lengths(sand::material_probe& material, const state& in, double z_target) {
+      return material.radiation_lengths(sand::pos_3d(in.par[X], in.par[Y], in.z), in.par[TX], in.par[TY], in.direction,
+                                        z_target);
+    }
   } // namespace
 
   // Unbound: the probe is unbound and the settings are zero (no temperatures for the DAF), which propagate() and
@@ -55,7 +62,8 @@ namespace sand::tracker::kalman {
                                                        const particle_hypothesis& hyp) {
     check_bound();
     if (m_material) {
-      return kalman::propagate(in, z_target, hyp, m_probe, m_material, m_propagator);
+      double const t = propagation_radiation_lengths(m_material, in, z_target);
+      return kalman::propagate(in, z_target, hyp, m_probe, m_material, t, m_propagator);
     }
     return kalman::propagate(in, z_target, hyp, m_probe, m_propagator);
   }
@@ -63,7 +71,8 @@ namespace sand::tracker::kalman {
   std::optional<propagation_result> session::propagate(const state& in, double z_target, const particle_hypothesis& hyp,
                                                        sand::material_probe& material) {
     check_bound();
-    return kalman::propagate(in, z_target, hyp, m_probe, material, m_propagator);
+    double const t = propagation_radiation_lengths(material, in, z_target);
+    return kalman::propagate(in, z_target, hyp, m_probe, material, t, m_propagator);
   }
 
   daf_outcome session::fit(track& trk, const state& seed, fit_direction dir) {

@@ -44,6 +44,9 @@ namespace sand::tracker::kalman {
       const particle_hypothesis& hyp;
       sand::field_probe& probe;
       sand::material_probe& material;
+      /// Radiation lengths traversed by the track, for the logarithm of the Highland formula: the same in every
+      /// propagation; set only in daf_fit(), from sand::material_probe::radiation_lengths() along the seed line
+      double traversed_radiation_lengths;
       const reco_calibration& cal;
       const propagator_config& prop_cfg;
       const daf_config& cfg;
@@ -82,7 +85,8 @@ namespace sand::tracker::kalman {
         if (in.initial.z == sites.front().z) {
           current_ref = reference->front().par;
         } else {
-          auto const back = propagate(reference->front(), in.initial.z, in.hyp, in.probe, in.material, in.prop_cfg);
+          auto const back = propagate(reference->front(), in.initial.z, in.hyp, in.probe, in.material,
+                                      in.traversed_radiation_lengths, in.prop_cfg);
           if (!back) {
             return pass_failure(daf_status::propagation_failed,
                                 "propagation of the reference from the first site to the initial plane failed");
@@ -99,7 +103,8 @@ namespace sand::tracker::kalman {
         if (reference) {
           base.par = current_ref;
         }
-        auto const prop = propagate(base, sites[k].z, in.hyp, in.probe, in.material, in.prop_cfg);
+        auto const prop =
+            propagate(base, sites[k].z, in.hyp, in.probe, in.material, in.traversed_radiation_lengths, in.prop_cfg);
         if (!prop) {
           return pass_failure(daf_status::propagation_failed, "propagation to site " + std::to_string(k) + " failed");
         }
@@ -208,7 +213,8 @@ namespace sand::tracker::kalman {
       double const variance = in.cal.time_resolution * in.cal.time_resolution;
       state current         = in.initial;
       for (std::size_t k = 0; k < in.sites.size(); ++k) {
-        auto const prop = propagate(current, in.sites[k].z, in.hyp, in.probe, in.material, in.prop_cfg);
+        auto const prop = propagate(current, in.sites[k].z, in.hyp, in.probe, in.material,
+                                    in.traversed_radiation_lengths, in.prop_cfg);
         if (!prop) {
           return pass_failure(daf_status::propagation_failed,
                               "propagation of the seed to site " + std::to_string(k) + " failed");
@@ -395,7 +401,19 @@ namespace sand::tracker::kalman {
     }
 
     auto const& sites = trk.sites;
-    fit_inputs const in{seed, sites, trk.hypothesis, probe, material, cal, prop_cfg, cfg};
+    // The radiation lengths traversed by the track, for the logarithm of the Highland formula: computed here only,
+    // once per fit, as the material along the straight line of the seed from the first to the last site. Every pass
+    // and propagation, in both fit directions, takes it from the inputs built by make_inputs().
+    double const dz = sites.front().z - seed.z;
+    sand::pos_3d const first(seed.par[X] + seed.par[TX] * dz, seed.par[Y] + seed.par[TY] * dz, sites.front().z);
+    double const traversed_radiation_lengths =
+        material.radiation_lengths(first, seed.par[TX], seed.par[TY], seed.direction, sites.back().z);
+    res.traversed_radiation_lengths = traversed_radiation_lengths;
+    auto const make_inputs          = [&](const state& initial) {
+      return fit_inputs{initial,  sites, trk.hypothesis, probe, material, traversed_radiation_lengths, cal,
+                        prop_cfg, cfg};
+    };
+    fit_inputs const in   = make_inputs(seed);
     double const variance = cal.time_resolution * cal.time_resolution;
 
     // Weights of the first pass: those of the track if given, otherwise equal (1/n on the n candidates of a site) or
@@ -461,7 +479,7 @@ namespace sand::tracker::kalman {
     if (cfg.final_prior_scale != 1.) {
       state diffuse = seed;
       diffuse.cov *= cfg.final_prior_scale;
-      fit_inputs const final_in{diffuse, sites, trk.hypothesis, probe, material, cal, prop_cfg, cfg};
+      fit_inputs const final_in = make_inputs(diffuse);
       weights = res.weights;
       if (!do_pass(1., final_in)) {
         return fail(failure.status, std::move(failure.reason));

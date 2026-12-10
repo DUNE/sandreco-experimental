@@ -118,16 +118,22 @@ namespace sand::tracker::kalman {
    * @param material Material probe, queried once for the layers between in.z and z_target, with the position
    *                 (x, y, z), the slopes and the direction of in. Not const: a probe may keep lookup state (see
    *                 sand::material_probe).
+   * @param traversed_radiation_lengths Radiation lengths T traversed by the track, for the logarithm of the Highland
+   *                 formula [X0], the same for every layer (highland_theta0()): in a fit, the material along the seed
+   *                 line from the first to the last site; outside a fit (session::propagate()), the material of this
+   *                 propagation, both from sand::material_probe::radiation_lengths().
    * @param cfg      Runge-Kutta settings (no default: from the configuration).
    * @return The propagated state and Jacobian, or nothing if the track becomes too steep or stops in the material.
    * @throws std::invalid_argument and ufw::exception as the field-only propagate(); std::invalid_argument, before any
    *         computation and whether layers are crossed or not, if hyp.mass is below s_min_heavy_particle_mass
-   *         (check_energy_loss_hypothesis(): electrons and positrons until issue 174); ufw::exception if the material
-   *         probe is unbound (sand::material_probe::crossed_layers()).
+   *         (check_energy_loss_hypothesis(): electrons and positrons until issue 174) or if
+   *         traversed_radiation_lengths is negative or not finite (check_traversed_radiation_lengths());
+   *         ufw::exception if the material probe is unbound (sand::material_probe::crossed_layers()).
    *
    * For each crossed layer, in order: propagate in the field (field-only propagate()) to the layer centre, apply the
-   * energy loss to q/p and add the scattering noise (material_step()); then propagate to z_target. The energy is lost
-   * when the propagation goes along the motion and gained when it goes against it (energy_loss_sign()).
+   * energy loss to q/p and add the scattering noise (material_step() with traversed_radiation_lengths); then
+   * propagate to z_target. The energy is lost when the propagation goes along the motion and gained when it goes
+   * against it (energy_loss_sign()).
    *
    * The covariance is accumulated step by step as C <- F_k C F_k^T + Q_k, so the returned covariance includes the
    * noise. The returned F is the product of all the Jacobians, field and material steps, without noise, as the
@@ -138,6 +144,6 @@ namespace sand::tracker::kalman {
    */
   std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
                                               sand::field_probe& probe, sand::material_probe& material,
-                                              const propagator_config& cfg);
+                                              double traversed_radiation_lengths, const propagator_config& cfg);
 
 } // namespace sand::tracker::kalman

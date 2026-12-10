@@ -72,6 +72,12 @@ hyp)`, `wire_time(state, wire, side)` and `fit(track, seed)`, which call the fre
 session without material (`"none"`) propagates in the field only, exactly as the field-only `propagate()`, and fits as
 `daf_fit()` with an empty `sand::fixed_material_budget`.
 
+Multiple scattering takes the logarithm of the Highland formula on the radiation lengths traversed by the track,
+which need no configuration: `fit()` computes them once per track from the material along the seed line between the
+first and the last site, and returns them in `daf_result::traversed_radiation_lengths`; `propagate()` uses the
+material of that propagation, from the plane of the state to `z_target`
+([Process noise matrix Q](propagation.md#process-noise-matrix-q)).
+
 The overloads `propagate(state, z_target, hyp, material)` and `fit(track, seed, material)` take a
 `sand::material_probe` given by the caller ([Material effects](propagation.md#material-effects)) and ignore the material of the session: the tests and the
 studies use them with a `sand::fixed_material_budget`. The caller keeps that probe, bound to a
