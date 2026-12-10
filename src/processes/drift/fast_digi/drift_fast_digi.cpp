@@ -96,7 +96,7 @@ namespace sand::drift {
     // Two phases: first assign every DRIFT hit (splitting it across wires when
     // needed) to its wire, then turn the hits collected on each wire into one
     // digi per integration window, holding one signal per contributing hit.
-    std::map<const geoinfo::tracker_info::wire*, std::vector<EDEPHit>> hits_by_wire = group_hits_by_wire();
+    hits_by_wire_map hits_by_wire = group_hits_by_wire();
     digitize_hits_in_wires(hits_by_wire);
   }
 
@@ -108,13 +108,13 @@ namespace sand::drift {
    * closest wire to each end is found and the hit is either assigned to a single
    * wire or split across the wires it crosses with \ref split_hit.
    *
-   * \return A map from wire to the hits (whole or split) collected on that wire.
+   * \return A map from wire to the hits (whole or split) collected on that wire, in DAQ channel order.
    */
-  std::map<const geoinfo::tracker_info::wire*, std::vector<EDEPHit>> drift_fast_digi::group_hits_by_wire() {
+  drift_fast_digi::hits_by_wire_map drift_fast_digi::group_hits_by_wire() {
     const auto& gi   = instance<geoinfo>();
     const auto& tree = instance<sand::edep_reader>();
     auto& tgm        = instance<root_tgeomanager>();
-    std::map<const geoinfo::tracker_info::wire*, std::vector<EDEPHit>> hits_by_wire;
+    hits_by_wire_map hits_by_wire;
     const auto* drift = dynamic_cast<const sand::geoinfo::drift_info*>(&gi.tracker());
 
     for (const auto& trj : tree) {
@@ -483,11 +483,14 @@ namespace sand::drift {
   // TO-DO: For now identical to stt implementation, need to modify for drift specifics
   /**
    * \brief Builds the digis of every fired wire and appends them to the \c digi product.
+   *
+   * The wires are visited in DAQ channel order: the TDC smearing draws its random numbers and the digis are appended
+   * in that order, so that the same job with the same seed gives the same digis.
+   *
    * \param hits_by_wire The hits of the event grouped per wire.
    * \todo Currently identical to the STT implementation; to be specialized for the drift chamber.
    */
-  void drift_fast_digi::digitize_hits_in_wires(
-      const std::map<const geoinfo::tracker_info::wire*, std::vector<EDEPHit>>& hits_by_wire) {
+  void drift_fast_digi::digitize_hits_in_wires(const hits_by_wire_map& hits_by_wire) {
     auto& digi_out       = set<sand::tracker::digits>("digi");
     std::size_t nsignals = 0;
 

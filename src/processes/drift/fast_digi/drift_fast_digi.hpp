@@ -15,7 +15,23 @@ namespace sand::drift {
     void run() override;
 
    private:
-    std::map<const geoinfo::tracker_info::wire*, std::vector<EDEPHit>> group_hits_by_wire();
+    /**
+     * \brief Orders wires by DAQ channel.
+     *
+     * The hits are grouped per wire in a map whose iteration order sets the order of the random draws of the TDC
+     * smearing and of the output digis. Ordered by channel (unique per wire), it is fixed by the geometry; ordered by
+     * pointer, it would follow the memory addresses of the wires and change from run to run.
+     */
+    struct wire_by_channel {
+      bool operator() (const geoinfo::tracker_info::wire* a, const geoinfo::tracker_info::wire* b) const {
+        return a->daq_channel < b->daq_channel;
+      }
+    };
+
+    /// The hits of the event grouped per wire, in DAQ channel order.
+    using hits_by_wire_map = std::map<const geoinfo::tracker_info::wire*, std::vector<EDEPHit>, wire_by_channel>;
+
+    hits_by_wire_map group_hits_by_wire();
 
     std::map<const geoinfo::tracker_info::wire*, EDEPHit>
     split_hit(size_t, size_t, const geoinfo::tracker_info::wire_list&, const EDEPHit&);
@@ -36,7 +52,7 @@ namespace sand::drift {
                            const pos_3d& segment_end_local, double segment_length, double segment_fraction,
                            size_t wire_index) const;
 
-    void digitize_hits_in_wires(const std::map<const geoinfo::tracker_info::wire*, std::vector<EDEPHit>>&);
+    void digitize_hits_in_wires(const hits_by_wire_map&);
 
     double smear_time(double time);
 
