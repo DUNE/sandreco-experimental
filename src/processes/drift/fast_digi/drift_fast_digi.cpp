@@ -13,6 +13,7 @@
 #include <ufw/process.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <random>
 #include <type_traits>
@@ -93,6 +94,7 @@ namespace sand::drift {
    */
   void drift_fast_digi::run() {
     UFW_DEBUG("Running drift_fast_digi process at {}", fmt::ptr(this));
+    m_nonfinite_arrivals = 0;
     // Two phases: first assign every DRIFT hit (splitting it across wires when
     // needed) to its wire, then turn the hits collected on each wire into one
     // digi per integration window, holding one signal per contributing hit.
@@ -507,6 +509,9 @@ namespace sand::drift {
       }
     }
     UFW_INFO("Digitization complete. Created {} digis with {} signals in total.", digi_out.size(), nsignals);
+    if (m_nonfinite_arrivals > 0) {
+      UFW_WARN("{} hits dropped in this event: their arrival time is not finite.", m_nonfinite_arrivals);
+    }
   }
 
   /**
@@ -531,6 +536,10 @@ namespace sand::drift {
    * Each collected arrival becomes a signal holding the raw time, energy and hit
    * id. The digi TDC is the earliest signal time smeared by \c sigma_tdc, the
    * digi ADC the sum of the signal energies.
+   *
+   * A hit whose arrival time is not finite cannot be ordered in time: it is dropped
+   * with a warning and counted. The arrival that opens a digi always belongs to it,
+   * so that every digi consumes at least one arrival and the loop ends for any input.
    *
    * \param hits The hits collected on the wire.
    * \param wire The geometry of the wire.
@@ -558,6 +567,13 @@ namespace sand::drift {
       const double arrival_time = get_min_time(closest_point_wire, m_wire_velocity, wire);
       UFW_DEBUG("  Hit {}: closest point on hit {}, on wire {}, arrival time {}", hit.GetId(), closest_point_hit,
                 closest_point_wire, arrival_time);
+      if (!std::isfinite(arrival_time)) {
+        // A NaN breaks the ordering of the sort and every time comparison below: drop the hit.
+        UFW_WARN("Hit {} on wire channel {} has arrival time {}: dropped.", hit.GetId(), wire.daq_channel,
+                 arrival_time);
+        ++m_nonfinite_arrivals;
+        continue;
+      }
       arrivals.push_back({arrival_time, hit.GetEnergyDeposit(), hit.GetId()});
     }
 
@@ -575,7 +591,9 @@ namespace sand::drift {
       tracker::digi::truth_type signals;
       double digi_energy = 0.0;
       double digi_time   = std::numeric_limits<double>::max();
-      for (; i < arrivals.size() && arrivals[i].time < window_end; ++i) {
+      // The arrival at window_start opens the digi and always belongs to it, so that i advances at every turn.
+      const std::size_t first = i;
+      for (; i < arrivals.size() && (i == first || arrivals[i].time < window_end); ++i) {
         signals.emplace(tracker::signal(wire.daq_channel, arrivals[i].hit_id, arrivals[i].edep, arrivals[i].time));
         digi_energy += arrivals[i].edep;
         digi_time    = std::min(digi_time, arrivals[i].time);
