@@ -389,6 +389,18 @@ field is uniform, 0.6 T along x, the material model `"stations"`, the engine con
 which the fits are compared: on the first site along the motion, the success rate, the core mean and sigma of dp/p and
 the core widths of the pulls (mean and rms iterated within 3 rms, as in those studies).
 
+The numbers come from the module `sand::tracker::tracker_validation` run after `tracker_ideal_tracks` in the same job
+(issue [181](https://baltig.infn.it/dune/sandreco/-/issues/181); definitions in
+[Tracker: validation against the Monte Carlo truth](../tracker/validation.md)): the groups `primary/along` and
+`primary/against` of its JSON summaries, one per sample, tabulated with `validation_summary.py table` (options
+`--group primary/along`, `--group primary/against`, and `--fields qop` for the q/p pull). A first version of these
+numbers came from an external study script; the module reproduces it exactly: for each of the 53497 tracks of the 28
+samples the status, direction, sites, hits, true momentum, dp/p, the six pulls, chi2, ndf and the fraction of correct
+sides are the same, and so are all the numbers of the tables below. The only difference of definition is the chi2/ndf
+median: the script took the upper median of the sorted values, the module interpolates between the two middle ones
+(as `numpy.median`); it changes the third decimal for 5 samples (for example 1.004 and 1.000 for the protons of 100 MeV
+fitted along the motion), not the two decimals printed here.
+
 Only the primary particle of each event is compared. All the 28000 events are processed: `drift_fast_digi` no
 longer stops on any of them (issue [182](https://baltig.infn.it/dune/sandreco/-/issues/182); 8 events have a few
 deposits outside the drift modules, skipped with a warning). In the electron and positron samples every electron and
@@ -452,7 +464,8 @@ and 29% succeed), so their numbers are not compared.
 Along the motion the success rates, momentum bias and resolution, and pull widths agree within statistics: the
 digitization of `drift_fast_digi` and the assignment from the truth add no visible effect. Against the motion the
 momentum resolution and the errors of the fit are the same (the median sigma(p)/p on the first site is 0.39% / 0.38%
-at 100 MeV, 0.34% / 0.34% at 200 MeV). The momentum bias is larger: -1.16% against -0.80% at 100 MeV, about one sigma
+at 100 MeV, 0.34% / 0.34% at 200 MeV; this number and the bias for the tracks with many shared digits below are from
+the study of issue 180, the module does not compute them). The momentum bias is larger: -1.16% against -0.80% at 100 MeV, about one sigma
 of the fit, and it gives the offset of the q/p pulls. It does not depend on the fraction of shared digits (-1.16% for
 the tracks with more than 60% of them), and the time pulls are centred (median +0.09 at 100 MeV, +0.05 at 200 MeV).
 Its origin is open, as is that of the bias of the study ([Fit direction](#fit-direction)).

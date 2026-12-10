@@ -30,6 +30,10 @@ documentation of each function points to its page and section here.
 - [Tests and validation](validation.md): every test, the comparison with the edep-sim truth of the particle-gun
   samples, the toy fits and the toy studies of the deterministic annealing filter.
 
+The validation of the tracks against the Monte Carlo truth (module `tracker_validation`: association, efficiency,
+clones, fakes, the fit at the start of the track, electrons) is described in
+[Tracker: validation against the Monte Carlo truth](../tracker/validation.md).
+
 ## Reading paths
 
 - Using the library in a module: [Using the library](usage.md), then [Conventions](conventions.md) for the units and

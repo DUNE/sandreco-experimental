@@ -15,7 +15,8 @@ library they use) must not use this library, directly or through another library
 simulation and could not be reproduced on data. Only these may use it:
 
 - the module `tracker_ideal_tracks` (`src/processes/tracker/ideal_tracks`);
-- the validation of the fitted tracks (issue 181), once its directory is added to the allow-list;
+- the module `tracker_validation` (`src/processes/tracker/validation`), the validation of the tracks against the
+  truth ([docs/tracker/validation.md](../../../../docs/tracker/validation.md));
 - tests: standalone tests and framework test modules (`tests/`).
 
 The ctest `mc_truth_boundary` enforces it. It fails, naming the target and its link path, when a target outside the
