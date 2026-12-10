@@ -169,4 +169,25 @@ BOOST_AUTO_TEST_CASE(empty_segment_not_assigned) {
   BOOST_CHECK(std::isfinite(digis[0].tdc()));
 }
 
+// A reversed walk (start index larger than stop index) that reaches the last wire of the view: the last segment
+// runs from the last boundary to the hit start, the end of the walk. The hit runs from (0, 45) (wire 2, the last)
+// to (0, 75) (wire 1): the segments are (0, 75)-(0, 60) on wire 1 and (0, 60)-(0, 45) on wire 2, half the energy each.
+BOOST_AUTO_TEST_CASE(reversed_walk_to_the_last_wire) {
+  auto p = make_process();
+  test_station s(3);
+  const auto hit = make_hit(sand::vec_4d(0., 45., 0., 0.), sand::vec_4d(0., 75., 0., 1.), 0.002, 5);
+
+  const auto parts = p->split_hit(2, 1, s.list, hit);
+  BOOST_REQUIRE_EQUAL(parts.size(), 2u);
+  const auto& on_1 = parts.at(s.list[1]);
+  const auto& on_2 = parts.at(s.list[2]);
+  BOOST_CHECK_EQUAL(on_1.GetStart().Y(), 75.);
+  BOOST_CHECK_EQUAL(on_1.GetStop().Y(), 60.);
+  BOOST_CHECK_EQUAL(on_2.GetStart().Y(), 60.);
+  BOOST_CHECK_EQUAL(on_2.GetStop().Y(), 45.);
+  BOOST_CHECK_EQUAL(on_2.GetStop().T(), 0.);
+  BOOST_CHECK_EQUAL(on_1.GetEnergyDeposit(), 0.001);
+  BOOST_CHECK_EQUAL(on_2.GetEnergyDeposit(), 0.001);
+}
+
 FIX_TEST_EXIT

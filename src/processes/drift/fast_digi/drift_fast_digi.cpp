@@ -430,7 +430,7 @@ namespace sand::drift {
     double cumulative_energy           = 0;
     double cumulative_secondary_energy = 0;
     double cumulative_length           = 0;
-    vec_4d last_hit_stop;
+    vec_4d last_hit_stop               = need_to_reverse ? hit.GetStop() : hit.GetStart(); // the walk start
     for (size_t wire_index = first_wire_index; wire_index <= last_wire_index; ++wire_index) {
       const auto* current_wire = wires_in_view.at(wire_index);
       const bool is_last_wire  = (wire_index + 1 >= wires_in_view.size());
@@ -438,11 +438,16 @@ namespace sand::drift {
 
       if (next_wire == nullptr) {
         UFW_DEBUG(" Reached last wire in view during hit splitting.");
-        split_hit[current_wire] =
-            EDEPHit(last_hit_stop, hit.GetStop(), hit.GetEnergyDeposit() - cumulative_energy,
-                    hit.GetSecondaryDeposit() - cumulative_secondary_energy, hit.GetTrackLength() - cumulative_length,
-                    hit.GetContrib(), // TO-DO: How to split contributor?
-                    hit.GetPrimaryId(), hit.GetId());
+        // The last segment runs from the last boundary to the end of the walk: the hit stop, or the hit start when
+        // the walk is reversed.
+        const vec_4d walk_end = need_to_reverse ? hit.GetStart() : hit.GetStop();
+        if ((walk_end.Vect() - last_hit_stop.Vect()).Mag2() > 0) {
+          split_hit[current_wire] =
+              EDEPHit(last_hit_stop, walk_end, hit.GetEnergyDeposit() - cumulative_energy,
+                      hit.GetSecondaryDeposit() - cumulative_secondary_energy, hit.GetTrackLength() - cumulative_length,
+                      hit.GetContrib(), // TO-DO: How to split contributor?
+                      hit.GetPrimaryId(), hit.GetId());
+        }
         break;
       }
 
