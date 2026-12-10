@@ -45,11 +45,10 @@ namespace sand::tracker::kalman {
    * budget).
    *
    * \par Thickness of the track for multiple scattering
-   * The Highland formula takes its logarithm on the thickness of the track (scattering_context). fit() computes it
-   * for each track from the material (track_thickness()), whatever the session holds. propagate(in, z_target, hyp)
-   * crosses material without a track, so a session with material holds a configured value for it,
-   * propagation_scattering() (engine key `material_model.propagation_track_thickness`), used by that overload only;
-   * propagate(in, z_target, hyp, material, ms) takes it from the caller with the material.
+   * The Highland formula takes its logarithm on the thickness T of the track (highland_theta0()), computed from the
+   * material with sand::material_probe::thickness(). fit() computes T once per track, from the first to the last site
+   * (daf_fit()). propagate() takes T of that propagation: the material from the plane of the input state to z_target,
+   * along the straight line of the input state.
    *
    * In a job, sessions are made by sand::tracker::kalman::engine::make_session(), with the field of sand::geoinfo and
    * the configuration of the engine. Without the engine, for instance in a standalone test, a session can be built
@@ -114,18 +113,15 @@ namespace sand::tracker::kalman {
 
     /**
      * @brief Session with its field probe, its material probe and copies of the settings.
-     * @param probe       Field probe, moved into the session; it must be bound
-     * @param material    Material probe, moved into the session; it must be bound
-     * @param propagation Thickness of the track for the Highland formula in propagate(in, z_target, hyp), the
-     *                    propagations outside a fit; not used by fit()
-     * @param prop        Runge-Kutta settings
-     * @param cal         Reconstruction calibration
-     * @param daf         Settings of the deterministic annealing filter, used by fit(); checked by fit(), not here
-     * @throws std::invalid_argument if either probe is unbound, or if propagation is not valid
-     *         (check_scattering_context())
+     * @param probe    Field probe, moved into the session; it must be bound
+     * @param material Material probe, moved into the session; it must be bound
+     * @param prop     Runge-Kutta settings
+     * @param cal      Reconstruction calibration
+     * @param daf      Settings of the deterministic annealing filter, used by fit(); checked by fit(), not here
+     * @throws std::invalid_argument if either probe is unbound
      */
-    session(sand::field_probe probe, sand::material_probe material, const scattering_context& propagation,
-            const propagator_config& prop, const reco_calibration& cal, const daf_config& daf);
+    session(sand::field_probe probe, sand::material_probe material, const propagator_config& prop,
+            const reco_calibration& cal, const daf_config& daf);
 
     ~session();
 
@@ -142,8 +138,8 @@ namespace sand::tracker::kalman {
      * @param z_target Target plane [mm]
      * @param hyp      Particle hypothesis: time of flight and, with material, energy loss and scattering angle
      * @return As the material overload of sand::tracker::kalman::propagate() with the material probe of the session
-     *         and propagation_scattering(); without material (has_material() false), as the field-only
-     *         sand::tracker::kalman::propagate()
+     *         and the thickness of this propagation (see Thickness of the track above); without material
+     *         (has_material() false), as the field-only sand::tracker::kalman::propagate()
      * @throws std::logic_error if the session is unbound; otherwise as sand::tracker::kalman::propagate(): with
      *         material, std::invalid_argument for a hypothesis lighter than s_min_heavy_particle_mass (electrons and
      *         positrons until issue 174); without material the energy loss is not used, and the hypothesis needs only
@@ -158,13 +154,12 @@ namespace sand::tracker::kalman {
      * @param z_target Target plane [mm]
      * @param hyp      Particle hypothesis: time of flight, energy loss and scattering angle
      * @param material Material probe, given by the caller; the material of the session is not used
-     * @param ms       Thickness of the track for the Highland formula, given by the caller with the material;
-     *                 propagation_scattering() is not used
-     * @return As the material overload of sand::tracker::kalman::propagate()
+     * @return As the material overload of sand::tracker::kalman::propagate(), with the thickness of this propagation
+     *         in the material of the caller
      * @throws std::logic_error if the session is unbound; otherwise as sand::tracker::kalman::propagate()
      */
     std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
-                                                sand::material_probe& material, const scattering_context& ms);
+                                                sand::material_probe& material);
 
     /**
      * @brief Fit a track with the deterministic annealing filter, with the probes and the settings of the session.
@@ -173,8 +168,7 @@ namespace sand::tracker::kalman {
      * @param dir  Direction of the fit: sites given along the motion (the default) or against it, as in daf_fit()
      * @return As sand::tracker::kalman::daf_fit() with the material probe of the session; without material
      *         (has_material() false), as daf_fit() with an empty sand::fixed_material_budget. trk.fit is valid only if
-     *         the outcome is ok. The thickness of the track for the Highland formula is that of the fit
-     *         (trk.fit.track_thickness), never propagation_scattering().
+     *         the outcome is ok.
      * @throws std::logic_error if the session is unbound; std::invalid_argument, as daf_fit(), for a hypothesis
      *         lighter than s_min_heavy_particle_mass (electrons and positrons until issue 174), with or without
      *         material
@@ -227,13 +221,6 @@ namespace sand::tracker::kalman {
      */
     const daf_config& daf_settings() const;
 
-    /**
-     * @brief Thickness of the track for the Highland formula in propagate(in, z_target, hyp): the configured value of
-     * the propagations outside a fit. Fits compute their own.
-     * @throws std::logic_error if the session is unbound or has no material (has_material() false)
-     */
-    const scattering_context& propagation_scattering() const;
-
     /// Whether the session is bound, that is whether its field probe is
     explicit operator bool() const { return static_cast<bool>(m_probe); }
 
@@ -247,8 +234,6 @@ namespace sand::tracker::kalman {
     // Lookup state of this session
     sand::field_probe m_probe;       ///< Field lookup of this session
     sand::material_probe m_material; ///< Material lookup of this session; unbound if the session has no material
-    /// Thickness of the track for the Highland formula in propagate(in, z_target, hyp); meaningful with material only
-    scattering_context m_propagation_scattering;
 
     propagator_config m_propagator; ///< Runge-Kutta settings (copy)
     reco_calibration m_calibration; ///< Reconstruction calibration (copy)

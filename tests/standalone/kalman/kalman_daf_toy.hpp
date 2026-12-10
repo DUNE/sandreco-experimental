@@ -102,16 +102,17 @@ namespace sand::tracker::kalman::test {
   /**
    * True track with multiple scattering and mean energy loss at each layer, in the order of the motion (planes
    * 0..29 for direction +1, 29..0 for direction -1). The scattering angle of each layer is the one of the fit: the
-   * Highland formula with the logarithm on the thickness of the track from the first to the last plane
-   * (track_thickness() from the start), so that the toy has the noise that the fit assumes.
+   * Highland formula with the logarithm on the thickness of the track from the first to the last plane, along the
+   * straight line of the start (sand::material_probe::thickness(), as daf_fit() with a seed on the first plane), so
+   * that the toy has the noise that the fit assumes.
    */
   inline std::vector<toy_hit> make_track(const state& start, sand::field_probe& probe, sand::material_probe& mb,
                                          std::mt19937& rng, const particle_hypothesis& hyp = mu) {
     std::normal_distribution<double> g(0., 1.);
     std::vector<toy_hit> hits;
     state truth = start;
-    scattering_context const ms{
-        track_thickness(start, plane_z(start.direction > 0 ? n_planes - 1 : 0), hyp, probe, mb, prop)};
+    double const t_line = mb.thickness(sand::pos_3d(start.par[X], start.par[Y], start.z), start.par[TX], start.par[TY],
+                                       start.direction, start.z, plane_z(start.direction > 0 ? n_planes - 1 : 0));
     for (int j = 0; j < n_planes; ++j) {
       int const i    = start.direction > 0 ? j : n_planes - 1 - j;
       double const z = plane_z(i);
@@ -120,7 +121,7 @@ namespace sand::tracker::kalman::test {
         for (auto const& l : mb.crossed_layers(position, truth.par[TX], truth.par[TY], truth.direction, z)) {
           auto const r = propagate(truth, l.z, hyp, probe, prop);
           BOOST_REQUIRE(r);
-          auto const m = material_step(r->out.par, l, hyp, +1, ms);
+          auto const m = material_step(r->out.par, l, hyp, +1, t_line);
           BOOST_REQUIRE(m);
           truth          = r->out;
           truth.par      = m->par;

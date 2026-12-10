@@ -94,6 +94,27 @@ namespace sand {
     virtual std::vector<material_layer> crossed_layers(lookup_state* st, const pos_3d& position, double tx, double ty,
                                                        int direction, double z_target) const = 0;
 
+    /**
+     * @brief Thickness in radiation lengths crossed along a straight line between two planes.
+     * @param st        Lookup state of the caller, as in crossed_layers()
+     * @param position  A point of the line [mm], global frame; it need not lie on either plane
+     * @param tx, ty    Slopes dx/dz and dy/dz of the line
+     * @param direction Direction of motion along z: +1 or -1. It selects the half-open interval of crossed_layers(),
+     *                  so the result does not depend on the order of z_from and z_to
+     * @param z_from    One plane [mm]
+     * @param z_to      The other plane [mm]
+     * @return Sum over the layers crossed between z_from and z_to of L / X0, with L = thickness * sqrt(1 + tx^2 +
+     *         ty^2), the path length along the line [X0]; zero if no layer is crossed or if z_from == z_to.
+     *
+     * The base implementation queries crossed_layers() once, from the point of the line on the plane z_from towards
+     * z_to, so every model has it. A model that walks the geometry may override it, for example to sum the volumes
+     * along the line without making layers. The layers on z_from and z_to are counted as in crossed_layers(): along
+     * the motion the one on the upstream plane is excluded and the one on the downstream plane included, whichever of
+     * the two planes is z_from.
+     */
+    virtual double thickness(lookup_state* st, const pos_3d& position, double tx, double ty, int direction,
+                             double z_from, double z_to) const;
+
     /// One-line description of the budget, for the log
     virtual std::string description() const = 0;
 
@@ -154,6 +175,15 @@ namespace sand {
      */
     std::vector<material_layer> crossed_layers(const pos_3d& position, double tx, double ty, int direction,
                                                double z_target);
+
+    /**
+     * @brief Thickness in radiation lengths along a straight line between two planes, with the lookup state of this
+     * probe.
+     *
+     * Arguments and result as sand::material_budget::thickness(). Not const: the lookup state may change.
+     * @throws ufw::exception if the probe is unbound
+     */
+    double thickness(const pos_3d& position, double tx, double ty, int direction, double z_from, double z_to);
 
     /// Whether the probe is bound to a budget
     explicit operator bool() const { return m_budget != nullptr; }

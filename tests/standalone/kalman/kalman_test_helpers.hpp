@@ -1,7 +1,6 @@
 #pragma once
 
 #include <kalman/daf.hpp>
-#include <kalman/material.hpp>
 #include <kalman/particle.hpp>
 
 #include <magnetic_field/magnetic_field.hpp>
@@ -32,11 +31,20 @@ namespace sand::tracker::kalman::test {
   inline particle_hypothesis const alpha{3727.3794118 * CLHEP::MeV, 2.};
 
   /**
-   * Thickness of the track for the logarithm of the Highland formula in the propagations of the tests that do not
-   * depend on its value: 0.62 X0, the recommended value of the configuration (a particle-gun track across the
-   * tracker). The fits compute their own (track_thickness()).
+   * Thickness T of the track [X0] for the logarithm of the Highland formula, in the tests that call a material step or
+   * the material propagate() directly and do not depend on its value: 0.62 X0, about that of a particle-gun track
+   * across the tracker. Fits and sessions compute their own (sand::material_probe::thickness()).
    */
-  inline scattering_context const scattering{0.62};
+  inline double const t_track = 0.62;
+
+  /**
+   * Thickness of the track of a propagation outside a fit, as session::propagate() takes it: the material along the
+   * straight line of the input state from its plane to z_target.
+   */
+  inline double segment_thickness(sand::material_probe& material, const state& in, double z_target) {
+    return material.thickness(sand::pos_3d(in.par[X], in.par[Y], in.z), in.par[TX], in.par[TY], in.direction, in.z,
+                              z_target);
+  }
 
   /**
    * The settings of the deterministic annealing filter used by the tests, written in full: daf_config has no default

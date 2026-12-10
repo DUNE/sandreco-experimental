@@ -44,7 +44,7 @@ namespace sand::tracker::kalman {
       const particle_hypothesis& hyp;
       sand::field_probe& probe;
       sand::material_probe& material;
-      scattering_context ms; ///< Thickness of the track for the Highland formula, the same in every propagation
+      double track_thickness; ///< Thickness of the track for the Highland formula, the same in every propagation
       const reco_calibration& cal;
       const propagator_config& prop_cfg;
       const daf_config& cfg;
@@ -83,8 +83,8 @@ namespace sand::tracker::kalman {
         if (in.initial.z == sites.front().z) {
           current_ref = reference->front().par;
         } else {
-          auto const back =
-              propagate(reference->front(), in.initial.z, in.hyp, in.probe, in.material, in.ms, in.prop_cfg);
+          auto const back = propagate(reference->front(), in.initial.z, in.hyp, in.probe, in.material,
+                                      in.track_thickness, in.prop_cfg);
           if (!back) {
             return pass_failure(daf_status::propagation_failed,
                                 "propagation of the reference from the first site to the initial plane failed");
@@ -101,7 +101,7 @@ namespace sand::tracker::kalman {
         if (reference) {
           base.par = current_ref;
         }
-        auto const prop = propagate(base, sites[k].z, in.hyp, in.probe, in.material, in.ms, in.prop_cfg);
+        auto const prop = propagate(base, sites[k].z, in.hyp, in.probe, in.material, in.track_thickness, in.prop_cfg);
         if (!prop) {
           return pass_failure(daf_status::propagation_failed, "propagation to site " + std::to_string(k) + " failed");
         }
@@ -210,7 +210,8 @@ namespace sand::tracker::kalman {
       double const variance = in.cal.time_resolution * in.cal.time_resolution;
       state current         = in.initial;
       for (std::size_t k = 0; k < in.sites.size(); ++k) {
-        auto const prop = propagate(current, in.sites[k].z, in.hyp, in.probe, in.material, in.ms, in.prop_cfg);
+        auto const prop =
+            propagate(current, in.sites[k].z, in.hyp, in.probe, in.material, in.track_thickness, in.prop_cfg);
         if (!prop) {
           return pass_failure(daf_status::propagation_failed,
                               "propagation of the seed to site " + std::to_string(k) + " failed");
@@ -397,10 +398,11 @@ namespace sand::tracker::kalman {
     }
 
     auto const& sites = trk.sites;
-    // The thickness of the track for the Highland formula, once per fit: the same in every pass and propagation
-    res.track_thickness = track_thickness(seed, sites.back().z, trk.hypothesis, probe, material, prop_cfg);
-    scattering_context const ms{res.track_thickness};
-    fit_inputs const in{seed, sites, trk.hypothesis, probe, material, ms, cal, prop_cfg, cfg};
+    // The thickness of the track for the Highland formula, once per fit along the straight line of the seed from the
+    // first to the last site: the same in every pass and propagation, and in both fit directions
+    res.track_thickness = material.thickness(sand::pos_3d(seed.par[X], seed.par[Y], seed.z), seed.par[TX], seed.par[TY],
+                                             seed.direction, sites.front().z, sites.back().z);
+    fit_inputs const in{seed, sites, trk.hypothesis, probe, material, res.track_thickness, cal, prop_cfg, cfg};
     double const variance = cal.time_resolution * cal.time_resolution;
 
     // Weights of the first pass: those of the track if given, otherwise equal (1/n on the n candidates of a site) or
@@ -466,7 +468,8 @@ namespace sand::tracker::kalman {
     if (cfg.final_prior_scale != 1.) {
       state diffuse = seed;
       diffuse.cov *= cfg.final_prior_scale;
-      fit_inputs const final_in{diffuse, sites, trk.hypothesis, probe, material, ms, cal, prop_cfg, cfg};
+      fit_inputs const final_in{diffuse,  sites, trk.hypothesis, probe, material, res.track_thickness, cal,
+                                prop_cfg, cfg};
       weights = res.weights;
       if (!do_pass(1., final_in)) {
         return fail(failure.status, std::move(failure.reason));

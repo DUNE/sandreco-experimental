@@ -118,20 +118,22 @@ namespace sand::tracker::kalman {
    * @param material Material probe, queried once for the layers between in.z and z_target, with the position
    *                 (x, y, z), the slopes and the direction of in. Not const: a probe may keep lookup state (see
    *                 sand::material_probe).
-   * @param ms       Thickness of the track for the logarithm of the Highland formula, the same for every layer
-   *                 (scattering_context): in a fit, the value of the fit (track_thickness()); outside a fit, the
-   *                 configured one.
+   * @param track_thickness Thickness T of the track for the logarithm of the Highland formula [X0], the same for
+   *                 every layer (highland_theta0()): in a fit, the material from the first to the last site; outside a
+   *                 fit (session::propagate()), the material of this propagation, both from
+   *                 sand::material_probe::thickness().
    * @param cfg      Runge-Kutta settings (no default: from the configuration).
    * @return The propagated state and Jacobian, or nothing if the track becomes too steep or stops in the material.
    * @throws std::invalid_argument and ufw::exception as the field-only propagate(); std::invalid_argument, before any
    *         computation and whether layers are crossed or not, if hyp.mass is below s_min_heavy_particle_mass
-   *         (check_energy_loss_hypothesis(): electrons and positrons until issue 174) or if ms is not valid
-   *         (check_scattering_context()); ufw::exception if the material probe is unbound
+   *         (check_energy_loss_hypothesis(): electrons and positrons until issue 174) or if track_thickness is
+   *         negative or not finite (check_track_thickness()); ufw::exception if the material probe is unbound
    *         (sand::material_probe::crossed_layers()).
    *
    * For each crossed layer, in order: propagate in the field (field-only propagate()) to the layer centre, apply the
-   * energy loss to q/p and add the scattering noise (material_step() with ms); then propagate to z_target. The energy
-   * is lost when the propagation goes along the motion and gained when it goes against it (energy_loss_sign()).
+   * energy loss to q/p and add the scattering noise (material_step() with track_thickness); then propagate to
+   * z_target. The energy is lost when the propagation goes along the motion and gained when it goes against it
+   * (energy_loss_sign()).
    *
    * The covariance is accumulated step by step as C <- F_k C F_k^T + Q_k, so the returned covariance includes the
    * noise. The returned F is the product of all the Jacobians, field and material steps, without noise, as the
@@ -142,31 +144,6 @@ namespace sand::tracker::kalman {
    */
   std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
                                               sand::field_probe& probe, sand::material_probe& material,
-                                              const scattering_context& ms, const propagator_config& cfg);
-
-  /**
-   * @brief Thickness of a track in radiation lengths from the plane of a state to z_target: the T of the logarithm of
-   * the Highland formula in a fit (scattering_context).
-   * @param in       State on the starting plane: in a fit, the seed. Its covariance is not used.
-   * @param z_target Target plane [mm]: in a fit, the last site.
-   * @param hyp      Particle hypothesis: momentum and energy loss of the trajectory
-   * @param probe    Field probe, as in propagate()
-   * @param material Material probe, queried once for the layers between in.z and z_target, as in propagate()
-   * @param cfg      Runge-Kutta settings
-   * @return T = sum over the crossed layers of L_i / X0_i, with L_i = layer_path_length() at the slopes of the
-   *         trajectory of in at the layer [X0]; zero if no layer is crossed.
-   * @throws as propagate() with material
-   *
-   * The trajectory is that of propagate() with material without its noise: the field and the mean energy loss
-   * (material_step(), whose parameters do not depend on T), lost along the motion and gained against it, so that a
-   * seed on the first site of a fit along the motion and a seed on the last site of a fit against it, on the same
-   * track, give the same layers and the same slopes at each layer. If the trajectory cannot be followed to the end
-   * (the track becomes too steep, or stops in the material), the remaining layers are counted with the last slopes:
-   * T is always defined, and its error enters the angles only through 0.038 ln T.
-   *
-   * See docs/kalman/propagation.md, section "Process noise matrix Q".
-   */
-  double track_thickness(const state& in, double z_target, const particle_hypothesis& hyp, sand::field_probe& probe,
-                         sand::material_probe& material, const propagator_config& cfg);
+                                              double track_thickness, const propagator_config& cfg);
 
 } // namespace sand::tracker::kalman

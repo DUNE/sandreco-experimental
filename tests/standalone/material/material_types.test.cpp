@@ -8,13 +8,15 @@
 
 #include <ufw/utils.hpp>
 
+#include <cmath>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
-// The material types alone, without geometry: the interval convention, sand::fixed_material_budget, sand::material_probe
-// (bound, unbound, moved) and a budget with lookup state. sand::material_table is tested in material_table.test.cpp.
+// The material types alone, without geometry: the interval convention, sand::fixed_material_budget, the thickness in
+// radiation lengths along a straight line, sand::material_probe (bound, unbound, moved) and a budget with lookup state.
+// sand::material_table is tested in material_table.test.cpp.
 
 using sand::pos_3d;
 
@@ -111,6 +113,140 @@ BOOST_AUTO_TEST_CASE(fixed_budget_ignores_xy_and_slopes) {
   sand::material_probe empty_probe(empty);
   BOOST_CHECK(crossed_z(empty_probe, -1e6, 1e6, +1).empty());
   BOOST_CHECK_EQUAL(empty.description(), "fixed material budget, 0 layers");
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(thickness)
+
+namespace {
+
+  /// A layer of a made-up material with its own thickness and radiation length.
+  sand::material_layer slab(double z, double thickness, double x0) {
+    return {z, thickness, {"test", 1., x0, 0.5, 1e-4, {}}};
+  }
+
+  /// Layers at 0, 10, 20, 30 and 40 mm with different thicknesses and radiation lengths.
+  std::vector<sand::material_layer> toy() {
+    return {slab(0., 2., 100.), slab(10., 4., 193.2), slab(20., 1., 50.), slab(30., 3., 300.), slab(40., 5., 89.)};
+  }
+
+  /**
+   * A budget that records the starting position and slopes of its last query, and reports the layers of a fixed
+   * budget: to see the point of the line that thickness() passes to crossed_layers().
+   */
+  class recording_budget : public sand::material_budget {
+   public:
+    explicit recording_budget(std::vector<sand::material_layer> layers) : m_fixed(std::move(layers)) {}
+    std::vector<sand::material_layer> crossed_layers(lookup_state* st, const pos_3d& position, double tx, double ty,
+                                                     int direction, double z_target) const override {
+      last_position = position;
+      last_tx       = tx;
+      last_ty       = ty;
+      return m_fixed.crossed_layers(st, position, tx, ty, direction, z_target);
+    }
+    std::string description() const override { return "recording budget"; }
+    mutable pos_3d last_position{0., 0., 0.};
+    mutable double last_tx{0}, last_ty{0};
+
+   private:
+    sand::fixed_material_budget m_fixed;
+  };
+
+  /// A model that gives its own thickness: an override of thickness() is what a probe returns.
+  class constant_thickness_budget : public sand::material_budget {
+   public:
+    std::vector<sand::material_layer> crossed_layers(lookup_state*, const pos_3d&, double, double, int,
+                                                     double) const override {
+      return {};
+    }
+    double thickness(lookup_state*, const pos_3d&, double, double, int, double, double) const override { return 0.25; }
+    std::string description() const override { return "constant thickness budget"; }
+  };
+
+} // namespace
+
+// The thickness along z is the sum of thickness / X0 of the layers in the interval of crossed_layers(), written out by
+// hand. The sum of a few terms is the same as the hand sum to the rounding of the additions: 1e-14 relative bounds it.
+BOOST_AUTO_TEST_CASE(hand_sum_along_z) {
+  sand::fixed_material_budget const mb(toy());
+  sand::material_probe probe(mb);
+  // Along the motion from 10 to 40: (10, 40], the layers at 20, 30 and 40
+  double const by_hand = 1. / 50. + 3. / 300. + 5. / 89.;
+  BOOST_CHECK_CLOSE(probe.thickness(pos_3d(0., 0., 10.), 0., 0., +1, 10., 40.), by_hand, 1e-12); // percent
+  // Direction -1: [10, 40), the layers at 10, 20 and 30
+  double const by_hand_minus = 4. / 193.2 + 1. / 50. + 3. / 300.;
+  BOOST_CHECK_CLOSE(probe.thickness(pos_3d(0., 0., 40.), 0., 0., -1, 40., 10.), by_hand_minus, 1e-12);
+  // The whole toy, and the budget queried directly without a probe
+  double const all = 2. / 100. + 4. / 193.2 + 1. / 50. + 3. / 300. + 5. / 89.;
+  BOOST_CHECK_CLOSE(mb.thickness(nullptr, pos_3d(0., 0., -1.), 0., 0., +1, -1., 41.), all, 1e-12);
+}
+
+// An inclined line: each layer counts with the path length thickness * sqrt(1 + tx^2 + ty^2). With tx = 0.3 and
+// ty = -0.4 the factor is sqrt(1.25).
+BOOST_AUTO_TEST_CASE(inclined_line) {
+  sand::fixed_material_budget const mb(toy());
+  sand::material_probe probe(mb);
+  double const along_z = probe.thickness(pos_3d(0., 0., -5.), 0., 0., +1, -5., 45.);
+  double const tilted  = probe.thickness(pos_3d(0., 0., -5.), 0.3, -0.4, +1, -5., 45.);
+  BOOST_CHECK_CLOSE(tilted, along_z * std::sqrt(1.25), 1e-12);
+  double const by_hand = (2. / 100. + 4. / 193.2 + 1. / 50. + 3. / 300. + 5. / 89.) * std::sqrt(1.25);
+  BOOST_CHECK_CLOSE(tilted, by_hand, 1e-12);
+}
+
+// A range with no layer, and an empty range, give zero exactly; so does a budget without layers.
+BOOST_AUTO_TEST_CASE(no_layer) {
+  sand::fixed_material_budget const mb(toy());
+  sand::material_probe probe(mb);
+  BOOST_CHECK_EQUAL(probe.thickness(pos_3d(0., 0., 11.), 0.2, 0.1, +1, 11., 19.), 0.);
+  BOOST_CHECK_EQUAL(probe.thickness(pos_3d(0., 0., 50.), 0.2, 0.1, +1, 50., 1000.), 0.);
+  BOOST_CHECK_EQUAL(probe.thickness(pos_3d(0., 0., 20.), 0.2, 0.1, +1, 20., 20.), 0.);
+  // Along the motion the layer on the starting plane is not counted: (20, 25] is empty
+  BOOST_CHECK_EQUAL(probe.thickness(pos_3d(0., 0., 20.), 0., 0., +1, 20., 25.), 0.);
+  sand::fixed_material_budget const empty({});
+  sand::material_probe empty_probe(empty);
+  BOOST_CHECK_EQUAL(empty_probe.thickness(pos_3d(0., 0., 0.), 0.5, 0.5, +1, -1e6, 1e6), 0.);
+}
+
+// The same line between the same planes, queried from either plane, crosses the same layers: the interval depends on
+// the direction of motion, not on which plane is z_from. A fit along the motion (from the first site to the last) and
+// one against it (from the last to the first) therefore get the same thickness. The layers on the two planes (10 and
+// 40) are where the result would differ if the interval followed the order of the planes. The sums are in opposite
+// orders: equal to the rounding of the additions.
+BOOST_AUTO_TEST_CASE(both_directions) {
+  sand::fixed_material_budget const mb(toy());
+  sand::material_probe probe(mb);
+  for (int direction : {+1, -1}) {
+    double const forward  = probe.thickness(pos_3d(0., 0., 10.), 0.1, 0.2, direction, 10., 40.);
+    double const backward = probe.thickness(pos_3d(0., 0., 40.), 0.1, 0.2, direction, 40., 10.);
+    BOOST_CHECK_CLOSE(forward, backward, 1e-12);
+  }
+  double const plus  = probe.thickness(pos_3d(0., 0., 10.), 0., 0., +1, 10., 40.);
+  double const minus = probe.thickness(pos_3d(0., 0., 10.), 0., 0., -1, 10., 40.);
+  BOOST_CHECK_CLOSE(plus - minus, 5. / 89. - 4. / 193.2, 1e-10);
+}
+
+// The position is a point of the line, not necessarily on a plane: the base implementation queries crossed_layers()
+// from the point of the line on z_from, with the slopes of the line.
+BOOST_AUTO_TEST_CASE(point_of_the_line) {
+  recording_budget const mb(toy());
+  sand::material_probe probe(mb);
+  double const t = probe.thickness(pos_3d(100., -50., 0.), 0.5, -0.25, +1, 20., 40.);
+  BOOST_CHECK_EQUAL(mb.last_position.z(), 20.);
+  BOOST_CHECK_CLOSE(mb.last_position.x(), 110., 1e-12);
+  BOOST_CHECK_CLOSE(mb.last_position.y(), -55., 1e-12);
+  BOOST_CHECK_EQUAL(mb.last_tx, 0.5);
+  BOOST_CHECK_EQUAL(mb.last_ty, -0.25);
+  BOOST_CHECK_CLOSE(t, (3. / 300. + 5. / 89.) * std::sqrt(1.3125), 1e-12);
+}
+
+// A model may override thickness(): the probe returns its value. An unbound probe throws.
+BOOST_AUTO_TEST_CASE(override_and_unbound) {
+  constant_thickness_budget const mb;
+  sand::material_probe probe(mb);
+  BOOST_CHECK_EQUAL(probe.thickness(pos_3d(0., 0., 0.), 0., 0., +1, 0., 100.), 0.25);
+  sand::material_probe unbound;
+  BOOST_CHECK_THROW(unbound.thickness(pos_3d(0., 0., 0.), 0., 0., +1, 0., 10.), ufw::exception);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
