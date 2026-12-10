@@ -42,8 +42,7 @@ ALLOWED = [
     ("src/data/tracker/mc_truth", "the library itself"),
     ("src/processes/tracker/ideal_tracks", "tracker_ideal_tracks: tracks built from the truth, a validation module"),
     ("tests", "standalone tests and framework test modules: they compare the reconstruction with the truth"),
-    # Issue 181, validation of the fitted tracks against the truth: add the directory of its module here, e.g.
-    # ("src/processes/tracker/<module>", "<module>: validation of the fitted tracks (issue 181)"),
+    ("src/processes/tracker/validation", "tracker_validation: validation of the tracks against the truth"),
 ]
 
 #: Folders whose code files are scanned for includes, relative to the repository root. tests/ is allowed as a whole.
