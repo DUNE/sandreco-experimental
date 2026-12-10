@@ -31,19 +31,19 @@ namespace sand::tracker::kalman::test {
   inline particle_hypothesis const alpha{3727.3794118 * CLHEP::MeV, 2.};
 
   /**
-   * Thickness T of the track [X0] for the logarithm of the Highland formula, in the tests that call a material step or
-   * the material propagate() directly and do not depend on its value: 0.62 X0, about that of a particle-gun track
-   * across the tracker. Fits and sessions compute their own (sand::material_probe::thickness()).
+   * Traversed radiation lengths T [X0] for the logarithm of the Highland formula, in the tests that call a material
+   * step or the material propagate() directly and do not depend on its value: 0.62 X0, about those of a particle-gun
+   * track across the tracker. Fits and sessions compute their own (sand::material_probe::radiation_lengths()).
    */
-  inline double const t_track = 0.62;
+  inline double const t_tracker = 0.62;
 
   /**
-   * Thickness of the track of a propagation outside a fit, as session::propagate() takes it: the material along the
-   * straight line of the input state from its plane to z_target.
+   * Radiation lengths traversed in a propagation outside a fit, as session::propagate() takes them: the material along
+   * the straight line of the input state from its plane to z_target.
    */
-  inline double segment_thickness(sand::material_probe& material, const state& in, double z_target) {
-    return material.thickness(sand::pos_3d(in.par[X], in.par[Y], in.z), in.par[TX], in.par[TY], in.direction, in.z,
-                              z_target);
+  inline double segment_radiation_lengths(sand::material_probe& material, const state& in, double z_target) {
+    return material.radiation_lengths(sand::pos_3d(in.par[X], in.par[Y], in.z), in.par[TX], in.par[TY], in.direction,
+                                      z_target);
   }
 
   /**

@@ -19,7 +19,7 @@
 using namespace sand::tracker::kalman;
 using sand::tracker::kalman::test::fixed_material;
 using sand::tracker::kalman::test::mu;
-using sand::tracker::kalman::test::segment_thickness;
+using sand::tracker::kalman::test::segment_radiation_lengths;
 using sand::tracker::kalman::test::standard_daf;
 using sand::tracker::kalman::test::uniform_probe;
 
@@ -143,8 +143,8 @@ BOOST_AUTO_TEST_CASE(propagate_matches_free_function) {
 }
 
 // With a material of its own, session.propagate(in, z, hyp) is the free propagate with a probe of the same material and
-// the thickness of the track of that propagation (segment_thickness()), in both directions; without, the field-only
-// propagate (propagate_matches_free_function). The overload with a probe uses that probe and ignores the material of
+// the radiation lengths of that propagation (segment_radiation_lengths()), in both directions; without, the
+// field-only propagate (propagate_matches_free_function). The overload with a probe uses that probe and ignores the material of
 // the session.
 BOOST_AUTO_TEST_CASE(propagate_with_own_material) {
   fixed_material mb(ten_layers());
@@ -154,13 +154,13 @@ BOOST_AUTO_TEST_CASE(propagate_with_own_material) {
   auto in = make_state();
   for (double z : {1100., -300.}) {
     check_identical(s.propagate(in, z, mu),
-                    propagate(in, z, mu, probe, mb.probe, segment_thickness(mb.probe, in, z), prop));
+                    propagate(in, z, mu, probe, mb.probe, segment_radiation_lengths(mb.probe, in, z), prop));
   }
   // Backwards through the layers too
   in.z         = 1100.;
   in.direction = -1;
   check_identical(s.propagate(in, 0., mu),
-                  propagate(in, 0., mu, probe, mb.probe, segment_thickness(mb.probe, in, 0.), prop));
+                  propagate(in, 0., mu, probe, mb.probe, segment_radiation_lengths(mb.probe, in, 0.), prop));
   in = make_state();
   // The material is used: the result differs from the field-only propagation
   auto const with    = s.propagate(in, 1100., mu);
@@ -215,7 +215,7 @@ BOOST_AUTO_TEST_CASE(move_with_material) {
   fixed_material mb(ten_layers());
   sand::field_probe probe(field);
   auto const in  = make_state();
-  auto const ref = propagate(in, 1100., mu, probe, mb.probe, segment_thickness(mb.probe, in, 1100.), prop);
+  auto const ref = propagate(in, 1100., mu, probe, mb.probe, segment_radiation_lengths(mb.probe, in, 1100.), prop);
 
   session a(sand::field_probe(field), sand::material_probe(mb.budget), prop, cal, standard_daf());
   session b(std::move(a));

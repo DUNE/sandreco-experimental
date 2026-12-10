@@ -517,7 +517,7 @@ BOOST_AUTO_TEST_CASE(station_budget_errors) {
 
 // "stations": the engine owns a station_material_budget with all the layers of the tracker, and every session has a
 // probe of it: session.propagate() is the free propagate() with a probe of the material of the engine and the
-// thickness of the track of that propagation.
+// radiation lengths of that propagation.
 BOOST_AUTO_TEST_CASE(material_model_stations) {
   engine const kf(stations_config());
   BOOST_REQUIRE(kf.material() != nullptr);
@@ -534,9 +534,9 @@ BOOST_AUTO_TEST_CASE(material_model_stations) {
   in.par[Y]             = -2384.73;
   double const z_end    = L.front().z + 1000.;
   auto const a          = s.propagate(in, z_end, mu);
-  // The thickness of the track of this propagation: the material along the straight line of in, to z_end
+  // The traversed radiation lengths of this propagation: the material along the straight line of in, to z_end
   double const t =
-      material.thickness(sand::pos_3d(in.par[X], in.par[Y], in.z), in.par[TX], in.par[TY], in.direction, in.z, z_end);
+      material.radiation_lengths(sand::pos_3d(in.par[X], in.par[Y], in.z), in.par[TX], in.par[TY], in.direction, z_end);
   auto const b          = propagate(in, z_end, mu, probe, material, t, kf.propagator_settings());
   auto const field_only = propagate(in, z_end, mu, probe, kf.propagator_settings());
   BOOST_REQUIRE(a && b && field_only);

@@ -62,14 +62,15 @@ namespace sand::tracker::kalman {
 
   /**
    * @brief RMS of the projected multiple scattering angle of one layer of a track, Highland formula with the
-   * logarithm on the thickness of the track.
-   * @param p               Momentum [MeV]
-   * @param hyp             Particle hypothesis: the mass gives beta, abs_charge the factor |q|
-   * @param length          Path length L in the layer [mm]
-   * @param x0              Radiation length X0 of the layer [mm]
-   * @param track_thickness Thickness T of the track in radiation lengths: in a fit, the material from the first to the
-   *                        last site; in a propagation outside a fit, the material of that propagation
-   *                        (sand::material_budget::thickness()). For a single slab crossed alone, its own L/X0.
+   * logarithm on the radiation lengths traversed by the track.
+   * @param p      Momentum [MeV]
+   * @param hyp    Particle hypothesis: the mass gives beta, abs_charge the factor |q|
+   * @param length Path length L in the layer [mm]
+   * @param x0     Radiation length X0 of the layer [mm]
+   * @param traversed_radiation_lengths Radiation lengths T traversed by the track: in a fit, approximated by the
+   *               material along the seed line from the first to the last site; in a propagation outside a fit, the
+   *               material of that propagation (sand::material_budget::radiation_lengths()). For a single slab crossed
+   *               alone, its own L/X0.
    * @return theta0 = 13.6 MeV / (beta p) * |q| * sqrt(L/X0) * (1 + 0.038 ln(T' q^2 / beta^2)) [rad], with
    *         T' = max(T, L/X0), clamped at zero for the (unphysically) thin tracks where the bracket becomes negative;
    *         zero for L <= 0 or for a momentum that is not positive and finite. The form of the Particle Data Group
@@ -77,21 +78,22 @@ namespace sand::tracker::kalman {
    *         angles), with the path length and the logarithm on the total thickness crossed.
    *
    * For constant momentum, the squares of the angles of layers whose L/X0 sum to T add up to the square of the angle
-   * of the whole thickness T: the variance of each layer is proportional to its own L/X0, and the logarithm, fitted
-   * by Highland on the total thickness crossed, is that of the track. T' is at least L/X0 because the track crosses at
+   * of the whole material T: the variance of each layer is proportional to its own L/X0, and the logarithm, fitted
+   * by Highland on the total material crossed, is that of the track. T' is at least L/X0 because the track crosses at
    * least this layer.
    *
    * See docs/kalman/propagation.md, section "Process noise matrix Q".
    */
-  double highland_theta0(double p, const particle_hypothesis& hyp, double length, double x0, double track_thickness);
+  double highland_theta0(double p, const particle_hypothesis& hyp, double length, double x0,
+                         double traversed_radiation_lengths);
 
   /**
-   * @brief Check the thickness of the track given to a material step.
-   * @param track_thickness T [X0]
-   * @param caller          Name of the calling function, for the message
-   * @throws std::invalid_argument if track_thickness is negative, NaN or infinite
+   * @brief Check the traversed radiation lengths given to a material step.
+   * @param traversed_radiation_lengths T [X0]
+   * @param caller Name of the calling function, for the message
+   * @throws std::invalid_argument if traversed_radiation_lengths is negative, NaN or infinite
    */
-  void check_track_thickness(double track_thickness, const char* caller);
+  void check_traversed_radiation_lengths(double traversed_radiation_lengths, const char* caller);
 
   /**
    * @brief Process noise of a thin scatterer on the slopes.
@@ -483,16 +485,16 @@ namespace sand::tracker::kalman {
    * @param loss_sign +1 to lose energy, -1 to gain it (see energy_loss_sign())
    * @param model     Energy-loss model of the path through the layer at the slopes of par, normally
    *                  energy_loss_model(hyp, l, layer_path_length(l, par[TX], par[TY]))
-   * @param track_thickness Thickness T of the track for the logarithm of the Highland formula [X0] (see
-   *                  highland_theta0())
+   * @param traversed_radiation_lengths Radiation lengths T traversed by the track, for the logarithm of the Highland
+   *                  formula [X0] (see highland_theta0())
    * @return One component for each component of the model, in the same order and with the same weight; the effects
    *         of a component are nothing if the particle stops in the layer with that component, or if the implicit
    *         midpoint iteration does not converge for it (implicit_midpoint_energy()).
    * @throws std::invalid_argument if hyp.abs_charge is not positive or hyp.mass is negative or NaN, as propagate(); if
    *         hyp.mass is below s_min_heavy_particle_mass (check_energy_loss_hypothesis()); if the model is empty, or
    *         one of its components has a weight that is not positive and finite, a kept fraction that is not positive
-   *         and finite or a negative or not finite variance of it; if track_thickness is negative or not finite
-   *         (check_track_thickness()).
+   *         and finite or a negative or not finite variance of it; if traversed_radiation_lengths is negative or
+   *         not finite (check_traversed_radiation_lengths()).
    *
    * For each component, the energy after the continuous part solves E1 = E0 - loss_sign * L * dE/dx(Em) with
    * Em = (E0 + E1) / 2 (implicit midpoint, implicit_midpoint_energy()), dE/dx being the rate of
@@ -511,9 +513,9 @@ namespace sand::tracker::kalman {
    *
    * Multiple scattering is the same for all components: the Highland angle at the mean midpoint momentum of the
    * components that do not stop, weighted by their weights (for one component, its own midpoint momentum), with the
-   * logarithm on the thickness of the track, highland_theta0(pm, hyp, L, X0, track_thickness). Since the midpoint
-   * and T are the same for the two directions, a forward and a backward step through the layer add the same
-   * scattering noise.
+   * logarithm on the radiation lengths traversed by the track, highland_theta0(pm, hyp, L, X0,
+   * traversed_radiation_lengths). Since the midpoint and T are the same for the two directions, a forward and a
+   * backward step through the layer add the same scattering noise.
    *
    * The q/p row of the Jacobian is analytic given dE/dx and its derivative with respect to the energy, which is
    * taken by central differences:
@@ -525,7 +527,7 @@ namespace sand::tracker::kalman {
    */
   material_mixture material_step_mixture(const vector_t& par, const sand::material_layer& l,
                                          const particle_hypothesis& hyp, int loss_sign,
-                                         const energy_loss_mixture& model, double track_thickness);
+                                         const energy_loss_mixture& model, double traversed_radiation_lengths);
 
   /**
    * @brief Reduction of a mixture of material effects to one, by moment matching.
@@ -555,19 +557,20 @@ namespace sand::tracker::kalman {
    * @param l         The layer
    * @param hyp       Particle hypothesis: p = |q| / |q/p|, and the mass and |q| of Highland and Bethe-Bloch
    * @param loss_sign +1 to lose energy, -1 to gain it (see energy_loss_sign())
-   * @param track_thickness Thickness T of the track for the logarithm of the Highland formula [X0] (see
-   *                  highland_theta0())
+   * @param traversed_radiation_lengths Radiation lengths T traversed by the track, for the logarithm of the Highland
+   *                  formula [X0] (see highland_theta0())
    * @return reduce_material_mixture() of material_step_mixture() with energy_loss_model(hyp, l, L), L =
    *         layer_path_length(l, par[TX], par[TY]): the new parameters, Jacobian and noise, or nothing if the particle
    *         stops in the layer or the implicit midpoint iteration does not converge. With one component (every
    *         particle supported today) they are those of that component.
    * @throws std::invalid_argument if hyp.abs_charge is not positive or hyp.mass is negative or NaN, as propagate(), or
-   *         below s_min_heavy_particle_mass (check_energy_loss_hypothesis()); if track_thickness is negative or not
-   *         finite (check_track_thickness()).
+   *         below s_min_heavy_particle_mass (check_energy_loss_hypothesis()); if traversed_radiation_lengths is
+   *         negative or not finite (check_traversed_radiation_lengths()).
    *
    * See material_step_mixture() for the step and docs/kalman/propagation.md, section "Material effects".
    */
   std::optional<material_effects> material_step(const vector_t& par, const sand::material_layer& l,
-                                                const particle_hypothesis& hyp, int loss_sign, double track_thickness);
+                                                const particle_hypothesis& hyp, int loss_sign,
+                                                double traversed_radiation_lengths);
 
 } // namespace sand::tracker::kalman

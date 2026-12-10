@@ -84,7 +84,7 @@ sand::material_probe probe(budget);               // one per caller, kept across
 auto const crossed = probe.crossed_layers(sand::pos_3d(x, y, z), tx, ty, direction, z_target);
 ```
 
-The Kalman library takes the probe: `propagate(state, z_target, hyp, field_probe, material_probe, track_thickness,
+The Kalman library takes the probe: `propagate(state, z_target, hyp, field_probe, material_probe, traversed_radiation_lengths,
 config)`, `daf_fit(...)` and `session::propagate()`, `session::fit()`.
 
 The thickness in radiation lengths crossed along a straight line between two planes, the sum of L / X0 of the crossed

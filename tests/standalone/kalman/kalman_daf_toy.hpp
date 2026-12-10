@@ -102,8 +102,8 @@ namespace sand::tracker::kalman::test {
   /**
    * True track with multiple scattering and mean energy loss at each layer, in the order of the motion (planes
    * 0..29 for direction +1, 29..0 for direction -1). The scattering angle of each layer is the one of the fit: the
-   * Highland formula with the logarithm on the thickness of the track from the first to the last plane, along the
-   * straight line of the start (sand::material_probe::thickness(), as daf_fit() with a seed on the first plane), so
+   * Highland formula with the logarithm on the radiation lengths from the first to the last plane, along the straight
+   * line of the start (sand::material_probe::radiation_lengths(), as daf_fit() with a seed on the first plane), so
    * that the toy has the noise that the fit assumes.
    */
   inline std::vector<toy_hit> make_track(const state& start, sand::field_probe& probe, sand::material_probe& mb,
@@ -111,8 +111,9 @@ namespace sand::tracker::kalman::test {
     std::normal_distribution<double> g(0., 1.);
     std::vector<toy_hit> hits;
     state truth = start;
-    double const t_line = mb.thickness(sand::pos_3d(start.par[X], start.par[Y], start.z), start.par[TX], start.par[TY],
-                                       start.direction, start.z, plane_z(start.direction > 0 ? n_planes - 1 : 0));
+    double const t_line =
+        mb.radiation_lengths(sand::pos_3d(start.par[X], start.par[Y], start.z), start.par[TX], start.par[TY],
+                             start.direction, plane_z(start.direction > 0 ? n_planes - 1 : 0));
     for (int j = 0; j < n_planes; ++j) {
       int const i    = start.direction > 0 ? j : n_planes - 1 - j;
       double const z = plane_z(i);

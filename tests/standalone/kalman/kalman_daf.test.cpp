@@ -37,14 +37,15 @@ namespace {
   int constexpr N_HYPOTHESIS = 40;
   int constexpr N_DIRECTION  = 20;
 
-  /// Plain forward filter with the given candidate of each site, and smoother, with the thickness of the track of
-  /// daf_fit(): the material along the straight line of the prior from the first to the last site.
+  /// Plain forward filter with the given candidate of each site, and smoother, with the traversed radiation lengths
+  /// of daf_fit(): the material along the straight line of the prior from the first to the last site.
   std::vector<state> plain_fit(const state& prior, const std::vector<site>& sites, sand::field_probe& probe,
                                sand::material_probe& mb) {
     std::vector<filter_step> steps;
     state cur      = prior;
-    double const t = mb.thickness(sand::pos_3d(prior.par[X], prior.par[Y], prior.z), prior.par[TX], prior.par[TY],
-                                  prior.direction, sites.front().z, sites.back().z);
+    double const dz = sites.front().z - prior.z;
+    sand::pos_3d const first(prior.par[X] + prior.par[TX] * dz, prior.par[Y] + prior.par[TY] * dz, sites.front().z);
+    double const t = mb.radiation_lengths(first, prior.par[TX], prior.par[TY], prior.direction, sites.back().z);
     for (auto const& s : sites) {
       auto const pr = propagate(cur, s.z, mu, probe, mb, t, prop);
       BOOST_REQUIRE(pr);
@@ -185,7 +186,7 @@ namespace {
       truth.par[T]    = 50. * g(rng);
       std::vector<state> states{truth};
       for (int i = last_plane - 1; i >= 0; --i) {
-        auto const r = propagate(states.back(), plane_z(i), proton, bf.probe, mb.probe, t_track, prop);
+        auto const r = propagate(states.back(), plane_z(i), proton, bf.probe, mb.probe, t_tracker, prop);
         BOOST_REQUIRE(r);
         states.push_back(r->out);
       }
@@ -591,7 +592,7 @@ BOOST_AUTO_TEST_CASE(candidate_order) {
 BOOST_AUTO_TEST_CASE(prior_off_the_first_site) {
   small_case c(808);
   auto const fat = fit_sites(c.prior, c.sites, c.bf.probe, c.mb.probe, standard_daf());
-  auto const up  = propagate(c.prior, c.prior.z - 30., mu, c.bf.probe, c.mb.probe, t_track, prop);
+  auto const up  = propagate(c.prior, c.prior.z - 30., mu, c.bf.probe, c.mb.probe, t_tracker, prop);
   BOOST_REQUIRE(up);
   auto const fbefore = fit_sites(up->out, c.sites, c.bf.probe, c.mb.probe, standard_daf());
   BOOST_REQUIRE(fat.ok() && fbefore.ok());
@@ -813,7 +814,7 @@ BOOST_AUTO_TEST_CASE(stopping_proton_against_the_motion) {
     stopping_case c(7000 + k, 10.);
     // The true proton stops in the next layer, before plane 24
     BOOST_REQUIRE(!propagate(c.hits.back().truth, plane_z(stopping_case::last_plane + 1), proton, c.bf.probe,
-                             c.mb.probe, t_track, prop));
+                             c.mb.probe, t_tracker, prop));
     auto const sites = ambiguous_sites(c.hits, 0., rng);
 
     // Along the motion, the seed on the first site: the true state with the momentum 2% low
@@ -961,14 +962,14 @@ BOOST_AUTO_TEST_CASE(both_directions_agree) {
   BOOST_CHECK_GE(n_amb, 15);
 }
 
-// 9. The thickness of the track for the Highland formula (issue 185): a fit computes T once, along the straight line
-// of its seed from the first to the last site (sand::material_probe::thickness()), and returns it. It is written out
+// 9. The traversed radiation lengths for the Highland formula (issue 185): a fit computes T once, along the straight
+// line of its seed from the first to the last site (sand::material_probe::radiation_lengths()), and returns it. It is written out
 // here as the sum of thickness * sqrt(1 + tx^2 + ty^2) / X0 at the slopes of the seed, over the layers of the toy, one
 // on the first plane (where the particle enters: not counted), one on the last plane (counted) and one beyond it (not
 // counted). The fit against the motion counts the same layers from the other end, with the slopes of its own seed on
 // the last site; without field the slopes of the two seeds are the same and so is T. The sums run over the same terms,
 // in opposite orders for the fit against the motion: equal to the rounding of the additions, 1e-14 relative.
-BOOST_AUTO_TEST_CASE(track_thickness_of_the_fit) {
+BOOST_AUTO_TEST_CASE(traversed_radiation_lengths_of_the_fit) {
   auto layers = toy_layers();
   layers.push_back(graphite(plane_z(0)));
   layers.push_back(graphite(plane_z(n_planes - 1)));
@@ -989,7 +990,7 @@ BOOST_AUTO_TEST_CASE(track_thickness_of_the_fit) {
             auto const r = propagate(truth, l.z, mu, bf.probe, prop);
             BOOST_REQUIRE(r);
             truth        = r->out;
-            auto const m = material_step(truth.par, l, mu, +1, t_track);
+            auto const m = material_step(truth.par, l, mu, +1, t_tracker);
             BOOST_REQUIRE(m);
             truth.par = m->par;
           }
@@ -1030,20 +1031,24 @@ BOOST_AUTO_TEST_CASE(track_thickness_of_the_fit) {
         BOOST_CHECK_EQUAL(n, toy_layers().size() + 1); // the toy layers and the one on the last plane
         return t;
       };
-      BOOST_CHECK_CLOSE(along.fit.track_thickness, by_hand(seed_along), 1e-12); // percent
-      BOOST_CHECK_CLOSE(against.fit.track_thickness, by_hand(seed_against), 1e-12);
-      // The value of the material probe along the line of the seed between the first and the last site, bit for bit
-      auto const line = [&](const state& seed, double z_from, double z_to) {
-        return mb.probe.thickness(sand::pos_3d(seed.par[X], seed.par[Y], seed.z), seed.par[TX], seed.par[TY],
-                                  seed.direction, z_from, z_to);
+      BOOST_CHECK_CLOSE(along.fit.traversed_radiation_lengths, by_hand(seed_along), 1e-12); // percent
+      BOOST_CHECK_CLOSE(against.fit.traversed_radiation_lengths, by_hand(seed_against), 1e-12);
+      // The value of the material probe along the line of the seed, from its site (the first of the fit) to the last
+      // site of the fit, bit for bit
+      auto const line = [&](const state& seed, double z_to) {
+        return mb.probe.radiation_lengths(sand::pos_3d(seed.par[X], seed.par[Y], seed.z), seed.par[TX], seed.par[TY],
+                                          seed.direction, z_to);
       };
-      BOOST_CHECK_EQUAL(along.fit.track_thickness, line(seed_along, sites.front().z, sites.back().z));
-      BOOST_CHECK_EQUAL(against.fit.track_thickness, line(seed_against, sites.back().z, sites.front().z));
+      BOOST_CHECK_EQUAL(seed_along.z, sites.front().z);
+      BOOST_CHECK_EQUAL(seed_against.z, sites.back().z);
+      BOOST_CHECK_EQUAL(along.fit.traversed_radiation_lengths, line(seed_along, sites.back().z));
+      BOOST_CHECK_EQUAL(against.fit.traversed_radiation_lengths, line(seed_against, sites.front().z));
       if (field == 0.) {
-        BOOST_CHECK_CLOSE(along.fit.track_thickness, against.fit.track_thickness, 1e-12);
+        BOOST_CHECK_CLOSE(along.fit.traversed_radiation_lengths, against.fit.traversed_radiation_lengths, 1e-12);
       }
-      BOOST_TEST_MESSAGE("field " << field << " T, track " << k << ": along the motion " << along.fit.track_thickness
-                                  << " X0, against it " << against.fit.track_thickness);
+      BOOST_TEST_MESSAGE("field " << field << " T, track " << k << ": along the motion "
+                                  << along.fit.traversed_radiation_lengths << " X0, against it "
+                                  << against.fit.traversed_radiation_lengths);
     }
   }
 }
