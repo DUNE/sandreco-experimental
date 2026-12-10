@@ -112,6 +112,13 @@ namespace sand::tracker::kalman {
    * The particle hypothesis of the track (trk.hypothesis) enters every propagation: time of flight, energy loss and
    * multiple scattering.
    *
+   * Multiple scattering uses the Highland formula with the logarithm on the radiation lengths T traversed by the
+   * track (highland_theta0()). The fit computes T once, before the first pass, and the caller cannot give it: it is
+   * approximated by sand::material_probe::radiation_lengths() along the straight line of the seed, with its slopes
+   * and direction of motion, from the point of the line on the first site to the last site. It stores T in
+   * trk.fit.traversed_radiation_lengths and uses it in every propagation of every pass. A fit along the motion and one
+   * against it count the same layers between the same planes (the interval depends only on the direction of motion).
+   *
    * For each temperature T of the schedule, one pass:
    *  - weights at T from the smoothed states of the previous pass (first pass: the initial weights, see below):
    *    chi2_i = r_i^2 / (T V)
