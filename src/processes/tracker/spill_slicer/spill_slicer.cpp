@@ -101,7 +101,8 @@ namespace sand::tracker {
     }
     double const value = margin;
     if (!(value >= 0.) || !std::isfinite(value)) {
-      UFW_ERROR("{}: 'margin' must be a finite number >= 0 [ns], got {}.", s_name, margin.dump());
+      // the value, not the json text: a NaN or infinite number is written as null
+      UFW_ERROR("{}: 'margin' must be a finite number >= 0 [ns], got {}.", s_name, value);
     }
     m_margin = value;
 
