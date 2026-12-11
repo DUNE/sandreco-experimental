@@ -96,6 +96,23 @@ namespace sand::tracker::validation {
     return c;
   }
 
+  seed_comparison compare_seed(const sand::tracker::seed& s, const sand::tracker::mc_truth::plane_crossing& truth,
+                               double charge) {
+    using tt = sand::tracker::track;
+    seed_comparison c;
+    double const qop = s.state[tt::QOP];
+    double const p   = qop != 0. ? std::abs(charge) / std::abs(qop) : HUGE_VAL;
+    c.dp_over_p      = (p - truth.p) / truth.p;
+    c.charge_correct = qop != 0. && (qop > 0.) == (truth.qop > 0.);
+    std::array<double, tt::state_size> const true_par{truth.x, truth.y, truth.tx, truth.ty, truth.qop, truth.t};
+    for (std::size_t k = 0; k < tt::state_size; ++k) {
+      double const var = s.cov(k, k);
+      c.residuals[k]   = s.state[k] - true_par[k];
+      c.pulls[k]       = var > 0. ? c.residuals[k] / std::sqrt(var) : s_nan;
+    }
+    return c;
+  }
+
   state_comparison compare_hypothesis(const sand::tracker::track::hypothesis_fit& h,
                                       const sand::tracker::mc_truth::plane_crossing& truth, double charge) {
     using tt = sand::tracker::track;

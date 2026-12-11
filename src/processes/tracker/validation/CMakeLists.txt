@@ -6,3 +6,5 @@ target_link_libraries(sand_tracker_tracker_validation PRIVATE sand_edep_reader s
                                                               sand_particle_table sand_root_tgeomanager
                                                               sand_tracker_kalman_engine sand_tracker_mc_truth
                                                               ROOT::Hist ROOT::Tree ROOT::RIO ROOT::Geom)
+
+add_subdirectory(seeds)
