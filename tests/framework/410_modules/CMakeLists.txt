@@ -1,0 +1,5 @@
+sandreco_add_test_process(sand_test_tracker_spill_slicer_check)
+
+target_sources(sand_test_tracker_spill_slicer_check PRIVATE tracker_spill_slicer_check.cpp)
+
+target_link_libraries(sand_test_tracker_spill_slicer_check PRIVATE ROOT::GenVector)

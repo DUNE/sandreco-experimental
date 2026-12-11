@@ -1,4 +1,5 @@
 add_subdirectory(clustering)
 add_subdirectory(hit_builder)
+add_subdirectory(spill_slicer)
 add_subdirectory(ideal_tracks)
 add_subdirectory(validation)
