@@ -116,6 +116,11 @@ if (!outcome.ok()) {
 The ctest `framework_logging` checks the tracker components for raw throws, direct printing and direct spdlog calls
 (scope and allow-list in `tests/code_rules/check_framework_logging.py`).
 
+The Monte Carlo truth of the tracker (`sand_tracker_mc_truth`) is for validation only: a reconstruction module, or a
+library it uses, must not link it or include its headers, directly or through another library. The ctest
+`mc_truth_boundary` checks the link graph and the includes (allow-list in
+`tests/code_rules/check_mc_truth_boundary.py`).
+
 ## Streamers
 
 Streamers are tricky. Use the existing ones unless you really need a different file type and cannot convert. Fully featured streamers need to handle I/O of everything under `include/`. If you are an experienced developer, check `tree_streamer` for guidance. A streamer that handles only a handful of types could be made as well, such as `png_streamer`, that only writes 2D images.

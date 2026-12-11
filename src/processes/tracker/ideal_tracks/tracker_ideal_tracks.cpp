@@ -1,0 +1,375 @@
+#include <tracker_ideal_tracks.hpp>
+
+#include <edep_reader/edep_reader.hpp>
+#include <geoinfo/geoinfo.hpp>
+#include <geoinfo/tracker_info.hpp>
+#include <kalman/engine.hpp>
+#include <kalman/hypothesis.hpp>
+#include <kalman/track_conversion.hpp>
+#include <mc_truth/mc_truth.hpp>
+#include <particle_table/particle_table.hpp>
+#include <root_tgeomanager/root_tgeomanager.hpp>
+
+#include <ufw/config.hpp>
+#include <ufw/context.hpp>
+#include <ufw/factory.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdlib>
+#include <random>
+#include <string>
+#include <string_view>
+
+namespace sand::tracker {
+
+  /**
+   * \class sand::tracker::tracker_ideal_tracks
+   *
+   * \brief Tracks of the true charged particles, with the hits assigned by the Monte Carlo truth (the "ideal pattern
+   * recognition"), fitted with the Kalman engine.
+   *
+   * A validation module, not a reconstruction step: it reads the Monte Carlo truth, which does not exist on real data.
+   * It is on the allow-list of sand_tracker_mc_truth (ALLOWED in tests/code_rules/check_mc_truth_boundary.py); no
+   * reconstruction module may use its tracks or link it, since that would reach the truth through it, and the ctest
+   * mc_truth_boundary would fail.
+   *
+   * The truth of the digits and of their particles comes from sand::tracker::mc_truth::make_event_truth(): each digit
+   * belongs to the particle that set its TDC, the particle of its earliest signal (a digit with signals of several
+   * particles is shared, and still belongs to that one only). For each charged particle that owns at least `min_hits`
+   * digits the module makes one sand::tracker::track:
+   *
+   * - **Sites.** The digits of the particle ordered along its motion, by the true time of their deposit, grouped by
+   *   wire plane: consecutive digits on the same plane are the candidates of one site, each digit with its two sides.
+   *   The fit needs sites strictly monotonic in z: if the particle turns back in z (a loop, a backscatter), the track
+   *   stops at the last site before the turn, and the digits after it are not on the track. The sites are stored
+   *   along the motion, with `z_direction` the sign of the z steps (of the true p_z for a track of one site).
+   * - **Direction.** Key `direction`: `"along"` the motion, `"against"` it, or `"truth_rule"`: against the motion if
+   *   the true particle stops in the tracker (sand::tracker::mc_truth::particle_truth::stops_in_tracker(): it ends at
+   *   rest, not in an inelastic interaction nor in a decay in flight, anywhere inside the tracker envelope, targets and
+   *   frames included), along it otherwise. This is the rule of docs/kalman/usage.md, section "Engine and session",
+   *   with the truth in place of a reconstructed test.
+   * - **Seed.** On the first site of the fit order (the first along the motion for a fit along it, the last for a fit
+   *   against it): the true state of the particle on that plane, from the deposit that set the TDC of the first digit
+   *   of the site along the motion (sand::tracker::mc_truth::particle_truth::digit_states), smeared
+   *   with independent Gaussian deviates of standard deviations `seed_smearing` (position for x and y, slope for tx and
+   *   ty, qop_relative times |q/p| for q/p, time for t); its covariance is diagonal with the squares of the same
+   *   standard deviations. The deviates come from the random engine of the framework, ufw::process::random_engine()
+   *   (one std::mt19937_64 for the job, seeded once by the key "seed" of "contexts" and shared by the modules): six per
+   *   track, drawn for every track, fitted or not, in the order of the tracks, so that the module gives the same
+   *   tracks for the same digits and the same state of the engine. With sand::drift::drift_fast_digi, which orders the
+   *   wires by DAQ channel, the whole job is reproducible bit for bit with a fixed seed (docs/kalman/validation.md,
+   *   section "Fits of truth-assigned tracks").
+   * - **Hypotheses.** Key `hypotheses`, or the true particle's PDG code without sign. The track holds the full fit with
+   *   the first hypothesis; the fits with the others, on the same sites with the same seed and direction, are its
+   *   hypothesis summaries (sand::tracker::kalman::add_hypothesis_fit()).
+   * - **Not fitted.** A track whose first hypothesis is an electron or a positron (the true particle's, by default) is
+   *   not fitted, since the Kalman library rejects them until issue 174: status not_fitted, reason
+   *   s_electron_reason. A track without a true state on the seed site (its deposit is parallel to the wire plane,
+   *   or the particle is at rest there) is not fitted either, with reason s_no_seed_reason. Both are counted in the
+   *   log.
+   *
+   * The output has one track per particle that passes the cut, fitted or not, in increasing track id. The track ids
+   * are those of the spill (sand::tracker::mc_truth). A track does not record its particle: the truth of its hits
+   * gives it back.
+   *
+   * \subsection Configuration
+   * | Parameter Name               | Type     | Unit | Default        | Description                                          |
+   * |------------------------------|----------|------|----------------|------------------------------------------------------|
+   * | `min_hits`                   | `int`    |      | required       | Minimum number of digits owned by a particle, >= 1   |
+   * | `seed_smearing.position`     | `double` | mm   | 1.0            | Seed smearing of x and y, > 0                        |
+   * | `seed_smearing.slope`        | `double` |      | 0.01           | Seed smearing of tx and ty, > 0                      |
+   * | `seed_smearing.qop_relative` | `double` |      | 0.1            | Seed smearing of q/p relative to \|q/p\|, > 0        |
+   * | `seed_smearing.time`         | `double` | ns   | 2.0            | Seed smearing of t, > 0                              |
+   * | `hypotheses`                 | `int[]`  |      | the true PDG   | Mass hypotheses (PDG codes, the sign is dropped), distinct, not 11 |
+   * | `direction`                  | `string` |      | `"truth_rule"` | `"along"`, `"against"` or `"truth_rule"`             |
+   *
+   * Unknown keys are rejected. The configured hypotheses must be charged particles of the particle table
+   * (sand::tracker::kalman::hypothesis_from_pdg(), checked at the first event); electrons and positrons are rejected at
+   * configuration.
+   *
+   * \subsection Dependencies
+   * | Type                            | Comment                                                                  |
+   * |---------------------------------|--------------------------------------------------------------------------|
+   * | `sand::edep_reader`             | Truth of the event, a local of "contexts"                                |
+   * | `sand::geoinfo`                 | Wires of the tracker                                                     |
+   * | `sand::root_tgeomanager`        | Volume of the end of each particle (does it stop in the tracker?)        |
+   * | `sand::particle_table`          | Charges of the true particles and the mass hypotheses                    |
+   * | `sand::tracker::kalman::engine` | Field, material, calibration and fit settings; configured in "globals"   |
+   *
+   * \subsection Requirements
+   * | Name   | Type                          | Comment                                                         |
+   * |--------|-------------------------------|-----------------------------------------------------------------|
+   * | `digi` | `sand::tracker::digits`       | Digits of the tracker, with their truth                         |
+   * | `hits` | `sand::tracker::tracker_hits` | The store `tracker_hits_store`, made from these digits by sand::tracker::tracker_hit_builder |
+   *
+   * \subsection Products
+   * | Name     | Type                    | Comment                                                     |
+   * |----------|-------------------------|-------------------------------------------------------------|
+   * | `tracks` | `sand::tracker::tracks` | One track per true charged particle with at least `min_hits` digits |
+   *
+   * Example:
+   * \code{.json}
+   * {
+   *   "sand::tracker::tracker_ideal_tracks" : { "min_hits" : 10 },
+   *   "reqs" : { "digi" : "drift_digi", "hits" : "tracker_hits_store" },
+   *   "prods" : { "tracks" : "ideal_tracks" }
+   * }
+   * \endcode
+   */
+  tracker_ideal_tracks::tracker_ideal_tracks()
+    : process({{"digi", "sand::tracker::digits"}, {"hits", "sand::tracker::tracker_hits"}},
+              {{"tracks", "sand::tracker::tracks"}}) {}
+
+  namespace {
+
+    constexpr std::string_view s_name = "sand::tracker::tracker_ideal_tracks";
+
+    /// Throw if cfg is not an object or has a key that is not in allowed.
+    void check_keys(const ufw::json& cfg, std::string_view where, std::initializer_list<std::string_view> allowed) {
+      if (!cfg.is_object()) {
+        UFW_ERROR("{}: the {} configuration must be an object, got {}.", s_name, where, cfg.dump());
+      }
+      for (auto const& item : cfg.items()) {
+        if (std::find(allowed.begin(), allowed.end(), item.key()) == allowed.end()) {
+          UFW_ERROR("{}: unknown key '{}' in the {} configuration.", s_name, item.key(), where);
+        }
+      }
+    }
+
+    /// The positive number `where.key` of cfg, or `fallback` if the key is missing.
+    double positive_or(const ufw::json& cfg, std::string_view where, const char* key, double fallback) {
+      if (!cfg.contains(key)) {
+        return fallback;
+      }
+      auto const& v = cfg.at(key);
+      if (!v.is_number() || !(v.get<double>() > 0.)) {
+        UFW_ERROR("{}: '{}.{}' must be a positive number, got {}.", s_name, where, key, v.dump());
+      }
+      return v.get<double>();
+    }
+
+  } // namespace
+
+  void tracker_ideal_tracks::configure(const ufw::config& cfg) {
+    process::configure(cfg);
+    check_keys(cfg, "top level", {"min_hits", "seed_smearing", "hypotheses", "direction"});
+
+    if (!cfg.contains("min_hits")) {
+      UFW_ERROR("{}: missing required key 'min_hits'.", s_name);
+    }
+    auto const& mh = cfg.at("min_hits");
+    if (!mh.is_number_integer() || mh.get<long long>() < 1) {
+      UFW_ERROR("{}: 'min_hits' must be an integer of at least 1, got {}.", s_name, mh.dump());
+    }
+    m_min_hits = mh.get<std::size_t>();
+
+    // The defaults of the seed smearing are those of the studies of docs/kalman/validation.md
+    ufw::json const no_smearing = ufw::json::object();
+    auto const& sm              = cfg.contains("seed_smearing") ? cfg.at("seed_smearing") : no_smearing;
+    check_keys(sm, "seed_smearing", {"position", "slope", "qop_relative", "time"});
+    m_sigma_position     = positive_or(sm, "seed_smearing", "position", 1.0);
+    m_sigma_slope        = positive_or(sm, "seed_smearing", "slope", 0.01);
+    m_sigma_qop_relative = positive_or(sm, "seed_smearing", "qop_relative", 0.1);
+    m_sigma_time         = positive_or(sm, "seed_smearing", "time", 2.0);
+
+    m_hypotheses.clear();
+    if (cfg.contains("hypotheses")) {
+      auto const& h = cfg.at("hypotheses");
+      if (!h.is_array() || h.empty()) {
+        UFW_ERROR("{}: 'hypotheses' must be a non-empty array of PDG codes, got {}.", s_name, h.dump());
+      }
+      for (auto const& x : h) {
+        if (!x.is_number_integer() || x.get<long long>() == 0) {
+          UFW_ERROR("{}: 'hypotheses' must hold non-zero integer PDG codes, got {}.", s_name, x.dump());
+        }
+        int const code = std::abs(x.get<int>());
+        if (code == 11) {
+          UFW_ERROR("{}: 'hypotheses' holds {}: electron and positron hypotheses are not supported until the "
+                    "electron energy-loss model exists (issue 174).",
+                    s_name, x.dump());
+        }
+        if (std::find(m_hypotheses.begin(), m_hypotheses.end(), code) != m_hypotheses.end()) {
+          UFW_ERROR("{}: 'hypotheses' holds the hypothesis {} more than once.", s_name, code);
+        }
+        m_hypotheses.push_back(code);
+      }
+    }
+
+    m_direction = direction_rule::truth_rule;
+    if (cfg.contains("direction")) {
+      auto const& d = cfg.at("direction");
+      if (d == "along") {
+        m_direction = direction_rule::along;
+      } else if (d == "against") {
+        m_direction = direction_rule::against;
+      } else if (d == "truth_rule") {
+        m_direction = direction_rule::truth_rule;
+      } else {
+        UFW_ERROR("{}: 'direction' must be \"along\", \"against\" or \"truth_rule\", got {}.", s_name, d.dump());
+      }
+    }
+  }
+
+  /// \brief Makes and fits the track of each true charged particle with at least min_hits digits.
+  void tracker_ideal_tracks::run() {
+    namespace kf       = sand::tracker::kalman;
+    auto const& digits = get<sand::tracker::digits>("digi");
+    auto const& hits   = get<sand::tracker::tracker_hits>("hits");
+    auto& out          = set<sand::tracker::tracks>("tracks");
+    UFW_ASSERT(&hits == &sand::tracker::tracker_hits_store(),
+               "The requirement 'hits' of {} must have the public id tracker_hits_store, the id of the store of "
+               "tracker hits.",
+               s_name);
+    if (hits.size() != digits.size()) {
+      UFW_ERROR("{}: the store of tracker hits has {} hits and the digits are {}: the hits must be made from these "
+                "digits, one per digit (sand::tracker::tracker_hit_builder).",
+                s_name, hits.size(), digits.size());
+    }
+
+    auto const& table = instance<sand::particle_table>();
+    if (!m_kf) {
+      m_kf = instance<kf::engine>().make_session();
+      for (int code : m_hypotheses) {
+        kf::hypothesis_from_pdg(table, code); // throws for a code that is not a charged particle of the table
+      }
+    }
+    auto const& geo     = instance<sand::geoinfo>();
+    auto const& tracker = geo.tracker();
+    auto const truth    = mc_truth::make_event_truth(instance<sand::edep_reader>(), digits, geo,
+                                                     *instance<sand::root_tgeomanager>().navigator(), table);
+
+    std::normal_distribution<double> gauss(0., 1.);
+    std::size_t const before_tracks = m_tracks;
+    for (auto const& p : truth.particles) {
+      if (p.digits.size() < m_min_hits) {
+        continue;
+      }
+      std::array<double, kf::s_dim> dev{};
+      for (auto& d : dev) {
+        d = gauss(random_engine());
+      }
+
+      // Sites along the motion: consecutive digits on the same plane, until the particle turns back in z
+      struct site_digits {
+        double z;                        // plane
+        std::size_t first;               // position in p.digits of its first digit along the motion
+        std::vector<std::size_t> digits; // positions in the digit collection
+      };
+      std::vector<site_digits> sites;
+      int z_direction = 0;
+      for (std::size_t k = 0; k < p.digits.size(); ++k) {
+        std::size_t const i = p.digits[k];
+        double const z      = kf::to_wire_geometry(tracker.wire_at(hits[i].channel())).z();
+        if (!sites.empty() && std::abs(z - sites.back().z) <= mc_truth::s_plane_tolerance) {
+          sites.back().digits.push_back(i);
+          continue;
+        }
+        if (!sites.empty()) {
+          int const step = z > sites.back().z ? +1 : -1;
+          if (z_direction == 0) {
+            z_direction = step;
+          } else if (step != z_direction) {
+            ++m_truncated;
+            UFW_DEBUG("{}: particle {} turns back in z at z = {} mm; its track stops at the site before.", s_name,
+                      p.track_id, z);
+            break;
+          }
+        }
+        sites.push_back({z, k, {i}});
+      }
+      if (z_direction == 0) {
+        auto const& state = p.digit_states[sites.front().first];
+        z_direction       = state ? state->direction : +1;
+      }
+
+      bool const stops     = p.stops_in_tracker();
+      auto const direction = m_direction == direction_rule::along   ? kf::fit_direction::along_motion
+                           : m_direction == direction_rule::against ? kf::fit_direction::against_motion
+                           : stops                                  ? kf::fit_direction::against_motion
+                                                                    : kf::fit_direction::along_motion;
+      if (direction == kf::fit_direction::against_motion) {
+        std::reverse(sites.begin(), sites.end());
+        ++m_against;
+      }
+
+      kf::track trk;
+      for (auto const& s : sites) {
+        kf::site ks{s.z, {}};
+        for (std::size_t i : s.digits) {
+          auto const w = kf::to_wire_geometry(tracker.wire_at(hits[i].channel()));
+          ks.candidates.push_back({w, hits[i].tdc(), +1, i});
+          ks.candidates.push_back({w, hits[i].tdc(), -1, i});
+        }
+        trk.sites.push_back(std::move(ks));
+      }
+
+      int const code = m_hypotheses.empty() ? std::abs(p.pdg) : m_hypotheses.front();
+      ++m_tracks;
+      if (code == 11) {
+        auto t   = kf::to_tracker_track(trk, code, z_direction, direction, hits);
+        t.reason = s_electron_reason;
+        out.push_back(std::move(t));
+        ++m_electrons;
+        continue;
+      }
+      trk.hypothesis = kf::hypothesis_from_pdg(table, code);
+
+      auto const& first    = sites.front(); // the first site of the fit order
+      auto const& crossing = p.digit_states[first.first];
+      if (!crossing) {
+        auto t   = kf::to_tracker_track(trk, code, z_direction, direction, hits);
+        t.reason = s_no_seed_reason;
+        out.push_back(std::move(t));
+        ++m_no_seed;
+        continue;
+      }
+      double const sigma[kf::s_dim] = {m_sigma_position,
+                                       m_sigma_position,
+                                       m_sigma_slope,
+                                       m_sigma_slope,
+                                       m_sigma_qop_relative * std::abs(crossing->qop),
+                                       m_sigma_time};
+      kf::state seed;
+      seed.z            = first.z;
+      seed.direction    = z_direction;
+      seed.par[kf::X]   = crossing->x;
+      seed.par[kf::Y]   = crossing->y;
+      seed.par[kf::TX]  = crossing->tx;
+      seed.par[kf::TY]  = crossing->ty;
+      seed.par[kf::QOP] = crossing->qop;
+      seed.par[kf::T]   = crossing->t;
+      for (unsigned int k = 0; k < kf::s_dim; ++k) {
+        seed.par[k] += sigma[k] * dev[k];
+        seed.cov(k, k) = sigma[k] * sigma[k];
+      }
+
+      auto const outcome = m_kf.fit(trk, seed, direction);
+      auto t             = kf::to_tracker_track(trk, outcome, code, z_direction, direction, hits, m_kf.calibration());
+      if (outcome.ok()) {
+        ++m_fitted;
+      } else {
+        ++m_failed;
+        UFW_DEBUG("{}: the fit of particle {} (PDG {}, {} sites, {} the motion, true |p| {} MeV on the seed site, "
+                  "stops in the tracker: {}) failed: {}",
+                  s_name, p.track_id, p.pdg, sites.size(),
+                  direction == kf::fit_direction::along_motion ? "along" : "against", crossing->p, stops,
+                  outcome.reason);
+      }
+      for (std::size_t h = 1; h < m_hypotheses.size(); ++h) {
+        kf::track other{kf::hypothesis_from_pdg(table, m_hypotheses[h]), trk.sites, {}};
+        auto const other_outcome = m_kf.fit(other, seed, direction);
+        kf::add_hypothesis_fit(t, other, other_outcome, m_hypotheses[h]);
+      }
+      out.push_back(std::move(t));
+    }
+    UFW_INFO("{}: {} tracks in this event; in the job {} tracks: {} fitted, {} failed, {} electrons or positrons and "
+             "{} without a seed not fitted, {} cut where the particle turns back, {} fitted against the motion.",
+             s_name, m_tracks - before_tracks, m_tracks, m_fitted, m_failed, m_electrons, m_no_seed, m_truncated,
+             m_against);
+  }
+
+} // namespace sand::tracker
+
+UFW_REGISTER_DYNAMIC_PROCESS_FACTORY(sand::tracker::tracker_ideal_tracks)

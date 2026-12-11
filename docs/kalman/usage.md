@@ -385,6 +385,60 @@ The refit of a converted track with the seed, the direction and the settings of 
 initial weights, gives the first fit bit for bit (tests `track_conversion` and `404_tracker_hits_write` /
 `405_tracker_hits_read`). The conversion to `sand::reco::track` (`include/common/track.h`) waits for a consumer.
 
+## Tracks from the truth
+
+Until a track finder exists, the module `sand::tracker::tracker_ideal_tracks`
+(`src/processes/tracker/ideal_tracks/`) is the way to fit tracks in a job: the "ideal pattern recognition", where the
+hits of each track are assigned by the Monte Carlo truth, and the fit is the one of this library. It is the input of
+the validation of the fit on simulated events ([Fits of truth-assigned tracks](validation.md#fits-of-truth-assigned-tracks)).
+
+**Truth.** The library `sand_tracker_mc_truth` (`src/data/tracker/mc_truth/`, header `<mc_truth/mc_truth.hpp>`, its
+[README](../../src/data/tracker/mc_truth/README.md)) gives, for an event or a spill, `make_event_truth()`. It is for
+validation only: the reconstruction (seed, finder, final fit, vertex and their libraries) must not use it, directly or
+through another library, and the ctest `mc_truth_boundary` enforces that (allow-list in
+`tests/code_rules/check_mc_truth_boundary.py`). It gives:
+
+- for each digit, its owner: the particle that set its TDC, the particle of its earliest signal (`drift_fast_digi`
+  sets the TDC from the earliest arrival). A digit with signals of other particles is a shared digit: it belongs to its
+  owner only, and the others are listed;
+- for each charged particle that owns a digit: its digits ordered along its motion, by the true time of their deposit
+  on the wire plane; its true state on the plane of each digit (position, slopes, \|p\|, q/p, time), from the deposit
+  that set the TDC; its crossings of every wire plane; and how it ends, at rest in the tracker or not.
+
+\|p\| comes from the trajectory points, interpolated on the chord nearest to the position. A particle that ends in a
+hadronic inelastic interaction has \|p\| = 0 at its last point although it reached that point with its momentum: on
+the last chord \|p\| is extrapolated from the previous one instead. The track ids are those of the edep-sim
+trajectories, the ids of the spill in a spill. The library depends on the edep-sim reader, the geometry and the particle
+table; the Kalman library does not depend on it, nor it on the Kalman library.
+
+**Tracks.** For each charged particle with at least `min_hits` digits the module makes one `sand::tracker::track`:
+
+- consecutive digits of the particle on the same wire plane are the candidates of one site, both sides of each wire.
+  The fit needs sites strictly monotonic in z, so the track stops where the particle turns back in z (a loop or a
+  backscatter): the digits after the turn are not on the track;
+- the direction of the fit follows the rule of [Engine and session](#engine-and-session), with the truth: against the
+  motion if the particle stops in the tracker (it ends at rest, not in an inelastic interaction nor in a decay in
+  flight, anywhere inside the tracker envelope, targets and frames included), along it otherwise. The key `direction`
+  can force `"along"` or `"against"`;
+- the seed is on the first site of the fit order: the true state on its plane, smeared with independent Gaussian
+  deviates (by default 1 mm, 0.01, 10% of \|q/p\| and 2 ns, as in the studies), with the squares of the same
+  standard deviations on the diagonal of its covariance. The deviates come from the random engine of the framework,
+  `ufw::process::random_engine()` (one `std::mt19937_64` for the job, seeded once by the `"seed"` key of
+  `"contexts"` and shared by the modules), six per track in the order of the tracks: for the same digits the module
+  gives the same tracks. With `drift_fast_digi`, which orders the wires by DAQ channel, the whole job is reproducible
+  bit for bit with a fixed seed ([Fits of truth-assigned tracks](validation.md#fits-of-truth-assigned-tracks));
+- the hypotheses are the key `hypotheses`, or the true particle's PDG code without sign: the first is fitted in full,
+  the others become hypothesis summaries (`add_hypothesis_fit()`);
+- the tracks of electrons and positrons are not fitted, since the library rejects them until issue
+  [174](https://baltig.infn.it/dune/sandreco/-/issues/174): status `not_fitted` and a reason that says so, counted in
+  the log. A hypothesis 11 in `hypotheses` is a configuration error.
+
+The output has one track per particle that passes the cut, fitted or not, in increasing track id. A track does not
+record its particle: the owner of its hits gives it back, and the module `tracker_validation` compares the tracks with
+the truth ([Tracker: validation against the Monte Carlo truth](../tracker/validation.md)). The configuration and the requirements are in the Doxygen
+block of the module; the framework test `406_tracker_ideal_tracks` runs it after the digitization and
+`tracker_hit_builder`.
+
 ## Public interface and namespace detail
 
 Everything in `sand::tracker::kalman` is the public interface, used by the reconstruction modules.

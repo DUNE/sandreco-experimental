@@ -28,6 +28,11 @@ All are run by ctest. The table lists them by the page and section they check.
 - Material types, `tests/standalone/material/`, executable `material_types` (links only `sand_material`): the
   interval of the layers, the fixed budget and the probes. `material_table` and the framework test
   `043_material_table` check `sand::material_table`; they are described in the README of the material component.
+- Tracks from the truth: the standalone test `tracker_mc_truth` (`tests/standalone/mc_truth/`, links only
+  `sand_tracker_mc_truth`) checks the truth of the digits and of the particles on constructed data; the framework test
+  `406_tracker_ideal_tracks` (`tests/framework/406_tracker_ideal_tracks.json`, check module
+  `sand::test::ideal_tracks_check` in `406_modules/`) runs `drift_fast_digi`, `tracker_hit_builder` and
+  `tracker_ideal_tracks` with the `"stations"` model on the test events of the image.
 
 | Page and section | Test | Executable | What it checks |
 |---------|------|------------|----------------|
@@ -118,6 +123,13 @@ All are run by ctest. The table lists them by the page and section they check.
 | [Engine and session](usage.md#engine-and-session) | `042_kalman_engine` | `042_kalman_engine` | In a job: `make_session()` bound, settings of the engine in the session, the DAF settings included; propagation identical to `propagate()` with a probe of the same field; the helix of `helix_in_uniform_field` with the same numbers and tolerances; `max_step`, `max_slope` and `t0_offset` of the engine used; a simple fit with `session::fit()` (12 planes, both sides, exact times) succeeds, with the true side above 0.5 beyond 0.5 mm of drift and the q/p pull within 3; with `"none"` no material in the engine nor in the session, and `fit(track, seed)` identical, bit for bit, to `fit()` with an empty `fixed_material_budget`. |
 | [Relation to the helix parametrisation](conventions.md#relation-to-the-helix-parametrisation) | `helix_parametrisation` | `kalman_propagator` | State built from the helix parameters (both charge signs, positive, negative and zero dip, four values of phi_h, a unit charge and an alpha), propagated with the Runge-Kutta propagator to another point of the helix and compared with it: position within 10 nm, slopes within 1e-8, path length within 1e-4 relative; also \|v\|, the momentum and the inverse relations. |
 | [Equivalent forms of the covariance update](measurement_update.md#equivalent-forms-of-the-covariance-update) | `covariance_forms_agree` | `kalman_filter` | The Joseph form computed by `update()`, the short form and the information form equal for the optimal gain, with and without a weight. |
+| [Tracks from the truth](usage.md#tracks-from-the-truth) | `digits/*` | `tracker_mc_truth` | The owner of a digit is the particle of its earliest signal, among equal times the lowest deposit; a digit with signals of two particles is shared, one with two signals of one particle is not; a NaN time never owns; a digit without signals has no owner; the digits of a particle ordered by the true time on the plane of the wire, NaN last; the time of the deposit interpolated at the z of the wire and clamped to its ends. |
+| [Tracks from the truth](usage.md#tracks-from-the-truth) | `trajectory/ends`, `trajectory/inelastic_end` | `tracker_mc_truth` | End at rest, inelastic end (process 4, subtype 121) and decay in flight told apart; the true \|p\| on the last chord of an inelastic end extrapolated with the slope of the previous chord (270 MeV/c, not the 140 of the interpolation towards 0), interpolated at an end at rest and at a decay in flight; the projection on the closest chord off the trajectory. |
+| [Tracks from the truth](usage.md#tracks-from-the-truth) | `trajectory/crossings`, `trajectory/backward_and_at_rest`, `trajectory/state_on_the_plane` | `tracker_mc_truth` | The state on a plane (position, slopes, \|p\|, q/p, time, direction) against the values written out; a plane on the boundary of two deposits crossed once; a particle moving towards smaller z; the deposit extended to the plane of a wire it does not reach; a deposit parallel to the plane or a particle at rest gives no state. |
+| [Tracks from the truth](usage.md#tracks-from-the-truth) | `trajectory/end_volumes` | `tracker_mc_truth` | `end_volume_kind()` on paths of the drift geometry of the samples: targets (C3H6 and C), drift cells (gas and wires), mylar, frames, modules and the tracker node itself inside the envelope; a straw and the target, view and frame of a generic station; outside it, the volume around the tracker, GRAIN, a sibling whose name starts with that of the tracker, and an empty tracker path; the full path of the tracker or its path relative to the root of the geometry, with or without a final `/`. |
+| [Tracks from the truth](usage.md#tracks-from-the-truth) | `trajectory/stop_in_a_target` | `tracker_mc_truth` | A proton ending at rest in a C target stops in the tracker; at rest outside the envelope it does not; ending in an inelastic interaction in the target it is in the tracker but does not stop. |
+| [Tracks from the truth](usage.md#tracks-from-the-truth) | `lookups/crossing_and_particle` | `tracker_mc_truth` | `crossing_at()`, `event_truth::find()`, and `stops_in_tracker()` from the end volume and the end at rest. |
+| [Tracks from the truth](usage.md#tracks-from-the-truth) | `406_tracker_ideal_tracks` | `406_tracker_ideal_tracks` | On 4 events: one track per true charged particle with at least `min_hits` digits (11), each digit of a track owned by its particle and in the order of the motion, two hits (both sides) per digit, sites monotonic in z, `validate()` of every track; the e± tracks (2) not fitted with the reason of the module and no hypothesis summary; the others fitted or failed with the true \|PDG\| as hypothesis, against the motion exactly when the particle stops in the tracker; at least one track fitted and one fitted against the motion. |
 
 `daf_toy_study` is not run by ctest: it is the manual study of the deterministic annealing filter on the
 toy of `kalman_daf` ([Deterministic annealing filter on toy tracks](#deterministic-annealing-filter-on-toy-tracks)), built with the tests and run by hand.
@@ -677,6 +689,106 @@ not have: the q/p pull of the 1000 forward tracks has core width 1.019 (1.029 wi
 chi2/ndf change by less than 0.002, and the tables of that section change within their statistical errors. The fits
 that end with a smoothed covariance that is not positive definite are 4 without the noise and 3 with it, on different
 tracks of the diffuse seeds.
+
+## Fits of truth-assigned tracks
+
+Issue [180](https://baltig.infn.it/dune/sandreco/-/issues/180). The module `sand::tracker::tracker_ideal_tracks`
+([Tracks from the truth](usage.md#tracks-from-the-truth)) in a full job on the 28 particle-gun samples: digitization
+by `sand::drift::drift_fast_digi` (drift velocity 0.05 mm/ns, wire velocity 200 mm/ns, TDC resolution 3.5 ns,
+integration time 100 ns, dead time 50 ns), `tracker_hit_builder`, then the module with `min_hits` 10 and its defaults
+(seed smearing 1 mm, 0.01, 10% of \|q/p\| and 2 ns; the true \|PDG\| as hypothesis; direction from the truth). The
+field is uniform, 0.6 T along x, the material model `"stations"`, the engine configured as in the studies of
+[Fit direction](#fit-direction) and [Energy-loss fluctuations in the fits](#energy-loss-fluctuations-in-the-fits), with
+which the fits are compared: on the first site along the motion, the success rate, the core mean and sigma of dp/p and
+the core widths of the pulls (mean and rms iterated within 3 rms, as in those studies).
+
+The numbers come from the module `sand::tracker::tracker_validation` run after `tracker_ideal_tracks` in the same job
+(issue [181](https://baltig.infn.it/dune/sandreco/-/issues/181); definitions in
+[Tracker: validation against the Monte Carlo truth](../tracker/validation.md)): the groups `primary/along` and
+`primary/against` of its JSON summaries, one per sample, tabulated with `validation_summary.py table` (options
+`--group primary/along`, `--group primary/against`, and `--fields qop` for the q/p pull). A first version of these
+numbers came from an external study script; the module reproduces it exactly: for each of the 53497 tracks of the 28
+samples the status, direction, sites, hits, true momentum, dp/p, the six pulls, chi2, ndf and the fraction of correct
+sides are the same, and so are all the numbers of the tables below. The only difference of definition is the chi2/ndf
+median: the script took the upper median of the sorted values, the module interpolates between the two middle ones
+(as `numpy.median`); it changes the third decimal for 5 samples (for example 1.004 and 1.000 for the protons of 100 MeV
+fitted along the motion), not the two decimals printed here.
+
+Only the primary particle of each event is compared. All the 28000 events are processed: `drift_fast_digi` no
+longer stops on any of them (issue [182](https://baltig.infn.it/dune/sandreco/-/issues/182); 8 events have a few
+deposits outside the drift modules, skipped with a warning). In the electron and positron samples every electron and
+positron track (2243-3231 tracks per sample) is stored not fitted, with the reason of the module.
+
+**Along the motion**: the primaries that do not stop in the tracker. Each entry is module / study; the pull widths are
+those of x, y, tx, ty, q/p and t:
+
+| Sample | Fits | Success | dp/p mean | dp/p sigma | Pull widths | chi2/ndf median |
+|--------|------|---------|-----------|------------|-------------|-----------------|
+| μ⁺, μ⁻ 0.5-2 GeV | 1000 | 100% / 100% | -0.10% to +0.14% / -0.10% to +0.15% | 3.14-3.39% / 3.09-3.40% | 0.96-1.13, q/p 1.19-1.24 / 0.97-1.12, q/p 1.19-1.22 | 0.91-0.95 / 0.84-0.91 |
+| π⁺, π⁻ 0.5-2 GeV | 965-986 | 99.5-100% / 98.8-100% | -0.30% to +0.16% / -0.38% to +0.18% | 3.74-4.22% / 3.79-4.07% | 0.98-1.16, q/p 1.17-1.31 / 0.97-1.18, q/p 1.22-1.28 | 0.93-0.97 / 0.86-0.93 |
+| p 500 MeV | 981 | 99.0% / 98.6% | -0.02% / -0.10% | 4.36% / 4.32% | 1.03-1.08, q/p 1.16 / 1.03-1.07, q/p 1.18 | 0.94 / 0.88 |
+| p 750 MeV | 971 | 99.4% / 99.3% | +0.02% / -0.00% | 4.60% / 4.88% | 1.00-1.10, q/p 1.25 / 1.03-1.08, q/p 1.22 | 0.96 / 0.90 |
+
+**Against the motion**: the primaries that stop in the tracker, the protons of 100 and 200 MeV (901 and 754 of them;
+the module fits 9 protons of 500 MeV and 2 of 750 MeV against the motion as well):
+
+| Sample | Success | dp/p mean | dp/p sigma | q/p pull: median, half width 16-84%, beyond 3 | chi2/ndf median |
+|--------|---------|-----------|------------|-----------------------------------------------|-----------------|
+| p 100 MeV | 99.6% / 99.6% | -1.16% / -0.80% | 0.16% / 0.16% | +2.96, 1.06, 47% / +2.09, 0.66, 10% | 0.96 / 0.70 |
+| p 200 MeV | 99.2% / 99.7% | -0.61% / -0.49% | 0.50% / 0.52% | +1.68, 1.46, 20% / +1.07, 1.56, 12% | 0.95 / 0.78 |
+
+The pulls of x, y, tx, ty and t are 0.99-1.17 wide against 0.95-1.06 in the study. The q/p pull is given by its
+quantiles: its distribution is offset by the momentum bias, and its core width (1.02 / 0.48 at 100 MeV, 1.39 / 1.45 at
+200 MeV) depends on where the iteration settles.
+
+**Where the protons end.** A particle stops in the tracker if it ends at rest (zero momentum, not in an inelastic
+interaction) with its last point anywhere inside the tracker envelope, `SANDtracker_PV_0` with every volume in it
+(`particle_truth::end`, `end_volume_kind()`). All the primary protons of the two samples (1000 each; this needs no
+digitization, so no event is lost) by the volume of their last point:
+
+| Volume of the last point | p 100 MeV: at rest / inelastic | p 200 MeV: at rest / inelastic |
+|--------------------------|--------------------------------|--------------------------------|
+| drift cell (gas or wire) | 3 / 2 | 11 / 7 |
+| straw | 0 / 0 | 0 / 0 |
+| target (C3H6 or C) | 890 / 94 | 729 / 230 |
+| other in the envelope (mylar) | 10 / 1 | 16 / 6 |
+| outside the envelope | 0 / 0 | 0 / 1 |
+
+The stopping protons are 903 and 756, almost all in a target (in C3H6: 884 and 720 of them). The rule before, the
+last point among the last points in a DRIFT or STT volume of the edep-sim reader, gives the same answer for all 2000
+protons: the reader assigns a volume to DRIFT by its name, and every volume under `SANDtracker_PV_0` (targets, mylar,
+frames, the air of chambers and modules) has a name of its DRIFT list. The fits above are therefore unchanged.
+
+The other protons of 100 and 200 MeV (80 and 216) do not stop: most end in an inelastic interaction. Fitted along the
+motion, 88% and 81% succeed. They are not the population of the study, which fitted every proton along the motion (30%
+and 29% succeed), so their numbers are not compared.
+
+**Differences.** The module and the study differ in the input of the fit:
+
+- the digits: the module fits those of `drift_fast_digi`. A wire plane can give several digits, of neighbouring
+  wires, with a dead time, and 11-14% of the digits of the muons and pions are shared with another particle (58% and
+  40% for the protons of 100 and 200 MeV, whose δ electrons stay in the cell). The study made one digit per plane, on
+  the wire closest to the true crossing, with the TDC from the `wire_time` model of the fit;
+- the sites: the module keeps the planes with a digit of the particle and cuts the track where it turns back in z. The
+  study kept every plane crossed and stopped at a gap over 300 mm;
+- chi2/ndf: the module stores the chi2 of the filter, the study used that of the smoother, which is smaller;
+- the random deviates of the seed are different.
+
+Along the motion the success rates, momentum bias and resolution, and pull widths agree within statistics: the
+digitization of `drift_fast_digi` and the assignment from the truth add no visible effect. Against the motion the
+momentum resolution and the errors of the fit are the same (the median sigma(p)/p on the first site is 0.39% / 0.38%
+at 100 MeV, 0.34% / 0.34% at 200 MeV; this number and the bias for the tracks with many shared digits below are from
+the study of issue 180, the module does not compute them). The momentum bias is larger: -1.16% against -0.80% at 100 MeV, about one sigma
+of the fit, and it gives the offset of the q/p pulls. It does not depend on the fraction of shared digits (-1.16% for
+the tracks with more than 60% of them), and the time pulls are centred (median +0.09 at 100 MeV, +0.05 at 200 MeV).
+Its origin is open, as is that of the bias of the study ([Fit direction](#fit-direction)).
+
+**Reproducibility.** The job is reproducible bit for bit with a fixed seed: two runs of the 28 samples with the same
+configuration give identical outputs. `drift_fast_digi` orders the wires by DAQ channel, so the order of the digits and
+the deviates of the TDC smearing do not depend on memory addresses (issue
+[182](https://baltig.infn.it/dune/sandreco/-/issues/182)), and the module draws six deviates per track, in the order
+of the tracks. Before that fix the order of the digits followed the addresses of the wires and changed from run to run;
+the numbers above replace those of that version, from which they differ within statistics.
 
 ## Toy fits
 
