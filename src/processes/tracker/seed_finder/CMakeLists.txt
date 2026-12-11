@@ -1,0 +1,5 @@
+sandreco_add_process(sand_tracker_seed_finder)
+
+target_sources(sand_tracker_seed_finder PRIVATE seed_finder.cpp seeding.cpp)
+
+target_link_libraries(sand_tracker_seed_finder PUBLIC sand_tracker_kalman PRIVATE sand_geoinfo sand_tracker_kalman_engine)
