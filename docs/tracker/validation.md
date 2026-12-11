@@ -201,3 +201,54 @@ process. Two entries of the module in one job (two track collections, say) are t
 `output.root` and `output.summary`, and a path already held by a living instance stops the job at configuration. A
 failure to write at the end (a full disk, say) cannot stop the job any more: it is logged as an error and the files
 may be incomplete.
+
+## Seeds
+
+The module `sand::tracker::seed_validation` (`src/processes/tracker/validation/seeds/`) is the sibling of
+`tracker_validation` for the seeds of `sand::tracker::seed_finder` (issue 189; the algorithm and the measured numbers
+are in `docs/tracker/pattern_recognition.md`, section "Seeds"). It uses the definitions above where they apply, with
+the same functions of `validation_metrics.hpp`, and is bound by the same rule: validation only.
+
+```json
+{
+  "sand::tracker::seed_validation" : {
+    "label" : "gun_mu+_1000MeV",
+    "output" : { "root" : "seeds_mu+_1000MeV.root", "summary" : "seeds_mu+_1000MeV.json" }
+  },
+  "reqs" : { "digi" : "drift_digi", "hits" : "tracker_hits_store", "seeds" : "tracker_seeds",
+             "timeranges" : "tracker_timeranges" },
+  "prods" : {}
+}
+```
+
+- **Association.** The hits of a seed are its distinct digits; the seed belongs to the particle that owns most of them
+  ([Association](#association)); matched at purity >= `min_purity` (0.5). Among the matched seeds of a particle the one
+  of highest purity is its primary match and the others are clones. Clones are expected: a particle that crosses many
+  stations has several seeds, one per downstream station point not used by another seed.
+- **Efficiency.** The fraction of reconstructable particles ([Reconstructable particles and
+  efficiency](#reconstructable-particles-and-efficiency), same cut) with at least one matched seed: in total, for
+  primaries and secondaries, per species, and versus momentum and polar angle at production. A reconstructable particle
+  with digits in only two stations cannot have a seed (three stations are needed): it counts in the denominator.
+- **Seeds per particle**: the matched seeds of each reconstructable particle (mean and median). **Fake seeds**: seeds
+  not matched; the fake rate is their fraction of all seeds.
+- **Residuals and pulls.** For every matched seed (primary match or clone) whose particle crosses the seed plane: seed
+  minus true state of x, y, tx, ty, q/p and t on that plane (`mc_truth::particle_truth::crossing_at()`, the crossing
+  closest in time to the seed), and the pulls with the diagonal of the seed covariance. A matched seed whose most
+  downstream point was made by another particle has no true state on its plane (`with_truth` counts the others).
+  Per group: core mean and core sigma ([Fit quality](#fit-quality)), median, half width of the central 68% (16-84%),
+  and `tail_3`, the fraction of |x| beyond 3. Also: **dp/p** with p = |q| / |q/p| and the fraction within 20%,
+  **charge correct** (sign of q/p), and the fractions of seeds with |t - t_true| within 2 and 5 ns.
+- **Time separation.** For each pair of matched seeds of one window, the time difference dt against
+  sigma = sqrt(C_tt,a + C_tt,b), and the true difference. Pairs of seeds of different interactions (the interaction of
+  the top ancestor of the particle) measure how well the seed time separates interactions that share a window: median
+  |dt|, median sigma, median significance |dt| / sigma, and the fractions above 3 and 5 sigma. Pairs of the same
+  interaction give the reference.
+
+The ROOT file holds the ntuples `seeds` (one row per seed: association, class, state, sigma, truth, residual and pull
+of each parameter, dp/p, quality), `particles` (one row per reconstructable particle: species, origin, interaction,
+digits, stations, momentum and angle at production, found, seeds) and `pairs`, and the efficiencies `efficiency_p` and
+`efficiency_theta`. The JSON summary holds `seeds`, `efficiency` by group, `efficiency_versus_momentum` and
+`efficiency_versus_theta`, `matched` by group, `matched_versus_momentum`, `windows`, `windows_with_two_interactions`
+(windows with matched seeds of two or more interactions),
+`pairs_same_interaction` and `pairs_different_interactions`. The framework test `412_tracker_seed_finder` runs the
+module on the test sample of the image and `412_tracker_seed_validation_output` checks the two files.

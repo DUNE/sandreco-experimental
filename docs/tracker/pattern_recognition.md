@@ -1,7 +1,7 @@
 # Tracker: pattern recognition
 
 The pattern recognition of the tracker groups the hits of a spill into tracks: time windows, then seeds, then track
-finding, before the final fit. This page describes each step; it starts with the time windows, the steps that follow
+finding, before the final fit. This page describes each step: the time windows, then the seeds; the steps that follow
 will add their sections.
 
 ## Time windows
@@ -165,3 +165,183 @@ for (std::size_t w = 0; w < windows.size(); ++w) {
   and the slicer on the first three events of the test sample of the image; each has one window that contains all its
   hits, the windows agree with an independent check of the rules above, and a second run of the chain gives the same
   windows bit for bit.
+
+## Seeds
+
+Inside each time window, the seed finder builds the starting points of the track finding: a state (x, y, tx, ty, q/p,
+t) on a wire plane, with a wide covariance and a time of its own. The time matters as much as the state: a quarter of
+the windows of a spill hold two interactions, 288 ns apart (median, issue 188), and the hits of a window cover about
+240 ns of crossing times each; the time of a seed tells the interactions apart, and the Kalman fit (DAF) needs it
+within a few ns to choose the sides of the wires (a 10 ns error gives 96% correct sides, 20 ns 76%).
+
+### Data type
+
+`sand::tracker::seed` (`include/tracker/seed.h`, collection `sand::tracker::seeds`) is plain ROOT-streamable data with
+no dependence on the Kalman library:
+
+- `z`: the plane of the state, the most downstream wire plane of the hits of the seed; `z_direction` (+1, the motion is
+  assumed downstream);
+- `state` and `covariance`: the layout of `sand::tracker::track` (indices `track::X` ... `track::T`, lower triangle
+  by rows; `cov(i, j)`, `set_cov(i, j, v)`);
+- `window`: the index of its time window; `hits`: the keys of its hits in the `tracker_hits` store, sorted, all the
+  hits of its station points (a hit may belong to several seeds);
+- `stations`: its three stations (indices in `sand::geoinfo::tracker_info::stations()`, upstream to downstream), and
+  `views`: the number of views of its point in each (2 or 3);
+- quality: `line_chi2` (the line in the non-bending plane, 1 dof), `chi2` and `ndf` of the fit of the TDC of its
+  wires (wires minus 6), `time_spread` (rms of the crossing times of its wires). A circle through three points has no
+  chi2 of its own.
+
+### Module
+
+`sand::tracker::seed_finder` (`src/processes/tracker/seed_finder/`) reads the hits and the windows of
+`sand::tracker::spill_slicer` and produces the seeds. The algorithm is in `seeding.hpp`, usable without the
+framework; the configuration, with every tolerance named and unknown keys rejected, is in the Doxygen block of the
+module.
+
+```json
+{
+  "sand::tracker::seed_finder" : {},
+  "reqs" : { "hits" : "tracker_hits_store", "timeranges" : "tracker_timeranges" },
+  "prods" : { "seeds" : "tracker_seeds" }
+}
+```
+
+### Geometry seen by the seeds
+
+The finder takes everything from `sand::geoinfo`; with the drift geometry of the samples below
+(`sand_drift1_v2026.03.06`, default drift configuration) it finds:
+
+- 81 stations, ordered by the mean z of their wires (`stations()` is not ordered by z): consecutive stations 35.1 mm
+  apart (72 gaps), 48.9 mm (7), 24.1 and 40 mm;
+- three views per station, the distinct wire directions: 0° (x, the wires along x measure y), -5° and +5°, in planes
+  10 mm apart; wire pitch 20 mm, cells of radius up to 11.2 mm, wires up to 3.2 m long;
+- `wire::is_adjacent()` relates a wire to its two neighbours in its view, but also to 33 to 40 wires of the other views
+  of its station (closest approach below 27.6 mm, as the views cross): groups are restricted to one view;
+- the field (0.6, 0, 0) T: the bending plane is y-z, the plane orthogonal to the field at the last point of a triplet.
+  All the views measure mostly y, the bending coordinate; x is measured only through the ±5° stereo angle, about 16
+  times worse.
+
+### Algorithm
+
+1. **Station points.** In each view of each station, hits on the same or adjacent wires form a group; its coordinate
+   across the wires is the mean of its distinct wires, with a standard deviation (span + 2 r_max) / sqrt(12). Three
+   groups of different views make a point if they cross within `points.max_chi2` (1 dof): the third view removes the
+   ghosts of the crossing of two. Two groups make a point flagged as two-view only if neither is in a point of three
+   views and the views cross at |sin| >= `points.min_crossing`. The covariance of a point is the least-squares one:
+   with ±5° stereo, x is known 16 times worse than y.
+2. **Triplets.** From the most downstream station, each point not yet used is the last of a triplet with points of two
+   stations upstream, at most `triplets.max_gap` stations skipped. The non-bending coordinate must follow a line
+   (`triplets.max_line_chi2`), the bending one a slope below `triplets.max_slope` between points. A circle through
+   the three points in the bending plane gives the slopes at the last point and q/p: p_T = 0.3 B R, the charge from
+   the side of the centre (motion downstream).
+3. **Time.** The state and the time are fitted to the TDC of the wires of the triplet (one hit per wire, the
+   earliest), with the measurement model of the Kalman fit (`kalman::wire_time()`: TDC = t + L / v_w + d / v_d + t0,
+   calibration of the engine) and propagation at beta = 1 from the seed plane to each wire: the time of the seed is the
+   crossing time at its plane. The sides of the wires are unknown and the wire grids of the views are aligned, so a
+   shift of the track across the wires changes the drift distances of most wires together: the fit starts from the
+   triplet state and from copies of it moved by `fit.start_offsets` along the bending coordinate (y here, the one all
+   the views measure), and keeps the smallest chi2. The time variance is that of the fit, scaled by chi2 / ndf when above 1, plus the square of the
+   largest time difference of the other starts within `fit.ambiguity_chi2` of the best chi2. A seed with a failed fit,
+   chi2 / ndf above `max_chi2_ndf`, fewer than `min_wires` wires, a momentum below `min_momentum` or a time outside its
+   window by more than `window_tolerance` is rejected.
+4. **Selection and covariance.** Of the triplets ending on one point, the one with the smallest chi2 / ndf is kept;
+   the seeds of a station are accepted by increasing chi2 / ndf, each with points not yet in a seed
+   (`unique_points`). The covariance is diagonal: `covariance.position` for x and y, `covariance.slope` for tx and ty,
+   for q/p the fit variance plus (`covariance.qop_relative` q/p)^2 for the multiple scattering (at least
+   `covariance.qop_min`^2), for t the variance of step 3.
+
+The seeds are ordered by window, then by station from downstream, then by chi2 / ndf: the order and the values depend
+on the hits only.
+
+### Validation
+
+Measured with `sand::tracker::seed_validation` (`docs/tracker/validation.md`, section "Seeds"), the default
+configuration, on the local integration of the tracker chain (tracking-integration with issues 181, 188 and 189):
+digitization (`drift_fast_digi`, seed 189), `tracker_hit_builder` (engine calibration with t0 offset 0), the slicer
+(margin 10 ns), the seed finder. Geometry `nd_hall_with_lar_tms_sand_drift1_v2026.03.06`, uniform field 0.6 T along x.
+A particle is reconstructable as for the tracks (charged, 10 owned digits in 2 stations); a seed is matched to the
+owner of most of its digits. Residuals are seed minus truth on the seed plane, for every matched seed (a particle has
+several). The requirements are those of the fit studies: every reconstructable particle with a seed, q/p within 20%
+(issue 169), t within 2 to 5 ns (DAF).
+
+**Particle guns** (28 samples, 1000 events each; ranges over the samples):
+
+| | e± | µ± | π± | protons |
+|---|---|---|---|---|
+| primaries with a seed | 99.2 - 100% | 100% | 99.0 - 99.6% | 99.2 - 99.9% |
+| seeds per primary | 8.4 - 12.5 | 11.5 - 13.9 | 10.0 - 11.7 | 3.2 - 12.5 |
+| fake seeds | <= 0.2% | 0 | <= 0.1% | <= 0.1% |
+| t: core sigma [ns] | 1.6 - 2.2 | 1.4 - 2.3 | 1.5 - 2.2 | 1.7 - 2.1 |
+| t: within 2 ns / 5 ns | 53 - 76% / 75 - 95% | 54 - 81% / 78 - 97% | 56 - 78% / 80 - 96% | 63 - 74% / 91 - 95% |
+| pull t: core sigma | 1.03 - 1.08 | 1.01 - 1.13 | 1.05 - 1.14 | 1.07 - 1.18 |
+| dp/p: core sigma | 0.26 - 0.52 | 0.34 - 0.56 | 0.36 - 0.52 | 0.43 - 0.51 (1.2 at 100 MeV) |
+| dp/p within 20% | 20 - 56% | 14 - 45% | 19 - 43% | 21 - 34% |
+| pull q/p: core sigma | 0.6 - 2.0 | 0.6 - 1.0 | 0.6 - 0.9 | 0.8 - 1.1 |
+| charge correct | 68 - 90% | 75 - 98% | 74 - 95% | 85 - 96% |
+| y, x: core sigma [mm] | 0.18 - 0.42, 1.7 - 3.6 | 0.16 - 0.22, 1.6 - 1.8 | 0.17 - 0.24, 1.7 - 1.8 | 0.18 - 0.26, 1.7 - 2.1 |
+| ty, tx: core sigma | 0.009 - 0.021, 0.028 - 0.077 | 0.008 - 0.010, 0.025 - 0.029 | 0.008 - 0.010, 0.027 - 0.030 | 0.009 - 0.017, 0.027 - 0.038 |
+
+The negative particles of the guns have the worse time: µ- 2 GeV 78% within 5 ns, µ+ 2 GeV 91%. The difference
+follows the sign of ty, not the charge (the guns point along z and the field bends the negative particles towards
+ty < 0): the seeds with a time standard deviation above 20 ns are 7% of the µ- 2 GeV seeds, 0.3% of the µ+ ones with
+ty > 0, and 2.7% of the e+ 2 GeV seeds with ty < 0 against 0.3% with ty > 0; at |ty| < 0.02 (tracks almost along
+the wire grids, which are aligned from station to station) they are 44% of the µ- seeds. Of the seeds more than 5 ns
+from the true time, half to three quarters have a pull below 3: their standard deviation says so. The origin of the
+asymmetry in ty is not understood (the toy of the time fit is symmetric).
+
+**Spills** (250 full spills, 588 windows): 96.5% of the reconstructable primaries have a seed (545 / 565; µ- 97.8%,
+protons 17 / 26), 18% of the secondaries (mostly e- below 100 MeV); 25.8 seeds per spill, no fake. Time: core sigma
+1.9 ns, 67% within 2 ns, 90% within 5 ns, pull core sigma 1.14; 1.3% of the seeds have a standard deviation above
+20 ns. dp/p: core sigma 0.50, 27% within 20%; charge correct 78%.
+
+**Single interactions** (868 events in the tracker): 76% of the reconstructable primaries have a seed (857 / 1124;
+µ- 87%, protons 70%, π+ 72%, π- 69%), fake rate 0.4%. Time: core sigma 2.1 ns, 89% within 5 ns. Of the 267 missed
+primaries, 92 cross at most 4 stations, 24 more leave at more than 63° from z (above `triplets.max_slope` = 2 in the
+bending plane) and 151 are forward particles that cross 5 or more stations, mostly in events with several forward
+particles. Relaxing one cut at a time on 210 of the events, only `max_chi2_ndf` recovers them (42 more primaries out
+of 276), with 1182 fake seeds instead of 9, and the recovered seeds are wrong (y off by one or more wire pitches, the
+time by tens of ns): the triplets of these particles mix wires of a neighbour. The likely cause is groups of adjacent
+wires lit by two particles, which give a shifted station point and wires of both particles to the time fit.
+
+**Interactions that share a window** (spills): 61 of the 588 windows have matched seeds of two interactions. Over the 8907 pairs of matched seeds of different interactions in one window, the time difference is 267 ns
+(median; true 267 ns), the median of sqrt(sigma_a^2 + sigma_b^2) is 2.4 ns, and 93.9% of the pairs are separated by
+more than 3 standard deviations (93.3% by more than 5). Of the 543 pairs below 3 standard deviations, 244 are
+interactions less than 10 ns apart in truth, which no time can separate; of the other 299, 266 have a combined
+standard deviation above 20 ns (a seed with an ambiguous time) and 33 are wrong times with a small one. Pairs of the same interaction (44,271): median difference 3.8 ns, 19% above 3 standard
+deviations.
+
+**Against the requirements.**
+
+- *A seed for every reconstructable particle*: met in the guns (99 to 100% of the primaries) and in the spills
+  (96.5%), not in single interactions (76%): see above, the close forward tracks.
+- *q/p within 20%*: not met: dp/p has a core sigma of 26 to 56% and 14 to 56% of the seeds are within 20%, the
+  fraction falling with momentum (µ+: 45% at 500 MeV, 14% at 2 GeV). A circle through three points two stations apart
+  (70 mm) has a sagitta of 0.1 mm at 1 GeV, against 0.2 mm of resolution in y and the multiple scattering of the
+  targets; 20% is out of reach of three stations above about 300 MeV. The q/p of a seed is a start: its standard
+  deviation (pull core sigma 0.6 to 1.0) tells the fit so. Reaching 20% needs the longer lever arm of the track
+  finding.
+- *t within 2 to 5 ns*: met for the core (sigma 1.4 to 2.3 ns, pulls 1.0 to 1.2); 3 to 25% of the seeds are more than
+  5 ns off, half to three quarters of them with a standard deviation that says so.
+
+**Choice of the defaults.** Three starts of the time fit (`fit.start_offsets` [0, -4, 4]): seven starts (0, ±3, ±6,
+±9 mm) change the fraction within 5 ns by at most 1.4 points and the core sigma by at most 0.06 ns on 16 of the gun
+samples, with more than twice the fits. Covariance: `covariance.position` 5 mm and `covariance.slope` 0.1 are above
+the widest cores measured in x (3.6 mm, e- 250 MeV) and tx (0.077): wide, as the track finding and the DAF need; y and
+ty are known 10 to 20 times better than these widths say. `covariance.qop_relative` 0.5 gives q/p pulls of core sigma
+0.6 to 1.0 above 500 MeV. The study material is outside the repository (issue 189).
+
+### Tests
+
+- `tracker_seed_finder` (standalone, `tests/standalone/seed_finder`): groups of adjacent wires; the point of two views
+  and its stereo covariance (exact); the point of three views; ghosts of two particles removed by the third view, a
+  missing third view flagged, and the ghost of three particles that no view removes; the bending frame of the field;
+  circle, p_T and sign of q/p on constructed triplets (mirror, reversed field, dip, straight); the time of a constructed
+  track from exact TDCs (exact to 1e-6 ns) and on smeared toys; the window cut; the order of the output for shuffled
+  inputs.
+- `tracker_seed_finder_config` (same folder): defaults, every key, unknown keys and invalid values.
+- `tracker_validation` (`tests/standalone/validation`): residuals, pulls, dp/p and charge of a seed.
+- `412_tracker_seed_finder`, `413_tracker_seed_finder_rerun` and `412_tracker_seed_validation_output` (framework):
+  digitization, hit builder, slicer and seed finder on the first three events of the test sample of the image; the
+  seeds agree with an independent check (hits in their window, three stations, finite state, positive diagonal
+  covariance, time in the window, chi2 / ndf), are written to ROOT; a second run of the chain and the seeds read back
+  from the ROOT file are identical bit for bit; the validation of the seeds runs on them.
