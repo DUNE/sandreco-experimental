@@ -158,6 +158,9 @@ for (std::size_t w = 0; w < windows.size(); ++w) {
 - `tracker_time_windows` (standalone, `tests/standalone/spill_slicer`): the algorithm and the adapter on constructed
   hits: overlapping and separate intervals, a gap below, at and above the margin, identical start times (order by
   key), a single hit, an empty store, `min_hits`, invalid intervals, windows and parameters.
+- `tracker_spill_slicer_config` (standalone, same folder): the configuration of the module; unknown keys, a
+  configuration that is not an object, a missing `margin`, and invalid values of `margin` (negative, NaN, infinite,
+  not a number) and `min_hits` (below 1, not an integer) are rejected.
 - `410_tracker_spill_slicer` and `411_tracker_spill_slicer_rerun` (framework): digitization, `tracker_hit_builder`
   and the slicer on the first three events of the test sample of the image; each has one window that contains all its
   hits, the windows agree with an independent check of the rules above, and a second run of the chain gives the same
