@@ -44,14 +44,16 @@ namespace sand::tracker {
       /// in the tracker is step 20
       sand::tracker::kalman::fit_direction direction{sand::tracker::kalman::fit_direction::along_motion};
       /// road_sigmas = 3: the 99.73% quantile (3 sigma) of the position predicted across the wire, a Gaussian of one
-      /// degree of freedom. road_time_tolerance = 10 ns: about 3 sigma of the 3.5 ns time resolution, the margin of
-      /// the spill slicer (issue 188) and the window tolerance of the seeds. max_missing_stations = 2: hand-chosen, to
-      /// be tuned with the validation (every station has three views, so a particle that crosses it leaves hits
-      /// there unless a dead time hides them). road_passes = 2: one short road from the seed and one over the whole
-      /// tracker from its fit, the least that road_first_stations allows; 3 is measured in issue 190.
-      /// road_first_stations = 4: hand-chosen, to be tuned: the seed station and 3 on each side, a lever arm of about
-      /// 7 stations, where the sagitta of a 1 GeV/c track in 0.6 T (about 5 mm over 0.5 m) measures q/p to some 10%;
-      /// in issue 190, 4 found more than 8, and the whole tracker (0) much less (seed q/p known to about 100%)
+      /// degree of freedom (2 changes the efficiency by 0.2 points, issue 190). road_time_tolerance = 10 ns: about 3
+      /// sigma of the 3.5 ns time resolution, the margin of the spill slicer (issue 188) and the window tolerance of
+      /// the seeds. max_missing_stations = 2: hand-chosen (every station has three views, so a particle that crosses
+      /// it leaves hits there unless a dead time hides them); 3 changes the efficiency by 0.3 points (issue 190).
+      /// road_passes = 2: one short road from the seed and one over the whole tracker from its fit, the least that
+      /// road_first_stations allows; 3 changes 1 primary of 1124 (issue 190). road_first_stations = 4: the seed
+      /// station and 3 on each side, a lever arm of about 7 stations, where the sagitta of a 1 GeV/c track in 0.6 T
+      /// (about 5 mm over 0.5 m) measures q/p to some 10%; the highest efficiency of the scan of issue 190 (2 to 10
+      /// stations; 0, the whole tracker from the seed, 11 points less: the q/p of a seed is known to about 100%),
+      /// 6 gives fewer clones for 0.3 points less efficiency
       finding::road_config road{3., 10., 2, 2, 4};
       /// used_weight = 0.5: the weight of a hit (the sum of the DAF weights of its two sides) is the probability that
       /// it belongs to the track; above 0.5 it is more likely on the track than not
@@ -66,9 +68,11 @@ namespace sand::tracker {
       /// max_used_fraction = 0.5: hand-chosen, to be tuned with the validation: a seed of an accepted track has all
       /// its hits used, a seed of a neighbour shares a group of adjacent wires (3 of its 9 wires)
       double max_used_fraction{0.5};
-      /// max_iterations = 2: hand-chosen until the validation of issue 190 (one reseeding on the free hits)
+      /// max_iterations = 2: one reseeding on the free hits, 3 points of efficiency in single interactions; a third
+      /// pass finds 1 more primary of 1124 (issue 190)
       int max_iterations{2};
-      /// allow_shared_hits = false: a hit belongs to one track; the validation of issue 190 measures the other choice
+      /// allow_shared_hits = false: a hit belongs to one track; true gives more clones and fakes and no more efficiency
+      /// (issue 190)
       bool allow_shared_hits{false};
       /// seeding: the settings of the reseeding, read by seeding::parse_settings() as those of the seed finder; they
       /// must match the configuration of sand::tracker::seed_finder (ufw has no shared configuration blocks)

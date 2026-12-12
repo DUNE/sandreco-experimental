@@ -1,8 +1,8 @@
 # Tracker: pattern recognition
 
 The pattern recognition of the tracker groups the hits of a spill into tracks: time windows, then seeds, then track
-finding, before the final fit. This page describes each step: the time windows, then the seeds; the steps that follow
-will add their sections.
+finding, before the final fit. This page describes each step: the time windows, the seeds and the track finding; the
+steps that follow will add their sections.
 
 ## Time windows
 
@@ -436,3 +436,392 @@ interactions instead of 24. The study material is outside the repository (issue 
   the window; ndf >= 1, ndf = hits - 6, chi2 and ndf equal bit for bit to `seed_quality()` recomputed with a session
   of the engine, chi2 / ndf within `max_chi2_ndf`), are written to ROOT; a second run of the chain and the seeds read back
   from the ROOT file are identical bit for bit; the validation of the seeds runs on them.
+
+## Track finding
+
+From the seeds of each time window, the track finder collects all the hits of each track, upstream and downstream of
+its seed, and fits them with the DAF of the Kalman engine. Its output is the `sand::tracker::tracks` of the final fit
+(issue 190, step 18a). The finder has a common part and an algorithm-specific step behind a narrow interface: this
+section describes the first algorithm, a road around the seed and the DAF; the combinatorial Kalman filter (step 18b)
+will plug into the same `algorithm` key.
+
+### Module
+
+`sand::tracker::tracker_track_finder` (`src/processes/tracker/track_finder/`) reads the hits, the windows of
+`sand::tracker::spill_slicer` and the seeds of `sand::tracker::seed_finder`, and produces the tracks. The common part
+is in `finding.hpp`, the step "road_daf" in `road_daf.hpp`, both usable without the framework; the propagations and
+the fits use a session of `sand::tracker::kalman::engine` (field, material model, calibration, DAF settings: the
+finder has no copy of them).
+
+```json
+{
+  "sand::tracker::tracker_track_finder" : { "seeding" : {} },
+  "reqs" : { "hits" : "tracker_hits_store", "timeranges" : "tracker_timeranges", "seeds" : "tracker_seeds" },
+  "prods" : { "tracks" : "tracker_tracks" }
+}
+```
+
+Every setting is a configuration key; unknown keys (also in `seeding`) and values out of range are rejected with
+`std::invalid_argument`.
+
+| key | default | range | meaning |
+|---|---|---|---|
+| `algorithm` | "road_daf" | "road_daf" | the algorithm-specific step |
+| `direction` | "along" | "along", "against" | direction of the fits with respect to the motion |
+| `road_sigmas` | 3 | > 0 | distance gate, in standard deviations of the prediction |
+| `road_time_tolerance` | 10 ns | >= 0 | tolerance of the time gate |
+| `max_missing_stations` | 2 | >= 0 | consecutive stations without a gated hit that stop a road |
+| `road_passes` | 2 | >= 1 | roads and fits per seed |
+| `road_first_stations` | 4 | >= 0 (> 0: `road_passes` >= 2) | stations of the first road per side; 0: all |
+| `used_weight` | 0.5 | [0, 1) | least weight of an assigned hit |
+| `min_wires` | 7 | >= 7 | least number of assigned wires |
+| `max_chi2_ndf` | 5 | > 0 | largest chi2 / ndf of an accepted track |
+| `max_used_fraction` | 0.5 | [0, 1] | largest fraction of used hits of a seed that is tried |
+| `max_iterations` | 2 | >= 1 | passes over the seeds (1: no reseeding) |
+| `allow_shared_hits` | false | bool | whether a used hit stays available to later candidates |
+| `seeding` | {} | keys of `seed_finder` | settings of the reseeding |
+
+Why these values (the measurements are in "Validation"):
+
+- `algorithm`: the only one until the combinatorial Kalman filter (step 18b). `direction`: along the motion; choosing
+  it from the hits, for the tracks that stop, is step 20.
+- `road_sigmas` 3: the 99.73% quantile of the predicted position across the wire, a Gaussian of one degree of freedom.
+- `road_time_tolerance` 10 ns: about 3 sigma of the 3.5 ns time resolution; the margin of the slicer (issue 188) and
+  the window tolerance of the seeds.
+- `max_missing_stations` 2: hand-chosen. Every station has three views, so a particle that crosses it leaves hits there
+  unless the dead time hides them; 3 changes the efficiency by 0.3 points.
+- `road_passes` 2: a short road from the seed and one over the whole tracker from its fit, the least that
+  `road_first_stations` allows; 3 changes one primary.
+- `road_first_stations` 4: the seed station and three on each side, a lever arm of about seven stations, where the
+  sagitta of a 1 GeV/c track in 0.6 T (about 5 mm over 0.5 m) measures q/p to some 10%; chosen with the scan below.
+- `used_weight` 0.5: the weight of a hit is the probability that it belongs to the track; above 0.5 it is more likely
+  on the track than not.
+- `min_wires` 7: six parameters plus one, the least for ndf >= 1 (also the lower bound of the key), as for the seeds.
+- `max_chi2_ndf` 5: hand-chosen, above the 99.73% quantile of chi2 / ndf at the smallest ndf (3.0 at ndf 7), with
+  room for the pion hypothesis on other particles; the scale of the cut of the seeds (issue 189).
+- `max_used_fraction` 0.5: hand-chosen. The seed of an accepted track has all its hits used; the seed of a neighbour
+  shares a group of adjacent wires (3 of its 9 wires).
+- `max_iterations` 2: one reseeding on the free hits; a third pass finds one more primary of 1124.
+- `allow_shared_hits` false: a hit belongs to one track; true gives more clones and fakes and no more efficiency.
+- `seeding` {}: the settings of the reseeding. They **must be the configuration of `sand::tracker::seed_finder`** in
+  the same job (below).
+
+The same justifications are in the code (`tracker_track_finder::settings`). The only numeric literals of the finder
+that are not defaults of a key are the fit hypothesis, the pion (211, `tracker_track_finder::s_fit_hypothesis`: not a
+key, because choosing the hypothesis of a track is the particle identification, a later step) and, in the seeding moved
+from the seed finder unchanged, a midpoint (0.5), the three points of a triplet and the angle under which two wires
+are parallel (1e-6 rad).
+
+**Configuration of the reseeding.** ufw has no way to share a block of configuration between two processes: the
+`globals` are complex data (one instance per program), and the other top-level keys (`ufw-env`, `ufw-basepath`,
+`ufw-ldpath`, `ufw-loglevel`, `ufw-ignore-errors`) are settings of the framework. The finder therefore has its own
+group `seeding`, read by the same function as the seed finder (`seeding::parse_settings()`), and **it must match the
+configuration of `sand::tracker::seed_finder` in the same job**, so that the reseeding builds the seeds that the seed
+finder would build on the same hits. The configuration test checks that the same block gives the same settings to
+both.
+
+### Common part
+
+`sand::tracker::finding::find_tracks()`, window by window, on the hits of the window
+(`sand::tracker::hits_per_window()`):
+
+1. **Order.** The seeds of the window are tried by chi2 / ndf of `kalman::seed_quality()`, increasing; then ndf,
+   decreasing (more hits for the same quality); then by the keys of their hits and their position in the collection,
+   so that the order does not depend on the seeder's output order of equal seeds (`order_seeds()`). A seed with ndf < 1
+   or a chi2 that is not a number goes last.
+2. **Used hits.** A seed with more than `max_used_fraction` of its hits used by accepted tracks is skipped. Otherwise
+   the algorithm step runs on the free hits of the window (all of them with `allow_shared_hits`).
+3. **Acceptance.** The weight of a hit in a fit is the sum of the DAF weights of its two side candidates: the
+   probability that it belongs to the track, whatever its side. A hit within about 0.2 mm of its wire splits its weight
+   about evenly between the sides, so the larger side alone would drop it; on 200 single interactions the two rules
+   differ on 0.09% of the hits of the output tracks (all of them within 0.21 mm of the wire, median 0). A candidate
+   whose DAF outcome is ok is reduced to its assigned hits (weight above `used_weight`) and refitted with the same
+   prior, starting from its weights (`prune_and_refit()`); it is accepted if the refit is ok, has at least `min_wires`
+   distinct wires among its assigned hits, and chi2 / ndf at most `max_chi2_ndf` (`judge()`). All the hits of the
+   accepted track become used. The hits with a low weight in the first fit are not in the track and stay free: the
+   output tracks contain only their assigned hits, so that two tracks never hold the same hit without
+   `allow_shared_hits`.
+4. **Iteration.** After all the seeds of the window, new seeds are built on the free hits by exactly the code of the
+   seed finder (`seeding::build_seeds()`, with the settings of `seeding`) and tried in the same way, up to
+   `max_iterations` passes in all. A pass that accepts no track ends the search.
+
+**Output.** One `sand::tracker::track` per accepted candidate, in the order of the windows and of acceptance:
+the fit with the pion hypothesis (211) and the direction `direction`, converted with `kalman::to_tracker_track()`.
+The track has no field of the finder: the iteration and the seed of a track are not stored. The module logs, per
+event, the counters of the job: seeds tried, skipped for their used hits, without a candidate, fits failed, too few
+wires, above the chi2 cut, accepted and new seeds per iteration.
+
+**Interface of the algorithm step** (`finding::algorithm_step`, a `std::function`, no class hierarchy): in, one seed,
+the hits of its window with the flag of the free ones, and the session; out, a candidate (a Kalman track with its
+sites, the DAF outcome, the prior and the direction of the fit) or nothing. Everything else (order, used hits,
+acceptance, iterations, output) is common.
+
+### Algorithm: road and DAF
+
+`sand::tracker::finding::road_daf()`:
+
+1. **Road.** From the seed state with its covariance (`kalman::to_kalman_state(seed)`), the state is propagated plane
+   by plane, downstream and upstream, with the session (field, material, pion), only to the planes that have free
+   hits (`build_road()`). Each hit of the plane passes two gates and then gives its two side candidates to the site of
+   the plane:
+   - distance: |c| <= rho r_max + `road_sigmas` sqrt(H C H^T), with c the signed distance of the predicted crossing
+     from the wire in the wire plane and H its derivative (`kalman::wire_position()`, the coordinate the wire
+     measures), C the covariance of the predicted state, r_max the maximum drift radius and rho = sqrt(1 + t_n^2),
+     t_n the slope of the track across the wire (a drift radius r is the distance rho r in the wire plane);
+   - time: the crossing-time interval of the hit (`hit::t()`, earliest to latest) within `road_time_tolerance` of the
+     predicted time.
+
+   A direction stops when a propagation fails, after more than `max_missing_stations` consecutive stations without a
+   gated hit, at the end of the tracker, or, for the first road, after `road_first_stations` stations (the seed
+   station included).
+2. **DAF.** The sites of the road, ordered along the motion (or against it, `direction`), are fitted by the DAF of the
+   engine (`session::fit()`), with the seed as prior moved with its covariance to the first site of the fit order:
+   far from the first site, the covariance that the final pass of the DAF inflates (`final_prior_scale`) would be
+   transported over that distance in every pass, and the smoother loses positive definiteness there.
+3. **Next roads.** With `road_passes` 2 (the default) the road is made again from the smoothed states of the fit (each
+   becomes the current state when the walk reaches it, with the narrow covariance of the fit), over the whole tracker,
+   and fitted again with, as prior, the smoothed state of the previous fit closest to the new first site. A road with
+   the same hits as the previous one ends the passes (the fit would be the same); a failed fit ends them, keeping the
+   last successful fit.
+
+The wire lookup, `kalman::to_wire_geometry()` and `kalman::wire_time()` are those of the engine: there is no second
+measurement model.
+
+**Why the first road is short.** The first version fitted a road of the whole tracker from the seed. On 100 single
+interactions, 695 of 814 DAF fits failed and the primary efficiency was 42% with 74% of the primaries seeded; on 1 GeV
+µ+, 184 fits of about 400 failed, all on the positive definiteness of the smoothed covariance in the final pass. Two
+causes, both in the prior:
+
+- the default seed covariance (5 mm, 0.1) is wide against the true errors of the seeds (ty error about 0.009); with
+  1 mm and 0.02 the failures of the µ+ fall from 184 to 3, and those of the 200 MeV protons from 332 to 30;
+- q/p of a seed is known to about 100% (a triplet has a short lever arm): on a 1 GeV π+ the seeds had q/p from
+  -0.0002 to +0.0020 /MeV against a true +0.00088. Moved 1.5 m upstream to the first site, the prior has sigma_y
+  about 190 mm and sigma_ty 0.26, and the DAF converges to a wrong curvature (q/p about 0.0003) that fits 10 to 20 of
+  the 150 sites; the rest of the hits seed other tracks, clones of the same particle.
+
+A first road of a few stations around the seed measures q/p well enough (the sagitta of a 1 GeV/c track in 0.6 T is
+about 5 mm over 0.5 m) to make the road and the fit of the whole track; the final pass of the DAF inflates every prior,
+so the hits of the first fit are not counted twice. The development steps, on the first 300 single interactions
+(380 reconstructable primaries) and 300 π+ of 1 GeV, seed covariance 1 mm and 0.02, `max_iterations` 10:
+
+| road and prior | interactions: primary eff. | clone rate | π+ 1 GeV: primary eff. | clone rate |
+|---|---|---|---|---|
+| whole tracker from the seed, one pass | 59.2% | 34.0% | 93.9% | 31.2% |
+| whole tracker, then from the fit with the fit as prior | 60.3% | 32.3% | 94.6% | 30.5% |
+| first road 4 stations, then the whole tracker, seed as prior | 73.9% | 37.5% | 96.3% | 25.4% |
+| the same, and the fit as prior of the second fit (the code) | 74.2% | 36.5% | 96.3% | 24.3% |
+| first road 8 stations, then the whole tracker, seed as prior | 71.8% | 28.0% | 95.6% | 20.1% |
+
+The scan of `road_first_stations` with the final code is in "Validation".
+
+### Validation
+
+Measured with `sand::tracker::tracker_validation` (`docs/tracker/validation.md`: association, reconstructable
+particles, clones, fakes, fit quality) on the local integration of the tracker chain (issues 181, 188, 189 and 190):
+digitization (`drift_fast_digi`, seed 189), `tracker_hit_builder`, the slicer (margin 10 ns), the seed finder and the
+track finder. Geometry `nd_hall_with_lar_tms_sand_drift1_v2026.03.06`, uniform field 0.6 T along x. Samples: 28
+particle guns of 1000 events (e±, µ±, π± and protons from 100 MeV to 4 GeV), 868 single interactions (1124
+reconstructable primaries) and 250 spills (565 reconstructable primaries). The resolutions are compared with
+`tracker_ideal_tracks` (issue 181: the DAF on the true hits of each particle, with its true hypothesis) on the same
+events.
+
+Two configurations: **A**, the defaults; **B**, the defaults with the seed covariance of 1 mm and 0.02 (the group
+`covariance` of the seed finder and of `seeding`), closer to the true errors of the seeds (see "Why the first road is
+short"). B is not the default: changing the covariance of the seeds is a change of the seed finder, proposed here and
+left to the review.
+
+**Efficiency and rates.** Efficiency of the primaries (a primary match with hit purity at least 0.5), clone and fake
+rates over the tracks, mean hit purity; ranges over the guns of each species:
+
+| sample (guns) | primary eff. A | primary eff. B | clone rate A / B | fake rate A / B | purity A / B |
+|---|---|---|---|---|---|
+| µ+ (4) | 100% | 100% | 4.6 - 6.9% / 2.9 - 5.2% | <= 0.1% / 0 | 0.99 / 0.99 |
+| µ- (4) | 100% | 100% | 11.8 - 22.8% / 7.8 - 15.9% | 0 / 0 | 0.99 / 0.99 |
+| π± (8) | 95.8 - 98.0% | 96.9 - 98.9% | 26 - 31% / 25 - 28% | <= 0.5% / <= 0.2% | 0.95 - 0.96 / 0.95 - 0.96 |
+| protons (4) | 98.1 - 99.4% | 98.8 - 99.7% | 14 - 42% / 15 - 42% | <= 0.3% / <= 0.1% | 0.92 - 0.96 / 0.92 - 0.96 |
+| e± (8) | 97.6 - 99.8% | 98.1 - 99.9% | 36 - 62% / 35 - 64% | <= 0.2% / <= 0.4% | 0.96 - 0.99 / 0.96 - 0.99 |
+| single interactions | 73.8% (830 / 1124) | 75.8% (852 / 1124) | 35.1% / 35.3% | 0.2% / 0.4% | 0.95 / 0.95 |
+| spills | 95.6% (540 / 565) | 95.6% (540 / 565) | 29.1% / 28.6% | 0 / 0 | 0.99 / 0.99 |
+
+The single interactions have the lowest efficiency: their primaries share the vertex region with the other particles
+of the interaction (the efficiency falls with their number, below), and a third of the missed ones leave hits in at
+most four stations. In the spills the efficiency does not depend on the number of other primaries.
+
+**Fit of the found tracks** against the ideal tracks (configuration A; the primary match, its state at the start of
+the track, core sigma of residuals and pulls; found / ideal, pulls of the found tracks):
+
+| sample | dp/p | tx [mrad] | ty [mrad] | t [ns] | pulls q/p, tx, ty, t |
+|---|---|---|---|---|---|
+| µ+ 1 GeV | 0.0330 / 0.0325 | 3.60 / 3.54 | 1.62 / 1.64 | 0.32 / 0.30 | 1.04, 0.97, 0.89, 1.04 |
+| µ- 1 GeV | 0.0338 / 0.0325 | 3.61 / 3.54 | 1.72 / 1.71 | 0.33 / 0.30 | 1.04, 0.95, 0.92, 1.04 |
+| µ- 1.5 GeV | 0.0363 / 0.0334 | 2.77 / 2.61 | 1.35 / 1.30 | 0.34 / 0.31 | 1.06, 1.00, 0.94, 1.07 |
+| π+ 1 GeV | 0.0402 / 0.0389 | 3.95 / 3.85 | 1.76 / 1.77 | 0.38 / 0.36 | 1.16, 1.05, 0.95, 1.09 |
+| π- 1 GeV | 0.0400 / 0.0395 | 3.74 / 3.68 | 1.76 / 1.73 | 0.39 / 0.34 | 1.11, 1.01, 0.97, 1.08 |
+| protons 500 MeV | 0.0519 / 0.0444 | 4.75 / 4.49 | 2.37 / 2.25 | 0.44 / 0.37 | 1.41, 1.18, 1.21, 1.65 |
+| protons 200 MeV | 0.1089 / 0.0902 | 11.88 / 8.79 | 9.81 / 4.45 | 0.86 / 0.60 | 2.77, 1.70, 2.98, 2.63 |
+| spills | 0.0375 / 0.0355 | 4.84 / 4.21 | 2.16 / 1.76 | 0.41 / 0.37 | 1.07, 1.09, 1.08, 1.24 |
+| single interactions | 0.0921 / 0.0708 | 10.28 / 6.13 | 6.15 / 2.83 | 0.99 / 0.60 | 1.51, 1.28, 1.34, 1.68 |
+
+For muons and pions the found tracks are within a few percent of the ideal ones, with pulls about 1: the road and the
+DAF find the hits of the ideal fit. The protons are fitted with the pion hypothesis (the ideal tracks with the true
+one): energy loss and scattering are underestimated, the pulls are 1.2 to 3. The single interactions mix all the
+species, with many protons. Configuration B gives the same resolutions within the statistics (for example µ+ 1 GeV
+dp/p 0.0328, π+ 1 GeV 0.0402). The electrons (no bremsstrahlung in the fit, issue 174) have dp/p 0.14 - 0.28 and a
+q/p pull of 2 - 6.
+
+**Efficiency in busy events** (configuration B; forward primaries: polar angle at production below 63°, the
+`triplets.max_slope` of the seeds, and at least 5 stations with digits), by the number of other forward primaries of
+the same event:
+
+| other forward primaries | 0 | 1 | 2 | 3 | 4 or more |
+|---|---|---|---|---|---|
+| single interactions | 91.3% (242 / 265) | 85.3% (227 / 266) | 82.6% (166 / 201) | 76.4% (55 / 72) | 65.1% (54 / 83) |
+| spills | 100% (69 / 69) | 98.4% (122 / 124) | 98.5% (133 / 135) | 98.8% (83 / 84) | 98.4% (122 / 124) |
+
+**Missed primaries** of the single interactions (configuration B; the categories of issue 189, in order: the first
+that applies), 272 of 1124:
+
+| category | missed | of all primaries | main particles |
+|---|---|---|---|
+| at most 4 stations with digits | 92 | 8.2% | p 45, π+ 25, µ- 13 |
+| backward (polar angle above 90°) | 17 | 1.5% | p 8, π+ 6 |
+| large angle (63° to 90°) | 20 | 1.8% | p 7, µ- 6, π- 4 |
+| no seed, 2 or more other forward primaries | 78 | 6.9% | π+ 30, π- 20, p 18 |
+| no seed, other | 58 | 5.2% | µ- 20, p 17, π+ 15 |
+| a seed but no track, busy | 3 | 0.3% | |
+| a seed but no track, other | 4 | 0.4% | |
+
+The track finder loses 7 primaries that have a seed (0.6%); the other misses are those of the seeds (issue 189).
+
+**Clones.** A clone is a second matched track of a particle. By category (configuration A; "particle stops": the
+particle ends in the tracker; "after" and "before": the clone starts after or before the primary match along the
+motion):
+
+| sample | tracks | clones | e± | particle stops | other, after | other, before |
+|---|---|---|---|---|---|---|
+| single interactions | 2049 | 719 | 20% | 29% | 24% | 27% |
+| spills | 800 | 233 | 2% | 24% | 35% | 39% |
+| µ- 1.5 GeV | 1301 | 296 | 0% | 0% | 47% | 52% |
+| π+ 1 GeV | 2007 | 519 | 4% | 18% | 31% | 46% |
+| protons 200 MeV | 1884 | 781 | 0% | 90% | 8% | 3% |
+| e- 1 GeV | 2223 | 969 | 100% | 0% | 0% | 0% |
+
+The electrons (issue 174) and the stopping particles (step 20) are expected. Most of the other clones are not a
+second segment of the particle but the same segment split in two: on the first 300 events of each sample, the z range
+of the clone overlaps that of the primary match by more than 100 mm for 72% of the clones of the µ- of 1.5 GeV, 67%
+of the π+ of 1 GeV, 85% of the protons of 500 MeV and 50% of the single interactions. The cause is the degeneracy of
+time and position of drift tubes: a fit with the track shifted across the wires by δ and the time by Δt = δ / v_d
+fits the hits on one side of the wires as well as the true one, while the hits on the other side are off by about
+2Δt and get a low weight. On one µ- of 1.5 GeV the rejected hits had time residuals of about -25 ns; a fit started again
+with the time of the prior moved by half their median (-12.2 ns) assigned 148 hits instead of 90. The rejected hits
+are free and give a second track with the opposite shift. A restart of this kind (configuration B, prototype not in
+the code) reduced the clone rate of the µ- of 1.5 GeV from 15.4% to 12.2%, of the π+ of 1 GeV from 24.3% to 23.7%, and
+of the single interactions from 36.5% to 36.0%: too little for the complexity, and left open (merging the clones, or
+the combinatorial Kalman filter of step 18b, which can keep both branches).
+
+The µ- have more clones than the µ+ (11.8 - 22.8% against 4.6 - 6.9%): the guns point along z and the field bends the
+negative particles towards ty < 0, where the seeds have a worse time (issue 189: tracks almost along the wire grids).
+
+**Weight of a hit.** The sum of the side weights and the larger side alone assign the same hits except for 20 of the
+22 842 hits of the output tracks on 200 single interactions (0.09%), all within 0.21 mm of the wire (median 0). After
+the refit of the assigned hits, 1.1% of the hits of the output tracks have a weight of at most `used_weight`: they stay
+in the track and used.
+
+**Scans** (configuration B, one key changed; single interactions: primary efficiency, clone rate, fake rate; spills:
+primary efficiency, clone rate):
+
+| configuration | interactions: efficiency | clones | fakes | spills: efficiency | clones |
+|---|---|---|---|---|---|
+| B (defaults otherwise) | 75.8% | 35.3% | 0.4% | 95.6% | 28.6% |
+| `max_iterations` 1 | 72.7% | 32.1% | 0.3% | 95.6% | 25.6% |
+| `max_iterations` 3 | 75.9% | 35.5% | 0.4% | 95.6% | 28.6% |
+| `max_iterations` 4 | 75.9% | 35.5% | 0.4% | 95.6% | 28.6% |
+| `road_passes` 1, `road_first_stations` 0 | 63.6% | 32.4% | 1.7% | 93.8% | 22.9% |
+| `road_passes` 2, `road_first_stations` 0 | 64.9% | 31.0% | 2.2% | 93.8% | 19.9% |
+| `road_passes` 3 | 75.9% | 35.2% | 0.3% | 95.6% | 27.9% |
+| `road_first_stations` 2 | 68.7% | 51.4% | 0.4% | 92.9% | 39.0% |
+| `road_first_stations` 3 | 75.0% | 39.8% | 0.4% | 95.6% | 31.0% |
+| `road_first_stations` 5 | 75.4% | 31.9% | 0.2% | 95.4% | 27.0% |
+| `road_first_stations` 6 | 75.5% | 28.9% | 0.1% | 95.2% | 26.9% |
+| `road_first_stations` 8 | 73.3% | 25.9% | 0.3% | 95.0% | 25.3% |
+| `road_first_stations` 10 | 73.0% | 24.7% | 0.2% | 95.0% | 23.2% |
+| `road_sigmas` 2 | 75.6% | 34.6% | 0.3% | 95.6% | 29.0% |
+| `max_missing_stations` 3 | 75.5% | 35.5% | 0.5% | 95.6% | 29.0% |
+| `allow_shared_hits` true | 75.3% | 38.6% | 0.7% | 95.6% | 32.6% |
+
+- `max_iterations`: the reseeding on the free hits finds 35 more primaries (3.1 points) in the single interactions; a
+  third pass finds 9 more tracks (1 primary) and nothing in the spills, a fourth nothing. Proposal: keep 2.
+- `road_passes`: the second road, from the fit, is what finds the tracks (0 stations: a whole-tracker road from the
+  seed); a third pass changes 1 primary. Proposal: keep 2.
+- `road_first_stations`: the efficiency is highest at 4 (2 and 3 stations do not measure q/p well enough, 8
+  and 10 lose the particles that scatter or curl in the first stations); a longer first road gives fewer clones, which
+  are mostly the interleaved splits of one particle described above. On the guns, 5 and 6 stations keep the efficiency
+  and lower the clones (π+ 1 GeV 25.2% at 4, 21.5% at 5, 20.6% at 6; µ- 1.5 GeV 15.9%, 12.4%, 13.8%). Proposal: keep
+  4, the highest efficiency; 6 trades 0.3 points of efficiency in the single interactions (4 primaries of 1124, 2 of
+  565 in the spills) for 6 points fewer clones, a choice for the review.
+- `road_sigmas` 2 and `max_missing_stations` 3 change the efficiency by less than 0.3 points. Keep the defaults.
+- `allow_shared_hits`: on the single interactions the shared hits give more tracks (2245 against 2149), more clones
+  and fakes, and 0.5 points less efficiency (the first track takes the hits, the later candidates of the same particle
+  pass the cuts with them). Proposal: keep false.
+- Seed covariance 1 mm and 0.02 (B): +2.0 points of efficiency in the single interactions, +0.2 to +1.1 for pions,
+  fewer µ clones (µ- 1.5 GeV 15.9% against 22.8%), the same in the spills. Proposal: make it the default of the seed
+  finder (a separate change, issue 189 measured the seeds with 5 mm and 0.1).
+
+**Time.** Release build, one core of an otherwise idle machine, log level warn, configuration B; the time of the
+track finder is the difference between the whole chain (digitization to track finder) and the same chain without it,
+mean of two runs (the runs agree within 1%):
+
+| sample | chain up to the seeds | track finder | track finder, `max_iterations` 1 |
+|---|---|---|---|
+| 300 single interactions | 215 ms / event | 105 ms / event | 17 ms / event |
+| 250 spills | 73 ms / spill | 59 ms / spill | 40 ms / spill |
+| 1000 π+ of 1 GeV | 23 ms / event | 26 ms / event | 21 ms / event |
+| 1000 µ- of 1 GeV | 16 ms / event | 18 ms / event | 17 ms / event |
+
+In the single interactions the second pass (the reseeding) costs most of the time, although it tries few seeds: on
+the 868 interactions, 749 new seeds against 6260 in the first pass, accepting 208 tracks against 1941. Where its time
+goes (the seeding on the free hits, which are the fragments that no track explains, or the roads and fits of the new
+seeds) has not been profiled. The reseeding finds 3 points of efficiency (`max_iterations` above).
+
+### Limits
+
+- **Stopping tracks** are fitted along the motion like the others, with the pion hypothesis, until step 20 chooses
+  the direction from the hits: the end of a stopping proton is lost by the road (the pion energy loss underestimates
+  the proton's) and found again as a second track, a clone (the "particle stops" row of the clone table).
+- **Electrons** are fitted with the pion hypothesis and no bremsstrahlung until issue 174: they lose hits to the
+  radiation and give short tracks and clones.
+- **Tracks that turn back** in the field (low momentum, large angle) are not followed until step 22: the road stops
+  where the propagation fails.
+- **Kinks** (hadronic scattering, decays in flight) end the road, which cannot follow a change of direction of tens of
+  mrad with the narrow covariance of a fit; the rest of the particle is found as another track, until step 34.
+- **Split tracks.** The degeneracy of time and position of drift tubes lets a fit shifted across the wires take the
+  hits on one side only; the hits on the other side are left free and give a second, interleaved track of the same
+  particle (most clones of the muons and pions, "Clones" above). Neither a restart of the fit nor merging the two
+  tracks is done; the combinatorial Kalman filter of step 18b can keep both branches.
+- Seeds and hence tracks need a particle moving downstream with a slope below `triplets.max_slope` (2, 63°) and at
+  least three stations; backward and large-angle particles are not found (see the seeds).
+
+### Tests
+
+- `tracker_track_finder` (standalone, `tests/standalone/track_finder`): the distance and time gates just inside and
+  just outside (exact, with `std::nextafter`), and on a track (a late hit and a wire two cells away excluded); the road
+  stops at the end of the tracker, after more than `max_missing_stations` consecutive stations (and not before), at
+  the station limit of the first road, and when the propagation fails; the road and the DAF fit a track along and
+  against the motion, with one and two passes; a long track (52 stations) with a seed of q/p a quarter of the true
+  one, known to 100%, is fitted from a short first road with every hit assigned and the q/p within 3 sigma, the second
+  fit starting from the first; the order of the seeds (chi2 / ndf, ndf, keys, position, NaN and ndf < 1 last); the
+  bookkeeping of used hits (sum of the side weights); the acceptance (fit failed, too few wires, chi2 cut); the
+  iterations on two tracks where the second gets a seed only after the first frees its hits (one iteration finds one
+  track, three find both); shared hits.
+- `tracker_track_finder_config` (same folder): defaults, every key, the group `seeding` read as the seed finder reads
+  the same block, unknown keys, invalid values, `min_wires` 6 refused and 7 accepted, `road_first_stations` above 0
+  with `road_passes` 1 refused.
+- `414_tracker_track_finder` (framework): digitization, hit builder, slicer, seed finder and track finder on four
+  events of the test sample of the image, checked by an independent module (`tests/framework/414_modules`): every
+  track fitted with the pion hypothesis along the motion, valid, with ndf >= 1 and chi2 / ndf within `max_chi2_ndf`,
+  sites ordered along the motion, hits in one window and on at least `min_wires` wires, no hit on two tracks; the
+  number of tracks of each event is pinned (1, 3, 0, 2: the third event is a shower without seeds), so that a change
+  that changes them is seen. The validation runs on the found tracks.
+- `seed_finder` is unchanged by the move of its pipeline into `seeding::build_seeds()`: the seeds of the 412 test,
+  and of 28 particle guns of 1000 events, 868 single interactions and 250 spills (337 501 seeds), are identical bit for
+  bit before and after.
