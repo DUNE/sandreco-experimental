@@ -58,9 +58,10 @@ namespace sand::tracker {
    * `road_sigmas` standard deviations of the predicted position across the wire) and the time gate (crossing-time
    * interval of the hit within `road_time_tolerance` of the predicted time) give the candidates of a site, two per
    * hit. A direction stops when the propagation fails, after more than `max_missing_stations` consecutive stations
-   * without a gated hit, or at the end of the tracker. The DAF (settings of the engine) fits the sites with the seed as
-   * prior; with `road_passes` 2 the road is made again around the smoothed states of the fit, narrower, and fitted
-   * again.
+   * without a gated hit, or at the end of the tracker; the first road also after `road_first_stations` stations on
+   * each side of the seed. The DAF (settings of the engine) fits the sites with the seed as prior; with `road_passes`
+   * 2 the road is made again around the smoothed states of the fit, over the whole tracker, and fitted again with the
+   * fit as prior (the q/p of a seed is too uncertain for a fit of the whole tracker from it).
    *
    * **Output.** One sand::tracker::track per accepted candidate, in the order of the windows and of acceptance: the
    * fit with the pion hypothesis (s_fit_hypothesis) and the direction `direction`, converted with
@@ -80,6 +81,7 @@ namespace sand::tracker {
    * | `road_time_tolerance`  | double  | 10         | Tolerance of the time gate [ns], >= 0                          |
    * | `max_missing_stations` | integer | 2          | Consecutive stations without a gated hit that stop, >= 0       |
    * | `road_passes`          | integer | 2          | Roads and fits per seed (1: no road from the fit), >= 1        |
+   * | `road_first_stations`  | integer | 4          | Stations of the first road per side; 0: all, > 0: passes >= 2  |
    * | `used_weight`          | double  | 0.5        | Least weight of an assigned hit, in [0, 1)                     |
    * | `min_wires`            | integer | 7          | Least number of assigned wires, >= 7 (ndf >= 1)                |
    * | `max_chi2_ndf`         | double  | 5          | Largest chi2 / ndf of an accepted track, > 0                   |
@@ -139,7 +141,7 @@ namespace sand::tracker {
     process::configure(cfg);
     sr::check_keys(cfg, s_name, "",
                    {"algorithm", "direction", "road_sigmas", "road_time_tolerance", "max_missing_stations",
-                    "road_passes", "used_weight", "min_wires", "max_chi2_ndf",
+                    "road_passes", "road_first_stations", "used_weight", "min_wires", "max_chi2_ndf",
                     "max_used_fraction", "max_iterations", "allow_shared_hits", "seeding"});
     settings s;
     s.algorithm                 = static_cast<algorithm_kind>(sr::choice_or(cfg, s_name, "algorithm", 0, {"road_daf"}));
@@ -150,6 +152,14 @@ namespace sand::tracker {
     s.road.time_tolerance       = sr::number_or(cfg, s_name, "road_time_tolerance", s.road.time_tolerance, 0., true);
     s.road.max_missing_stations = sr::integer_or(cfg, s_name, "max_missing_stations", s.road.max_missing_stations, 0);
     s.road.passes               = sr::integer_or(cfg, s_name, "road_passes", s.road.passes, 1);
+    s.road.first_stations       = sr::integer_or(cfg, s_name, "road_first_stations", s.road.first_stations, 0);
+    // A limited first road needs a second one to reach the whole tracker
+    if (s.road.first_stations > 0 && s.road.passes < 2) {
+      UFW_EXCEPT(std::invalid_argument,
+                 fmt::format("{}: 'road_first_stations' {} limits the first road, 'road_passes' must then be at least "
+                             "2 (or 'road_first_stations' 0), got {}.",
+                             s_name, s.road.first_stations, s.road.passes));
+    }
     // The DAF weights are in [0, 1]: a threshold of 1 or more would assign no hit
     s.used_weight = sr::number_or(cfg, s_name, "used_weight", s.used_weight, 0., true);
     if (!(s.used_weight < 1.)) {

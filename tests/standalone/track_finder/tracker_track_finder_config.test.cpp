@@ -52,6 +52,7 @@ BOOST_AUTO_TEST_CASE(defaults) {
   BOOST_TEST(s.road.time_tolerance == 10.);
   BOOST_TEST(s.road.max_missing_stations == 2);
   BOOST_TEST(s.road.passes == 2);
+  BOOST_TEST(s.road.first_stations == 4);
   BOOST_TEST(s.used_weight == 0.5);
   BOOST_TEST(s.min_wires == 7u);
   BOOST_TEST(s.max_chi2_ndf == 5.);
@@ -69,6 +70,7 @@ BOOST_AUTO_TEST_CASE(every_key) {
   cfg["road_time_tolerance"]  = 0.;
   cfg["max_missing_stations"] = 0;
   cfg["road_passes"]          = 3;
+  cfg["road_first_stations"]  = 6;
   cfg["used_weight"]          = 0.;
   cfg["min_wires"]            = 12;
   cfg["max_chi2_ndf"]         = 2.5;
@@ -83,6 +85,7 @@ BOOST_AUTO_TEST_CASE(every_key) {
   BOOST_TEST(s.road.time_tolerance == 0.);
   BOOST_TEST(s.road.max_missing_stations == 0);
   BOOST_TEST(s.road.passes == 3);
+  BOOST_TEST(s.road.first_stations == 6);
   BOOST_TEST(s.used_weight == 0.);
   BOOST_TEST(s.min_wires == 12u);
   BOOST_TEST(s.max_chi2_ndf == 2.5);
@@ -146,6 +149,11 @@ BOOST_AUTO_TEST_CASE(invalid_values) {
   BOOST_CHECK_THROW(configure({{"max_missing_stations", -1}}), std::invalid_argument);
   BOOST_CHECK_THROW(configure({{"max_missing_stations", 1.5}}), std::invalid_argument);
   BOOST_CHECK_THROW(configure({{"road_passes", 0}}), std::invalid_argument);
+  BOOST_CHECK_THROW(configure({{"road_first_stations", -1}}), std::invalid_argument);
+  // A limited first road needs a second one: one pass only with the whole tracker in the first road
+  BOOST_CHECK_THROW(configure({{"road_passes", 1}}), std::invalid_argument);
+  BOOST_CHECK_THROW(configure({{"road_passes", 1}, {"road_first_stations", 1}}), std::invalid_argument);
+  BOOST_CHECK_NO_THROW(configure({{"road_passes", 1}, {"road_first_stations", 0}}));
   BOOST_CHECK_THROW(configure({{"used_weight", -0.1}}), std::invalid_argument);
   BOOST_CHECK_THROW(configure({{"used_weight", 1.}}), std::invalid_argument);
   BOOST_CHECK_NO_THROW(configure({{"used_weight", std::nextafter(1., 0.)}}));

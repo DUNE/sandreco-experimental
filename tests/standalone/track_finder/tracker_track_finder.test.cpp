@@ -53,8 +53,10 @@ namespace {
     return store.key(i);
   }
 
-  /// The road settings of the tests: 3 sigma, 10 ns, 2 missing stations, one pass
-  fd::road_config road_settings(int passes = 1, int missing = 2) { return {3., 10., missing, passes}; }
+  /// The road settings of the tests: 3 sigma, 10 ns, 2 missing stations, one pass, first road not limited
+  fd::road_config road_settings(int passes = 1, int missing = 2, int first_stations = 0) {
+    return {3., 10., missing, passes, first_stations};
+  }
 
   /// The planes of n stations of three views
   std::vector<fd::plane> make_planes(std::size_t stations) {
@@ -310,6 +312,31 @@ BOOST_AUTO_TEST_CASE(road_stops_after_missing_stations) {
   BOOST_TEST(zero.sites.size() == gaps.size() - 6u); // stations 0 and 1 lost behind the gap
 }
 
+BOOST_AUTO_TEST_CASE(road_stops_at_the_station_limit) {
+  sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
+  sand::field_probe probe(field);
+  kf::session kfs(sand::field_probe(field), s_prop, s_cal, kf::test::standard_daf());
+  auto const planes = make_planes(10);
+  auto const truth  = true_state(0., 0., 0., 0.02, -0.05, 1. / 1000., 20.);
+  auto const track  = particle_hits(truth, planes, probe, 0, false);
+  auto const hits   = make_window({track});
+  std::vector<bool> const all(hits.hits.size(), true);
+  // The seed on the last plane of station 4. Two stations: downstream station 4 (its last plane) and 5, upstream
+  // station 4 (its first two planes) and 3
+  auto const seed = kf::to_kalman_state(make_seed(truth, planes[14].z, probe, track));
+  auto const r    = fd::build_road({seed}, planes, hits, all, kfs, s_pion, road_settings(), 2);
+  BOOST_TEST((r.downstream == fd::road_stop::station_limit));
+  BOOST_TEST((r.upstream == fd::road_stop::station_limit));
+  BOOST_TEST(r.sites.size() == 1u + 3u + 2u + 3u);
+  BOOST_TEST(sites_between(r, planes[9].z, planes[17].z) == r.sites.size());
+  // Ten stations: the whole tracker, and the walks end there, not at the limit
+  auto const all_stations = fd::build_road({seed}, planes, hits, all, kfs, s_pion, road_settings(), 10);
+  BOOST_TEST(all_stations.sites.size() == planes.size());
+  BOOST_TEST((all_stations.downstream == fd::road_stop::tracker_end));
+  BOOST_TEST((all_stations.upstream == fd::road_stop::tracker_end));
+  BOOST_CHECK_THROW(fd::build_road({seed}, planes, hits, all, kfs, s_pion, road_settings(), -1), std::invalid_argument);
+}
+
 BOOST_AUTO_TEST_CASE(road_stops_when_the_propagation_fails) {
   // A 50 MeV particle curls in the field: with propagator slopes limited to 1 the road stops where |ty| exceeds it
   sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
@@ -362,6 +389,35 @@ BOOST_AUTO_TEST_CASE(road_daf_fits_a_track) {
   }
   BOOST_TEST(
       !fd::road_daf(sd, planes, hits, few, kfs, s_pion, kf::fit_direction::along_motion, road_settings()).has_value());
+}
+
+BOOST_AUTO_TEST_CASE(road_daf_with_a_short_first_road) {
+  // A long track (52 stations, 1.8 m) and a seed with q/p a quarter of the true one, known to 100%, as the seeds of
+  // a triplet. The first road covers 4 stations on each side of the seed, the second the whole tracker from the fit:
+  // every hit is assigned, and the q/p of the fit is within 3 standard deviations of the truth
+  sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
+  sand::field_probe probe(field);
+  kf::session kfs(sand::field_probe(field), s_prop, s_cal, kf::test::standard_daf());
+  auto const planes = make_planes(52);
+  auto const truth  = true_state(0., 0., 0., 0.02, -0.05, 1. / 1000., 20.);
+  auto const track  = particle_hits(truth, planes, probe, 0, true);
+  BOOST_TEST_REQUIRE(track.size() == planes.size());
+  auto const hits = make_window({track});
+  std::vector<bool> const all(hits.hits.size(), true);
+  auto const sd = make_seed(truth, planes[122].z, probe, {track.begin() + 114, track.begin() + 123}, 0.25, 1.);
+  auto const c =
+      fd::road_daf(sd, planes, hits, all, kfs, s_pion, kf::fit_direction::along_motion, road_settings(2, 2, 4));
+  BOOST_TEST_REQUIRE(c.has_value());
+  BOOST_TEST_REQUIRE(c->outcome.ok());
+  BOOST_TEST(c->track.sites.size() == planes.size());
+  BOOST_TEST(fd::assigned_hits(c->track, 0.5).size() == track.size());
+  auto const& first = c->track.fit.states.front();
+  auto const at     = kf::propagate(truth, first.z, s_pion, probe, s_prop);
+  BOOST_TEST_REQUIRE(at.has_value());
+  double const pull = (first.par[kf::QOP] - at->out.par[kf::QOP]) / std::sqrt(first.cov(kf::QOP, kf::QOP));
+  BOOST_TEST(std::abs(pull) < 3.);
+  // The prior of the second fit is the first fit, not the seed: its q/p is not the seed's
+  BOOST_TEST(c->prior.par[kf::QOP] != kf::to_kalman_state(sd).par[kf::QOP]);
 }
 
 BOOST_AUTO_TEST_CASE(seed_order) {

@@ -47,9 +47,12 @@ namespace sand::tracker {
       /// degree of freedom. road_time_tolerance = 10 ns: about 3 sigma of the 3.5 ns time resolution, the margin of
       /// the spill slicer (issue 188) and the window tolerance of the seeds. max_missing_stations = 2: hand-chosen, to
       /// be tuned with the validation (every station has three views, so a particle that crosses it leaves hits
-      /// there unless a dead time hides them). road_passes = 2: hand-chosen (one road from the seed, one from the
-      /// fit), to be tuned with the validation (issue 190 measures 1 and 2)
-      finding::road_config road{3., 10., 2, 2};
+      /// there unless a dead time hides them). road_passes = 2: one short road from the seed and one over the whole
+      /// tracker from its fit, the least that road_first_stations allows; 3 is measured in issue 190.
+      /// road_first_stations = 4: hand-chosen, to be tuned: the seed station and 3 on each side, a lever arm of about
+      /// 7 stations, where the sagitta of a 1 GeV/c track in 0.6 T (about 5 mm over 0.5 m) measures q/p to some 10%;
+      /// in issue 190, 4 found more than 8, and the whole tracker (0) much less (seed q/p known to about 100%)
+      finding::road_config road{3., 10., 2, 2, 4};
       /// used_weight = 0.5: the weight of a hit (the sum of the DAF weights of its two sides) is the probability that
       /// it belongs to the track; above 0.5 it is more likely on the track than not
       double used_weight{0.5};

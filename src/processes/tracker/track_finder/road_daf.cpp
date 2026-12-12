@@ -57,12 +57,14 @@ namespace sand::tracker::finding {
     road_stop walk(const kf::state& start, const std::vector<std::size_t>& order, const std::vector<kf::state>& ahead,
                    int sense, const std::vector<plane>& planes, const window_hits& hits,
                    const std::vector<std::vector<std::size_t>>& by_plane, kf::session& kfs,
-                   const kf::particle_hypothesis& hyp, const road_config& cfg, std::vector<kf::site>& sites) {
+                   const kf::particle_hypothesis& hyp, const road_config& cfg, int max_stations,
+                   std::vector<kf::site>& sites) {
       std::optional<kf::state> current = start;
       std::size_t next_anchor          = 0;
       int missing                      = 0;
       bool station_has_hit             = false;
       std::optional<std::size_t> station;
+      int walked = 0;
       // Whether the walk reached z (sense +1: z increasing)
       auto const reached = [&](double z_anchor, double z_plane) { return sense * (z_plane - z_anchor) >= 0.; };
       for (auto p : order) {
@@ -84,6 +86,9 @@ namespace sand::tracker::finding {
           }
           station         = pl.station;
           station_has_hit = false;
+          if (max_stations > 0 && ++walked > max_stations) {
+            return road_stop::station_limit;
+          }
         }
         auto const& on_plane = by_plane[p];
         if (on_plane.empty() || !current) {
@@ -119,7 +124,7 @@ namespace sand::tracker::finding {
 
   road build_road(const std::vector<kf::state>& anchors, const std::vector<plane>& planes, const window_hits& hits,
                   const std::vector<bool>& available, kf::session& kfs, const kf::particle_hypothesis& hyp,
-                  const road_config& cfg) {
+                  const road_config& cfg, int max_stations) {
     if (anchors.empty()) {
       UFW_EXCEPT(std::invalid_argument, "sand::tracker::finding::build_road: no state to start from.");
     }
@@ -138,8 +143,13 @@ namespace sand::tracker::finding {
     }
     road out;
     std::vector<kf::state> const ahead(sorted.begin() + 1, sorted.end());
-    out.downstream = walk(sorted.front(), down, ahead, +1, planes, hits, by_plane, kfs, hyp, cfg, out.sites);
-    out.upstream   = walk(sorted.front(), up, {}, -1, planes, hits, by_plane, kfs, hyp, cfg, out.sites);
+    if (max_stations < 0) {
+      UFW_EXCEPT(std::invalid_argument,
+                 fmt::format("sand::tracker::finding::build_road: max_stations is {}, it must be >= 0.", max_stations));
+    }
+    out.downstream =
+        walk(sorted.front(), down, ahead, +1, planes, hits, by_plane, kfs, hyp, cfg, max_stations, out.sites);
+    out.upstream = walk(sorted.front(), up, {}, -1, planes, hits, by_plane, kfs, hyp, cfg, max_stations, out.sites);
     std::stable_sort(out.sites.begin(), out.sites.end(),
                      [](const kf::site& a, const kf::site& b) { return a.z < b.z; });
     return out;
@@ -168,7 +178,7 @@ namespace sand::tracker::finding {
     std::optional<candidate> best;
     std::set<std::size_t> previous;
     for (int pass = 0; pass < cfg.passes; ++pass) {
-      auto r = build_road(anchors, planes, hits, available, kfs, hyp, cfg);
+      auto r = build_road(anchors, planes, hits, available, kfs, hyp, cfg, pass == 0 ? cfg.first_stations : 0);
       UFW_DEBUG("sand::tracker::finding::road_daf: pass {}: {} sites from z {} to {}, stops downstream {} upstream {}",
                 pass, r.sites.size(), r.sites.empty() ? 0. : r.sites.front().z, r.sites.empty() ? 0. : r.sites.back().z,
                 static_cast<int>(r.downstream), static_cast<int>(r.upstream));
@@ -189,13 +199,19 @@ namespace sand::tracker::finding {
       c.direction        = dir;
       c.track.hypothesis = hyp;
       c.track.sites      = std::move(r.sites);
-      // The prior on the first site of the fit order, as daf_fit() expects it: the seed may be far from it (the seed
-      // finder puts it on the downstream end of its triplet), and the covariance that the final pass inflates would
-      // be transported over that distance in every pass
-      auto const moved = kfs.propagate(seed_state, c.track.sites.front().z, hyp);
+      // The prior: the seed in the first pass, then the smoothed state of the previous fit closest to the new first
+      // site. It is moved to the first site of the fit order, as daf_fit() expects it: far from it, the covariance
+      // that the final pass inflates would be transported over that distance in every pass
+      double const z_first = c.track.sites.front().z;
+      kf::state from       = seed_state;
+      if (pass > 0) {
+        auto const& st = best->track.fit.states;
+        from           = std::abs(st.back().z - z_first) < std::abs(st.front().z - z_first) ? st.back() : st.front();
+      }
+      auto const moved = kfs.propagate(from, z_first, hyp);
       if (!moved) {
-        c.prior   = seed_state;
-        c.outcome = {kf::daf_status::propagation_failed, "the propagation of the seed to the first site failed"};
+        c.prior   = from;
+        c.outcome = {kf::daf_status::propagation_failed, "the propagation of the prior to the first site failed"};
       } else {
         c.prior   = moved->out;
         c.outcome = kfs.fit(c.track, c.prior, dir);

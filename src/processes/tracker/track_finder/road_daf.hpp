@@ -28,6 +28,9 @@ namespace sand::tracker::finding {
     double time_tolerance;    ///< Tolerance of the time gate [ns], >= 0
     int max_missing_stations; ///< A direction stops after more consecutive stations without a gated hit, >= 0
     int passes;               ///< Roads and fits in all: 1 = one road from the seed, 2 = again from the fit, >= 1
+    /// Stations walked on each side of the seed by the first road, the seed station included; 0: no limit. With a
+    /// limit, passes must be at least 2, so that the second road extends the track over the whole tracker
+    int first_stations;
   };
 
   /**
@@ -64,6 +67,7 @@ namespace sand::tracker::finding {
     tracker_end,        ///< No more planes
     missing_stations,   ///< More than max_missing_stations consecutive stations without a gated hit
     propagation_failed, ///< The propagation failed: track too steep, or stopped in the material
+    station_limit,      ///< The walk reached its limit of stations (the first road of road_daf())
   };
 
   /// A road: the sites with gated hits, and why each direction stopped
@@ -87,6 +91,8 @@ namespace sand::tracker::finding {
    * A direction stops: at the end of the planes; when more than max_missing_stations consecutive stations have no
    * gated hit and no anchor is ahead; when a propagation fails and no anchor is ahead (otherwise the walk resumes at
    * the next anchor). Stations are counted when the walk leaves them, those without any plane with hits included.
+   * With max_stations > 0 a direction also stops when it enters the station after its first max_stations stations,
+   * the station of the start included.
    *
    * @param anchors   States to start from, at least one; their direction is the direction of motion
    * @param planes    The wire planes, ordered by increasing z
@@ -94,25 +100,36 @@ namespace sand::tracker::finding {
    * @param available Flag of each hit of the window: whether the road may use it
    * @param kfs       Session
    * @param hyp       Particle hypothesis of the propagation
-   * @param cfg       Settings
-   * @throws std::invalid_argument if there is no anchor, or a hit is on a plane that is not in planes
+   * @param cfg       Settings (gates and max_missing_stations)
+   * @param max_stations Stations walked at most in each direction, the start station included; 0: no limit
+   * @throws std::invalid_argument if there is no anchor, max_stations is negative, or a hit is on a plane that is
+   *         not in planes
    */
   road build_road(const std::vector<sand::tracker::kalman::state>& anchors, const std::vector<plane>& planes,
                   const window_hits& hits, const std::vector<bool>& available, sand::tracker::kalman::session& kfs,
-                  const sand::tracker::kalman::particle_hypothesis& hyp, const road_config& cfg);
+                  const sand::tracker::kalman::particle_hypothesis& hyp, const road_config& cfg, int max_stations = 0);
 
   /**
    * @brief The step "road_daf": the road around the seed and the DAF on its hits, repeated from the fit.
    *
-   * 1. The road around the seed state with its covariance (kalman::to_kalman_state(seed)), build_road().
+   * 1. The road around the seed state with its covariance (kalman::to_kalman_state(seed)), build_road(), limited to
+   *    first_stations stations on each side of the seed (0: the whole tracker).
    * 2. The DAF (session::fit(), the settings of the engine) on the sites of the road, ordered along the motion or
    *    against it (dir), with the seed as prior, moved with its covariance to the first site of the fit order
    *    (session::propagate(), field and material): far from the first site, the covariance that the final pass of the
    *    DAF inflates (daf_config::final_prior_scale) would be transported over that distance in every pass, and the
    *    smoother there loses positive definiteness.
-   * 3. With passes > 1, the road again around the smoothed states of the fit and a new fit with the seed as prior, up
-   *    to passes roads in all. It stops early if a road has the same hits as the previous one (the fit would be the
-   *    same), or if a fit fails: the result is then the last successful fit.
+   * 3. With passes > 1, the road again around the smoothed states of the fit, over the whole tracker, and a new fit
+   *    whose prior is the smoothed state of the previous fit closest to the new first site, moved there; up to passes
+   *    roads in all. It stops early if a road has the same hits as the previous one (the fit would be the same), or
+   *    if a fit fails: the result is then the last successful fit.
+   *
+   * Why the first road is short and the later priors come from the fit: q/p of a seed is known to about 100% (a
+   * triplet has a short lever arm), and moved over the whole tracker the seed is a prior too wide in the bending
+   * plane, from which the DAF converges to a wrong curvature that fits a fraction of the hits
+   * (docs/tracker/pattern_recognition.md, section "Track finding"). A fit of the few stations around the seed
+   * measures q/p well enough to make the road and the fit of the whole track; the final pass of the DAF inflates
+   * every prior (final_prior_scale), so the hits of the first fit are not counted twice.
    *
    * @return The candidate of the last successful fit, or of the first fit if it failed (also when the seed cannot be
    *         moved to the first site: outcome propagation_failed); nothing if the first road has
