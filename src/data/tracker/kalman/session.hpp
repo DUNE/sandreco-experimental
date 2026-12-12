@@ -162,6 +162,24 @@ namespace sand::tracker::kalman {
                                                 sand::material_probe& material);
 
     /**
+     * @brief Propagate a state to the plane z_target in the field only, with the field probe and the Runge-Kutta
+     * settings of the session, whether or not the session has a material.
+     *
+     * For the quantities that take the state as exact and ignore the material, as the seed quality
+     * (sand::tracker::kalman::seed_quality()): no energy loss, no multiple scattering, so any hypothesis with
+     * abs_charge > 0 and mass >= 0 is accepted, a massless one included (time of flight at beta = 1).
+     *
+     * @param in       Input state (its covariance is transported)
+     * @param z_target Target plane [mm]
+     * @param hyp      Particle hypothesis: time of flight only
+     * @return As the field-only sand::tracker::kalman::propagate()
+     * @throws std::logic_error if the session is unbound; otherwise as the field-only
+     *         sand::tracker::kalman::propagate()
+     */
+    std::optional<propagation_result> propagate_in_field(const state& in, double z_target,
+                                                         const particle_hypothesis& hyp);
+
+    /**
      * @brief Fit a track with the deterministic annealing filter, with the probes and the settings of the session.
      * @param trk  Track: hypothesis and sites are the input, fit is overwritten with the result
      * @param seed Seed (prior) with its covariance

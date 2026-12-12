@@ -385,6 +385,38 @@ The refit of a converted track with the seed, the direction and the settings of 
 initial weights, gives the first fit bit for bit (tests `track_conversion` and `404_tracker_hits_write` /
 `405_tracker_hits_read`). The conversion to `sand::reco::track` (`include/common/track.h`) waits for a consumer.
 
+## Seeds
+
+`sand::tracker::seed` (`include/tracker/seed.h`) is the contract between the seeders and the fit (see
+`docs/tracker/pattern_recognition.md`, section "Seeds"): a state on a plane z, its covariance, its time window, the
+keys of its hits, and a chi2 and ndf. The engine layer converts it and computes its quality, in
+`track_conversion.hpp`:
+
+- `to_kalman_state(seed)` gives the `kalman::state` that starts the fit (the same layout table as the tracks);
+  `set_seed_state(seed, state)` writes a state into a seed;
+- `seed_quality(seed, hits, wire_lookup, session)` (an overload takes `sand::geoinfo::tracker_info`) returns
+  `{chi2, ndf}`, the only source of the chi2 and ndf of a seed. Each hit is predicted with the measurement model of the
+  DAF, `wire_time()` with the side the sign of the distance d (so the drift term is |d| / v_d: no left-right choice),
+  on the state propagated to its wire by `session::propagate_in_field()` at beta = 1
+  (`s_seed_time_hypothesis`, the hypothesis of the time of a seed); chi2 is the sum of the squared TDC residuals over
+  `time_resolution^2`, and ndf = hits - 6. The state is exact: no covariance, multiple scattering or energy loss. A
+  seed with fewer than 7 hits is refused (`std::invalid_argument`), as are a hit twice and a state not finite.
+
+`session::propagate_in_field()` is the field-only propagation of a session whatever its material: a session of a
+`"stations"` engine refuses a massless hypothesis in `propagate()` (energy loss), and a seed needs the time of flight
+at beta = 1.
+
+```cpp
+#include <kalman/track_conversion.hpp>
+
+seed sd;
+set_seed_state(sd, fitted_state);
+sd.hits = keys_of_the_hits; // sorted, each once
+auto const q = seed_quality(sd, hits, instance<sand::geoinfo>().tracker(), m_kf);
+sd.chi2 = q.chi2;
+sd.ndf  = q.ndf;
+```
+
 ## Tracks from the truth
 
 Until a track finder exists, the module `sand::tracker::tracker_ideal_tracks`
