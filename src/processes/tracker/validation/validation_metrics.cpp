@@ -91,7 +91,8 @@ namespace sand::tracker::validation {
     std::array<double, tt::state_size> const true_par{truth.x, truth.y, truth.tx, truth.ty, truth.qop, truth.t};
     for (std::size_t k = 0; k < tt::state_size; ++k) {
       double const var = s.cov(k, k);
-      c.pulls[k]       = var > 0. ? (s.state[k] - true_par[k]) / std::sqrt(var) : s_nan;
+      c.residuals[k]   = s.state[k] - true_par[k];
+      c.pulls[k]       = var > 0. ? c.residuals[k] / std::sqrt(var) : s_nan;
     }
     return c;
   }

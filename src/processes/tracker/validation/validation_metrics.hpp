@@ -101,14 +101,16 @@ namespace sand::tracker::validation {
   struct state_comparison {
     double dp_over_p{s_nan}; ///< (p_fit - p_true) / p_true
     std::array<double, sand::tracker::track::state_size> pulls{s_nan, s_nan, s_nan, s_nan, s_nan, s_nan}; ///< Pulls
+    /// Fit minus true, in the order of sand::tracker::track::state_index: x, y [mm], tx, ty, q/p [1/MeV], t [ns]
+    std::array<double, sand::tracker::track::state_size> residuals{s_nan, s_nan, s_nan, s_nan, s_nan, s_nan};
   };
 
   /**
    * @brief Compare a fitted site with the true state on its plane.
    *
-   * p_fit = |charge| / |q/p| of the site; the pull of parameter k is (fit_k - true_k) / sqrt(C_kk), with the stored
-   * covariance, in the order of sand::tracker::track::state_index (x, y, tx, ty, q/p, t). A pull is NaN if its variance
-   * is not positive.
+   * p_fit = |charge| / |q/p| of the site; the residual of parameter k is fit_k - true_k and its pull the residual over
+   * sqrt(C_kk), with the stored covariance, in the order of sand::tracker::track::state_index (x, y, tx, ty, q/p, t).
+   * A pull is NaN if its variance is not positive.
    *
    * @param s      The fitted site
    * @param truth  The true state of the particle on the plane of the site

@@ -80,6 +80,7 @@ BOOST_AUTO_TEST_CASE(summary) {
   BOOST_TEST((chi2 > 0. && chi2 < 10.));
   for (auto const* k : {"x", "y", "tx", "ty", "qop", "t"}) {
     BOOST_TEST(f.at("pulls").at(k).at("n").get<int>() == ok);
+    BOOST_TEST(f.at("residuals").at(k).at("n").get<int>() == ok);
   }
   BOOST_TEST(s.at("fit").at("against").at("fits").get<int>() >= 1);
   BOOST_TEST(s.at("hypotheses").contains("mu-"));

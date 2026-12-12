@@ -207,9 +207,11 @@ BOOST_AUTO_TEST_CASE(dp_over_p_and_pulls_on_a_known_state) {
   double const expected[track::state_size] = {1., -2., 3., 0., (-1. / 1050. + 1. / 1000.) / 1e-5, -2.};
   for (std::size_t k = 0; k < track::state_size; ++k) {
     BOOST_TEST(c.pulls[k] == expected[k], tt::tolerance(1e-9));
+    BOOST_TEST(c.residuals[k] == expected[k] * sigma[k], tt::tolerance(1e-9));
   }
-  s.set_cov(track::Y, track::Y, 0.); // a variance that is not positive gives a NaN pull
+  s.set_cov(track::Y, track::Y, 0.); // a variance that is not positive gives a NaN pull, the residual stays
   BOOST_TEST(std::isnan(val::compare_state(s, truth, -1.).pulls[track::Y]));
+  BOOST_TEST(val::compare_state(s, truth, -1.).residuals[track::Y] == -0.5, tt::tolerance(1e-12));
 
   // A charge of 2: p = |q| / |q/p|
   mc::plane_crossing alpha = truth;
