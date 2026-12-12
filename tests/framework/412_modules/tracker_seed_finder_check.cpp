@@ -1,4 +1,8 @@
 #include <common/timerange.h>
+#include <geoinfo/geoinfo.hpp>
+#include <kalman/engine.hpp>
+#include <kalman/session.hpp>
+#include <kalman/track_conversion.hpp>
 #include <tracker/hit.h>
 #include <tracker/seed.h>
 #include <tracker/time_windows.h>
@@ -25,9 +29,12 @@ namespace sand::test {
    * algorithm:
    * - each seed has a valid window; its hits are sorted, distinct, and all in that window
    *   (sand::tracker::hits_per_window());
-   * - it has three distinct stations, each with 2 or 3 views, and a seed plane z;
+   * - it has a finite seed plane z and the direction +1;
    * - its state is finite, its time within `window_tolerance` of its window, its q/p below 1 / `min_momentum`;
-   * - its covariance is diagonal, with positive finite variances; its chi2 / ndf is at most `max_chi2_ndf`, ndf > 0;
+   * - its covariance is diagonal, with positive finite variances;
+   * - the contract of the quality (sand::tracker::seed): ndf >= 1, ndf = hits - 6, and chi2 and ndf equal, bit for
+   *   bit, to sand::tracker::kalman::seed_quality() recomputed here with a session of the engine; chi2 / ndf is at
+   *   most `max_chi2_ndf`. Every seeder must pass this check in its module tests;
    * - with `min_seeds`, a list, context k has at least min_seeds[k] seeds (a context whose hits make no seed, as a
    *   shower, is allowed with 0).
    * The seeds are written to `csv` (mode "write") or compared bit for bit with it (mode "compare": the same chain run
@@ -61,13 +68,14 @@ namespace sand::test {
     void run() override;
 
    private:
-    /// One line per seed: context, seed, window, z, state, variances, chi2, ndf, line chi2, time spread, stations,
-    /// views and hits
+    /// One line per seed: context, seed, window, z, state, variances, chi2, ndf, direction and hits
     static std::string line(std::size_t ctx, std::size_t i, const sand::tracker::seed& s);
 
     /// (context, seed) -> line of the write run
     const std::map<std::pair<std::size_t, std::size_t>, std::string>& reference() const;
 
+    sand::tracker::kalman::session m_session; ///< For seed_quality(), from the engine of the job
+    bool m_bound{false};                      ///< Whether m_session is made
     double m_tolerance{0.};
     double m_min_momentum{0.};
     double m_max_chi2_ndf{0.};
@@ -85,10 +93,7 @@ namespace sand::test {
     for (std::size_t k = 0; k < tt::state_size; ++k) {
       l += fmt::format(",{:.17g}", s.cov(k, k));
     }
-    l += fmt::format(",{:.17g},{},{:.17g},{:.17g},{}", s.chi2, s.ndf, s.line_chi2, s.time_spread, s.z_direction);
-    for (std::size_t k = 0; k < s.stations.size(); ++k) {
-      l += fmt::format(",{}:{}", s.stations[k], s.views[k]);
-    }
+    l += fmt::format(",{:.17g},{},{}", s.chi2, s.ndf, s.z_direction);
     l += ",hits";
     for (auto const& h : s.hits) {
       l += fmt::format(";{}", h.get());
@@ -123,6 +128,11 @@ namespace sand::test {
     auto const& windows = get<reco::timeranges>("timeranges");
     auto const& seeds   = get<sand::tracker::seeds>("seeds");
     auto const keys     = sand::tracker::hits_per_window(hits, windows);
+    auto const& tracker = instance<sand::geoinfo>().tracker();
+    if (!m_bound) {
+      m_session = instance<sand::tracker::kalman::engine>().make_session();
+      m_bound   = true;
+    }
 
     std::vector<std::string> lines;
     for (std::size_t i = 0; i < seeds.size(); ++i) {
@@ -139,13 +149,6 @@ namespace sand::test {
                    ctx, i);
         UFW_ASSERT(in_window.count(s.hits[h].get()) == 1, "Context {}: hit {} of seed {} is not in window {}.", ctx,
                    s.hits[h].get(), i, s.window);
-      }
-      UFW_ASSERT(s.stations.size() == 3 && s.views.size() == 3, "Context {}: seed {} has {} stations.", ctx, i,
-                 s.stations.size());
-      UFW_ASSERT(std::set<std::size_t>(s.stations.begin(), s.stations.end()).size() == 3,
-                 "Context {}: seed {} repeats a station.", ctx, i);
-      for (auto v : s.views) {
-        UFW_ASSERT(v == 2 || v == 3, "Context {}: seed {} has a station point of {} views.", ctx, i, v);
       }
       UFW_ASSERT(std::isfinite(s.z) && s.z_direction == +1, "Context {}: seed {} has plane {} direction {}.", ctx, i,
                  s.z, s.z_direction);
@@ -165,7 +168,14 @@ namespace sand::test {
                  "Context {}: seed {} has time {} outside window {}.", ctx, i, t, w);
       UFW_ASSERT(std::abs(s.state[tt::QOP]) * m_min_momentum <= 1., "Context {}: seed {} has q/p {}.", ctx, i,
                  s.state[tt::QOP]);
-      UFW_ASSERT(s.ndf > 0 && s.chi2 >= 0. && s.chi2 <= m_max_chi2_ndf * s.ndf,
+      // The contract of the quality: ndf >= 1 and the values of seed_quality(), bit for bit
+      UFW_ASSERT(s.ndf >= 1 && s.hits.size() == static_cast<std::size_t>(s.ndf) + sand::tracker::kalman::s_dim,
+                 "Context {}: seed {} has ndf {} with {} hits.", ctx, i, s.ndf, s.hits.size());
+      auto const q = sand::tracker::kalman::seed_quality(s, hits, tracker, m_session);
+      UFW_ASSERT(q.chi2 == s.chi2 && q.ndf == s.ndf,
+                 "Context {}: seed {} stores chi2 {} ndf {}, seed_quality gives chi2 {} ndf {}.", ctx, i, s.chi2, s.ndf,
+                 q.chi2, q.ndf);
+      UFW_ASSERT(s.chi2 >= 0. && s.chi2 <= m_max_chi2_ndf * s.ndf,
                  "Context {}: seed {} has chi2 {} for {} degrees of freedom.", ctx, i, s.chi2, s.ndf);
       lines.push_back(line(ctx, i, s));
     }

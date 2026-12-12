@@ -1,5 +1,7 @@
 #include "seeding.hpp"
 
+#include <kalman/track_conversion.hpp>
+
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
@@ -152,7 +154,7 @@ namespace sand::tracker::seeding {
       }
       g.coordinate = sum / static_cast<double>(wires.size());
       g.z          = zsum / static_cast<double>(wires.size());
-      g.sigma      = (hi - lo + 2. * rmax) / std::sqrt(12.);
+      g.sigma      = (hi - lo + 2. * rmax) / std::sqrt(12.); // standard deviation of a uniform distribution
       groups.push_back(std::move(g));
     }
     std::sort(groups.begin(), groups.end(), [](const wire_group& a, const wire_group& b) {
@@ -282,6 +284,8 @@ namespace sand::tracker::seeding {
     if (!(la > 0.) || !(lb > 0.) || !(lc > 0.)) {
       return std::nullopt;
     }
+    // Collinear up to rounding: |a x b| below a relative 1e-12, far above the double epsilon (2e-16) amplified by the
+    // subtractions of coordinates of a few metres, far below any measurable curvature (sagitta 1e-9 mm over 1 m)
     bool const straight = std::abs(cr) <= 1e-12 * la * lb;
     double R = HUGE_VAL, cw = s_nan, cv = s_nan, tw, tv;
     std::array<double, 3> s{0., 0., 0.}; // arc lengths
@@ -390,8 +394,10 @@ namespace sand::tracker::seeding {
     };
     // Station pairs (s2, s1), nearest first, at most max_gap stations skipped
     std::vector<std::pair<std::size_t, std::size_t>> pairs;
-    for (std::size_t g2 = 1; g2 <= 2; ++g2) {
-      for (std::size_t g1 = 1; g1 <= 2; ++g1) {
+    // A step between two points of the triplet is 1 + the stations it skips
+    std::size_t const max_step = 1 + static_cast<std::size_t>(cfg.max_gap);
+    for (std::size_t g2 = 1; g2 <= max_step; ++g2) {
+      for (std::size_t g1 = 1; g1 <= max_step; ++g1) {
         if (g2 + g1 - 2 > static_cast<std::size_t>(cfg.max_gap) || s3 < g2 + g1) {
           continue;
         }
@@ -439,15 +445,14 @@ namespace sand::tracker::seeding {
       std::vector<int> sides;        ///< Sign of the distance of closest approach
     };
 
-    std::optional<evaluation> evaluate(const kf::state& s, const std::vector<seed_hit>& wires, sand::field_probe& probe,
-                                       const kf::propagator_config& prop, const kf::reco_calibration& cal) {
-      static constexpr kf::particle_hypothesis massless{0., 1.}; // beta = 1
+    std::optional<evaluation> evaluate(const kf::state& s, const std::vector<seed_hit>& wires, kf::session& kfs) {
+      auto const& cal = kfs.calibration();
       evaluation e;
       e.residuals.reserve(wires.size());
       e.H.reserve(wires.size());
       e.sides.reserve(wires.size());
       for (auto const& h : wires) {
-        auto const res = kf::propagate(s, h.wire.z(), massless, probe, prop);
+        auto const res = kfs.propagate_in_field(s, h.wire.z(), kf::s_seed_time_hypothesis);
         if (!res) {
           return std::nullopt;
         }
@@ -469,19 +474,18 @@ namespace sand::tracker::seeding {
 
     /// One Gauss-Newton fit from the state start, with the prior centred on initial
     fit_result fit_from(const kf::state& initial, const kf::state& start, const std::vector<seed_hit>& wires,
-                        sand::field_probe& probe, const kf::propagator_config& prop, const kf::reco_calibration& cal,
-                        const fit_config& cfg) {
+                        kf::session& kfs, const fit_config& cfg) {
       fit_result r;
       if (wires.empty()) {
         r.reason = "no wires";
         return r;
       }
-      double const var = cal.time_resolution * cal.time_resolution;
+      double const var = kfs.calibration().time_resolution * kfs.calibration().time_resolution;
       kf::state p      = start;
       p.cov            = kf::sym_matrix_t();
       p.par[kf::T]     = 0.;
       // First time: median of the times of the wires with the initial state
-      auto e = evaluate(p, wires, probe, prop, cal);
+      auto e = evaluate(p, wires, kfs);
       if (!e) {
         r.reason = "propagation failed";
         return r;
@@ -528,7 +532,7 @@ namespace sand::tracker::seeding {
         }
         kf::vector_t const delta = cov * g;
         p.par += delta;
-        e = evaluate(p, wires, probe, prop, cal);
+        e = evaluate(p, wires, kfs);
         if (!e) {
           r.reason = "propagation failed";
           return r;
@@ -553,28 +557,17 @@ namespace sand::tracker::seeding {
       r.state.cov = cov;
       r.chi2      = 0.;
       r.sides     = e->sides;
-      r.wire_times.reserve(wires.size());
-      double mean = 0.;
       for (auto x : e->residuals) {
         r.chi2 += x * x / var;
-        r.wire_times.push_back(p.par[kf::T] + x);
-        mean += p.par[kf::T] + x;
       }
-      mean /= static_cast<double>(wires.size());
-      double ss = 0.;
-      for (auto t : r.wire_times) {
-        ss += (t - mean) * (t - mean);
-      }
-      r.time_spread = std::sqrt(ss / static_cast<double>(wires.size()));
-      r.ndf         = static_cast<int>(wires.size()) - static_cast<int>(kf::s_dim);
+      r.ndf = static_cast<int>(wires.size()) - static_cast<int>(kf::s_dim);
       return r;
     }
 
   } // namespace
 
-  fit_result fit_seed(const kf::state& initial, const std::vector<seed_hit>& wires, sand::field_probe& probe,
-                      const kf::propagator_config& prop, const kf::reco_calibration& cal, const fit_config& cfg,
-                      const std::array<double, 2>& shift) {
+  fit_result fit_seed(const kf::state& initial, const std::vector<seed_hit>& wires, kf::session& kfs,
+                      const fit_config& cfg, const std::array<double, 2>& shift) {
     if (cfg.start_offsets.empty()) {
       UFW_EXCEPT(std::invalid_argument, "sand::tracker::seeding::fit_seed: no start offsets");
     }
@@ -584,7 +577,7 @@ namespace sand::tracker::seeding {
       kf::state start = initial;
       start.par[kf::X] += off * shift[0];
       start.par[kf::Y] += off * shift[1];
-      auto f = fit_from(initial, start, wires, probe, prop, cal, cfg);
+      auto f = fit_from(initial, start, wires, kfs, cfg);
       if (f.ok) {
         fits.push_back(std::move(f));
       } else if (reason.empty()) {

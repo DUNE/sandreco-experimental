@@ -2,7 +2,7 @@ sandreco_add_test_process(sand_test_tracker_seed_finder_check)
 
 target_sources(sand_test_tracker_seed_finder_check PRIVATE tracker_seed_finder_check.cpp)
 
-target_link_libraries(sand_test_tracker_seed_finder_check PRIVATE ROOT::GenVector)
+target_link_libraries(sand_test_tracker_seed_finder_check PRIVATE ROOT::GenVector sand_geoinfo sand_tracker_kalman_engine)
 
 # Check of the files written by seed_validation at the end of the job 412_tracker_seed_finder.json: a Boost test run
 # after the job, in the directory where the job writes them (the build directory of tests/framework).

@@ -2,6 +2,7 @@
 
 #include <kalman/measurement.hpp>
 #include <kalman/propagator.hpp>
+#include <kalman/session.hpp>
 #include <kalman/state.hpp>
 #include <magnetic_field/magnetic_field.hpp>
 
@@ -148,13 +149,13 @@ namespace sand::tracker::seeding {
    *                different z do not measure that curvature
    * @throws std::invalid_argument if the field is zero or its angle with z has a sine below min_sin
    */
-  bending_frame make_bending_frame(const std::array<double, 3>& field, double min_sin = 0.1);
+  bending_frame make_bending_frame(const std::array<double, 3>& field, double min_sin);
 
   /// Settings of the triplets.
   struct triplet_config {
     double max_slope;     ///< Largest |dv/dw| between two points of a triplet, in the bending plane
     double max_line_chi2; ///< Largest chi2 of the line through the three points in the non-bending plane
-    int max_gap;          ///< Stations that may be skipped between the first and the last station (0 or 1)
+    int max_gap;          ///< Stations that may be skipped between the first and the last station (>= 0)
   };
 
   /**
@@ -243,9 +244,7 @@ namespace sand::tracker::seeding {
     sand::tracker::kalman::state state; ///< Fitted state on the seed plane, with the covariance of the fit
     double chi2{s_nan};                 ///< chi2 of the TDC
     int ndf{0};                         ///< Number of wires minus 6
-    std::vector<double> wire_times;     ///< Per wire, the time at the seed plane its TDC gives with the state [ns]
     std::vector<int> sides;             ///< Per wire, the side of the track (sign of the distance of closest approach)
-    double time_spread{s_nan};          ///< rms of wire_times [ns]
     int iterations{0};                  ///< Iterations done
     int converged{0};                   ///< Number of starts whose fit converged
     /// Largest |t difference| between this fit and a fit from another start with a chi2 at most ambiguity_chi2
@@ -276,9 +275,9 @@ namespace sand::tracker::seeding {
    *
    * @param initial The initial state on the seed plane (circle_state()); its T is not used
    * @param wires   The hits of the seed, one per wire
-   * @param probe   Field probe
-   * @param prop    Runge-Kutta settings
-   * @param cal     Reconstruction calibration: velocities, offset, and the time resolution, the error of a TDC
+   * @param kfs     Session of the Kalman engine: field-only propagation (session::propagate_in_field(), hypothesis
+   *                sand::tracker::kalman::s_seed_time_hypothesis) and the calibration (velocities, offset, and the time
+   *                resolution, the error of a TDC)
    * @param cfg     Settings
    * @param shift   Unit vector (x, y) of the starting offsets: the bending coordinate, across the wires
    * @return The fit, with the covariance of the parameters, the inverse of the normal matrix at the fitted state; not
@@ -287,8 +286,6 @@ namespace sand::tracker::seeding {
    * @throws std::invalid_argument if cfg.start_offsets is empty
    */
   fit_result fit_seed(const sand::tracker::kalman::state& initial, const std::vector<seed_hit>& wires,
-                      sand::field_probe& probe, const sand::tracker::kalman::propagator_config& prop,
-                      const sand::tracker::kalman::reco_calibration& cal, const fit_config& cfg,
-                      const std::array<double, 2>& shift);
+                      sand::tracker::kalman::session& kfs, const fit_config& cfg, const std::array<double, 2>& shift);
 
 } // namespace sand::tracker::seeding

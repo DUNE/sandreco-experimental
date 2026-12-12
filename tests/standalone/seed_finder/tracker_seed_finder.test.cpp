@@ -4,8 +4,11 @@
 #include <processes/tracker/seed_finder/seeding.hpp>
 #include <test_helpers.hpp>
 
+#include "kalman/kalman_test_helpers.hpp"
+
 #include <kalman/measurement.hpp>
 #include <kalman/propagator.hpp>
+#include <kalman/session.hpp>
 #include <kalman/state.hpp>
 #include <magnetic_field/magnetic_field.hpp>
 
@@ -208,17 +211,23 @@ BOOST_AUTO_TEST_CASE(ghost_rejected_by_the_third_view) {
                   {-400, 0}, {-300, 100}, {std::lround(x3), std::lround(y3)}, {std::lround(xg), 0}}));
 }
 
+// The least sine of the angle of the field with z: the default of the key bending_frame.min_sin of seed_finder
+constexpr double s_min_sin = 0.1;
+
 BOOST_AUTO_TEST_CASE(bending_frame_of_the_field) {
-  auto const f = sk::make_bending_frame({0.6, 0., 0.});
+  auto const f = sk::make_bending_frame({0.6, 0., 0.}, s_min_sin);
   BOOST_TEST(f.field == 0.6);
   BOOST_TEST((f.b == std::array<double, 3>{1., 0., 0.}));
   BOOST_TEST((f.w == std::array<double, 3>{0., 0., 1.}));
   BOOST_TEST((f.v == std::array<double, 3>{0., -1., 0.}));
-  auto const g = sk::make_bending_frame({0., -0.5, 0.});
+  auto const g = sk::make_bending_frame({0., -0.5, 0.}, s_min_sin);
   BOOST_TEST((g.b == std::array<double, 3>{0., -1., 0.}));
   BOOST_TEST((g.v == std::array<double, 3>{-1., 0., 0.}));
-  BOOST_CHECK_THROW(sk::make_bending_frame({0., 0., 0.}), std::invalid_argument);
-  BOOST_CHECK_THROW(sk::make_bending_frame({0., 0., 0.6}), std::invalid_argument);
+  BOOST_CHECK_THROW(sk::make_bending_frame({0., 0., 0.}, s_min_sin), std::invalid_argument);
+  BOOST_CHECK_THROW(sk::make_bending_frame({0., 0., 0.6}, s_min_sin), std::invalid_argument);
+  // The limit is the argument: sine 0.6 / hypot(0.6, 0.8) = 0.6 passes below and fails above
+  BOOST_CHECK_NO_THROW(sk::make_bending_frame({0.6, 0., 0.8}, 0.59));
+  BOOST_CHECK_THROW(sk::make_bending_frame({0.6, 0., 0.8}, 0.61), std::invalid_argument);
 }
 
 namespace {
@@ -240,7 +249,7 @@ BOOST_AUTO_TEST_CASE(circle_and_sign_of_q_over_p) {
   // B along +x: a positive particle moving towards +z is pushed towards +y (F = q v x B); with ty = 0 at z = 0 its
   // trajectory in the bending plane is y = R - sqrt(R^2 - z^2), R = p_T / (kappa B), kappa = c_light * tesla
   double const B = 0.6, p_t = 500., kappa = CLHEP::c_light * CLHEP::tesla, R = p_t / (kappa * B);
-  auto const frame = sk::make_bending_frame({B, 0., 0.});
+  auto const frame = sk::make_bending_frame({B, 0., 0.}, s_min_sin);
   auto const y_of  = [R](double z) { return R - std::sqrt(R * R - z * z); };
   std::array<double, 3> const z{0., 35., 70.};
   double chi2;
@@ -266,7 +275,7 @@ BOOST_AUTO_TEST_CASE(circle_and_sign_of_q_over_p) {
   }
   // The same points in the reversed field are those of a negative particle
   {
-    auto const rev = sk::make_bending_frame({-B, 0., 0.});
+    auto const rev = sk::make_bending_frame({-B, 0., 0.}, s_min_sin);
     auto const st  = sk::circle_state(exact_point(0, 100., y_of(z[0]), z[0]), exact_point(1, 100., y_of(z[1]), z[1]),
                                       exact_point(2, 100., y_of(z[2]), z[2]), rev, z[2], chi2);
     BOOST_TEST_REQUIRE(st.has_value());
@@ -331,6 +340,7 @@ namespace {
 BOOST_AUTO_TEST_CASE(time_of_a_constructed_track) {
   sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
   sand::field_probe probe(field);
+  kf::session kfs(sand::field_probe(field), s_prop, s_cal, kf::test::standard_daf());
   kf::state truth;
   truth.z            = 70. + 2. * s_view_step; // the last view of the last station
   truth.direction    = +1;
@@ -352,7 +362,7 @@ BOOST_AUTO_TEST_CASE(time_of_a_constructed_track) {
   initial.par[kf::T] = 0.;
   // A negligible prior and a convergence of 1e-9 ns: with exact TDC the fit gives the true state, to the convergence
   sk::fit_config const cfg{50, 1e-9, 1e6, 1e6, 1e6, {0.}, 4.};
-  auto const fit = sk::fit_seed(initial, hits, probe, s_prop, s_cal, cfg, {0., 1.});
+  auto const fit = sk::fit_seed(initial, hits, kfs, cfg, {0., 1.});
   BOOST_TEST_REQUIRE(fit.ok, fit.reason);
   BOOST_TEST(std::abs(fit.state.par[kf::T] - truth.par[kf::T]) < 1e-6);
   BOOST_TEST(std::abs(fit.state.par[kf::X] - truth.par[kf::X]) < 1e-6);
@@ -360,10 +370,6 @@ BOOST_AUTO_TEST_CASE(time_of_a_constructed_track) {
   BOOST_TEST(fit.chi2 < 1e-9);
   BOOST_TEST(fit.ndf == 3);
   BOOST_TEST(fit.sides == sides);
-  BOOST_TEST(fit.time_spread < 1e-6);
-  for (double t : fit.wire_times) {
-    BOOST_TEST(std::abs(t - truth.par[kf::T]) < 1e-6);
-  }
   // The time variance of the fit is that of the time resolution spread over the wires: positive, below sigma^2
   BOOST_TEST(fit.state.cov(kf::T, kf::T) > 0.);
   BOOST_TEST(fit.state.cov(kf::T, kf::T) < s_cal.time_resolution * s_cal.time_resolution);
@@ -374,7 +380,7 @@ BOOST_AUTO_TEST_CASE(time_of_a_constructed_track) {
   std::vector<double> pulls;
   for (int i = 0; i < 500; ++i) {
     auto const smeared = constructed_track(truth, probe, &rng, nullptr);
-    auto const f       = sk::fit_seed(initial, smeared, probe, s_prop, s_cal, usual, {0., 1.});
+    auto const f       = sk::fit_seed(initial, smeared, kfs, usual, {0., 1.});
     if (f.ok) {
       double const var = f.state.cov(kf::T, kf::T) + f.ambiguity * f.ambiguity;
       pulls.push_back((f.state.par[kf::T] - truth.par[kf::T]) / std::sqrt(var));

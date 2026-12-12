@@ -35,7 +35,7 @@ namespace sand::tracker {
       bool primary{false};                           ///< The particle is a primary of edep-sim
       bool reconstructable{false};                   ///< The particle is reconstructable
       int interaction{-1};                           ///< Interaction of the particle (of its top ancestor); -1 if none
-      int views_min{};                               ///< Least number of views of its station points
+      int views_min{};                               ///< Least number of views of the stations of its hits
       double z{validation::s_nan};                   ///< Seed plane [mm]
       std::array<double, track::state_size> state{}; ///< State of the seed
       std::array<double, track::state_size> sigma{}; ///< sqrt of the diagonal of its covariance
@@ -45,10 +45,8 @@ namespace sand::tracker {
       double p_true{validation::s_nan};                  ///< True |p| on the seed plane [MeV]
       double dp_over_p{validation::s_nan};               ///< (p_seed - p_true) / p_true
       bool charge_correct{false};                        ///< Sign of q/p correct
-      double line_chi2{validation::s_nan};               ///< chi2 of the line in the non-bending plane
-      double chi2{validation::s_nan};                    ///< chi2 of the fit of the wires
-      int ndf{};                                         ///< ndf of the fit of the wires
-      double time_spread{validation::s_nan};             ///< rms of the times of the wires [ns]
+      double chi2{validation::s_nan};                    ///< chi2 of the seed (kalman::seed_quality())
+      int ndf{};                                         ///< ndf of the seed (kalman::seed_quality())
     };
 
     /// One row of the ntuple of the reconstructable particles

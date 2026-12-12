@@ -24,9 +24,11 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <map>
 #include <mutex>
 #include <set>
 #include <string_view>
+#include <vector>
 
 namespace sand::tracker {
 
@@ -161,6 +163,7 @@ namespace sand::tracker {
       j["n"]             = c.n;
       j["core_mean"]     = c.mean;
       j["core_sigma"]    = c.sigma;
+      // Quantiles 0.16 and 0.84: the central 68% (one sigma of a Gaussian); tail beyond 3 core sigma
       j["median"]        = val::quantile(v, 0.5);
       j["half_width_68"] = (val::quantile(v, 0.84) - val::quantile(v, 0.16)) / 2.;
       j["tail_3"]        = val::tail_fraction(v, 3.);
@@ -221,12 +224,37 @@ namespace sand::tracker {
       }
     }
 
+    /**
+     * The least number of views over the stations of the hits of a seed: the views of a station are the distinct
+     * directions of the wires of its hits. The seed does not keep its station points; this recomputes their views
+     * from its hits, which for sand::tracker::seed_finder are the wires of the groups of its points.
+     */
+    int least_views(const seed& s, const tracker_hits& hits, const sand::geoinfo::tracker_info& tracker) {
+      // Wires of one view are parallel up to rounding: the tolerance of sand::tracker::seed_finder [rad]
+      constexpr double same_direction = 1e-6;
+      std::map<const void*, std::vector<double>> angles; // per station, the directions of its views
+      for (auto const& key : s.hits) {
+        auto const& w  = tracker.wire_at(hits[key.get()].channel());
+        auto const d   = w.direction();
+        double const a = std::atan2(d.y(), d.x());
+        auto& v        = angles[w.parent];
+        if (std::none_of(v.begin(), v.end(), [&](double b) { return std::abs(a - b) < same_direction; })) {
+          v.push_back(a);
+        }
+      }
+      int least = 0;
+      for (auto const& [station, v] : angles) {
+        least = least == 0 ? static_cast<int>(v.size()) : std::min(least, static_cast<int>(v.size()));
+      }
+      return least;
+    }
+
   } // namespace
 
   void seed_validation::configure(const ufw::config& cfg) {
     process::configure(cfg);
     check_keys(cfg, "top level", {"min_purity", "reconstructable", "label", "output"});
-    m_min_purity = 0.5;
+    m_min_purity = 0.5; // default: the particle owns the majority of the hits, the usual definition of a match
     if (cfg.contains("min_purity")) {
       auto const& v = cfg.at("min_purity");
       if (!v.is_number() || !(v.get<double>() > 0.) || v.get<double>() > 1.) {
@@ -256,6 +284,7 @@ namespace sand::tracker {
       UFW_ERROR("{}: cannot open the ROOT file '{}' for writing.", s_name, m_root_path);
     }
     TDirectory::TContext const in_file(m_file.get());
+    // Binning of the efficiency histograms: presentation only (100 MeV and 5 deg bins), no selection depends on it
     m_efficiency_p =
         new TEfficiency("efficiency_p", "Seed efficiency;true |p| at production [MeV];efficiency", 40, 0., 4000.);
     m_efficiency_p->SetDirectory(m_file.get());
@@ -290,10 +319,8 @@ namespace sand::tracker {
     m_seeds_tree->Branch("p_true", &r.p_true);
     m_seeds_tree->Branch("dp_over_p", &r.dp_over_p);
     m_seeds_tree->Branch("charge_correct", &r.charge_correct);
-    m_seeds_tree->Branch("line_chi2", &r.line_chi2);
     m_seeds_tree->Branch("chi2", &r.chi2);
     m_seeds_tree->Branch("ndf", &r.ndf);
-    m_seeds_tree->Branch("time_spread", &r.time_spread);
 
     m_particles_tree = new TTree("particles", "Reconstructable particles");
     auto& q          = m_particle_row;
@@ -427,7 +454,7 @@ namespace sand::tracker {
       r.owned       = static_cast<int>(a.owned);
       r.purity      = a.purity;
       r.seed_class  = static_cast<int>(classes[i]);
-      r.views_min   = s.views.empty() ? 0 : *std::min_element(s.views.begin(), s.views.end());
+      r.views_min   = least_views(s, hits, tracker);
       r.z           = s.z;
       r.truth.fill(val::s_nan);
       r.residuals.fill(val::s_nan);
@@ -436,10 +463,8 @@ namespace sand::tracker {
         r.state[k] = s.state[k];
         r.sigma[k] = std::sqrt(s.cov(k, k));
       }
-      r.line_chi2   = s.line_chi2;
       r.chi2        = s.chi2;
       r.ndf         = s.ndf;
-      r.time_spread = s.time_spread;
       auto const it = info.find(a.particle);
       if (it != info.end()) {
         auto const& pi    = it->second;
@@ -628,6 +653,7 @@ namespace sand::tracker {
       j["with_truth"]     = with_truth;
       j["charge_correct"] = with_truth > 0 ? static_cast<double>(charge) / static_cast<double>(with_truth) : val::s_nan;
       j["dp_over_p"]      = sample_summary(dp);
+      // Reporting thresholds: each is part of the definition of its key, whose name carries the value
       j["dp_over_p_within_20"] = fraction_within(dp, 0.2);
       j["t_within_2"]          = fraction_within(res[tt::T], 2.);
       j["t_within_5"]          = fraction_within(res[tt::T], 5.);
@@ -679,6 +705,7 @@ namespace sand::tracker {
       j["abs_dt_true_median"]   = val::quantile(dtt, 0.5);
       j["sigma_median"]         = val::quantile(sig, 0.5);
       j["significance_median"]  = val::quantile(signif, 0.5);
+      // Reporting thresholds of 3 and 5 sigma: part of the definition of the keys
       j["significance_above_3"] = signif.empty() ? val::s_nan : 1. - fraction_within(signif, 3.);
       j["significance_above_5"] = signif.empty() ? val::s_nan : 1. - fraction_within(signif, 5.);
       return j;

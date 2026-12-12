@@ -5,7 +5,7 @@
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
 #include <kalman/measurement.hpp>
-#include <kalman/propagator.hpp>
+#include <kalman/session.hpp>
 #include <magnetic_field/magnetic_field.hpp>
 
 #include <ufw/process.hpp>
@@ -19,20 +19,53 @@ namespace sand::tracker {
   /// Track seeds from station points in each time window of the tracker, with momentum and time. See the .cpp.
   class seed_finder : public ufw::process {
    public:
-    /// Settings of the seed finder, from the configuration (see the .cpp for their meaning and defaults)
+    /**
+     * @brief Settings of the seed finder, from the configuration (see the .cpp for the keys).
+     *
+     * Every value here is the default of a configuration key; the comment of each says where it comes from (also in
+     * docs/tracker/pattern_recognition.md, section "Seeds").
+     */
     struct settings {
-      seeding::point_config points{9.0, 0.05};                               ///< Station points
-      seeding::triplet_config triplets{2.0, 9.0, 1};                         ///< Triplets
-      seeding::fit_config fit{10, 0.01, 20.0, 0.5, 0.01, {0., -4., 4.}, 4.}; ///< Fit of the TDC of the wires
-      std::size_t min_wires{7};                                              ///< Least number of wires of a seed
-      double max_chi2_ndf{10.};       ///< Largest chi2 / ndf of the fit of the wires
-      double min_momentum{20.};       ///< Least momentum of a seed [MeV]
-      double window_tolerance{10.};   ///< Largest distance of the seed time outside its window [ns]
-      bool unique_points{true};       ///< A station point is in at most one seed
-      double sigma_position{5.};      ///< Standard deviation of x and y in the covariance [mm]
-      double sigma_slope{0.1};        ///< Standard deviation of tx and ty in the covariance
-      double sigma_qop_relative{0.5}; ///< Multiple scattering term of the standard deviation of q/p, relative to |q/p|
-      double sigma_qop_min{1e-4};     ///< Least standard deviation of q/p [1/MeV]
+      /// points.max_chi2 = 9: the 99.73% quantile (3 sigma) of a chi2 with 1 degree of freedom (two coordinates from
+      /// three views). points.min_crossing = 0.05: a geometric scale, below sin(5 deg) = 0.087, the smallest angle
+      /// between two views of the drift geometry, so that every pair of views of a station crosses, and above 0, so
+      /// that parallel views do not
+      seeding::point_config points{9.0, 0.05};
+      /// triplets.max_slope = 2 (63 deg from z in the bending plane): hand-chosen, to be tuned with the seed
+      /// validation (issue 189: particles above it have no seed). triplets.max_line_chi2 = 9: the 99.73% quantile of a
+      /// chi2 with 1 degree of freedom (a line through three points). triplets.max_gap = 1: the design of issue 189
+      /// (three consecutive stations, at most one skipped)
+      seeding::triplet_config triplets{2.0, 9.0, 1};
+      /// bending_frame.min_sin = 0.1: hand-chosen; the field must be at least about 6 deg from z for the stations to
+      /// measure its curvature (the field of SAND is along x, sine 1)
+      double bending_min_sin{0.1};
+      /// fit.max_iterations = 10: hand-chosen, to be tuned with the seed validation. fit.convergence = 0.01 ns: a
+      /// resolution scale, 1/350 of the 3.5 ns TDC resolution. fit.prior_position = 20 mm: a geometric scale, the wire
+      /// pitch (a station point is known within a cell). fit.prior_slope = 0.5 and fit.prior_qop = 0.01 /MeV
+      /// (100 MeV): hand-chosen, wide compared with the errors of the triplet (slopes 0.03, issue 189), to be tuned.
+      /// fit.start_offsets = [0, -4, 4] mm: measured, issue 189 (seven starts gain at most 1.4 points within 5 ns on
+      /// the guns). fit.ambiguity_chi2 = 4: the chi2 difference of 2 sigma on one parameter (the time)
+      seeding::fit_config fit{10, 0.01, 20.0, 0.5, 0.01, {0., -4., 4.}, 4.};
+      /// min_wires = 7: 6 parameters + 1, the least number for ndf >= 1 (also the lower bound of the key)
+      std::size_t min_wires{7};
+      /// max_chi2_ndf = 10: hand-chosen, to be tuned with the seed validation; cut on chi2 / ndf of
+      /// kalman::seed_quality()
+      double max_chi2_ndf{10.};
+      /// min_momentum = 20 MeV: hand-chosen, to be tuned with the seed validation
+      double min_momentum{20.};
+      /// window_tolerance = 10 ns: the margin of the spill slicer (issue 188), about 3 sigma of the TDC resolution
+      double window_tolerance{10.};
+      /// unique_points = true: hand-chosen (one seed per downstream station point), to be tuned with the validation
+      bool unique_points{true};
+      /// covariance.sigma_position = 5 mm: measured, issue 189, above the widest core of the x residual (3.6 mm, e-
+      /// 250 MeV)
+      double sigma_position{5.};
+      /// covariance.sigma_slope = 0.1: measured, issue 189, above the widest core of the tx residual (0.077)
+      double sigma_slope{0.1};
+      /// covariance.sigma_qop_relative = 0.5: measured, issue 189 (q/p pulls of core sigma 0.6 to 1.0 above 500 MeV)
+      double sigma_qop_relative{0.5};
+      /// covariance.sigma_qop_min = 1e-4 /MeV: hand-chosen, the q/p of 10 GeV, a floor for straight seeds
+      double sigma_qop_min{1e-4};
     };
 
     seed_finder();
@@ -55,11 +88,9 @@ namespace sand::tracker {
 
     settings m_settings;                         ///< The configuration
     bool m_prepared{false};                      ///< Whether the geometry is prepared
-    std::vector<std::size_t> m_station_of_order; ///< Index in stations() by z order
     std::unordered_map<const sand::geoinfo::tracker_info::wire*, wire_place> m_places; ///< Place of each wire
-    sand::field_probe m_probe;                                                         ///< Field of the propagations
-    sand::tracker::kalman::propagator_config m_propagator{}; ///< Runge-Kutta settings of the engine
-    sand::tracker::kalman::reco_calibration m_calibration{}; ///< Calibration of the engine
+    sand::field_probe m_probe;                ///< Field lookup, for the bending frame of each triplet
+    sand::tracker::kalman::session m_session; ///< Propagations and calibration of the engine
   };
 
 } // namespace sand::tracker

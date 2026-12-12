@@ -14,34 +14,42 @@ namespace sand::tracker {
   /**
    * \class sand::tracker::seed
    *
-   * \brief A track seed of the tracker: an initial state, with a wide covariance and the time of the track, for the
-   *        track finding.
+   * \brief A track seed of the tracker: a state with its covariance and time on a plane, the hits it was made from,
+   *        and its quality. The contract between any seeding algorithm and the Kalman fit.
    *
-   * Made by sand::tracker::seed_finder from three stations of one time window (docs/tracker/pattern_recognition.md,
-   * section "Seeds"). It holds plain types only, as sand::tracker::track, and does not depend on the Kalman library.
+   * Any seeder can produce it and the Kalman fit consumes it without knowing the seeder
+   * (sand::tracker::kalman::to_kalman_state()). Each seeder writes its own collection (sand::tracker::seeds, with a
+   * public id of its configuration): the collection says which seeder made a seed. What is specific to an algorithm
+   * (stations, station points, intermediate fits) stays inside it. It holds plain types only, as
+   * sand::tracker::track, and does not depend on the Kalman library. See docs/tracker/pattern_recognition.md, section
+   * "Seeds".
    *
    * \par State
-   * The state is given on the seed plane, at z, the most downstream wire plane of the hits of the seed (the last plane
-   * of its most downstream station). The parameters and the covariance use the layout of sand::tracker::track: the
-   * positions of sand::tracker::track::state_index (X, Y, TX, TY, QOP, T) in state, and the lower triangle by rows of
-   * the same indices in covariance, at sand::tracker::track::covariance_index() (see cov() and set_cov()). The
-   * direction of motion along z is z_direction; the seed finder assumes +1 (downstream) for now. The time T is the time
-   * at which the particle crosses the seed plane, computed from the wires of the seed.
+   * - z [mm]: the plane of the state, a plane of constant global z. For the seeds of sand::tracker::seed_finder, the
+   *   most downstream wire plane of the hits of the seed; any plane is allowed.
+   * - state: the parameters on the plane z in the global frame of the geometry (x, y, z in mm), at the positions of
+   *   sand::tracker::track::state_index: X, Y [mm] the position on the plane; TX = dx/dz, TY = dy/dz the slopes; QOP
+   *   = q/p [1/MeV], q in units of e, 0 for a straight seed; T [ns] the time at which the particle crosses the plane
+   *   z. The time on another plane follows with the time of flight at beta = 1
+   *   (sand::tracker::kalman::s_seed_time_hypothesis).
+   * - covariance: the covariance of state, lower triangle by rows of the same indices, element (i, j) at
+   *   sand::tracker::track::covariance_index(i, j) (see cov() and set_cov()), in the units of the parameters. It is
+   *   the uncertainty the seeder gives to the state as the prior of the fit and as the search window of the track
+   *   finding: it may be wider than the error of the state, and need not be diagonal.
+   * - z_direction: the sign of p_z, +1 for a particle moving towards larger z, -1 otherwise.
    *
-   * \par Hits and stations
-   * hits holds the keys of the hits of the seed in the `tracker_hits` store of the context, every wire of the groups
-   * of its station points; a hit may belong to several seeds. stations holds its stations as indices in
-   * sand::geoinfo::tracker_info::stations(), from upstream to downstream along z, and views the number of views of
-   * the station point in each of them (3, or 2 for a point without a third view).
+   * \par Window and hits
+   * - window: the index of the time window of the seed in the time windows of its job (sand::reco::timeranges of
+   *   sand::tracker::spill_slicer).
+   * - hits: the keys of the hits of the seed in the `tracker_hits` store of the context, sorted, each once: exactly
+   *   the hits its chi2 is computed on. A hit may belong to several seeds.
    *
    * \par Quality
-   * - line_chi2: chi2 of the straight line through the three station points in the non-bending plane (1 degree of
-   *   freedom). A circle through three points has no chi2 of its own: its quality is the fit of the wires below;
-   * - chi2 and ndf: the least-squares fit of the TDC of the wires of the seed (drift times, signal propagation and
-   *   time of flight, the measurement model of the Kalman fit), which refines the circle and gives the time; ndf is
-   *   the number of wires minus the 6 parameters of the state;
-   * - time_spread: rms of the times of the wires, each the crossing time at the seed plane that the measurement
-   *   model gives for its TDC with the state of the seed [ns].
+   * - chi2 and ndf must come from sand::tracker::kalman::seed_quality(), and only from it: the chi2 of the hits of the
+   *   seed with the measurement model and variance of the Kalman fit, the state taken as exact (no state covariance,
+   *   no multiple scattering), ndf = number of hits - 6. ndf >= 1, so a seed has at least 7 hits. A seeder keeps its
+   *   own fit quantities for its search and publishes the result of seed_quality(), so that seeds of different
+   *   algorithms are comparable.
    *
    * \par Persistency
    * The seed is ROOT-streamable and is used as a collection in a context, sand::tracker::seeds (SAND_DATA_COLLECTION),
@@ -49,7 +57,7 @@ namespace sand::tracker {
    * `tracker_hits` store of the same context.
    */
   struct seed {
-    /// Plane of the state: the most downstream wire plane of the hits of the seed [mm]
+    /// Plane of the state [mm]
     double z{std::numeric_limits<double>::quiet_NaN()};
     /// State on the plane z, indexed by sand::tracker::track::state_index: X, Y [mm], TX, TY, QOP [1/MeV], T [ns]
     std::array<double, track::state_size> state{track::nan_state()};
@@ -58,14 +66,9 @@ namespace sand::tracker {
     std::array<double, track::covariance_size> covariance{track::nan_covariance()};
     int z_direction{+1};                  ///< Sign of p_z along the motion: +1 towards larger z, or -1
     std::size_t window{0};                ///< Index of the time window of the seed in the windows of its job
-    std::vector<tracker_hits_index> hits; ///< Keys of the hits of the seed in the `tracker_hits` store of the context
-    /// Stations of the seed, as indices in sand::geoinfo::tracker_info::stations(), from upstream to downstream
-    std::vector<std::size_t> stations;
-    std::vector<int> views; ///< Number of views of the station point in each station, in the order of stations
-    double line_chi2{std::numeric_limits<double>::quiet_NaN()};   ///< chi2 of the line in the non-bending plane
-    double chi2{std::numeric_limits<double>::quiet_NaN()};        ///< chi2 of the fit of the TDC of the wires
-    int ndf{0};                                                   ///< Wires of the fit minus 6
-    double time_spread{std::numeric_limits<double>::quiet_NaN()}; ///< rms of the times of the wires [ns]
+    std::vector<tracker_hits_index> hits; ///< Keys of the hits of the seed in the `tracker_hits` store, sorted
+    double chi2{std::numeric_limits<double>::quiet_NaN()}; ///< chi2 of the hits, from kalman::seed_quality()
+    int ndf{0}; ///< Number of hits minus 6, from kalman::seed_quality(); at least 1 in a valid seed
 
     /// Element (i, j) of the covariance, in either order
     double cov(std::size_t i, std::size_t j) const { return covariance[track::covariance_index(i, j)]; }
