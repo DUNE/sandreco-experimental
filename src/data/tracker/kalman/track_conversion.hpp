@@ -3,6 +3,7 @@
 #include <kalman/daf.hpp>
 #include <kalman/measurement.hpp>
 #include <kalman/particle.hpp>
+#include <kalman/session.hpp>
 #include <kalman/state.hpp>
 #include <kalman/track.hpp>
 
@@ -10,6 +11,7 @@
 #include <particle_table/particle_table.hpp>
 
 #include <tracker/hit.h>
+#include <tracker/seed.h>
 #include <tracker/track.h>
 
 #include <cstddef>
@@ -18,7 +20,8 @@
 /**
  * @file track_conversion.hpp
  * @brief Conversions between the track of the Kalman library (sand::tracker::kalman::track) and the track of the
- *        tracker (sand::tracker::track), the persistent one. Part of the engine layer (sand_tracker_kalman_engine).
+ *        tracker (sand::tracker::track), the persistent one; the conversions of the seed (sand::tracker::seed) and
+ *        its quality, seed_quality(). Part of the engine layer (sand_tracker_kalman_engine).
  *
  * The Kalman track is internal to the library: candidates with a wire geometry and a TDC, and the fit result in the
  * order of the fit. The tracker track holds keys into the `tracker_hits` store and the fit result along the motion.
@@ -26,7 +29,7 @@
  * position of its hit in the `tracker_hits` store, which is the position of the digit, since the store holds one hit
  * per digit in digit order.
  *
- * See docs/kalman/usage.md, section "Conversion to tracker::track".
+ * See docs/kalman/usage.md, sections "Conversion to tracker::track" and "Seeds".
  */
 
 namespace sand::tracker::kalman {
@@ -175,5 +178,79 @@ namespace sand::tracker::kalman {
    * @throws std::out_of_range if there is no such site
    */
   state to_kalman_state(const sand::tracker::track& trk, std::size_t site);
+
+  /**
+   * @brief The particle hypothesis of the time of a seed: massless, |q| = 1, so that the time of flight between two
+   *        planes is at beta = 1 (path length / c).
+   *
+   * The time T of a seed is the crossing time at its plane z; its time on another plane follows with this
+   * hypothesis. Every seeder and seed_quality() use it, so that the time of a seed means the same whoever made it.
+   */
+  inline constexpr particle_hypothesis s_seed_time_hypothesis{0., 1.};
+
+  /**
+   * @brief The state of a seed as a Kalman state: z, direction (z_direction), parameters and covariance, with the
+   *        same layout table as the tracks.
+   * @param s The seed
+   * @throws std::invalid_argument if the z_direction of the seed is not +1 or -1
+   */
+  state to_kalman_state(const sand::tracker::seed& s);
+
+  /**
+   * @brief Write a Kalman state into a seed: z, z_direction, state and covariance. Nothing else of the seed changes.
+   * @param s  The seed
+   * @param st The state, on the plane of the seed
+   * @throws std::invalid_argument if the direction of the state is not +1 or -1
+   */
+  void set_seed_state(sand::tracker::seed& s, const state& st);
+
+  /// Quality of a seed against its hits: see seed_quality()
+  struct seed_quality_result {
+    double chi2{0.}; ///< Sum over the hits of the squared TDC residual over the measurement variance
+    int ndf{0};      ///< Number of hits minus 6, at least 1
+  };
+
+  /**
+   * @brief Quality of a seed: the chi2 of its hits with the measurement model and variance of the fit, the state
+   *        taken as exact. The only definition of the chi2 and ndf stored in a seed (include/tracker/seed.h).
+   *
+   * For each hit of the seed: the state of the seed is propagated in the field to the plane of the wire
+   * (session::propagate_in_field(), s_seed_time_hypothesis: no material, no energy loss, no multiple scattering);
+   * the measured TDC is compared with the model of the fit, kalman::wire_time() with the calibration of the session,
+   *
+   *     r = TDC - (t + L / v_w + |d| / v_d + t0_offset)
+   *
+   * with |d| the unsigned distance between the trajectory and the wire: the side of wire_time() is the sign of d of
+   * the state, so no left-right choice is made. Equivalently, the drift radius of the TDC, given the time of the
+   * state, is compared with |d|. The variance is the one of the DAF, time_resolution^2 of the calibration:
+   *
+   *     chi2 = sum_hits r^2 / time_resolution^2,   ndf = hits - 6 (x, y, tx, ty, q/p, t)
+   *
+   * The covariance of the seed is not used: the state is exact, and the chi2 has no term for its uncertainty nor
+   * for the multiple scattering between the seed plane and the wires.
+   *
+   * @param s       The seed: state on its plane z, direction z_direction, hits
+   * @param hits    The `tracker_hits` store the keys of the seed point into
+   * @param wire_of The wire of a hit
+   * @param kf      Session: field, Runge-Kutta settings and calibration
+   * @return chi2 and ndf
+   * @throws std::invalid_argument if the seed has fewer than 7 hits (ndf < 1), a hit twice, a state that is not
+   *         finite or a z_direction that is not +1 or -1
+   * @throws std::out_of_range if a key of the seed is not the position of a hit in the store
+   * @throws std::runtime_error if the propagation to the plane of a wire fails
+   * @throws std::logic_error if the session is unbound
+   */
+  seed_quality_result seed_quality(const sand::tracker::seed& s, const sand::tracker::tracker_hits& hits,
+                                   const wire_lookup& wire_of, session& kf);
+
+  /**
+   * @brief Quality of a seed, with the wires from the geometry: seed_quality() with the wire of
+   *        geo.wire_at(hit.channel()).
+   * @throws as seed_quality(); ufw::exception (from sand::geoinfo::tracker_info::wire_at()) if the channel of a hit
+   *         is not a wire of the geometry. wire_at() searches the stations: a caller that evaluates many seeds can
+   *         give a faster wire_lookup to the other overload.
+   */
+  seed_quality_result seed_quality(const sand::tracker::seed& s, const sand::tracker::tracker_hits& hits,
+                                   const sand::geoinfo::tracker_info& geo, session& kf);
 
 } // namespace sand::tracker::kalman

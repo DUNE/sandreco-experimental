@@ -75,6 +75,12 @@ namespace sand::tracker::kalman {
     return kalman::propagate(in, z_target, hyp, m_probe, material, t, m_propagator);
   }
 
+  std::optional<propagation_result> session::propagate_in_field(const state& in, double z_target,
+                                                                const particle_hypothesis& hyp) {
+    check_bound();
+    return kalman::propagate(in, z_target, hyp, m_probe, m_propagator);
+  }
+
   daf_outcome session::fit(track& trk, const state& seed, fit_direction dir) {
     check_bound();
     if (m_material) {

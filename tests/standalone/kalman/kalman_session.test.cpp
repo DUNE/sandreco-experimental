@@ -173,6 +173,26 @@ BOOST_AUTO_TEST_CASE(propagate_with_own_material) {
 }
 
 // session.wire_time must be the free wire_time with the calibration of the session.
+// propagate_in_field ignores the material of the session: it is the field-only free propagate, with or without a
+// material in the session, and accepts a massless hypothesis (time of flight at beta = 1), which the propagation
+// through the material rejects.
+BOOST_AUTO_TEST_CASE(propagate_in_field_ignores_the_material) {
+  fixed_material mb(ten_layers());
+  session with_material(sand::field_probe(field), sand::material_probe(mb.budget), prop, cal, standard_daf());
+  session without_material(sand::field_probe(field), prop, cal, standard_daf());
+  sand::field_probe probe(field);
+  auto const in = make_state();
+  particle_hypothesis const massless{0., 1.};
+  for (double z : {1100., -300.}) {
+    check_identical(with_material.propagate_in_field(in, z, mu), propagate(in, z, mu, probe, prop));
+    check_identical(without_material.propagate_in_field(in, z, mu), propagate(in, z, mu, probe, prop));
+    check_identical(with_material.propagate_in_field(in, z, massless), propagate(in, z, massless, probe, prop));
+  }
+  BOOST_CHECK_THROW(with_material.propagate(in, 1100., massless), std::invalid_argument);
+  session unbound;
+  BOOST_CHECK_THROW(unbound.propagate_in_field(in, 1100., mu), std::logic_error);
+}
+
 BOOST_AUTO_TEST_CASE(wire_time_matches_free_function) {
   session const s(sand::field_probe(field), prop, cal, standard_daf());
   auto st = make_state();

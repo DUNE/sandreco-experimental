@@ -3,12 +3,14 @@
 
 #include <kalman/hypothesis.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iterator>
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace sand::tracker::kalman {
 
@@ -367,6 +369,87 @@ namespace sand::tracker::kalman {
       }
     }
     return out;
+  }
+
+  state to_kalman_state(const sand::tracker::seed& s) {
+    check_z_direction(s.z_direction);
+    state out;
+    out.z         = s.z;
+    out.direction = s.z_direction;
+    for (auto const& a : s_state_layout) {
+      out.par[a.kalman] = s.state[a.stored];
+      for (auto const& b : s_state_layout) {
+        out.cov(a.kalman, b.kalman) = s.cov(a.stored, b.stored);
+      }
+    }
+    return out;
+  }
+
+  void set_seed_state(sand::tracker::seed& s, const state& st) {
+    check_z_direction(st.direction);
+    s.z           = st.z;
+    s.z_direction = st.direction;
+    for (auto const& a : s_state_layout) {
+      s.state[a.stored] = st.par[a.kalman];
+      for (auto const& b : s_state_layout) {
+        s.set_cov(a.stored, b.stored, st.cov(a.kalman, b.kalman));
+      }
+    }
+  }
+
+  seed_quality_result seed_quality(const sand::tracker::seed& s, const sand::tracker::tracker_hits& hits,
+                                   const wire_lookup& wire_of, session& kf) {
+    constexpr char const* name = "sand::tracker::kalman::seed_quality";
+    // ndf = hits - s_dim must be at least 1: the hits must outnumber the parameters x, y, tx, ty, q/p, t
+    if (s.hits.size() < s_dim + 1) {
+      UFW_EXCEPT(std::invalid_argument, fmt::format("{}: the seed has {} hits, at least {} are needed (ndf >= 1)", name,
+                                                    s.hits.size(), s_dim + 1));
+    }
+    std::vector<std::size_t> positions;
+    positions.reserve(s.hits.size());
+    for (auto const& k : s.hits) {
+      if (k.get() >= hits.size()) {
+        UFW_EXCEPT(std::out_of_range,
+                   fmt::format("{}: hit key {} beyond the {} hits of the store", name, k.get(), hits.size()));
+      }
+      positions.push_back(k.get());
+    }
+    std::sort(positions.begin(), positions.end());
+    if (std::adjacent_find(positions.begin(), positions.end()) != positions.end()) {
+      UFW_EXCEPT(std::invalid_argument, fmt::format("{}: the seed has a hit twice", name));
+    }
+    state const st = to_kalman_state(s);
+    if (!std::isfinite(st.z)
+        || std::any_of(s.state.begin(), s.state.end(), [](double x) { return !std::isfinite(x); })) {
+      UFW_EXCEPT(std::invalid_argument, fmt::format("{}: the state of the seed is not finite", name));
+    }
+    auto const& cal       = kf.calibration();
+    double const variance = cal.time_resolution * cal.time_resolution; // the measurement variance of the DAF
+    seed_quality_result q;
+    for (auto const& k : s.hits) {
+      auto const& h         = hits[k.get()];
+      wire_geometry const w = wire_of(h);
+      auto const p          = kf.propagate_in_field(st, w.z(), s_seed_time_hypothesis);
+      if (!p) {
+        UFW_EXCEPT(std::runtime_error,
+                   fmt::format("{}: the propagation of the seed from z = {} mm to the wire plane z = {} mm failed",
+                               name, st.z, w.z()));
+      }
+      // The unsigned distance: the side is the sign of the distance of closest approach of the state
+      double d, L;
+      detail::wire_distance(p->out.par, w, d, L);
+      int const side = d >= 0. ? +1 : -1;
+      double const r = h.tdc() - wire_time(p->out, w, side, cal).value;
+      q.chi2 += r * r / variance;
+    }
+    q.ndf = static_cast<int>(s.hits.size()) - static_cast<int>(s_dim);
+    return q;
+  }
+
+  seed_quality_result seed_quality(const sand::tracker::seed& s, const sand::tracker::tracker_hits& hits,
+                                   const sand::geoinfo::tracker_info& geo, session& kf) {
+    auto const wire_of = [&geo](const sand::tracker::hit& h) { return to_wire_geometry(geo.wire_at(h.channel())); };
+    return seed_quality(s, hits, wire_of, kf);
   }
 
 } // namespace sand::tracker::kalman

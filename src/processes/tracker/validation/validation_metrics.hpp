@@ -2,6 +2,7 @@
 
 #include <mc_truth/mc_truth.hpp>
 
+#include <tracker/seed.h>
 #include <tracker/track.h>
 
 #include <array>
@@ -115,6 +116,25 @@ namespace sand::tracker::validation {
    */
   state_comparison compare_state(const sand::tracker::track::site& s,
                                  const sand::tracker::mc_truth::plane_crossing& truth, double charge);
+
+  /// The state of a seed against the true state of the particle on the seed plane.
+  struct seed_comparison {
+    /// Seed minus true, in the order of sand::tracker::track::state_index: x, y [mm], tx, ty, q/p [1/MeV], t [ns]
+    std::array<double, sand::tracker::track::state_size> residuals{s_nan, s_nan, s_nan, s_nan, s_nan, s_nan};
+    /// residuals / sqrt(C_kk), with the covariance of the seed; NaN where the variance is not positive
+    std::array<double, sand::tracker::track::state_size> pulls{s_nan, s_nan, s_nan, s_nan, s_nan, s_nan};
+    double dp_over_p{s_nan};    ///< (p_seed - p_true) / p_true, p_seed = |charge| / |q/p|; +inf for q/p = 0
+    bool charge_correct{false}; ///< The sign of the q/p of the seed is that of the true q/p (false for q/p = 0)
+  };
+
+  /**
+   * @brief Compare a seed with the true state on its plane.
+   * @param s      The seed
+   * @param truth  The true state of the particle on the plane of the seed
+   * @param charge Charge of the particle [e]
+   */
+  seed_comparison compare_seed(const sand::tracker::seed& s, const sand::tracker::mc_truth::plane_crossing& truth,
+                               double charge);
 
   /**
    * @brief Comparison of the q/p of a hypothesis summary with the truth.

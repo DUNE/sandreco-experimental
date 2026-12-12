@@ -10,6 +10,7 @@
 #include <kalman/state.hpp>
 
 #include <tracker/hit.h>
+#include <tracker/seed.h>
 #include <tracker/track.h>
 
 #include <TFile.h>
@@ -33,10 +34,10 @@
 // The definitions of the validation of the tracks against the truth (src/processes/tracker/validation,
 // docs/tracker/validation.md) on constructed cases: the association of a track with a particle (clear owner, tie,
 // below the threshold, shared digits, digits without owner), matched, clone and fake tracks, the reconstructable cut,
-// dp/p and the pulls on a known state, the left-right side against the Kalman library, the core statistics and
-// quantiles, the radiated fractions, and the configuration of the module (rejected keys and values; the files of a job
-// without events). The module itself, with the truth of a real sample, is exercised by the
-// framework test 409_tracker_validation.
+// dp/p and the pulls on a known state, the residuals and pulls of a seed, the left-right side against the Kalman
+// library, the core statistics and quantiles, the radiated fractions, and the configuration of the module (rejected
+// keys and values; the files of a job without events). The module itself, with the truth of a real sample, is
+// exercised by the framework test 409_tracker_validation.
 
 namespace val = sand::tracker::validation;
 namespace mc  = sand::tracker::mc_truth;
@@ -226,6 +227,47 @@ BOOST_AUTO_TEST_CASE(dp_over_p_and_pulls_on_a_known_state) {
   BOOST_TEST(ch.dp_over_p == -0.1, tt::tolerance(1e-12));
   BOOST_TEST(ch.pulls[track::QOP] == (-1. / 900. + 1. / 1000.) / 2e-5, tt::tolerance(1e-9));
   BOOST_TEST(std::isnan(ch.pulls[track::X]));
+}
+
+BOOST_AUTO_TEST_CASE(residuals_and_pulls_of_a_seed) {
+  mc::plane_crossing truth;
+  truth.z   = 1500.;
+  truth.x   = 10.;
+  truth.y   = -5.;
+  truth.tx  = 0.1;
+  truth.ty  = -0.2;
+  truth.p   = 1000.;
+  truth.qop = 1. / 1000.; // a positive particle
+  truth.t   = 50.;
+  sand::tracker::seed s;
+  s.z     = truth.z;
+  s.state = {12., -5.5, 0.13, -0.2, 1. / 800., 47.};
+  s.covariance.fill(0.);
+  double const sigma[track::state_size] = {2., 0.25, 0.01, 0.05, 5e-5, 1.5};
+  for (std::size_t i = 0; i < track::state_size; ++i) {
+    s.set_cov(i, i, sigma[i] * sigma[i]);
+  }
+  auto const c = val::compare_seed(s, truth, 1.);
+  BOOST_TEST(c.dp_over_p == -0.2, tt::tolerance(1e-12));
+  BOOST_TEST(c.charge_correct);
+  double const residual[track::state_size] = {2., -0.5, 0.03, 0., 1. / 800. - 1. / 1000., -3.};
+  for (std::size_t k = 0; k < track::state_size; ++k) {
+    BOOST_TEST(c.residuals[k] == residual[k], tt::tolerance(1e-9));
+    BOOST_TEST(c.pulls[k] == residual[k] / sigma[k], tt::tolerance(1e-9));
+  }
+  // The wrong sign of q/p; a variance that is not positive gives a NaN pull
+  s.state[track::QOP] = -1. / 1000.;
+  s.set_cov(track::T, track::T, 0.);
+  auto const w = val::compare_seed(s, truth, 1.);
+  BOOST_TEST(!w.charge_correct);
+  BOOST_TEST(w.dp_over_p == 0., tt::tolerance(1e-12));
+  BOOST_TEST(std::isnan(w.pulls[track::T]));
+  // A straight seed (q/p = 0): infinite momentum, no charge
+  s.state[track::QOP] = 0.;
+  auto const straight = val::compare_seed(s, truth, 1.);
+  BOOST_TEST(!straight.charge_correct);
+  BOOST_TEST(std::isinf(straight.dp_over_p));
+  BOOST_TEST(straight.dp_over_p > 0.);
 }
 
 BOOST_AUTO_TEST_CASE(true_side_agrees_with_the_kalman_library) {
