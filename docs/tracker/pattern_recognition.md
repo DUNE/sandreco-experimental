@@ -255,7 +255,7 @@ The defaults and why:
 | `covariance.sigma_qop_relative` | 0.5 | Measured (issue 189): q/p pulls of core sigma 0.5 to 0.9 above 250 MeV |
 | `covariance.sigma_qop_min` | 1e-4 /MeV | Hand-chosen: the q/p of 10 GeV, a floor for straight seeds |
 
-The same justifications are in the code (`seed_finder::settings`). The literals left in the code are mathematics
+The same justifications are in the code (`seeding::pipeline_settings`, `seed_pipeline.hpp`). The literals left in the code are mathematics
 (the standard deviation of a uniform distribution, sqrt(12); midpoints; the three points of a triplet) and two
 rounding tolerances: the collinearity test of the circle (relative 1e-12) and the angle under which two wires are
 parallel, one view (1e-6 rad).
