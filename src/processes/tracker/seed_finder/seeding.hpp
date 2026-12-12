@@ -155,7 +155,7 @@ namespace sand::tracker::seeding {
   struct triplet_config {
     double max_slope;     ///< Largest |dv/dw| between two points of a triplet, in the bending plane
     double max_line_chi2; ///< Largest chi2 of the line through the three points in the non-bending plane
-    int max_gap;          ///< Stations that may be skipped between the first and the last station (>= 0)
+    int max_gap;          ///< Stations skipped at most between the first and last station, >= 0 (above 1: not studied)
   };
 
   /**

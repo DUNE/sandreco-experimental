@@ -39,9 +39,10 @@ namespace sand::tracker {
    *    directions; the coordinate across the wires is measured by every view, the one along them only through the
    *    stereo angle, and the covariance of each point says so.
    * 2. **Triplets.** From the most downstream station, each unused point with points of two stations upstream, at most
-   *    `triplets.max_gap` stations skipped: a straight line in the non-bending coordinate (cut `max_line_chi2`), a
-   *    circle in the bending plane, the plane orthogonal to the field of sand::geoinfo at the last point, for the
-   *    slopes and q/p (seeding::circle_state()). The motion is assumed downstream (+z).
+   *    `triplets.max_gap` stations skipped (default 1, the design choice; values above 1 have not been studied): a
+   *    straight line in the non-bending coordinate (cut `max_line_chi2`), a circle in the bending plane, the plane
+   *    orthogonal to the field of sand::geoinfo at the last point, for the slopes and q/p (seeding::circle_state()).
+   *    The motion is assumed downstream (+z).
    * 3. **Time.** The state and the time are fitted to the TDC of the wires of the triplet, one hit per wire (the
    *    earliest), with the measurement model of the Kalman fit (sand::tracker::kalman::wire_time(), calibration of the
    *    engine) and the time of flight at beta = 1 (seeding::fit_seed()). For each wire the model gives the crossing

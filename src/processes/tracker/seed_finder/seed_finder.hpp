@@ -33,8 +33,8 @@ namespace sand::tracker {
       seeding::point_config points{9.0, 0.05};
       /// triplets.max_slope = 2 (63 deg from z in the bending plane): hand-chosen, to be tuned with the seed
       /// validation (issue 189: particles above it have no seed). triplets.max_line_chi2 = 9: the 99.73% quantile of a
-      /// chi2 with 1 degree of freedom (a line through three points). triplets.max_gap = 1: the design of issue 189
-      /// (three consecutive stations, at most one skipped)
+      /// chi2 with 1 degree of freedom (a line through three points). triplets.max_gap = 1: the design choice of issue
+      /// 189 (three stations, at most one skipped); values above 1 are accepted but have not been studied
       seeding::triplet_config triplets{2.0, 9.0, 1};
       /// bending_frame.min_sin = 0.1: hand-chosen; the field must be at least about 6 deg from z for the stations to
       /// measure its curvature (the field of SAND is along x, sine 1)

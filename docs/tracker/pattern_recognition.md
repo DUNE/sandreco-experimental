@@ -234,7 +234,7 @@ The defaults and why:
 |---|---|---|
 | `points.max_chi2` | 9 | 99.73% quantile (3 sigma) of a chi2 with 1 dof (three views, two coordinates) |
 | `points.min_crossing` | 0.05 | Geometric: below sin 5° = 0.087, the smallest angle of two views, above 0 (parallel views) |
-| `triplets.max_gap` | 1 | Design: three stations, at most one skipped |
+| `triplets.max_gap` | 1 | Design choice: three stations, at most one skipped; values above 1 have not been studied |
 | `triplets.max_slope` | 2 | Hand-chosen (63° from z in the bending plane), to be tuned with the seed validation |
 | `triplets.max_line_chi2` | 9 | 99.73% quantile of a chi2 with 1 dof (a line through three points) |
 | `bending_frame.min_sin` | 0.1 | Hand-chosen: a field closer than about 6° to z bends in xy, which the stations do not measure |
@@ -292,7 +292,8 @@ The finder takes everything from `sand::geoinfo`; with the drift geometry of the
    views and the views cross at |sin| >= `points.min_crossing`. The covariance of a point is the least-squares one:
    with ±5° stereo, x is known 16 times worse than y.
 2. **Triplets.** From the most downstream station, each point not yet used is the last of a triplet with points of two
-   stations upstream, at most `triplets.max_gap` stations skipped. The non-bending coordinate must follow a line
+   stations upstream, at most `triplets.max_gap` stations skipped (default 1, the design choice; values above 1 are
+   accepted but have not been studied). The non-bending coordinate must follow a line
    (`triplets.max_line_chi2`), the bending one a slope below `triplets.max_slope` between points. A circle through
    the three points in the bending plane gives the slopes at the last point and q/p: p_T = 0.3 B R, the charge from
    the side of the centre (motion downstream).
