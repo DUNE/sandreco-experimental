@@ -59,7 +59,7 @@
     },
     {
       "sand::test::tracker_seed_finder_check" : {
-        "window_tolerance" : 10.0, "min_momentum" : 20.0, "max_chi2_ndf" : 10.0, "min_seeds" : [1, 1, 0],
+        "window_tolerance" : 10.0, "min_momentum" : 20.0, "max_chi2_ndf" : 5.0, "min_seeds" : [1, 1, 0],
         "csv" : "test/tracker_seed_finder.csv", "mode" : "compare"
       },
       "reqs" : { "hits" : "tracker_hits_store", "timeranges" : "tracker_timeranges", "seeds" : "tracker_seeds_rerun" },
@@ -71,7 +71,7 @@
     },
     {
       "sand::test::tracker_seed_finder_check" : {
-        "window_tolerance" : 10.0, "min_momentum" : 20.0, "max_chi2_ndf" : 10.0, "min_seeds" : [1, 1, 0],
+        "window_tolerance" : 10.0, "min_momentum" : 20.0, "max_chi2_ndf" : 5.0, "min_seeds" : [1, 1, 0],
         "csv" : "test/tracker_seed_finder.csv", "mode" : "compare"
       },
       "reqs" : { "hits" : "tracker_hits_store", "timeranges" : "tracker_timeranges", "seeds" : "tracker_seeds" },

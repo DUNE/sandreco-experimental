@@ -48,21 +48,23 @@ namespace sand::tracker {
       seeding::fit_config fit{10, 0.01, 20.0, 0.5, 0.01, {0., -4., 4.}, 4.};
       /// min_wires = 7: 6 parameters + 1, the least number for ndf >= 1 (also the lower bound of the key)
       std::size_t min_wires{7};
-      /// max_chi2_ndf = 10: hand-chosen, to be tuned with the seed validation; cut on chi2 / ndf of
-      /// kalman::seed_quality()
-      double max_chi2_ndf{10.};
+      /// max_chi2_ndf = 5: the 99.73% quantile (3 sigma) of chi2 / ndf at the typical ndf = 3 (4.7), cut on chi2 / ndf
+      /// of kalman::seed_quality(); measured, issue 189: against 10, t within 5 ns +2 to +4 points and half the fakes,
+      /// for 0 to 2 points of efficiency
+      double max_chi2_ndf{5.};
       /// min_momentum = 20 MeV: hand-chosen, to be tuned with the seed validation
       double min_momentum{20.};
       /// window_tolerance = 10 ns: the margin of the spill slicer (issue 188), about 3 sigma of the TDC resolution
       double window_tolerance{10.};
       /// unique_points = true: hand-chosen (one seed per downstream station point), to be tuned with the validation
       bool unique_points{true};
-      /// covariance.sigma_position = 5 mm: measured, issue 189, above the widest core of the x residual (3.6 mm, e-
-      /// 250 MeV)
+      /// covariance.sigma_position = 5 mm: measured, issue 189, above the widest core of the x residual (2.5 mm, e-
+      /// 250 MeV, 3.6 mm with max_chi2_ndf 10)
       double sigma_position{5.};
-      /// covariance.sigma_slope = 0.1: measured, issue 189, above the widest core of the tx residual (0.077)
+      /// covariance.sigma_slope = 0.1: measured, issue 189, above the widest core of the tx residual (0.055; 0.077
+      /// with max_chi2_ndf 10)
       double sigma_slope{0.1};
-      /// covariance.sigma_qop_relative = 0.5: measured, issue 189 (q/p pulls of core sigma 0.6 to 1.0 above 500 MeV)
+      /// covariance.sigma_qop_relative = 0.5: measured, issue 189 (q/p pulls of core sigma 0.5 to 0.9 above 250 MeV)
       double sigma_qop_relative{0.5};
       /// covariance.sigma_qop_min = 1e-4 /MeV: hand-chosen, the q/p of 10 GeV, a floor for straight seeds
       double sigma_qop_min{1e-4};

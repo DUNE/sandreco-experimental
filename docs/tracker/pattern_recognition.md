@@ -246,13 +246,13 @@ The defaults and why:
 | `fit.start_offsets` | [0, -4, 4] mm | Measured (issue 189): seven starts gain at most 1.4 points within 5 ns |
 | `fit.ambiguity_chi2` | 4 | chi2 difference of 2 sigma on one parameter (the time) |
 | `min_wires` | 7 | 6 parameters + 1: ndf >= 1; also the least value accepted |
-| `max_chi2_ndf` | 10 | Hand-chosen, to be tuned with the seed validation; cut on the chi2 / ndf of `seed_quality()` |
+| `max_chi2_ndf` | 5 | 3 sigma quantile of chi2 / ndf at the typical ndf = 3 (4.7); measured (issue 189, see Validation) |
 | `min_momentum` | 20 MeV | Hand-chosen, to be tuned with the seed validation |
 | `window_tolerance` | 10 ns | The margin of the spill slicer (issue 188), about 3 sigma of the time resolution |
 | `unique_points` | true | Hand-chosen (one seed per downstream station point), to be tuned with the seed validation |
-| `covariance.sigma_position` | 5 mm | Measured (issue 189): above the widest core of the x residual (3.6 mm) |
-| `covariance.sigma_slope` | 0.1 | Measured (issue 189): above the widest core of the tx residual (0.077) |
-| `covariance.sigma_qop_relative` | 0.5 | Measured (issue 189): q/p pulls of core sigma 0.6 to 1.0 above 500 MeV |
+| `covariance.sigma_position` | 5 mm | Measured (issue 189): above the widest core of the x residual (2.5 mm) |
+| `covariance.sigma_slope` | 0.1 | Measured (issue 189): above the widest core of the tx residual (0.055) |
+| `covariance.sigma_qop_relative` | 0.5 | Measured (issue 189): q/p pulls of core sigma 0.5 to 0.9 above 250 MeV |
 | `covariance.sigma_qop_min` | 1e-4 /MeV | Hand-chosen: the q/p of 10 GeV, a floor for straight seeds |
 
 The same justifications are in the code (`seed_finder::settings`). The literals left in the code are mathematics
@@ -330,81 +330,86 @@ owner of most of its digits. Residuals are seed minus truth on the seed plane, f
 several). The requirements are those of the fit studies: every reconstructable particle with a seed, q/p within 20%
 (issue 169), t within 2 to 5 ns (DAF).
 
-The numbers below were measured before the seed became a generic contract and rerun after it, on the same samples:
-the seeds are the same, with the same state and time bit for bit, and the chi2 of `seed_quality()` equals the chi2 of
-the time fit within 7e-16 relative. The only change is the hits of a seed, now exactly the wires of its fit: 0.1 to 2%
-of the seeds lose a second hit on a wire, which moves a few seeds between primary match and clone and turns 4 of 69
-gun fakes and 1 of 25 fakes of the single interactions into matches. Efficiencies, resolutions and pulls are unchanged.
+The numbers below are those of the default configuration, `max_chi2_ndf` 5. The seed contract was checked first at
+the earlier default 10, before and after the change, on the same samples: the seeds were the same, with the same state
+and time bit for bit, and the chi2 of `seed_quality()` equals the chi2 of the time fit within 7e-16 relative; the only
+change was the hits of a seed, now exactly the wires of its fit (0.1 to 2% of the seeds lost a second hit on a wire).
 
 **Particle guns** (28 samples, 1000 events each; ranges over the samples):
 
 | | e± | µ± | π± | protons |
 |---|---|---|---|---|
-| primaries with a seed | 99.2 - 100% | 100% | 99.0 - 99.6% | 99.2 - 99.9% |
-| seeds per primary | 8.4 - 12.5 | 11.5 - 13.9 | 10.0 - 11.7 | 3.2 - 12.5 |
-| fake seeds | <= 0.2% | 0 | <= 0.1% | <= 0.1% |
-| t: core sigma [ns] | 1.6 - 2.2 | 1.4 - 2.3 | 1.5 - 2.2 | 1.7 - 2.1 |
-| t: within 2 ns / 5 ns | 53 - 76% / 75 - 95% | 54 - 81% / 78 - 97% | 56 - 78% / 80 - 96% | 63 - 74% / 91 - 95% |
-| pull t: core sigma | 1.03 - 1.08 | 1.01 - 1.13 | 1.05 - 1.14 | 1.07 - 1.18 |
-| dp/p: core sigma | 0.26 - 0.52 | 0.34 - 0.56 | 0.36 - 0.52 | 0.43 - 0.51 (1.2 at 100 MeV) |
-| dp/p within 20% | 20 - 56% | 14 - 45% | 19 - 43% | 21 - 34% |
-| pull q/p: core sigma | 0.6 - 2.0 | 0.6 - 1.0 | 0.6 - 0.9 | 0.8 - 1.1 |
-| charge correct | 68 - 90% | 75 - 98% | 74 - 95% | 85 - 96% |
-| y, x: core sigma [mm] | 0.18 - 0.42, 1.7 - 3.6 | 0.16 - 0.22, 1.6 - 1.8 | 0.17 - 0.24, 1.7 - 1.8 | 0.18 - 0.26, 1.7 - 2.1 |
-| ty, tx: core sigma | 0.009 - 0.021, 0.028 - 0.077 | 0.008 - 0.010, 0.025 - 0.029 | 0.008 - 0.010, 0.027 - 0.030 | 0.009 - 0.017, 0.027 - 0.038 |
+| primaries with a seed | 99.1 - 100% | 100% | 97.9 - 99.6% | 98.8 - 99.7% |
+| seeds per primary | 7.6 - 11.8 | 10.9 - 13.3 | 9.5 - 11.3 | 2.9 - 11.9 |
+| fake seeds | <= 0.1% | 0 | <= 0.01% | <= 0.1% |
+| t: core sigma [ns] | 1.5 - 2.0 | 1.4 - 2.1 | 1.5 - 2.0 | 1.5 - 1.9 |
+| t: within 2 ns / 5 ns | 56 - 80% / 78 - 98% | 58 - 84% / 81 - 99% | 60 - 81% / 83 - 98% | 69 - 78% / 95 - 98% |
+| pull t: core sigma | 1.01 - 1.07 | 0.99 - 1.10 | 1.05 - 1.11 | 1.07 - 1.19 |
+| dp/p: core sigma | 0.22 - 0.51 | 0.32 - 0.57 | 0.32 - 0.52 | 0.40 - 0.51 (1.3 at 100 MeV) |
+| dp/p within 20% | 21 - 60% | 15 - 47% | 20 - 45% | 22 - 35% |
+| pull q/p: core sigma | 0.5 - 2.0 | 0.6 - 0.9 | 0.6 - 0.9 | 0.8 - 1.2 |
+| charge correct | 70 - 91% | 76 - 98% | 75 - 95% | 86 - 96% |
+| y, x: core sigma [mm] | 0.17 - 0.26, 1.7 - 2.5 | 0.16 - 0.20, 1.6 - 1.7 | 0.16 - 0.21, 1.6 - 1.7 | 0.17 - 0.22, 1.6 - 1.9 |
+| ty, tx: core sigma | 0.009 - 0.016, 0.027 - 0.055 | 0.008 - 0.009, 0.024 - 0.028 | 0.008 - 0.009, 0.025 - 0.028 | 0.008 - 0.014, 0.025 - 0.035 |
 
-The negative particles of the guns have the worse time: µ- 2 GeV 78% within 5 ns, µ+ 2 GeV 91%. The difference
+The negative particles of the guns have the worse time: µ- 2 GeV 81% within 5 ns, µ+ 2 GeV 94%. The difference
 follows the sign of ty, not the charge (the guns point along z and the field bends the negative particles towards
-ty < 0): the seeds with a time standard deviation above 20 ns are 7% of the µ- 2 GeV seeds, 0.3% of the µ+ ones with
-ty > 0, and 2.7% of the e+ 2 GeV seeds with ty < 0 against 0.3% with ty > 0; at |ty| < 0.02 (tracks almost along
-the wire grids, which are aligned from station to station) they are 44% of the µ- seeds. Of the seeds more than 5 ns
-from the true time, half to three quarters have a pull below 3: their standard deviation says so. The origin of the
-asymmetry in ty is not understood (the toy of the time fit is symmetric).
+ty < 0): the seeds with a time standard deviation above 20 ns are 7.3% of the µ- 2 GeV seeds, 0.1% of the µ+ ones
+with ty > 0, and 3.2% of the e+ 2 GeV seeds with ty < 0 against 0.1% with ty > 0; at |ty| < 0.02 (tracks almost along
+the wire grids, which are aligned from station to station) they are half of the µ- seeds. Of the seeds more than 5 ns
+from the true time, 43 to 69% have a pull below 3: their standard deviation says so. The origin of the asymmetry in ty
+is not understood (the toy of the time fit is symmetric).
 
-**Spills** (250 full spills, 588 windows): 96.5% of the reconstructable primaries have a seed (545 / 565; µ- 97.8%,
-protons 17 / 26), 18% of the secondaries (mostly e- below 100 MeV); 25.8 seeds per spill, no fake. Time: core sigma
-1.9 ns, 67% within 2 ns, 90% within 5 ns, pull core sigma 1.14; 1.3% of the seeds have a standard deviation above
-20 ns. dp/p: core sigma 0.50, 27% within 20%; charge correct 78%.
+**Spills** (250 full spills, 588 windows): 95.8% of the reconstructable primaries have a seed (541 / 565; µ- 97.6%,
+protons 14 / 26), 17% of the secondaries (mostly e- below 100 MeV); 24.4 seeds per spill, no fake. Time: core sigma
+1.8 ns, 71% within 2 ns, 93% within 5 ns, pull core sigma 1.13; 1.3% of the seeds have a standard deviation above
+20 ns. dp/p: core sigma 0.49, 29% within 20%; charge correct 79%.
 
-**Single interactions** (868 events in the tracker): 76% of the reconstructable primaries have a seed (857 / 1124;
-µ- 87%, protons 70%, π+ 72%, π- 69%), fake rate 0.4%. Time: core sigma 2.1 ns, 89% within 5 ns. Of the 267 missed
-primaries, 92 cross at most 4 stations, 24 more leave at more than 63° from z (above `triplets.max_slope` = 2 in the
-bending plane) and 151 are forward particles that cross 5 or more stations, mostly in events with several forward
-particles. Relaxing one cut at a time on 210 of the events, only `max_chi2_ndf` recovers them (42 more primaries out
-of 276), with 1182 fake seeds instead of 9, and the recovered seeds are wrong (y off by one or more wire pitches, the
-time by tens of ns): the triplets of these particles mix wires of a neighbour. The likely cause is groups of adjacent
-wires lit by two particles, which give a shifted station point and wires of both particles to the time fit.
+**Single interactions** (868 events in the tracker): 74% of the reconstructable primaries have a seed (833 / 1124;
+µ- 86%, protons 66%, π+ 71%, π- 67%), fake rate 0.24%. Time: core sigma 1.9 ns, 92% within 5 ns. Of the 291 missed
+primaries, 94 cross at most 4 stations, 33 more leave at more than 63° from z (above `triplets.max_slope` = 2 in the
+bending plane) and 164 are forward particles that cross 5 or more stations, mostly in events with several forward
+particles. Relaxing one cut at a time on 210 of the events (with `max_chi2_ndf` 10 then), only `max_chi2_ndf` recovers
+them (42 more primaries out of 276), with 1182 fake seeds instead of 9, and the recovered seeds are wrong (y off by one
+or more wire pitches, the time by tens of ns): the triplets of these particles mix wires of a neighbour. The likely
+cause is groups of adjacent wires lit by two particles, which give a shifted station point and wires of both particles
+to the time fit.
 
-**Interactions that share a window** (spills): 61 of the 588 windows have matched seeds of two interactions. Over the 8907 pairs of matched seeds of different interactions in one window, the time difference is 267 ns
-(median; true 267 ns), the median of sqrt(sigma_a^2 + sigma_b^2) is 2.4 ns, and 93.9% of the pairs are separated by
-more than 3 standard deviations (93.3% by more than 5). Of the 543 pairs below 3 standard deviations, 244 are
-interactions less than 10 ns apart in truth, which no time can separate; of the other 299, 266 have a combined
-standard deviation above 20 ns (a seed with an ambiguous time) and 33 are wrong times with a small one. Pairs of the same interaction (44,271): median difference 3.8 ns, 19% above 3 standard
-deviations.
+**Interactions that share a window** (spills): 60 of the 588 windows have matched seeds of two interactions. Over the
+7910 pairs of matched seeds of different interactions in one window, the time difference is 267 ns (median; true
+266 ns), the median of sqrt(sigma_a^2 + sigma_b^2) is 2.2 ns, and 94.5% of the pairs are separated by more than 3
+standard deviations (94.0% by more than 5). Of the 435 pairs below 3 standard deviations, 207 are interactions less
+than 10 ns apart in truth, which no time can separate; the other 210 with a true time difference all have a combined
+standard deviation above 20 ns (a seed with an ambiguous time), and 18 have no true time. Pairs of the same
+interaction (39,994): median difference 3.6 ns, 20% above 3 standard deviations.
 
 **Against the requirements.**
 
-- *A seed for every reconstructable particle*: met in the guns (99 to 100% of the primaries) and in the spills
-  (96.5%), not in single interactions (76%): see above, the close forward tracks.
-- *q/p within 20%*: not met: dp/p has a core sigma of 26 to 56% and 14 to 56% of the seeds are within 20%, the
-  fraction falling with momentum (µ+: 45% at 500 MeV, 14% at 2 GeV). A circle through three points two stations apart
+- *A seed for every reconstructable particle*: met in the guns (98 to 100% of the primaries) and in the spills
+  (95.8%), not in single interactions (74%): see above, the close forward tracks.
+- *q/p within 20%*: not met: dp/p has a core sigma of 22 to 57% and 15 to 60% of the seeds are within 20%, the
+  fraction falling with momentum (µ+: 47% at 500 MeV, 15% at 2 GeV). A circle through three points two stations apart
   (70 mm) has a sagitta of 0.1 mm at 1 GeV, against 0.2 mm of resolution in y and the multiple scattering of the
   targets; 20% is out of reach of three stations above about 300 MeV. The q/p of a seed is a start: its standard
-  deviation (pull core sigma 0.6 to 1.0) tells the fit so. Reaching 20% needs the longer lever arm of the track
-  finding.
-- *t within 2 to 5 ns*: met for the core (sigma 1.4 to 2.3 ns, pulls 1.0 to 1.2); 3 to 25% of the seeds are more than
-  5 ns off, half to three quarters of them with a standard deviation that says so.
+  deviation (pull core sigma 0.5 to 0.9 above 250 MeV) tells the fit so. Reaching 20% needs the longer lever arm of
+  the track finding.
+- *t within 2 to 5 ns*: met for the core (sigma 1.4 to 2.1 ns, pulls 1.0 to 1.2); 1 to 22% of the seeds are more than
+  5 ns off, about half of them with a standard deviation that says so.
 
 **Choice of the defaults.** Three starts of the time fit (`fit.start_offsets` [0, -4, 4]): seven starts (0, ±3, ±6,
 ±9 mm) change the fraction within 5 ns by at most 1.4 points and the core sigma by at most 0.06 ns on 16 of the gun
-samples, with more than twice the fits. Covariance: `covariance.sigma_position` 5 mm and `covariance.sigma_slope` 0.1 are above
-the widest cores measured in x (3.6 mm, e- 250 MeV) and tx (0.077): wide, as the track finding and the DAF need; y and
-ty are known 10 to 20 times better than these widths say. `covariance.sigma_qop_relative` 0.5 gives q/p pulls of core sigma
-0.6 to 1.0 above 500 MeV. `max_chi2_ndf` 10 is hand-chosen: without the cut, the chi2 / ndf of `seed_quality()` has a
-long tail (spills: median 5.3, 45% above 10), and the matched seeds within 5 ns of the true time fall from 92 - 98% at
-chi2 / ndf below 3 to 77 - 87% between 3 and 5 and 55 - 60% between 8 and 10, while the time pulls stay within 3 for
-about 90% (the covariance is scaled by chi2 / ndf); above 50 most seeds of the single interactions are fakes. The
-study material is outside the repository (issue 189).
+samples, with more than twice the fits (measured with `max_chi2_ndf` 10). Covariance: `covariance.sigma_position` 5 mm
+and `covariance.sigma_slope` 0.1 are above the widest cores measured in x (3.6 mm at `max_chi2_ndf` 10, 2.5 mm at 5,
+e- 250 MeV) and tx (0.077 and 0.055): wide, as the track finding and the DAF need; y and ty are known 10 to 20 times
+better than these widths say. `covariance.sigma_qop_relative` 0.5 gives q/p pulls of core sigma 0.5 to 0.9 above
+250 MeV. `max_chi2_ndf` 5 is close to the 99.73% quantile of chi2 / ndf at the typical ndf = 3 (4.7). Without the
+cut, the chi2 / ndf of `seed_quality()` has a long tail (spills: median 5.3, 45% above 10), and the matched seeds
+within 5 ns of the true time fall from 92 - 98% at chi2 / ndf below 3 to 77 - 87% between 3 and 5 and 55 - 60%
+between 8 and 10, while the time pulls stay within 3 for about 90% (the covariance is scaled by chi2 / ndf); above 50
+most seeds of the single interactions are fakes. Against the earlier default 10, the cut at 5 costs 0 to 1.3 points
+of primary efficiency in the guns, 0.7 in the spills and 2.1 in the single interactions, and gains 2 to 4.5 points of
+seeds within 5 ns (core sigma 0.05 to 0.27 ns smaller), with 24 gun fakes instead of 69 and 15 fakes of the single
+interactions instead of 24. The study material is outside the repository (issue 189).
 
 ### Tests
 

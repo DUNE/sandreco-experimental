@@ -87,7 +87,7 @@ namespace sand::tracker {
    * | `fit.start_offsets`             | array   | [0, -4, 4] | Shifts of the starts of the fit [mm]; finite, nonempty|
    * | `fit.ambiguity_chi2`            | double  | 4          | chi2 above the best for an ambiguous start, >= 0      |
    * | `min_wires`                     | integer | 7          | Least number of wires of a seed, >= 7 (ndf >= 1)      |
-   * | `max_chi2_ndf`                  | double  | 10         | Largest chi2 / ndf of seed_quality(), > 0             |
+   * | `max_chi2_ndf`                  | double  | 5          | Largest chi2 / ndf of seed_quality(), > 0             |
    * | `min_momentum`                  | double  | 20         | Least momentum of a seed [MeV], > 0                   |
    * | `window_tolerance`              | double  | 10         | Largest time outside the window [ns], >= 0            |
    * | `unique_points`                 | bool    | true       | A station point is in at most one seed                |

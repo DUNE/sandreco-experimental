@@ -41,7 +41,7 @@ BOOST_AUTO_TEST_CASE(defaults) {
   BOOST_TEST((s.fit.start_offsets == std::vector<double>{0., -4., 4.}));
   BOOST_TEST(s.fit.ambiguity_chi2 == 4.);
   BOOST_TEST(s.min_wires == 7u);
-  BOOST_TEST(s.max_chi2_ndf == 10.);
+  BOOST_TEST(s.max_chi2_ndf == 5.);
   BOOST_TEST(s.min_momentum == 20.);
   BOOST_TEST(s.window_tolerance == 10.);
   BOOST_TEST(s.unique_points);
@@ -65,7 +65,7 @@ BOOST_AUTO_TEST_CASE(every_key) {
         {"start_offsets", {0., 3., -3., 6.}},
         {"ambiguity_chi2", 1.}}},
       {"min_wires", 8},
-      {"max_chi2_ndf", 5.},
+      {"max_chi2_ndf", 7.},
       {"min_momentum", 50.},
       {"window_tolerance", 0.},
       {"unique_points", false},
@@ -86,7 +86,7 @@ BOOST_AUTO_TEST_CASE(every_key) {
   BOOST_TEST((s.fit.start_offsets == std::vector<double>{0., 3., -3., 6.}));
   BOOST_TEST(s.fit.ambiguity_chi2 == 1.);
   BOOST_TEST(s.min_wires == 8u);
-  BOOST_TEST(s.max_chi2_ndf == 5.);
+  BOOST_TEST(s.max_chi2_ndf == 7.);
   BOOST_TEST(s.min_momentum == 50.);
   BOOST_TEST(s.window_tolerance == 0.);
   BOOST_TEST(!s.unique_points);
