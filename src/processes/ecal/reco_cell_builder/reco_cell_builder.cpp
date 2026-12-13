@@ -95,7 +95,6 @@ namespace sand::ecal {
 
       if (!std::isfinite(d_begin) || !std::isfinite(d_end)) {
         UFW_ASSERT(false, "ECal reco_cell_builder: invalid complete pair: d_begin = {}, d_end = {}", d_begin, d_end);
-        continue;
       }
 
       double corrected_pe_begin = pe_begin;
@@ -109,7 +108,6 @@ namespace sand::ecal {
           UFW_ASSERT(false,
                      "ECal reco_cell_builder: invalid complete pair: attenuation_begin = {}, attenuation_end = {}",
                      attenuation_begin, attenuation_end);
-          continue;
         }
 
         corrected_pe_begin /= attenuation_begin; // retrieved PE counts corrected for fiber attenuation
@@ -121,7 +119,6 @@ namespace sand::ecal {
 
       if (!std::isfinite(energy_mev) || !std::isfinite(time_ns)) {
         UFW_ASSERT(false, "ECal reco_cell_builder: invalid complete pair: energy = {}, time = {}", energy_mev, time_ns);
-        continue;
       }
 
       const auto position = cell.offset2position(offset);

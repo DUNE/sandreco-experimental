@@ -4,7 +4,7 @@
 #include <initializer_list>
 #include <limits>
 
-#include <ecal/cluster.h>
+#include <ecal/hit.h>
 #include <geoinfo/ecal_info.hpp>
 #include <geoinfo/geoinfo.hpp>
 #include <processes/ecal/preclustering/preclustering.hpp>
@@ -31,7 +31,7 @@ namespace sand::test {
       return std::isfinite(actual) && std::abs(actual - expected) <= 1.e-10 * std::max(1.0, std::abs(expected));
     }
 
-    void check_window(const ecal::cluster& cluster, double earliest, double best, double latest) {
+    void check_window(const ecal::hit& cluster, double earliest, double best, double latest) {
       UFW_ASSERT(cluster.digit_window.earliest() == earliest && cluster.digit_window.best() == best
                      && cluster.digit_window.latest() == latest,
                  "Precluster lost its original digit window");
@@ -45,16 +45,16 @@ namespace sand::test {
     ecal_preclustering()
       : process({}, {{"reco_cells", "sand::ecal::reco_cells"},
                      {"timeranges", "sand::reco::timeranges"},
-                     {"clusters", "sand::ecal::clusters"}}) {}
+                     {"hits", "sand::ecal::ecal_hits"}}) {}
 
     void run() override {
       const auto& geometry = instance<sand::geoinfo>().ecal();
       auto& cells          = instance<ecal::reco_cells>("preclustering_test_cells");
       auto& windows        = instance<reco::timeranges>("preclustering_test_windows");
-      const auto& clusters = instance<ecal::clusters>("preclustering_test_clusters");
+      const auto& clusters = ecal::ecal_hits_store();
       ecal::preclustering subject;
       subject.setup({{"reco_cells", "preclustering_test_cells"}, {"timeranges", "preclustering_test_windows"}},
-                    {{"clusters", "preclustering_test_clusters"}});
+                    {{"hits", "ecal_hits_store"}});
 
       auto make_cell = [&](cell_id cid, double tdc, double energy = 1.0) {
         using face           = sand::geoinfo::ecal_info::face_location;
@@ -70,9 +70,9 @@ namespace sand::test {
         return cell;
       };
 
-      UFW_ASSERT(std::isnan(ecal::cluster{}.time_span), "Default cluster time span must be unset");
+      UFW_ASSERT(std::isnan(ecal::hit{}.time_span), "Default cluster time span must be unset");
 
-      std::size_t cases = 0; 
+      std::size_t cases = 0;
       auto run_case     = [&](std::initializer_list<ecal::reco_cell> input,
                           std::initializer_list<reco::timerange> time_windows) {
         cells.assign(input);
@@ -124,7 +124,7 @@ namespace sand::test {
         UFW_ASSERT(close(sigma, std::sqrt(200.0)), "Incorrect effective-sample correction");
       }
       UFW_ASSERT(std::isnan(weighted.axis().x()) && std::isnan(weighted.width()) && std::isnan(weighted.apex.x())
-                     && weighted.fit == ecal::cluster::fit_status::not_run,
+                     && weighted.fit == ecal::hit::fit_status::not_run,
                  "Preclustering must leave fitted observables unset");
       check_window(weighted, 100.0, 150.0, 200.0);
       UFW_ASSERT(cells[0].begin.tdc() == 130.0 && cells[1].begin.tdc() == 120.0, "Input order was modified");
@@ -200,7 +200,7 @@ namespace sand::test {
                {full});
       UFW_ASSERT(clusters.size() == 3, "Different detector regions were joined");
       UFW_ASSERT(std::count_if(clusters.begin(), clusters.end(),
-                               [](const auto& cluster) { return cluster.type == ecal::cluster::topology::endcap; })
+                               [](const auto& cluster) { return cluster.type == ecal::hit::topology::endcap; })
                      == 2,
                  "Incorrect detector topology");
       run_case({make_cell(id(geo_id::BARREL, 23, 0, 11), 120.0), make_cell(a, 120.0)}, {full});

@@ -25,7 +25,7 @@
       "prods": {
         "reco_cells": "preclustering_test_cells",
         "timeranges": "preclustering_test_windows",
-        "clusters": "preclustering_test_clusters"
+        "hits": "ecal_hits_store"
       }
     }
   ]
