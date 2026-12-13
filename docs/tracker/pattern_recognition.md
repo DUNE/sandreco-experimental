@@ -815,10 +815,35 @@ mean of two runs (the runs agree within 1%):
 | 1000 π+ of 1 GeV | 23 ms / event | 26 ms / event | 21 ms / event |
 | 1000 µ- of 1 GeV | 16 ms / event | 18 ms / event | 17 ms / event |
 
-In the single interactions the second pass (the reseeding) costs most of the time, although it tries few seeds: on
-the 868 interactions, 749 new seeds against 6260 in the first pass, accepting 208 tracks against 1941. Where its time
-goes (the seeding on the free hits, which are the fragments that no track explains, or the roads and fits of the new
-seeds) has not been profiled. The reseeding finds 3 points of efficiency (`max_iterations` above).
+In the single interactions the second pass (the reseeding) costs most of the time, although it tries few seeds: on the
+868 interactions, 749 new seeds against 6260 in the first pass, accepting 208 tracks against 1941. The reseeding finds 3
+points of efficiency (`max_iterations` above).
+
+**Where the time of the reseeding goes.** callgrind, 40 single interactions, RelWithDebInfo, defaults, instructions:
+
+| part | `max_iterations` 1 | `max_iterations` 2 |
+|---|---|---|
+| whole job | 174.1 G | 208.8 G |
+| seed finder (`seed_finder::run`) | 151.9 G | 151.9 G |
+| track finder: roads and DAF fits | 14.0 G | 14.6 G |
+| track finder: reseeding (`seeding::build_seeds` on the free hits) | 0 | 34.1 G |
+| time fits of a seed (`seeding::fit_seed`): calls | 35 183 | 35 183 + 8 358 |
+
+The second pass costs the seeding of the free hits, not the roads: the reseeding runs the same `build_seeds` as the
+seed finder, at the same cost per fit (4.1 million instructions against 4.3), on every triplet of the free hits. The
+first pass looks cheap per seed because its seeds come from the seed finder, outside the track finder. In a fit, 82 -
+85% of the instructions are `propagate_in_field`: about 13.5 evaluations of the chi2 per fit, each propagating the
+seed from its plane to every wire separately (about 15 propagations per evaluation).
+
+A prototype chained the propagations of an evaluation along z (from the seed plane to the nearest wire, then from
+there to the next) and composed the Jacobians. On the seed finder alone (40 single interactions) it lowers
+`build_seeds` from 90.3 G to 64.3 G instructions (-29%): the propagations fall by 43%, the products of the Jacobians
+add 5 G. It changes the seeds: the Runge-Kutta steps are shorter, which moves the curved states of the fit (up to tens
+of mm in x for low momenta), and 2.2 - 5.5% of the seeds get other hits (seed finder, 6 samples). Some of the fitted
+states then fail the propagation of `kalman::seed_quality()`, which throws. Not proposed: it saves less than a third of
+the seeding, in the seed finder and in the reseeding alike, and changes the seeds of the seed finder. The cost is the
+number of triplet fits, so a larger gain needs fewer fits (fewer triplets of the free hits, or fewer starts and
+iterations per fit), a change of the seeding left to a later issue.
 
 ### Limits
 
