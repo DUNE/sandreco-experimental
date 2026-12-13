@@ -44,6 +44,12 @@ namespace sand::tracker::kalman {
    * a sand::material_budget, with the same rules as the session (one per caller and per thread, not outliving the
    * budget).
    *
+   * \par Traversed radiation lengths for multiple scattering
+   * The Highland formula takes its logarithm on the radiation lengths T traversed by the track (highland_theta0()),
+   * computed from the material with sand::material_probe::radiation_lengths(). fit() computes T once per track, along
+   * the seed line from the first to the last site (daf_fit()). propagate() takes T of that propagation: the material
+   * from the plane of the input state to z_target, along the straight line of the input state.
+   *
    * In a job, sessions are made by sand::tracker::kalman::engine::make_session(), with the field of sand::geoinfo and
    * the configuration of the engine. Without the engine, for instance in a standalone test, a session can be built
    * directly from any probe and settings.
@@ -131,9 +137,13 @@ namespace sand::tracker::kalman {
      * @param in       Input state (its covariance is transported)
      * @param z_target Target plane [mm]
      * @param hyp      Particle hypothesis: time of flight and, with material, energy loss and scattering angle
-     * @return As the material overload of sand::tracker::kalman::propagate() with the material probe of the session;
-     *         without material (has_material() false), as the field-only sand::tracker::kalman::propagate()
-     * @throws std::logic_error if the session is unbound; otherwise as sand::tracker::kalman::propagate()
+     * @return As the material overload of sand::tracker::kalman::propagate() with the material probe of the session
+     *         and the radiation lengths of this propagation (see Traversed radiation lengths above); without material
+     *         (has_material() false), as the field-only sand::tracker::kalman::propagate()
+     * @throws std::logic_error if the session is unbound; otherwise as sand::tracker::kalman::propagate(): with
+     *         material, std::invalid_argument for a hypothesis lighter than s_min_heavy_particle_mass (electrons and
+     *         positrons until issue 174); without material the energy loss is not used, and the hypothesis needs only
+     *         abs_charge > 0 and mass >= 0
      */
     std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp);
 
@@ -144,7 +154,8 @@ namespace sand::tracker::kalman {
      * @param z_target Target plane [mm]
      * @param hyp      Particle hypothesis: time of flight, energy loss and scattering angle
      * @param material Material probe, given by the caller; the material of the session is not used
-     * @return As the material overload of sand::tracker::kalman::propagate()
+     * @return As the material overload of sand::tracker::kalman::propagate(), with the radiation lengths of this
+     *         propagation in the material of the caller
      * @throws std::logic_error if the session is unbound; otherwise as sand::tracker::kalman::propagate()
      */
     std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
@@ -158,7 +169,9 @@ namespace sand::tracker::kalman {
      * @return As sand::tracker::kalman::daf_fit() with the material probe of the session; without material
      *         (has_material() false), as daf_fit() with an empty sand::fixed_material_budget. trk.fit is valid only if
      *         the outcome is ok.
-     * @throws std::logic_error if the session is unbound
+     * @throws std::logic_error if the session is unbound; std::invalid_argument, as daf_fit(), for a hypothesis
+     *         lighter than s_min_heavy_particle_mass (electrons and positrons until issue 174), with or without
+     *         material
      *
      * Not const: the probes of the session keep lookup state. The particle hypothesis is the one of the track.
      */
@@ -172,7 +185,8 @@ namespace sand::tracker::kalman {
      * @param material Material probe, given by the caller; the material of the session is not used
      * @param dir      Direction of the fit: sites given along the motion (the default) or against it, as in daf_fit()
      * @return As sand::tracker::kalman::daf_fit(): trk.fit is valid only if the outcome is ok
-     * @throws std::logic_error if the session is unbound
+     * @throws std::logic_error if the session is unbound; std::invalid_argument, as daf_fit(), for a hypothesis
+     *         lighter than s_min_heavy_particle_mass (electrons and positrons until issue 174)
      *
      * Not const: the probe of the session keeps lookup state. The particle hypothesis is the one of the track.
      */

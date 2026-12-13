@@ -94,6 +94,10 @@ the conversion stops the construction, since it means the geometry is in other u
 - The layers describe the material along one line. This is exact for the drift chambers, whose planes are uniform in
   x and y, but not for the STT: there the line crosses one particular sequence of straw walls and gas (between the
   wires, see above), not an average over the straw plane. An averaged description of the straw planes is a follow-up.
+- In the drift geometry of 2026 (`sand_drift1_v2026.03.06`) the drift planes have gold field and sense wires (radius
+  0.1 and 0.04 mm, one of each per 20.28 mm cell). The line at the centre of the station crosses none, so the layers
+  have no wires; averaged over a plane they are 1.797 um of gold, 5.4e-4 X0, 0.0016 X0 per station. See "Material scan
+  and Highland per layer" in [docs/kalman/validation.md](kalman/validation.md#material-scan-and-highland-per-layer).
 - The STT C3H6 stations contain a transition radiator of about 100 C3H6 foils with air gaps: each foil and each gap is a
   layer (about 230 layers per station).
 - The layers carry no physical property but X0: a user of the layers that needs the energy loss asks

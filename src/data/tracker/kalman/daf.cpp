@@ -44,6 +44,9 @@ namespace sand::tracker::kalman {
       const particle_hypothesis& hyp;
       sand::field_probe& probe;
       sand::material_probe& material;
+      /// Radiation lengths traversed by the track, for the logarithm of the Highland formula: the same in every
+      /// propagation; set only in daf_fit(), from sand::material_probe::radiation_lengths() along the seed line
+      double traversed_radiation_lengths;
       const reco_calibration& cal;
       const propagator_config& prop_cfg;
       const daf_config& cfg;
@@ -82,7 +85,8 @@ namespace sand::tracker::kalman {
         if (in.initial.z == sites.front().z) {
           current_ref = reference->front().par;
         } else {
-          auto const back = propagate(reference->front(), in.initial.z, in.hyp, in.probe, in.material, in.prop_cfg);
+          auto const back = propagate(reference->front(), in.initial.z, in.hyp, in.probe, in.material,
+                                      in.traversed_radiation_lengths, in.prop_cfg);
           if (!back) {
             return pass_failure(daf_status::propagation_failed,
                                 "propagation of the reference from the first site to the initial plane failed");
@@ -99,7 +103,8 @@ namespace sand::tracker::kalman {
         if (reference) {
           base.par = current_ref;
         }
-        auto const prop = propagate(base, sites[k].z, in.hyp, in.probe, in.material, in.prop_cfg);
+        auto const prop =
+            propagate(base, sites[k].z, in.hyp, in.probe, in.material, in.traversed_radiation_lengths, in.prop_cfg);
         if (!prop) {
           return pass_failure(daf_status::propagation_failed, "propagation to site " + std::to_string(k) + " failed");
         }
@@ -208,7 +213,8 @@ namespace sand::tracker::kalman {
       double const variance = in.cal.time_resolution * in.cal.time_resolution;
       state current         = in.initial;
       for (std::size_t k = 0; k < in.sites.size(); ++k) {
-        auto const prop = propagate(current, in.sites[k].z, in.hyp, in.probe, in.material, in.prop_cfg);
+        auto const prop = propagate(current, in.sites[k].z, in.hyp, in.probe, in.material,
+                                    in.traversed_radiation_lengths, in.prop_cfg);
         if (!prop) {
           return pass_failure(daf_status::propagation_failed,
                               "propagation of the seed to site " + std::to_string(k) + " failed");
@@ -278,6 +284,25 @@ namespace sand::tracker::kalman {
             << (along ? "along" : "against") << " the motion, z must " << (order > 0 ? "increase" : "decrease")
             << " strictly from site to site";
           return m.str();
+        }
+      }
+      // Weights of the first pass given with the track: one per candidate, each in [0, 1]
+      auto const& w0 = trk.initial_weights;
+      if (!w0.empty()) {
+        if (w0.size() != sites.size()) {
+          return "the initial weights have " + std::to_string(w0.size()) + " sites, the track has "
+               + std::to_string(sites.size());
+        }
+        for (std::size_t k = 0; k < sites.size(); ++k) {
+          if (w0[k].size() != sites[k].candidates.size()) {
+            return "the initial weights of site " + std::to_string(k) + " are " + std::to_string(w0[k].size())
+                 + ", the site has " + std::to_string(sites[k].candidates.size()) + " candidates";
+          }
+          for (double w : w0[k]) {
+            if (!(w >= 0. && w <= 1.)) {
+              return "an initial weight of site " + std::to_string(k) + " is " + std::to_string(w) + ", not in [0, 1]";
+            }
+          }
         }
       }
       return std::nullopt;
@@ -368,17 +393,35 @@ namespace sand::tracker::kalman {
     if (auto const problem = check_input(seed, trk, dir)) {
       return fail(daf_status::invalid_input, *problem);
     }
+    // A hypothesis outside the energy-loss model is a usage error, not a failure of this track: an exception, before
+    // any propagation, whatever the material probe
+    check_energy_loss_hypothesis(trk.hypothesis, "sand::tracker::kalman::daf_fit");
     if (!positive_definite(seed.cov)) {
       return fail(daf_status::not_positive_definite, "the covariance of the seed is not positive definite");
     }
 
     auto const& sites = trk.sites;
-    fit_inputs const in{seed, sites, trk.hypothesis, probe, material, cal, prop_cfg, cfg};
+    // The radiation lengths traversed by the track, for the logarithm of the Highland formula: computed here only,
+    // once per fit, as the material along the straight line of the seed from the first to the last site. Every pass
+    // and propagation, in both fit directions, takes it from the inputs built by make_inputs().
+    double const dz = sites.front().z - seed.z;
+    sand::pos_3d const first(seed.par[X] + seed.par[TX] * dz, seed.par[Y] + seed.par[TY] * dz, sites.front().z);
+    double const traversed_radiation_lengths =
+        material.radiation_lengths(first, seed.par[TX], seed.par[TY], seed.direction, sites.back().z);
+    res.traversed_radiation_lengths = traversed_radiation_lengths;
+    auto const make_inputs          = [&](const state& initial) {
+      return fit_inputs{initial,  sites, trk.hypothesis, probe, material, traversed_radiation_lengths, cal,
+                        prop_cfg, cfg};
+    };
+    fit_inputs const in   = make_inputs(seed);
     double const variance = cal.time_resolution * cal.time_resolution;
 
-    // Weights of the first pass: equal (1/n on the n candidates of a site) or from the prediction of the seed.
+    // Weights of the first pass: those of the track if given, otherwise equal (1/n on the n candidates of a site) or
+    // from the prediction of the seed.
     std::vector<std::vector<double>> weights(sites.size());
-    if (cfg.initial_weights == daf_initial_weights::prediction) {
+    if (!trk.initial_weights.empty()) {
+      weights = trk.initial_weights;
+    } else if (cfg.initial_weights == daf_initial_weights::prediction) {
       auto const out = prediction_weights(in, cfg.temperatures.front(), weights);
       if (out.status != daf_status::ok) {
         return fail(out.status, "first-pass weights: " + out.reason);
@@ -436,7 +479,7 @@ namespace sand::tracker::kalman {
     if (cfg.final_prior_scale != 1.) {
       state diffuse = seed;
       diffuse.cov *= cfg.final_prior_scale;
-      fit_inputs const final_in{diffuse, sites, trk.hypothesis, probe, material, cal, prop_cfg, cfg};
+      fit_inputs const final_in = make_inputs(diffuse);
       weights = res.weights;
       if (!do_pass(1., final_in)) {
         return fail(failure.status, std::move(failure.reason));

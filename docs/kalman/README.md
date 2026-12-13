@@ -65,7 +65,8 @@ Two Mermaid flowcharts, rendered by GitLab only and not part of the Doxygen docu
 4. Particle Data Group, S. Navas et al., "Review of Particle Physics", Phys. Rev. D 110 (2024) 030001, chapter
    "Passage of particles through matter", https://pdg.lbl.gov (cited in
    [Process noise matrix Q](propagation.md#process-noise-matrix-q) and
-   [Material effects](propagation.md#material-effects), for the Highland formula and the Bethe-Bloch formula).
+   [Material effects](propagation.md#material-effects), for the Highland formula and the Bethe-Bloch formula, and in
+   [Energy-loss fluctuations](propagation.md#energy-loss-fluctuations), for the fluctuations of the energy loss).
 5. R. Fruhwirth and A. Strandlie, "Track fitting with ambiguities and noise: a study of elastic tracking and
    nonlinear filters", Comput. Phys. Commun. 120 (1999) 197 (cited in [Deterministic annealing filter](daf.md)).
 6. R. M. Sternheimer, M. J. Berger and S. M. Seltzer, "Density effect for the ionization loss of charged particles in
@@ -74,3 +75,10 @@ Two Mermaid flowcharts, rendered by GitLab only and not part of the Doxygen docu
 7. Particle Data Group, "Atomic and nuclear properties of materials", https://pdg.lbl.gov/AtomicNuclearProperties
    (cited in [Material effects](propagation.md#material-effects), for the properties and the Sternheimer parameters of
    the layers).
+8. ACTS (A Common Tracking Software), `Core/src/Material/Interactions.cpp`, function
+   `computeEnergyLossLandauSigma()`, https://github.com/acts-project/acts (cited in
+   [Energy-loss fluctuations](propagation.md#energy-loss-fluctuations), for the Gaussian width of the Landau
+   distribution, sigma = 4 xi / (2 sqrt(2 ln 2))).
+9. Geant4 Collaboration, "Physics Reference Manual", section "Fluctuations in energy loss", and the class
+   `G4UniversalFluctuation`, https://geant4.web.cern.ch (cited in
+   [Energy-loss fluctuations](propagation.md#energy-loss-fluctuations), for the Gaussian width of the energy loss).

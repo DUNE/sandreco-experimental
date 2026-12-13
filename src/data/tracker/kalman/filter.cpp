@@ -3,6 +3,8 @@
 #include <sstream>
 #include <stdexcept>
 
+#include <ufw/utils.hpp>
+
 namespace sand::tracker::kalman {
 
   sym_matrix_t detail::symmetrize(const matrix_t& C) {
@@ -22,7 +24,7 @@ namespace sand::tracker::kalman {
       std::ostringstream msg;
       msg << "sand::tracker::kalman::update: the weight must be positive, got " << weight
           << " (skip the measurement instead of giving it weight 0)";
-      throw std::invalid_argument(msg.str());
+      UFW_EXCEPT(std::invalid_argument, msg.str());
     }
     update_result res;
     res.out            = in;

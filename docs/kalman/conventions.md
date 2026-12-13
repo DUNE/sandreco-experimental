@@ -157,7 +157,7 @@ it is an argument of `propagate()` and `session::propagate()`, and `momentum()` 
 In a job the hypothesis of a species comes from the engine layer: `hypothesis_from_pdg(particle_table, pdg)`
 (`hypothesis.hpp`) reads `sand::particle_table`, with m = `particle_table::mass()` (MeV) and |q| =
 |`particle_table::charge()`| (e). It throws `std::invalid_argument` for a code that is not in the table, for a neutral
-particle and for a negative mass. The table copies ROOT's, which has no nuclei: the alpha (1000020040) and the other
+particle, for a negative mass, and for electrons and positrons until their energy-loss model exists ([Supported particle hypotheses](usage.md#supported-particle-hypotheses)). The table copies ROOT's, which has no nuclei: the alpha (1000020040) and the other
 light nuclei come from the extra table `particle_table/light_nuclei.json` (key `extra_table` of
 `sand::particle_table`). Tests and standalone tools build the `particle_hypothesis` directly.
 

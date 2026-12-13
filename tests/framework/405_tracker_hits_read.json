@@ -1,0 +1,28 @@
+{
+  "ufw" : {
+    "ufw-loglevel" : "info",
+    "ufw-basepath" : "/usr/local/share/sandreco/data",
+    "ufw-ldpath" : ["/usr/local/lib64"]
+  },
+  "globals" : {
+    "sand::root_tgeomanager" : { "geometry" : "test/SAND_opt3_DRIFT1.sand-events-in-sand_inner_volume.2.edep.root" },
+    "sand::geoinfo" : {
+      "drift" : { "view_angle" : [0.0, -0.087266463, 0.087266463],
+                  "view_offset" : [10.0, 10.0, 10.0],
+                  "view_spacing" : [10.0, 10.0, 10.0] }
+    },
+    "sand::particle_table" : {}
+  },
+  "contexts" : { "keys" : 3, "locals" : {} },
+  "run" : [
+    {
+      "sand::root::tree_streamer" : { "uri" : "test/tracker_hits.root", "tree" : "tracker_hits" },
+      "read" : ["drift_digi", "tracker_hits_store", "tracker_tracks"]
+    },
+    {
+      "sand::test::tracker_hits_read_check" : { "csv" : "test/tracker_hits.csv" },
+      "reqs" : { "digi" : "drift_digi", "hits" : "tracker_hits_store", "tracks" : "tracker_tracks" },
+      "prods" : {}
+    }
+  ]
+}

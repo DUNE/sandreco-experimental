@@ -84,8 +84,22 @@ sand::material_probe probe(budget);               // one per caller, kept across
 auto const crossed = probe.crossed_layers(sand::pos_3d(x, y, z), tx, ty, direction, z_target);
 ```
 
-The Kalman library takes the probe: `propagate(state, z_target, hyp, field_probe, material_probe, config)`,
-`daf_fit(...)` and `session::propagate()`, `session::fit()`.
+The Kalman library takes the probe: `propagate(state, z_target, hyp, field_probe, material_probe,
+traversed_radiation_lengths, config)`, `daf_fit(...)` and `session::propagate()`, `session::fit()`.
+
+The radiation lengths (x / X0) crossed along a straight line from the plane of the position to `z_target`, the sum of
+L / X0 of the crossed layers with L = thickness * sqrt(1 + tx^2 + ty^2):
+
+```cpp
+double const t = probe.radiation_lengths(sand::pos_3d(x, y, z), tx, ty, direction, z_target);
+```
+
+As in `crossed_layers()`, the line starts at the position, on its plane z; the layers on the two planes follow the
+interval rule of `crossed_layers()`, which depends on the direction of motion only, so the result does not depend on
+which plane is the start. The base class implements it on top of `crossed_layers()`, so every model has it; a model
+that walks the geometry can override it. The Kalman library uses it for the logarithm of the Highland formula: the
+radiation lengths traversed by the track in a fit, approximated by the material along the straight line of the seed
+from the first to the last site, and those of a propagation outside a fit.
 
 ## `sand::material_table`
 
@@ -313,7 +327,12 @@ the types). The Kalman core links `sand_material` `PUBLIC`.
 - `tests/standalone/material/material_types.test.cpp` (links only `sand_material`): the interval of the layers along
   and against the motion and on the planes (the cases moved from the Kalman test), the fixed budget ignoring x, y and
   the slopes, unbound and moved probes, and a budget with lookup state (a counter) showing that two probes of the same
-  const budget have separate states and that a moved probe carries its state.
+  const budget have separate states and that a moved probe carries its state. The radiation lengths along a straight
+  line (suite `radiation_lengths`): the hand sum of thickness / X0 along z for both directions of motion, an inclined
+  line with the factor sqrt(1 + tx^2 + ty^2), zero for a range without layers, an empty range and an empty budget, the
+  same value from either plane (the interval depends on the direction of motion only), the position passed unchanged
+  to `crossed_layers()` as the start of the line (a layer upstream of it not counted), an override of
+  `radiation_lengths()` returned by the probe, and an unbound probe that throws. Sums of a few terms: 1e-14 relative.
 - `tests/standalone/material/material_table.test.cpp`: the table built in a ufw context with the geometry of the
   image. All the materials, in the order of `root_tgeomanager::materials()` and of the TGeoManager; density, X0 and
   Z/A equal, bit for bit, to a reference computation written in the test with the same conversions (and the Graphite

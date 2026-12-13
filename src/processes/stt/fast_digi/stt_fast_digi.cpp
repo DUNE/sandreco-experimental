@@ -24,7 +24,9 @@
 #include <ufw/process.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
+#include <optional>
 #include <random>
 #include <type_traits>
 #include <utility>
@@ -46,6 +48,10 @@ namespace sand::stt {
    * time, the deposited energy and the hit id for Monte Carlo truth matching. The digi TDC is
    * the earliest signal time Gaussian-smeared by `sigma_tdc`; the digi ADC is the sum of the
    * signal energies.
+   *
+   * The tubes are digitized in geometry id order, so that the same job with the same seed gives the
+   * same digis. Hits that cannot be digitized are skipped with a warning and counted in each event:
+   * a hit whose midpoint is not in a straw, and a hit whose arrival time is not finite.
    *
    * \subsection Configuration
    * | Parameter Name   | Type     | Unit  | Required/Default | Description                          |
@@ -99,6 +105,8 @@ namespace sand::stt {
   void stt_fast_digi::run() {
     UFW_DEBUG("Running stt_fast_digi process at {}", fmt::ptr(this));
     UFW_DEBUG(" STT subdetector implementation");
+    m_nonfinite_arrivals  = 0;
+    m_unknown_volume_hits = 0;
     // Two phases: first assign every STRAW hit to its straw tube, then turn the
     // hits collected on each fired tube into one digi per integration window.
     std::map<geo_id, std::vector<EDEPHit>> hits_by_tube = group_hits_by_tube();
@@ -109,7 +117,8 @@ namespace sand::stt {
    * \brief Groups the STRAW hits of the current event by the tube they belong to.
    *
    * The midpoint of each hit is located in the geometry through the navigator
-   * and mapped to the corresponding tube identifier.
+   * and mapped to the corresponding tube identifier. A hit whose midpoint is not
+   * in a volume that stt_info::id() recognises is skipped with a warning.
    *
    * \return A map from tube geometry id (\c geo_id) to the hits collected in that tube.
    */
@@ -138,7 +147,16 @@ namespace sand::stt {
 
         geo_path node_path(tgm.navigator()->GetPath());
         geo_path partial_path = stt->partial_path(node_path, gi);
-        geo_id ID             = stt->id(partial_path);
+        // stt_info::id() throws for a path that is not a straw: skip this hit, not the whole event.
+        geo_id ID;
+        try {
+          ID = stt->id(partial_path);
+        } catch (const std::exception& e) {
+          UFW_WARN("Hit {} at {} is in '{}', which is not a straw ({}): skipped.", hit.GetId(), hit_mid_point,
+                   partial_path, e.what());
+          ++m_unknown_volume_hits;
+          continue;
+        }
         hits_by_tube[ID].push_back(hit);
 
         UFW_DEBUG("Hit at position {} is in geometry node {}.", hit_mid_point, partial_path);
@@ -146,6 +164,9 @@ namespace sand::stt {
       }
     }
 
+    if (m_unknown_volume_hits > 0) {
+      UFW_WARN("{} hits skipped in this event: not inside a straw.", m_unknown_volume_hits);
+    }
     return hits_by_tube;
   }
 
@@ -180,6 +201,9 @@ namespace sand::stt {
       }
     }
     UFW_INFO("Digitization complete. Created {} digis with {} signals in total.", digi_out.size(), nsignals);
+    if (m_nonfinite_arrivals > 0) {
+      UFW_WARN("{} hits dropped in this event: their arrival time is not finite.", m_nonfinite_arrivals);
+    }
   }
 
   /**
@@ -204,6 +228,10 @@ namespace sand::stt {
    * Each collected arrival becomes a signal holding the raw time, energy and hit
    * id. The digi TDC is the earliest signal time smeared by \c sigma_tdc, the
    * digi ADC the sum of the signal energies.
+   *
+   * A hit whose arrival time is not finite cannot be ordered in time: it is dropped
+   * with a warning and counted. The arrival that opens a digi always belongs to it,
+   * so that every digi consumes at least one arrival and the loop ends for any input.
    *
    * \param hits The hits collected on the tube.
    * \param wire The geometry of the wire.
@@ -231,6 +259,13 @@ namespace sand::stt {
       const double arrival_time = get_min_time(closest_point_wire, m_wire_velocity, wire);
       UFW_DEBUG("  Hit {}: closest point on hit {}, on wire {}, arrival time {}", hit.GetId(), closest_point_hit,
                 closest_point_wire, arrival_time);
+      if (!std::isfinite(arrival_time)) {
+        // A NaN breaks the ordering of the sort and every time comparison below: drop the hit.
+        UFW_WARN("Hit {} on wire channel {} has arrival time {}: dropped.", hit.GetId(), wire.daq_channel,
+                 arrival_time);
+        ++m_nonfinite_arrivals;
+        continue;
+      }
       arrivals.push_back({arrival_time, hit.GetEnergyDeposit(), hit.GetId()});
     }
 
@@ -248,7 +283,9 @@ namespace sand::stt {
       tracker::digi::truth_type signals;
       double digi_energy = 0.0;
       double digi_time   = std::numeric_limits<double>::max();
-      for (; i < arrivals.size() && arrivals[i].time < window_end; ++i) {
+      // The arrival at window_start opens the digi and always belongs to it, so that i advances at every turn.
+      const std::size_t first = i;
+      for (; i < arrivals.size() && (i == first || arrivals[i].time < window_end); ++i) {
         signals.emplace(tracker::signal(wire.daq_channel, arrivals[i].hit_id, arrivals[i].edep, arrivals[i].time));
         digi_energy += arrivals[i].edep;
         digi_time    = std::min(digi_time, arrivals[i].time);
@@ -311,7 +348,10 @@ namespace sand::stt {
     // Calculate the corresponding point on the wire
     pos_3d closest_point_wire = w.head + w.direction() * t_prime;
 
-    double fraction = sqrt((closest_point_hit - start).Mag2() / (stop - start).Mag2());
+    // A zero-length hit is a point: closest_approach_segment returns t = 0.5 for it, and its time is the mean of the
+    // start and stop times (the ratio of lengths below would be 0/0).
+    const double hit_length2 = (stop - start).Mag2();
+    double fraction          = hit_length2 > 0 ? sqrt((closest_point_hit - start).Mag2() / hit_length2) : t;
     vec_4d closest_point_hit_l(closest_point_hit.X(), closest_point_hit.Y(), closest_point_hit.Z(),
                                hit_start.T() + fraction * (hit_stop.T() - hit_start.T()));
 

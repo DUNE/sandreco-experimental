@@ -20,6 +20,7 @@
 #include <limits>
 #include <random>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -36,13 +37,17 @@ namespace {
   int constexpr N_HYPOTHESIS = 40;
   int constexpr N_DIRECTION  = 20;
 
-  /// Plain forward filter with the given candidate of each site, and smoother.
+  /// Plain forward filter with the given candidate of each site, and smoother, with the traversed radiation lengths
+  /// of daf_fit(): the material along the straight line of the prior from the first to the last site.
   std::vector<state> plain_fit(const state& prior, const std::vector<site>& sites, sand::field_probe& probe,
                                sand::material_probe& mb) {
     std::vector<filter_step> steps;
-    state cur = prior;
+    state cur      = prior;
+    double const dz = sites.front().z - prior.z;
+    sand::pos_3d const first(prior.par[X] + prior.par[TX] * dz, prior.par[Y] + prior.par[TY] * dz, sites.front().z);
+    double const t = mb.radiation_lengths(first, prior.par[TX], prior.par[TY], prior.direction, sites.back().z);
     for (auto const& s : sites) {
-      auto const pr = propagate(cur, s.z, mu, probe, mb, prop);
+      auto const pr = propagate(cur, s.z, mu, probe, mb, t, prop);
       BOOST_REQUIRE(pr);
       auto const& c   = s.candidates.front();
       auto const pred = wire_time(pr->out, c.wire, c.side, cal);
@@ -181,7 +186,7 @@ namespace {
       truth.par[T]    = 50. * g(rng);
       std::vector<state> states{truth};
       for (int i = last_plane - 1; i >= 0; --i) {
-        auto const r = propagate(states.back(), plane_z(i), proton, bf.probe, mb.probe, prop);
+        auto const r = propagate(states.back(), plane_z(i), proton, bf.probe, mb.probe, t_tracker, prop);
         BOOST_REQUIRE(r);
         states.push_back(r->out);
       }
@@ -409,6 +414,35 @@ BOOST_AUTO_TEST_CASE(backward_track) {
   check_lr_and_pulls(st, clean_limits);
 }
 
+// A hypothesis outside the energy-loss model (an electron built by hand) is a usage error, not a failure of the track:
+// daf_fit() and session::fit() throw before any propagation, with or without material. The muon is fitted.
+BOOST_AUTO_TEST_CASE(light_hypothesis_rejected) {
+  small_case c(606);
+  particle_hypothesis const electron{CLHEP::electron_mass_c2, 1.};
+  fixed_material empty({});
+  auto rejected = [](auto&& f) {
+    try {
+      f();
+    } catch (const std::invalid_argument& e) {
+      return std::string(e.what()).find("issue 174") != std::string::npos;
+    }
+    return false;
+  };
+  for (auto* mb : {&c.mb, &empty}) {
+    BOOST_CHECK(rejected([&] { fit_sites(c.prior, c.sites, c.bf.probe, mb->probe, standard_daf(), prop, electron); }));
+    BOOST_CHECK(fit_sites(c.prior, c.sites, c.bf.probe, mb->probe, standard_daf(), prop, mu).ok());
+  }
+  session with(sand::field_probe(c.bf.field), sand::material_probe(c.mb.budget), prop, cal, standard_daf());
+  session without(sand::field_probe(c.bf.field), prop, cal, standard_daf());
+  for (auto* s : {&with, &without}) {
+    track trk{electron, c.sites, {}};
+    BOOST_CHECK(rejected([&] { s->fit(trk, c.prior); }));
+    BOOST_CHECK(trk.fit.states.empty());
+    track good{mu, c.sites, {}};
+    BOOST_CHECK(s->fit(good, c.prior).ok());
+  }
+}
+
 // Failures are reported with a status and a reason, never with an exception.
 BOOST_AUTO_TEST_CASE(failures) {
   small_case c(606);
@@ -558,7 +592,7 @@ BOOST_AUTO_TEST_CASE(candidate_order) {
 BOOST_AUTO_TEST_CASE(prior_off_the_first_site) {
   small_case c(808);
   auto const fat = fit_sites(c.prior, c.sites, c.bf.probe, c.mb.probe, standard_daf());
-  auto const up  = propagate(c.prior, c.prior.z - 30., mu, c.bf.probe, c.mb.probe, prop);
+  auto const up  = propagate(c.prior, c.prior.z - 30., mu, c.bf.probe, c.mb.probe, t_tracker, prop);
   BOOST_REQUIRE(up);
   auto const fbefore = fit_sites(up->out, c.sites, c.bf.probe, c.mb.probe, standard_daf());
   BOOST_REQUIRE(fat.ok() && fbefore.ok());
@@ -779,8 +813,8 @@ BOOST_AUTO_TEST_CASE(stopping_proton_against_the_motion) {
   for (int k = 0; k < N_DIRECTION; ++k) {
     stopping_case c(7000 + k, 10.);
     // The true proton stops in the next layer, before plane 24
-    BOOST_REQUIRE(
-        !propagate(c.hits.back().truth, plane_z(stopping_case::last_plane + 1), proton, c.bf.probe, c.mb.probe, prop));
+    BOOST_REQUIRE(!propagate(c.hits.back().truth, plane_z(stopping_case::last_plane + 1), proton, c.bf.probe,
+                             c.mb.probe, t_tracker, prop));
     auto const sites = ambiguous_sites(c.hits, 0., rng);
 
     // Along the motion, the seed on the first site: the true state with the momentum 2% low
@@ -928,6 +962,97 @@ BOOST_AUTO_TEST_CASE(both_directions_agree) {
   BOOST_CHECK_GE(n_amb, 15);
 }
 
+// 9. The traversed radiation lengths for the Highland formula (issue 185): a fit computes T once, along the straight
+// line of its seed from the first to the last site (sand::material_probe::radiation_lengths()), and returns it. It is written out
+// here as the sum of thickness * sqrt(1 + tx^2 + ty^2) / X0 at the slopes of the seed, over the layers of the toy, one
+// on the first plane (where the particle enters: not counted), one on the last plane (counted) and one beyond it (not
+// counted). The fit against the motion counts the same layers from the other end, with the slopes of its own seed on
+// the last site; without field the slopes of the two seeds are the same and so is T. The sums run over the same terms,
+// in opposite orders for the fit against the motion: equal to the rounding of the additions, 1e-14 relative.
+BOOST_AUTO_TEST_CASE(traversed_radiation_lengths_of_the_fit) {
+  auto layers = toy_layers();
+  layers.push_back(graphite(plane_z(0)));
+  layers.push_back(graphite(plane_z(n_planes - 1)));
+  layers.push_back(graphite(plane_z(n_planes - 1) + 20.));
+  fixed_material mb(layers);
+  std::mt19937 rng(9500);
+  for (double field : {B, 0.}) {
+    uniform_probe bf{field, 0., 0.};
+    session s(sand::field_probe(bf.field), sand::material_probe(mb.budget), prop, cal, standard_daf());
+    for (int k = 0; k < 5; ++k) {
+      // The mean trajectory (no scattering, exact TDC times): the state on every plane
+      state truth = random_start(+1, rng);
+      std::vector<toy_hit> hits;
+      for (int i = 0; i < n_planes; ++i) {
+        if (i > 0) {
+          sand::pos_3d const position(truth.par[X], truth.par[Y], truth.z);
+          for (auto const& l : mb.probe.crossed_layers(position, truth.par[TX], truth.par[TY], +1, plane_z(i))) {
+            auto const r = propagate(truth, l.z, mu, bf.probe, prop);
+            BOOST_REQUIRE(r);
+            truth        = r->out;
+            auto const m = material_step(truth.par, l, mu, +1, t_tracker);
+            BOOST_REQUIRE(m);
+            truth.par = m->par;
+          }
+          auto const r = propagate(truth, plane_z(i), mu, bf.probe, prop);
+          BOOST_REQUIRE(r);
+          truth = r->out;
+        }
+        double const a  = plane_angle(i);
+        double const wc = wire_pitch * std::round(across(a, truth.par[X], truth.par[Y]) / wire_pitch);
+        toy_hit h{truth, make_wire(truth.z, a, wc), i};
+        double d, L;
+        detail::wire_distance(truth.par, h.wire, d, L);
+        h.side  = d >= 0 ? +1 : -1;
+        h.drift = std::abs(d);
+        h.tdc   = wire_time(truth, h.wire, h.side, cal).value;
+        hits.push_back(h);
+      }
+
+      auto const sites = known_side_sites(hits);
+      state seed_along = hits.front().truth, seed_against = hits.back().truth;
+      seed_along.cov = seed_against.cov = prior_cov();
+      track along{mu, sites, {}}, against{mu, reversed(sites), {}};
+      auto const oa = s.fit(along, seed_along);
+      auto const ob = s.fit(against, seed_against, fit_direction::against_motion);
+      BOOST_REQUIRE_MESSAGE(oa.ok() && ob.ok(), oa.reason << ob.reason);
+
+      // By hand: the layers in (first plane, last plane], at the slopes of each seed
+      auto const by_hand = [&](const state& seed) {
+        double const f = std::sqrt(1. + seed.par[TX] * seed.par[TX] + seed.par[TY] * seed.par[TY]);
+        double t       = 0.;
+        std::size_t n  = 0;
+        for (auto const& l : layers) {
+          if (l.z > plane_z(0) && l.z <= plane_z(n_planes - 1)) {
+            t += l.thickness * f / l.material.radiation_length;
+            ++n;
+          }
+        }
+        BOOST_CHECK_EQUAL(n, toy_layers().size() + 1); // the toy layers and the one on the last plane
+        return t;
+      };
+      BOOST_CHECK_CLOSE(along.fit.traversed_radiation_lengths, by_hand(seed_along), 1e-12); // percent
+      BOOST_CHECK_CLOSE(against.fit.traversed_radiation_lengths, by_hand(seed_against), 1e-12);
+      // The value of the material probe along the line of the seed, from its site (the first of the fit) to the last
+      // site of the fit, bit for bit
+      auto const line = [&](const state& seed, double z_to) {
+        return mb.probe.radiation_lengths(sand::pos_3d(seed.par[X], seed.par[Y], seed.z), seed.par[TX], seed.par[TY],
+                                          seed.direction, z_to);
+      };
+      BOOST_CHECK_EQUAL(seed_along.z, sites.front().z);
+      BOOST_CHECK_EQUAL(seed_against.z, sites.back().z);
+      BOOST_CHECK_EQUAL(along.fit.traversed_radiation_lengths, line(seed_along, sites.back().z));
+      BOOST_CHECK_EQUAL(against.fit.traversed_radiation_lengths, line(seed_against, sites.front().z));
+      if (field == 0.) {
+        BOOST_CHECK_CLOSE(along.fit.traversed_radiation_lengths, against.fit.traversed_radiation_lengths, 1e-12);
+      }
+      BOOST_TEST_MESSAGE("field " << field << " T, track " << k << ": along the motion "
+                                  << along.fit.traversed_radiation_lengths << " X0, against it "
+                                  << against.fit.traversed_radiation_lengths);
+    }
+  }
+}
+
 // 9. The order of the sites must match the direction of the fit and the direction of the seed: z increasing from
 // site to site for a seed with direction +1 fitted along the motion, or with direction -1 fitted against it; z
 // decreasing otherwise. A mismatch is invalid input, with a reason that names the sites and the rule.
@@ -1012,6 +1137,62 @@ BOOST_AUTO_TEST_CASE(session_fit_direction) {
   BOOST_CHECK(ow.status == daf_status::invalid_input);
   BOOST_CHECK(wrong.fit.states.empty());
   BOOST_CHECK(wrong.fit.direction == fit_direction::along_motion);
+}
+
+// Initial weights given with the track (track::initial_weights) replace the configured choice: weights 1/n give the
+// fit with equal initial weights bit for bit, whatever the configuration says; with the configured "prediction" the
+// fit is different, so the weights of the track are what the fit used.
+BOOST_AUTO_TEST_CASE(initial_weights_of_the_track) {
+  small_case c(1760);
+  std::vector<std::vector<double>> equal_weights;
+  for (auto const& s : c.sites) {
+    equal_weights.emplace_back(s.candidates.size(), 1. / s.candidates.size());
+  }
+  daf_config by_prediction      = standard_daf();
+  by_prediction.initial_weights = daf_initial_weights::prediction;
+
+  auto fit_with = [&](const daf_config& cfg, const std::vector<std::vector<double>>& w0) {
+    track trk{mu, c.sites, {}, w0};
+    auto outcome = daf_fit(trk, c.prior, c.bf.probe, c.mb.probe, cal, prop, cfg);
+    BOOST_CHECK(trk.initial_weights == w0); // not changed by the fit
+    return fitted{std::move(outcome), std::move(trk.fit)};
+  };
+  auto const configured_equal = fit_with(standard_daf(), {});
+  auto const configured_pred  = fit_with(by_prediction, {});
+  auto const given_equal      = fit_with(by_prediction, equal_weights);
+  check_same(configured_equal, given_equal);
+  BOOST_REQUIRE(configured_pred.ok());
+  BOOST_CHECK(!(configured_pred.fit.states.front().par == configured_equal.fit.states.front().par));
+}
+
+// Initial weights that do not match the candidates, or are not in [0, 1], make the input invalid.
+BOOST_AUTO_TEST_CASE(invalid_initial_weights) {
+  small_case c(1761);
+  std::vector<std::vector<double>> good;
+  for (auto const& s : c.sites) {
+    good.emplace_back(s.candidates.size(), 0.5);
+  }
+  auto status_with = [&](const std::vector<std::vector<double>>& w0) {
+    track trk{mu, c.sites, {}, w0};
+    auto const outcome = daf_fit(trk, c.prior, c.bf.probe, c.mb.probe, cal, prop, standard_daf());
+    if (!outcome.ok()) {
+      BOOST_CHECK(trk.fit.states.empty());
+      BOOST_TEST_MESSAGE("invalid initial weights: " << outcome.reason);
+    }
+    return outcome.status;
+  };
+  BOOST_CHECK(status_with(good) == daf_status::ok);
+  auto fewer_sites = good;
+  fewer_sites.pop_back();
+  BOOST_CHECK(status_with(fewer_sites) == daf_status::invalid_input);
+  auto more_candidates = good;
+  more_candidates[3].push_back(0.5);
+  BOOST_CHECK(status_with(more_candidates) == daf_status::invalid_input);
+  for (double bad : {-0.1, 1.5, std::numeric_limits<double>::quiet_NaN()}) {
+    auto w  = good;
+    w[2][1] = bad;
+    BOOST_CHECK(status_with(w) == daf_status::invalid_input);
+  }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

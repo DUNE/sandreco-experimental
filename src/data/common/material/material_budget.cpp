@@ -9,6 +9,7 @@
 #include <ufw/utils.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 #include <utility>
 
@@ -31,6 +32,16 @@ namespace sand {
   material_budget::~material_budget() = default;
 
   std::unique_ptr<material_budget::lookup_state> material_budget::make_lookup_state() const { return nullptr; }
+
+  double material_budget::radiation_lengths(lookup_state* st, const pos_3d& position, double tx, double ty,
+                                            int direction, double z_target) const {
+    double const path_factor = std::sqrt(1. + tx * tx + ty * ty);
+    double total             = 0.;
+    for (auto const& l : crossed_layers(st, position, tx, ty, direction, z_target)) {
+      total += l.thickness * path_factor / l.material.radiation_length;
+    }
+    return total;
+  }
 
   // ---------------------------------------------------------------------------------------------------------------
   // material_probe
@@ -59,6 +70,16 @@ namespace sand {
                 position.z());
     }
     return m_budget->crossed_layers(m_state.get(), position, tx, ty, direction, z_target);
+  }
+
+  double material_probe::radiation_lengths(const pos_3d& position, double tx, double ty, int direction,
+                                           double z_target) {
+    if (!m_budget) {
+      UFW_ERROR("sand::material_probe: unbound probe; bind it to a material budget with "
+                "sand::material_probe(const sand::material_budget&) before the first query (z = {} mm).",
+                position.z());
+    }
+    return m_budget->radiation_lengths(m_state.get(), position, tx, ty, direction, z_target);
   }
 
   // ---------------------------------------------------------------------------------------------------------------

@@ -66,7 +66,8 @@ namespace sand::tracker::kalman {
   enum class daf_status {
     ok,                    ///< The fit succeeded
     invalid_config,        ///< The daf_config (see check()), the calibration or the propagator settings are not valid
-    invalid_input,         ///< Invalid hypothesis, no sites, a site without candidates, sites not ordered, ...
+    invalid_input,         ///< Invalid hypothesis, no sites, a site without candidates, sites not ordered, initial
+                           ///< weights of the track not matching its candidates, ...
     propagation_failed,    ///< A propagation failed (track too steep, or stopped in the material along the motion)
     not_positive_definite, ///< A covariance matrix lost positive definiteness
     no_measurements,       ///< In a pass every candidate of every site had a weight below the minimum
@@ -102,9 +103,21 @@ namespace sand::tracker::kalman {
    *         given, and the direction of the fit; otherwise trk.fit is empty and the outcome has a status and a reason.
    *         Failures are reported in the outcome, not with exceptions.
    * @throws ufw::exception if the field probe or the material probe is unbound, as propagate()
+   * @throws std::invalid_argument, before any propagation and whatever the material probe (also the empty probe of a
+   *         session without material), if trk.hypothesis.mass is below s_min_heavy_particle_mass
+   *         (check_energy_loss_hypothesis(): electrons and positrons until issue 174). An unsupported hypothesis is a
+   *         usage error and not an outcome; a negative or NaN mass or a non-positive charge is still reported as
+   *         daf_status::invalid_input.
    *
    * The particle hypothesis of the track (trk.hypothesis) enters every propagation: time of flight, energy loss and
    * multiple scattering.
+   *
+   * Multiple scattering uses the Highland formula with the logarithm on the radiation lengths T traversed by the
+   * track (highland_theta0()). The fit computes T once, before the first pass, and the caller cannot give it: it is
+   * approximated by sand::material_probe::radiation_lengths() along the straight line of the seed, with its slopes
+   * and direction of motion, from the point of the line on the first site to the last site. It stores T in
+   * trk.fit.traversed_radiation_lengths and uses it in every propagation of every pass. A fit along the motion and one
+   * against it count the same layers between the same planes (the interval depends only on the direction of motion).
    *
    * For each temperature T of the schedule, one pass:
    *  - weights at T from the smoothed states of the previous pass (first pass: the initial weights, see below):
@@ -125,7 +138,9 @@ namespace sand::tracker::kalman {
    *
    * The first pass uses equal weights 1/n for the n candidates of each site, or, with initial_weights = prediction,
    * the weights at the first temperature from the seed propagated to each site without updates, with the variance
-   * of the prediction added: r_i^2 / (T V + H C H^T).
+   * of the prediction added: r_i^2 / (T V + H C H^T). If the track has its own initial weights
+   * (track::initial_weights not empty), the first pass uses them instead, whatever the configuration; they must have
+   * one weight in [0, 1] per candidate, otherwise the input is invalid.
    *
    * In the first pass propagation and measurements are linearised at the predicted state (an extended Kalman
    * filter); in the following passes they are linearised around the smoothed track of the previous pass, while the
