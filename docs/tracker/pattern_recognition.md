@@ -493,14 +493,17 @@ Why these values (the measurements are in "Validation"):
 - `road_passes` 2: a short road from the seed and one over the whole tracker from its fit, the least that
   `road_first_stations` allows; 3 changes one primary.
 - `road_first_stations` 4: the seed station and three on each side, a lever arm of about seven stations, where the
-  sagitta of a 1 GeV/c track in 0.6 T (about 5 mm over 0.5 m) measures q/p to some 10%; chosen with the scan below.
+  sagitta of a 1 GeV/c track in 0.6 T (about 5 mm over 0.5 m) measures q/p to some 10%; chosen with the scan below. With
+  the per-coordinate seed covariance (Validation), 6 is proposed.
 - `used_weight` 0.5: the weight of a hit is the probability that it belongs to the track; above 0.5 it is more likely
   on the track than not.
 - `min_wires` 7: six parameters plus one, the least for ndf >= 1 (also the lower bound of the key), as for the seeds.
 - `max_chi2_ndf` 5: hand-chosen, above the 99.73% quantile of chi2 / ndf at the smallest ndf (3.0 at ndf 7), with
-  room for the pion hypothesis on other particles; the scale of the cut of the seeds (issue 189).
+  room for the pion hypothesis on other particles; the scale of the cut of the seeds (issue 189). From 3 to 10 the
+  rates change by at most 0.2 points (Validation).
 - `max_used_fraction` 0.5: hand-chosen. The seed of an accepted track has all its hits used; the seed of a neighbour
-  shares a group of adjacent wires (3 of its 9 wires).
+  shares a group of adjacent wires (3 of its 9 wires). The scan in Validation proposes 0.2 (fewer clones, the same
+  efficiency).
 - `max_iterations` 2: one reseeding on the free hits; a third pass finds one more primary of 1124.
 - `allow_shared_hits` false: a hit belongs to one track; true gives more clones and fakes and no more efficiency.
 - `seeding` {}: the settings of the reseeding. They **must be the configuration of `sand::tracker::seed_finder`** in
@@ -795,7 +798,8 @@ primary efficiency, clone rate):
   are mostly the interleaved splits of one particle described above. On the guns, 5 and 6 stations keep the efficiency
   and lower the clones (π+ 1 GeV 25.2% at 4, 21.5% at 5, 20.6% at 6; µ- 1.5 GeV 15.9%, 12.4%, 13.8%). Proposal: keep
   4, the highest efficiency; 6 trades 0.3 points of efficiency in the single interactions (4 primaries of 1124, 2 of
-  565 in the spills) for 6 points fewer clones, a choice for the review.
+  565 in the spills) for 6 points fewer clones, a choice for the review. With the per-coordinate seed covariance 6 loses
+  no primary of the single interactions: see the cuts of the acceptance below.
 - `road_sigmas` 2 and `max_missing_stations` 3 change the efficiency by less than 0.3 points. Keep the defaults.
 - `allow_shared_hits`: on the single interactions the shared hits give more tracks (2245 against 2149), more clones
   and fakes, and 0.5 points less efficiency (the first track takes the hits, the later candidates of the same particle
@@ -837,6 +841,64 @@ of 1124), both better than A. Proposal, for the review: replace `covariance.sigm
 `covariance.sigma_slope` of the seed finder with four keys, `sigma_x` 2 mm, `sigma_y` 0.2 mm, `sigma_tx` 0.03,
 `sigma_ty` 0.01, the values with pulls near 1. Not done here: it changes the configuration of the seed finder and of
 `seeding`, and the seeds it writes.
+
+**Cuts of the acceptance, and the first road with the per-coordinate covariance.** One key at a time, then with the
+covariance PC (above); 8 guns (µ+ 1 GeV, µ- 1.5 GeV, π+ 1 GeV, π- 500 MeV, protons 200 and 500 MeV, e- 1 GeV, e+ 500
+MeV), the single interactions and the spills; Release build, the defaults otherwise (A). Single interactions:
+efficiency of the primaries / clone rate / fake rate; spills: efficiency / clone rate; guns: clone rate (ranges over
+the two guns of a species; f: `road_first_stations`, u: `max_used_fraction`):
+
+| configuration | interactions | spills | µ- 1.5 GeV | π | protons | e± |
+|---|---|---|---|---|---|---|
+| A (defaults) | 73.8% / 35.1% / 0.2% | 95.6% / 29.1% | 22.8% | 25.9 - 27.0% | 21.1 - 41.5% | 43.3 - 43.6% |
+| `max_chi2_ndf` 3 | 73.9% / 35.0% / 0.2% | 95.6% / 28.8% | 22.6% | 25.3 - 26.8% | 20.7 - 41.1% | 43.0 - 43.1% |
+| `max_chi2_ndf` 4 | 73.8% / 35.1% / 0.2% | 95.6% / 29.1% | 22.8% | 25.8 - 27.0% | 21.1 - 41.4% | 43.1 - 43.5% |
+| `max_chi2_ndf` 7 | 73.8% / 35.2% / 0.2% | 95.6% / 29.2% | 22.8% | 25.8 - 27.2% | 21.2 - 41.5% | 43.3 - 43.6% |
+| `max_chi2_ndf` 10 | 73.8% / 35.3% / 0.2% | 95.6% / 29.2% | 22.8% | 25.8 - 27.2% | 21.2 - 41.5% | 43.3 - 43.6% |
+| `max_used_fraction` 0 | 73.4% / 31.3% / 0.2% | 95.6% / 26.4% | 21.2% | 21.4 - 23.0% | 16.9 - 33.0% | 38.5 - 40.1% |
+| `max_used_fraction` 0.1 | 73.7% / 31.2% / 0.2% | 95.6% / 26.2% | 21.0% | 21.6 - 23.3% | 17.5 - 33.7% | 38.8 - 40.1% |
+| `max_used_fraction` 0.2 | 73.8% / 31.6% / 0.2% | 95.6% / 26.1% | 21.2% | 22.4 - 24.0% | 18.3 - 34.3% | 39.5 - 40.7% |
+| `max_used_fraction` 0.3 | 74.0% / 32.7% / 0.3% | 95.6% / 26.3% | 21.7% | 23.1 - 24.7% | 18.8 - 36.2% | 40.4 - 41.7% |
+| `max_used_fraction` 0.7 | 74.2% / 41.8% / 0.2% | 95.6% / 42.7% | 23.6% | 29.9 - 39.1% | 25.3 - 47.2% | 48.2 - 53.4% |
+| `max_used_fraction` 1 | 74.2% / 43.5% / 0.3% | 95.6% / 47.0% | 24.0% | 32.0 - 43.9% | 27.4 - 50.4% | 50.5 - 56.6% |
+| `road_first_stations` 6 | 72.4% / 29.5% / 0.7% | 95.2% / 27.0% | 18.2% | 22.4 - 25.0% | 18.9 - 42.2% | 37.9 - 40.2% |
+| PC | 75.5% / 35.1% / 0.5% | 95.6% / 29.3% | 11.8% | 25.3 - 26.7% | 20.4 - 42.1% | 44.1 - 44.2% |
+| PC, u 0.3 | 75.4% / 32.8% / 0.4% | 95.6% / 27.0% | 11.0% | 22.6 - 24.6% | 18.4 - 37.0% | 41.2 - 41.9% |
+| PC, u 0.2 | 75.4% / 31.7% / 0.3% | 95.6% / 26.5% | 10.6% | 21.6 - 23.7% | 17.8 - 35.3% | 40.0 - 40.7% |
+| PC, u 0.1 | 75.3% / 31.1% / 0.3% | 95.6% / 25.8% | 10.4% | 21.0 - 23.2% | 17.5 - 34.5% | 39.5 - 40.3% |
+| PC, f 6 | 75.5% / 28.5% / 0.2% | 95.4% / 26.8% | 11.2% | 19.2 - 24.5% | 18.2 - 41.7% | 36.8 - 39.4% |
+| PC, f 6, u 0.2 | 75.4% / 24.6% / 0.1% | 95.4% / 22.6% | 9.6% | 16.3 - 21.3% | 15.6 - 34.2% | 31.4 - 35.8% |
+
+The efficiencies of the guns change by at most 0.5 points (µ 100% in all; π 95.4 - 98.3%, protons 97.8 - 99.8%, e±
+99.0 - 99.7%), the purity by at most 0.01.
+
+- `max_chi2_ndf`: from 3 to 10 the efficiency and the clones change by at most 0.2 points. Proposal: keep 5.
+- `max_used_fraction`: below 0.5 a seed with a few hits of an accepted track is no longer tried, and its candidate was
+  mostly a clone (the clones fall, the efficiency does not): 0.2 lowers the clones by 3.5 points in the single
+  interactions and 3.0 in the spills, with the same efficiency; below 0.2 the gain is small and the efficiency starts to
+  fall (0: -0.4 points). Proposal: 0.2.
+- `road_first_stations` 6 against 4: with the default covariance it costs 1.4 points of efficiency in the single
+  interactions (16 primaries), with PC none (849 primaries in both) and one primary of 565 in the spills; the clones
+  fall by 6.6 points (single interactions) and 2.5 (spills). Likely, not checked: the longer first road needs the
+  narrower prior in y and ty of PC. Proposal: 6, together with PC.
+- Together (PC, `road_first_stations` 6, `max_used_fraction` 0.2) against the defaults: +1.6 points of efficiency in
+  the single interactions (847 against 830 primaries), one primary fewer in the spills (539 against 540), clones from
+  35.1% to 24.6% (single interactions) and from 29.1% to 22.6% (spills), fakes from 0.2% to 0.1%, µ- clones from 22.8%
+  to 9.6%. The clones stay above 10% except for the muons: what remains are the short tracks of "Clones" above, which
+  these cuts do not address.
+
+Time of the track finder per event (as in "Time" below: Release, one core of an idle machine, mean of two runs that
+agree within 4%; PC with a build of the same code that reads the per-coordinate covariance):
+
+| sample | A (defaults) | PC | PC, f 6, u 0.2 |
+|---|---|---|---|
+| 300 single interactions | 109 ms | 98 ms | 98 ms |
+| 250 spills | 55 ms | 54 ms | 53 ms |
+| 1000 π+ of 1 GeV | 26 ms | 25 ms | 25 ms |
+| 1000 µ- of 1 GeV | 18.5 ms | 18.8 ms | 18.4 ms |
+
+The chain up to the seeds takes 211 ms per single interaction, 72 ms per spill, 23 and 15 ms per π+ and µ- event
+(measured with A; the covariance of a seed is set after its fit, so it does not change this time).
 
 **Time.** Release build, one core of an otherwise idle machine, log level warn, configuration B; the time of the
 track finder is the difference between the whole chain (digitization to track finder) and the same chain without it,
