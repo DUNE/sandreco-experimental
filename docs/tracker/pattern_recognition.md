@@ -801,8 +801,42 @@ primary efficiency, clone rate):
   and fakes, and 0.5 points less efficiency (the first track takes the hits, the later candidates of the same particle
   pass the cuts with them). Proposal: keep false.
 - Seed covariance 1 mm and 0.02 (B): +2.0 points of efficiency in the single interactions, +0.2 to +1.1 for pions,
-  fewer µ clones (µ- 1.5 GeV 15.9% against 22.8%), the same in the spills. Proposal: make it the default of the seed
-  finder (a separate change, issue 189 measured the seeds with 5 mm and 0.1).
+  fewer µ clones (µ- 1.5 GeV 15.9% against 22.8%), the same in the spills. The seed pulls (below) do not support
+  1 mm and 0.02 either: see the seed covariance.
+
+**Seed covariance.** The pulls of the seeds (seed finder alone, its validation of issue 189, 28 guns, single
+interactions and spills; core sigma of a Gaussian fit, ranges over the samples) show whether a covariance matches the
+errors of the seeds: a width of 1 means the prior neither over- nor under-weights the seed. The errors are not the same
+in x and y: the wires measure y (the views at 0 and ±5° stereo), so x is known to about sigma_y / sin(5°). The core
+residuals of the seeds are 1.6 - 2.5 mm in x (single interactions 2.07), 0.16 - 0.26 mm in y (0.20), 0.024 - 0.055 in
+tx (0.037), 0.0076 - 0.016 in ty (0.011).
+
+| covariance (x, y, tx, ty) | pull x | pull y | pull tx | pull ty |
+|---|---|---|---|---|
+| A, defaults: 5 mm, 5 mm, 0.1, 0.1 | 0.32 - 0.41 | 0.03 - 0.04 | 0.24 - 0.37 | 0.08 - 0.11 |
+| B: 1 mm, 1 mm, 0.02, 0.02 | 1.58 - 2.07 | 0.16 - 0.20 | 1.22 - 1.84 | 0.38 - 0.54 |
+| PC, per coordinate: 2 mm, 0.2 mm, 0.03, 0.01 | 0.79 - 1.03 | 0.82 - 1.02 | 0.81 - 1.23 | 0.76 - 1.08 |
+
+With PC the half widths of the central 68% are 0.82 - 1.35. One value for x and y cannot give pulls near 1 in both: B is
+too narrow in x and tx and ten times too wide in y. The track finder with PC (efficiency of the primaries / clone rate
+/ fake rate, ranges over the guns of each species; the hit purity of the guns is 0.92 - 0.99 in all three, that of
+the single interactions and spills is the fourth value):
+
+| sample | A | B | PC |
+|---|---|---|---|
+| µ+ (4) | 100% / 4.6 - 6.9% / <= 0.1% | 100% / 2.9 - 5.2% / 0 | 100% / 3.4 - 5.6% / <= 0.1% |
+| µ- (4) | 100% / 11.8 - 22.8% / 0 | 100% / 7.8 - 15.9% / 0 | 100% / 7.2 - 12.5% / 0 |
+| π± (8) | 95.8 - 98.0% / 26 - 31% / <= 0.5% | 96.9 - 98.9% / 25 - 28% / <= 0.2% | 97.0 - 98.9% / 24 - 28% / <= 0.3% |
+| p (4) | 98.1 - 99.4% / 14 - 42% / <= 0.3% | 98.8 - 99.7% / 15 - 42% / <= 0.1% | 98.8 - 99.8% / 16 - 42% / <= 0.1% |
+| e± (8) | 97.6 - 99.8% / 36 - 62% / <= 0.2% | 98.1 - 99.9% / 35 - 64% / <= 0.4% | 98.3 - 99.9% / 36 - 65% / <= 0.2% |
+| single interactions | 73.8% / 35.1% / 0.2% / 0.951 | 75.8% / 35.3% / 0.4% / 0.951 | 75.5% / 35.1% / 0.5% / 0.951 |
+| spills | 95.6% / 29.1% / 0 / 0.987 | 95.6% / 28.6% / 0 / 0.988 | 95.6% / 29.3% / 0 / 0.987 |
+
+PC and B give the same rates within the differences between samples (single interactions: 849 against 852 primaries
+of 1124), both better than A. Proposal, for the review: replace `covariance.sigma_position` and
+`covariance.sigma_slope` of the seed finder with four keys, `sigma_x` 2 mm, `sigma_y` 0.2 mm, `sigma_tx` 0.03,
+`sigma_ty` 0.01, the values with pulls near 1. Not done here: it changes the configuration of the seed finder and of
+`seeding`, and the seeds it writes.
 
 **Time.** Release build, one core of an otherwise idle machine, log level warn, configuration B; the time of the
 track finder is the difference between the whole chain (digitization to track finder) and the same chain without it,
