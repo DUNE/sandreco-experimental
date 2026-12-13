@@ -706,18 +706,55 @@ motion):
 | protons 200 MeV | 1884 | 781 | 0% | 90% | 8% | 3% |
 | e- 1 GeV | 2223 | 969 | 100% | 0% | 0% | 0% |
 
-The electrons (issue 174) and the stopping particles (step 20) are expected. Most of the other clones are not a
-second segment of the particle but the same segment split in two: on the first 300 events of each sample, the z range
-of the clone overlaps that of the primary match by more than 100 mm for 72% of the clones of the µ- of 1.5 GeV, 67%
-of the π+ of 1 GeV, 85% of the protons of 500 MeV and 50% of the single interactions. The cause is the degeneracy of
-time and position of drift tubes: a fit with the track shifted across the wires by δ and the time by Δt = δ / v_d
-fits the hits on one side of the wires as well as the true one, while the hits on the other side are off by about
-2Δt and get a low weight. On one µ- of 1.5 GeV the rejected hits had time residuals of about -25 ns; a fit started again
-with the time of the prior moved by half their median (-12.2 ns) assigned 148 hits instead of 90. The rejected hits
-are free and give a second track with the opposite shift. A restart of this kind (configuration B, prototype not in
-the code) reduced the clone rate of the µ- of 1.5 GeV from 15.4% to 12.2%, of the π+ of 1 GeV from 24.3% to 23.7%, and
-of the single interactions from 36.5% to 36.0%: too little for the complexity, and left open (merging the clones, or
-the combinatorial Kalman filter of step 18b, which can keep both branches).
+The electrons (issue 174) and the stopping particles (step 20) are expected. For the others the first guess was the
+degeneracy of time and position of drift tubes: with the track time wrong by δt every radius changes by v_d δt, a
+track shifted sideways by as much fits the wires on one side, misses those on the other side by twice as much, and
+the DAF drops them, so that the dropped half gives a second track. It was checked on the clone pairs (each clone and
+the primary match of its particle, defaults) with the truth of every hit: the time error of each track against its
+own uncertainty (the time pull at the start of the track) and, in each view, the true side of its hits.
+
+| sample | clones | (a) | (b) | (c) | (d) | (e) | (f) |
+|---|---|---|---|---|---|---|---|
+| single interactions | 719 | 2% | 36% | 62% | 84% | 37% | 61% / 39% |
+| µ- 1.5 GeV | 296 | 25% | 17% | 58% | 93% | 57% | 49% / 51% |
+| µ+ 1.5 GeV | 59 | 5% | 22% | 73% | 93% | 44% | 67% / 33% |
+| π+ 1 GeV | 519 | 2% | 22% | 76% | 91% | 31% | 71% / 29% |
+| π+ 500 MeV | 479 | 1% | 27% | 72% | 88% | 26% | 65% / 35% |
+| protons 500 MeV | 339 | 1% | 34% | 65% | 92% | 24% | 71% / 29% |
+
+(a) degeneracy: the time of one of the two tracks off (time pull above 3) and that track on one side (in every view
+with at least three of its hits, at least 80% of them on one true side of the wires); (b) the time off, both sides;
+(c) both times right; (d) the shorter track comes from the first pass over the seeds; (e) the shorter track was
+accepted first; (f) when the longer was accepted first, the hits of the shorter that the longer had in its road and
+rejected / that were not in its road.
+
+The degeneracy exists: on the clone pairs of the µ- of 1.5 GeV, the tracks with the time off by more than 1 ns have
+fitted radii smaller than the true ones by v_d times the time error and are shifted sideways by as much (median ratios
+1.00 and 1.04), and 79% of the tracks off by more than 10 ns are one-sided in every view. But it makes a quarter of the
+clones of the µ- of 1.5 GeV and 1 to 5% elsewhere, 2% in the single interactions. What the clones are instead:
+
+- **Two short tracks.** Both tracks of a pair are short: the shorter has a median of 18 to 30 hits, the longer 35 to
+  111, against 51 (single interactions) and 150 (guns) for a particle with a single track; the shorter has a poor
+  momentum (median |dp/p| 0.12 to 0.34).
+- **A second seed, not the reseeding.** The shorter track comes from another seed of the same particle in the first
+  pass over the seeds (84 to 93%); the reseeding makes the rest.
+- **The longer fit drops a segment.** When the longer track is accepted first, the hits of the shorter were in its road
+  but its DAF gave them a weight below `used_weight` (49 to 71%), or its road did not reach them (29 to 51%, mostly
+  beyond its ends). The dropped hits have residuals of 21 to 56 ns (medians) in the first fit of the longer track,
+  against 2 ns for the hits it kept: the fit leaves the trajectory over a segment (in the pairs looked at one by one,
+  the residuals grow with the distance from the kept hits). The segment is at an end of the track for the muons (93% of
+  the dropped hits of the µ+), at an end or in the middle for the pions and protons (about 30%, 40%, 30%; a
+  scattering is the likely cause, not checked), and in the single interactions mostly upstream or in the middle (86%),
+  where 67% of the dropped hits are on a site with another hit in the gate (more than two candidates).
+- **The wrong time without one side** (17 to 36%): short tracks (about 20 hits) with the time off, whose hits are on
+  both sides; their time is weakly constrained by few hits.
+
+So the clones are mostly segments of one particle that the first track does not take, built into a track by another
+seed of the same particle; a fit restarted with another time does not address them. A restart with the time moved by
+half the median residual of the dropped hits (configuration B, prototype not in the code) reduced the clone rate of
+the µ- of 1.5 GeV from 15.4% to 12.2%, of the π+ of 1 GeV from 24.3% to 23.7%, and of the single interactions from
+36.5% to 36.0%, consistently with the table. Merging the segments of one particle or the combinatorial Kalman filter of
+step 18b are the candidates; neither is implemented.
 
 The µ- have more clones than the µ+ (11.8 - 22.8% against 4.6 - 6.9%): the guns point along z and the field bends the
 negative particles towards ty < 0, where the seeds have a worse time (issue 189: tracks almost along the wire grids).
@@ -794,10 +831,10 @@ seeds) has not been profiled. The reseeding finds 3 points of efficiency (`max_i
   where the propagation fails.
 - **Kinks** (hadronic scattering, decays in flight) end the road, which cannot follow a change of direction of tens of
   mrad with the narrow covariance of a fit; the rest of the particle is found as another track, until step 34.
-- **Split tracks.** The degeneracy of time and position of drift tubes lets a fit shifted across the wires take the
-  hits on one side only; the hits on the other side are left free and give a second, interleaved track of the same
-  particle (most clones of the muons and pions, "Clones" above). Neither a restart of the fit nor merging the two
-  tracks is done; the combinatorial Kalman filter of step 18b can keep both branches.
+- **Clones.** The DAF of a track can drop a segment of its particle (an end, a scattering, a busy region near the
+  vertex); another seed of the same particle then makes it a second track ("Clones" above). The degeneracy of time
+  and position of drift tubes adds the tracks shifted by v_d δt that hold one side of the wires (2% of the clones in
+  the single interactions, a quarter for the µ- of 1.5 GeV). The segments are not merged.
 - Seeds and hence tracks need a particle moving downstream with a slope below `triplets.max_slope` (2, 63°) and at
   least three stations; backward and large-angle particles are not found (see the seeds).
 
