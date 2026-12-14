@@ -68,10 +68,12 @@ namespace sand::tracker::seeding {
     s.min_momentum     = sr::number_or(cfg, who, "min_momentum", s.min_momentum, 0., false);
     s.window_tolerance = sr::number_or(cfg, who, "window_tolerance", s.window_tolerance, 0., true);
     s.unique_points    = sr::boolean_or(cfg, who, "unique_points", s.unique_points);
-    auto const cov =
-        sr::group(cfg, who, "covariance", {"sigma_position", "sigma_slope", "sigma_qop_relative", "sigma_qop_min"});
-    s.sigma_position     = sr::number_or(cov, who, "sigma_position", s.sigma_position, 0., false);
-    s.sigma_slope        = sr::number_or(cov, who, "sigma_slope", s.sigma_slope, 0., false);
+    auto const cov = sr::group(cfg, who, "covariance",
+                               {"sigma_x", "sigma_y", "sigma_tx", "sigma_ty", "sigma_qop_relative", "sigma_qop_min"});
+    s.sigma_x      = sr::number_or(cov, who, "sigma_x", s.sigma_x, 0., false);
+    s.sigma_y      = sr::number_or(cov, who, "sigma_y", s.sigma_y, 0., false);
+    s.sigma_tx     = sr::number_or(cov, who, "sigma_tx", s.sigma_tx, 0., false);
+    s.sigma_ty     = sr::number_or(cov, who, "sigma_ty", s.sigma_ty, 0., false);
     s.sigma_qop_relative = sr::number_or(cov, who, "sigma_qop_relative", s.sigma_qop_relative, 0., false);
     s.sigma_qop_min      = sr::number_or(cov, who, "sigma_qop_min", s.sigma_qop_min, 0., false);
     return s;
@@ -277,10 +279,10 @@ namespace sand::tracker::seeding {
         seed& sd       = c.sd;
         auto const& st = c.fit.state;
         sd.covariance.fill(0.);
-        sd.set_cov(track::X, track::X, s.sigma_position * s.sigma_position);
-        sd.set_cov(track::Y, track::Y, s.sigma_position * s.sigma_position);
-        sd.set_cov(track::TX, track::TX, s.sigma_slope * s.sigma_slope);
-        sd.set_cov(track::TY, track::TY, s.sigma_slope * s.sigma_slope);
+        sd.set_cov(track::X, track::X, s.sigma_x * s.sigma_x);
+        sd.set_cov(track::Y, track::Y, s.sigma_y * s.sigma_y);
+        sd.set_cov(track::TX, track::TX, s.sigma_tx * s.sigma_tx);
+        sd.set_cov(track::TY, track::TY, s.sigma_ty * s.sigma_ty);
         // q/p: the variance of the fit of the wires, which has no multiple scattering, scaled by the chi2 / ndf of
         // seed_quality() when above 1, plus a relative term for the scattering
         double const scale = std::max(1., c.quality);

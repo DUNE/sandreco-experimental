@@ -250,8 +250,10 @@ The defaults and why:
 | `min_momentum` | 20 MeV | Hand-chosen, to be tuned with the seed validation |
 | `window_tolerance` | 10 ns | The margin of the spill slicer (issue 188), about 3 sigma of the time resolution |
 | `unique_points` | true | Hand-chosen (one seed per downstream station point), to be tuned with the seed validation |
-| `covariance.sigma_position` | 5 mm | Measured (issue 189): above the widest core of the x residual (2.5 mm) |
-| `covariance.sigma_slope` | 0.1 | Measured (issue 189): above the widest core of the tx residual (0.055) |
+| `covariance.sigma_x` | 2 mm | Measured (issue 190): x pulls of core sigma 0.79 - 1.25; residual core 1.6 - 2.5 mm |
+| `covariance.sigma_y` | 0.2 mm | Measured (issue 190): pulls of y 0.79 - 1.30; y residual core 0.16 - 0.26 mm |
+| `covariance.sigma_tx` | 0.03 | Measured (issue 190): tx pulls 0.81 - 1.23 (e- 250 MeV 1.82); residual 0.024 - 0.055 |
+| `covariance.sigma_ty` | 0.01 | Measured (issue 190): ty pulls 0.76 - 1.41 (e- 250 MeV 1.62); residual 0.008 - 0.016 |
 | `covariance.sigma_qop_relative` | 0.5 | Measured (issue 189): q/p pulls of core sigma 0.5 to 0.9 above 250 MeV |
 | `covariance.sigma_qop_min` | 1e-4 /MeV | Hand-chosen: the q/p of 10 GeV, a floor for straight seeds |
 
@@ -311,8 +313,8 @@ The finder takes everything from `sand::geoinfo`; with the drift geometry of the
    chi2s are equal up to rounding; the fit also has a prior, which is not part of either.
 5. **Selection and covariance.** Of the triplets ending on one point, the one with the smallest chi2 / ndf is kept;
    the seeds of a station are accepted by increasing chi2 / ndf, each with points not yet in a seed
-   (`unique_points`). The covariance is diagonal: `covariance.sigma_position` for x and y, `covariance.sigma_slope`
-   for tx and ty, for q/p the fit variance scaled by chi2 / ndf when above 1 plus (`covariance.sigma_qop_relative`
+   (`unique_points`). The covariance is diagonal: `covariance.sigma_x`, `sigma_y`, `sigma_tx` and `sigma_ty` for x,
+   y, tx and ty, for q/p the fit variance scaled by chi2 / ndf when above 1 plus (`covariance.sigma_qop_relative`
    q/p)^2 for the multiple scattering (at least `covariance.sigma_qop_min`^2), for t the fit variance, scaled the same
    way, plus the square of the largest time difference of the other starts within `fit.ambiguity_chi2` of the best
    chi2.
@@ -397,20 +399,23 @@ interaction (39,994): median difference 3.6 ns, 20% above 3 standard deviations.
 - *t within 2 to 5 ns*: met for the core (sigma 1.4 to 2.1 ns, pulls 1.0 to 1.2); 1 to 22% of the seeds are more than
   5 ns off, about half of them with a standard deviation that says so.
 
-**Choice of the defaults.** Three starts of the time fit (`fit.start_offsets` [0, -4, 4]): seven starts (0, ±3, ±6,
-±9 mm) change the fraction within 5 ns by at most 1.4 points and the core sigma by at most 0.06 ns on 16 of the gun
-samples, with more than twice the fits (measured with `max_chi2_ndf` 10). Covariance: `covariance.sigma_position` 5 mm
-and `covariance.sigma_slope` 0.1 are above the widest cores measured in x (3.6 mm at `max_chi2_ndf` 10, 2.5 mm at 5,
-e- 250 MeV) and tx (0.077 and 0.055): wide, as the track finding and the DAF need; y and ty are known 10 to 20 times
-better than these widths say. `covariance.sigma_qop_relative` 0.5 gives q/p pulls of core sigma 0.5 to 0.9 above
-250 MeV. `max_chi2_ndf` 5 is close to the 99.73% quantile of chi2 / ndf at the typical ndf = 3 (4.7). Without the
-cut, the chi2 / ndf of `seed_quality()` has a long tail (spills: median 5.3, 45% above 10), and the matched seeds
-within 5 ns of the true time fall from 92 - 98% at chi2 / ndf below 3 to 77 - 87% between 3 and 5 and 55 - 60%
-between 8 and 10, while the time pulls stay within 3 for about 90% (the covariance is scaled by chi2 / ndf); above 50
-most seeds of the single interactions are fakes. Against the earlier default 10, the cut at 5 costs 0 to 1.3 points
-of primary efficiency in the guns, 0.7 in the spills and 2.1 in the single interactions, and gains 2 to 4.5 points of
-seeds within 5 ns (core sigma 0.05 to 0.27 ns smaller), with 24 gun fakes instead of 69 and 15 fakes of the single
-interactions instead of 24. The study material is outside the repository (issue 189).
+**Choice of the defaults.** Three starts of the time fit (`fit.start_offsets` [0, -4, 4]): seven starts (0, ±3, ±6, ±9
+mm) change the fraction within 5 ns by at most 1.4 points and the core sigma by at most 0.06 ns on 16 of the gun
+samples, with more than twice the fits (measured with `max_chi2_ndf` 10). Covariance, one value per coordinate (issue
+190): `covariance.sigma_x` 2 mm, `sigma_y` 0.2 mm, `sigma_tx` 0.03 and `sigma_ty` 0.01 give pulls of the matched seeds
+of core sigma 0.76 to 1.25 in the four coordinates (28 of the 30 samples; e- of 250 MeV up to 1.82 and protons of 100
+MeV 1.41 in ty, the multiple scattering of low momenta), against 0.03 to 0.4 with the earlier single values of 5 mm for
+x and y and 0.1 for tx and ty. x and tx are about ten times less precise than y and ty: the field is along x, the wires
+measure mainly y, and x comes only from the stereo views at ±5° (the table of the pulls is in "Track finding",
+Validation). `covariance.sigma_qop_relative` 0.5 gives q/p pulls of core sigma 0.5 to 0.9 above 250 MeV. `max_chi2_ndf`
+5 is close to the 99.73% quantile of chi2 / ndf at the typical ndf = 3 (4.7). Without the cut, the chi2 / ndf of
+`seed_quality()` has a long tail (spills: median 5.3, 45% above 10), and the matched seeds within 5 ns of the true time
+fall from 92 - 98% at chi2 / ndf below 3 to 77 - 87% between 3 and 5 and 55 - 60% between 8 and 10, while the time pulls
+stay within 3 for about 90% (the covariance is scaled by chi2 / ndf); above 50 most seeds of the single interactions are
+fakes. Against the earlier default 10, the cut at 5 costs 0 to 1.3 points of primary efficiency in the guns, 0.7 in the
+spills and 2.1 in the single interactions, and gains 2 to 4.5 points of seeds within 5 ns (core sigma 0.05 to 0.27 ns
+smaller), with 24 gun fakes instead of 69 and 15 fakes of the single interactions instead of 24. The study material is
+outside the repository (issue 189).
 
 ### Tests
 

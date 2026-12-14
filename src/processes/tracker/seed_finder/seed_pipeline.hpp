@@ -69,12 +69,20 @@ namespace sand::tracker::seeding {
     double window_tolerance{10.};
     /// unique_points = true: hand-chosen (one seed per downstream station point), to be tuned with the validation
     bool unique_points{true};
-    /// covariance.sigma_position = 5 mm: measured, issue 189, above the widest core of the x residual (2.5 mm, e-
-    /// 250 MeV, 3.6 mm with max_chi2_ndf 10)
-    double sigma_position{5.};
-    /// covariance.sigma_slope = 0.1: measured, issue 189, above the widest core of the tx residual (0.055; 0.077
-    /// with max_chi2_ndf 10)
-    double sigma_slope{0.1};
+    // The covariance of x, y, tx, ty, per coordinate, measured (issue 190) with the pulls of the matched seeds of the
+    // seed validation (28 guns, single interactions, spills): with these values the core widths of the pulls are 0.76
+    // to 1.25 (e- of 250 MeV up to 1.8 and protons of 100 MeV 1.4 in ty: the multiple scattering of low momenta, which
+    // one fixed covariance does not follow), against 0.03 to 0.4 with one value of 5 mm for x and y and 0.1 for tx and
+    // ty. x and tx are about ten times less precise than y and ty: the field is along x, the wires measure mainly y,
+    // and x comes only from the stereo views at +-5 degrees (sigma_x about sigma_y / sin 5 degrees).
+    /// covariance.sigma_x = 2 mm: measured (issue 190), the core of the x residual of the seeds is 1.6 to 2.5 mm
+    double sigma_x{2.};
+    /// covariance.sigma_y = 0.2 mm: measured (issue 190), the core of the y residual is 0.16 to 0.26 mm
+    double sigma_y{0.2};
+    /// covariance.sigma_tx = 0.03: measured (issue 190), the core of the tx residual is 0.024 to 0.055
+    double sigma_tx{0.03};
+    /// covariance.sigma_ty = 0.01: measured (issue 190), the core of the ty residual is 0.0076 to 0.016
+    double sigma_ty{0.01};
     /// covariance.sigma_qop_relative = 0.5: measured, issue 189 (q/p pulls of core sigma 0.5 to 0.9 above 250 MeV)
     double sigma_qop_relative{0.5};
     /// covariance.sigma_qop_min = 1e-4 /MeV: hand-chosen, the q/p of 10 GeV, a floor for straight seeds

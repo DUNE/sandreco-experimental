@@ -49,11 +49,12 @@ namespace sand::tracker {
    *    than `min_wires` wires is not fitted. Of the triplets ending on one point, the one with the smallest chi2 / ndf
    *    is kept; the seeds of a station are accepted by increasing chi2 / ndf, each with points not yet in a seed if
    *    `unique_points`.
-   * 5. **Covariance.** Diagonal: `covariance.sigma_position` for x and y, `covariance.sigma_slope` for tx and ty; for
-   *    q/p the variance of the fit of step 3, scaled by chi2 / ndf when above 1, plus (`covariance.sigma_qop_relative`
-   *    q/p)^2 for the multiple scattering, which the fit does not model, at least `covariance.sigma_qop_min`^2; for t
-   *    the variance of the fit, scaled as q/p, plus the square of the largest time difference of the other starts
-   *    within `fit.ambiguity_chi2` of the best chi2.
+   * 5. **Covariance.** Diagonal: `covariance.sigma_x`, `sigma_y`, `sigma_tx` and `sigma_ty` for x, y, tx and ty
+   *    (x and tx are less precise: the wires measure mainly y, x only through the stereo views); for q/p the
+   *    variance of the fit of step 3, scaled by chi2 / ndf when above 1, plus (`covariance.sigma_qop_relative` q/p)^2
+   *    for the multiple scattering, which the fit does not model, at least `covariance.sigma_qop_min`^2; for t the
+   *    variance of the fit, scaled as q/p, plus the square of the largest time difference of the other starts within
+   *    `fit.ambiguity_chi2` of the best chi2.
    *
    * The steps of one window are the function seeding::build_seeds() (seed_pipeline.hpp), which the reseeding of the
    * track finder (sand::tracker::tracker_track_finder) calls too, with the settings read by seeding::parse_settings():
@@ -88,8 +89,10 @@ namespace sand::tracker {
    * | `min_momentum`                  | double  | 20         | Least momentum of a seed [MeV], > 0                   |
    * | `window_tolerance`              | double  | 10         | Largest time outside the window [ns], >= 0            |
    * | `unique_points`                 | bool    | true       | A station point is in at most one seed                |
-   * | `covariance.sigma_position`     | double  | 5          | Standard deviation of x and y [mm], > 0               |
-   * | `covariance.sigma_slope`        | double  | 0.1        | Standard deviation of tx and ty, > 0                  |
+   * | `covariance.sigma_x`            | double  | 2          | Standard deviation of x [mm], > 0                     |
+   * | `covariance.sigma_y`            | double  | 0.2        | Standard deviation of y [mm], > 0                     |
+   * | `covariance.sigma_tx`           | double  | 0.03       | Standard deviation of tx, > 0                         |
+   * | `covariance.sigma_ty`           | double  | 0.01       | Standard deviation of ty, > 0                         |
    * | `covariance.sigma_qop_relative` | double  | 0.5        | Scattering term of q/p, relative to \|q/p\|, > 0      |
    * | `covariance.sigma_qop_min`      | double  | 1e-4       | Least standard deviation of q/p [1/MeV], > 0          |
    *

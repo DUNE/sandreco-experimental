@@ -45,32 +45,38 @@ BOOST_AUTO_TEST_CASE(defaults) {
   BOOST_TEST(s.min_momentum == 20.);
   BOOST_TEST(s.window_tolerance == 10.);
   BOOST_TEST(s.unique_points);
-  BOOST_TEST(s.sigma_position == 5.);
-  BOOST_TEST(s.sigma_slope == 0.1);
+  BOOST_TEST(s.sigma_x == 2.);
+  BOOST_TEST(s.sigma_y == 0.2);
+  BOOST_TEST(s.sigma_tx == 0.03);
+  BOOST_TEST(s.sigma_ty == 0.01);
   BOOST_TEST(s.sigma_qop_relative == 0.5);
   BOOST_TEST(s.sigma_qop_min == 1e-4);
 }
 
 BOOST_AUTO_TEST_CASE(every_key) {
-  ufw::json const cfg = {
-      {"points", {{"max_chi2", 4.}, {"min_crossing", 0.08}}},
-      {"triplets", {{"max_gap", 2}, {"max_slope", 1.5}, {"max_line_chi2", 16.}}},
-      {"bending_frame", {{"min_sin", 0.5}}},
-      {"fit",
-       {{"max_iterations", 20},
-        {"convergence", 0.001},
-        {"prior_position", 10.},
-        {"prior_slope", 0.2},
-        {"prior_qop", 0.02},
-        {"start_offsets", {0., 3., -3., 6.}},
-        {"ambiguity_chi2", 1.}}},
-      {"min_wires", 8},
-      {"max_chi2_ndf", 7.},
-      {"min_momentum", 50.},
-      {"window_tolerance", 0.},
-      {"unique_points", false},
-      {"covariance",
-       {{"sigma_position", 1.}, {"sigma_slope", 0.02}, {"sigma_qop_relative", 0.3}, {"sigma_qop_min", 2e-4}}}};
+  ufw::json const cfg = {{"points", {{"max_chi2", 4.}, {"min_crossing", 0.08}}},
+                         {"triplets", {{"max_gap", 2}, {"max_slope", 1.5}, {"max_line_chi2", 16.}}},
+                         {"bending_frame", {{"min_sin", 0.5}}},
+                         {"fit",
+                          {{"max_iterations", 20},
+                           {"convergence", 0.001},
+                           {"prior_position", 10.},
+                           {"prior_slope", 0.2},
+                           {"prior_qop", 0.02},
+                           {"start_offsets", {0., 3., -3., 6.}},
+                           {"ambiguity_chi2", 1.}}},
+                         {"min_wires", 8},
+                         {"max_chi2_ndf", 7.},
+                         {"min_momentum", 50.},
+                         {"window_tolerance", 0.},
+                         {"unique_points", false},
+                         {"covariance",
+                          {{"sigma_x", 1.},
+                           {"sigma_y", 0.5},
+                           {"sigma_tx", 0.02},
+                           {"sigma_ty", 0.005},
+                           {"sigma_qop_relative", 0.3},
+                           {"sigma_qop_min", 2e-4}}}};
   auto const s        = configure(cfg);
   BOOST_TEST(s.points.max_chi2 == 4.);
   BOOST_TEST(s.points.min_crossing == 0.08);
@@ -90,8 +96,10 @@ BOOST_AUTO_TEST_CASE(every_key) {
   BOOST_TEST(s.min_momentum == 50.);
   BOOST_TEST(s.window_tolerance == 0.);
   BOOST_TEST(!s.unique_points);
-  BOOST_TEST(s.sigma_position == 1.);
-  BOOST_TEST(s.sigma_slope == 0.02);
+  BOOST_TEST(s.sigma_x == 1.);
+  BOOST_TEST(s.sigma_y == 0.5);
+  BOOST_TEST(s.sigma_tx == 0.02);
+  BOOST_TEST(s.sigma_ty == 0.005);
   BOOST_TEST(s.sigma_qop_relative == 0.3);
   BOOST_TEST(s.sigma_qop_min == 2e-4);
 }
@@ -102,8 +110,10 @@ BOOST_AUTO_TEST_CASE(unknown_keys_and_groups_that_are_not_objects) {
   BOOST_CHECK_THROW(configure({{"triplets", {{"gap", 1}}}}), std::invalid_argument);
   BOOST_CHECK_THROW(configure({{"fit", {{"iterations", 10}}}}), std::invalid_argument);
   BOOST_CHECK_THROW(configure({{"covariance", {{"time", 1.}}}}), std::invalid_argument);
-  BOOST_CHECK_THROW(configure({{"covariance", {{"position", 1.}}}}),
-                    std::invalid_argument); // the key is sigma_position
+  BOOST_CHECK_THROW(configure({{"covariance", {{"position", 1.}}}}), std::invalid_argument); // the key is sigma_x
+  // The keys of one sigma for x and y and one for tx and ty were replaced by one key per coordinate (issue 190)
+  BOOST_CHECK_THROW(configure({{"covariance", {{"sigma_position", 1.}}}}), std::invalid_argument);
+  BOOST_CHECK_THROW(configure({{"covariance", {{"sigma_slope", 0.02}}}}), std::invalid_argument);
   BOOST_CHECK_THROW(configure({{"bending_frame", {{"sin", 0.1}}}}), std::invalid_argument);
   BOOST_CHECK_THROW(configure({{"points", 9.}}), std::invalid_argument);
   BOOST_CHECK_THROW(configure({{"covariance", ufw::json::array()}}), std::invalid_argument);
@@ -142,8 +152,13 @@ BOOST_AUTO_TEST_CASE(invalid_values) {
   BOOST_CHECK_THROW(configure({{"min_momentum", 0.}}), std::invalid_argument);
   BOOST_CHECK_THROW(configure({{"window_tolerance", -1.}}), std::invalid_argument);
   BOOST_CHECK_THROW(configure({{"unique_points", 1}}), std::invalid_argument);
-  BOOST_CHECK_THROW(configure({{"covariance", {{"sigma_position", 0.}}}}), std::invalid_argument);
-  BOOST_CHECK_THROW(configure({{"covariance", {{"sigma_slope", -0.1}}}}), std::invalid_argument);
+  for (auto const* key : {"sigma_x", "sigma_y", "sigma_tx", "sigma_ty"}) {
+    BOOST_CHECK_THROW(configure({{"covariance", {{key, 0.}}}}), std::invalid_argument);
+    BOOST_CHECK_THROW(configure({{"covariance", {{key, -0.1}}}}), std::invalid_argument);
+    BOOST_CHECK_THROW(configure({{"covariance", {{key, nan}}}}), std::invalid_argument);
+    BOOST_CHECK_THROW(configure({{"covariance", {{key, inf}}}}), std::invalid_argument);
+    BOOST_CHECK_THROW(configure({{"covariance", {{key, "1"}}}}), std::invalid_argument);
+  }
   BOOST_CHECK_THROW(configure({{"covariance", {{"sigma_qop_relative", inf}}}}), std::invalid_argument);
   BOOST_CHECK_THROW(configure({{"covariance", {{"sigma_qop_min", nan}}}}), std::invalid_argument);
 }
