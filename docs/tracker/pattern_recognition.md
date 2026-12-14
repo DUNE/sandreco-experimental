@@ -262,10 +262,10 @@ The defaults and why:
 | `covariance.sigma_qop_relative` | 0.5 | Measured (issue 189): q/p pulls of core sigma 0.5 to 0.9 above 250 MeV |
 | `covariance.sigma_qop_min` | 1e-4 /MeV | Hand-chosen: the q/p of 10 GeV, a floor for straight seeds |
 
-The same justifications are in the code (`seeding::pipeline_settings`, `seed_pipeline.hpp`). The literals left in the code are mathematics
-(the standard deviation of a uniform distribution, sqrt(12); midpoints; the three points of a triplet) and two
-rounding tolerances: the collinearity test of the circle (relative 1e-12) and the angle under which two wires are
-parallel, one view (1e-6 rad).
+The same justifications are in the code (`seeding::pipeline_settings`, `seed_pipeline.hpp`). The literals left in the
+code are mathematics (the standard deviation of a uniform distribution, sqrt(12); midpoints; the three points of a
+triplet) and two rounding tolerances: the collinearity test of the circle (relative 1e-12) and the angle under which two
+wires are parallel, one view (1e-6 rad).
 
 ```json
 {
@@ -342,6 +342,10 @@ The numbers below are those of the default configuration, `max_chi2_ndf` 5. The 
 the earlier default 10, before and after the change, on the same samples: the seeds were the same, with the same state
 and time bit for bit, and the chi2 of `seed_quality()` equals the chi2 of the time fit within 7e-16 relative; the only
 change was the hits of a seed, now exactly the wires of its fit (0.1 to 2% of the seeds lost a second hit on a wire).
+The covariance per coordinate (issue 190, "Choice of the defaults") changes only the covariance of x, y, tx and ty
+of the seeds, set after their fit: the summaries of the seed validation are the same as with single values, apart from
+the pulls of these four (10 samples compared, every value), so the numbers below hold. On the 30 samples no stored
+seed fails `seed_quality()` (`seeds.quality_failures` 0).
 
 **Particle guns** (28 samples, 1000 events each; ranges over the samples):
 
@@ -411,16 +415,16 @@ samples, with more than twice the fits (measured with `max_chi2_ndf` 10). Covari
 of core sigma 0.76 to 1.25 in the four coordinates (28 of the 30 samples; e- of 250 MeV up to 1.82 and protons of 100
 MeV 1.41 in ty, the multiple scattering of low momenta), against 0.03 to 0.4 with the earlier single values of 5 mm for
 x and y and 0.1 for tx and ty. x and tx are about ten times less precise than y and ty: the field is along x, the wires
-measure mainly y, and x comes only from the stereo views at ±5° (the table of the pulls is in "Track finding",
-Validation). `covariance.sigma_qop_relative` 0.5 gives q/p pulls of core sigma 0.5 to 0.9 above 250 MeV. `max_chi2_ndf`
-5 is close to the 99.73% quantile of chi2 / ndf at the typical ndf = 3 (4.7). Without the cut, the chi2 / ndf of
-`seed_quality()` has a long tail (spills: median 5.3, 45% above 10), and the matched seeds within 5 ns of the true time
-fall from 92 - 98% at chi2 / ndf below 3 to 77 - 87% between 3 and 5 and 55 - 60% between 8 and 10, while the time pulls
-stay within 3 for about 90% (the covariance is scaled by chi2 / ndf); above 50 most seeds of the single interactions are
-fakes. Against the earlier default 10, the cut at 5 costs 0 to 1.3 points of primary efficiency in the guns, 0.7 in the
-spills and 2.1 in the single interactions, and gains 2 to 4.5 points of seeds within 5 ns (core sigma 0.05 to 0.27 ns
-smaller), with 24 gun fakes instead of 69 and 15 fakes of the single interactions instead of 24. The study material is
-outside the repository (issue 189).
+measure mainly y, and x comes only from the stereo views at ±5° (the table of the pulls is in "Track finding", "Choice
+of the defaults"). `covariance.sigma_qop_relative` 0.5 gives q/p pulls of core sigma 0.5 to 0.9 above 250 MeV.
+`max_chi2_ndf` 5 is close to the 99.73% quantile of chi2 / ndf at the typical ndf = 3 (4.7). Without the cut, the chi2 /
+ndf of `seed_quality()` has a long tail (spills: median 5.3, 45% above 10), and the matched seeds within 5 ns of the
+true time fall from 92 - 98% at chi2 / ndf below 3 to 77 - 87% between 3 and 5 and 55 - 60% between 8 and 10, while the
+time pulls stay within 3 for about 90% (the covariance is scaled by chi2 / ndf); above 50 most seeds of the single
+interactions are fakes. Against the earlier default 10, the cut at 5 costs 0 to 1.3 points of primary efficiency in the
+guns, 0.7 in the spills and 2.1 in the single interactions, and gains 2 to 4.5 points of seeds within 5 ns (core sigma
+0.05 to 0.27 ns smaller), with 24 gun fakes instead of 69 and 15 fakes of the single interactions instead of 24. The
+study material is outside the repository (issue 189).
 
 ### Tests
 
@@ -443,11 +447,12 @@ outside the repository (issue 189).
   and accepts the massless hypothesis.
 - `tracker_validation` (`tests/standalone/validation`): residuals, pulls, dp/p and charge of a seed.
 - `412_tracker_seed_finder`, `413_tracker_seed_finder_rerun` and `412_tracker_seed_validation_output` (framework):
-  digitization, hit builder, slicer and seed finder on the first three events of the test sample of the image; the
-  seeds agree with an independent check (hits in their window, finite state, positive diagonal covariance, time in
-  the window; ndf >= 1, ndf = hits - 6, chi2 and ndf equal bit for bit to `seed_quality()` recomputed with a session
-  of the engine, chi2 / ndf within `max_chi2_ndf`), are written to ROOT; a second run of the chain and the seeds read back
-  from the ROOT file are identical bit for bit; the validation of the seeds runs on them.
+  digitization, hit builder, slicer and seed finder on the first three events of the test sample of the image; the seeds
+  agree with an independent check (hits in their window, finite state, positive diagonal covariance, time in the window;
+  ndf >= 1, ndf = hits - 6, `seed_quality()` recomputed with a session of the engine ok and its chi2 and ndf equal bit
+  for bit, chi2 / ndf within `max_chi2_ndf`), are written to ROOT; a second run of the chain and the seeds read back
+  from the ROOT file are identical bit for bit; the validation of the seeds runs on them and finds no seed whose
+  quality fails (`seeds.quality_failures` 0).
 
 ## Track finding
 
@@ -493,7 +498,7 @@ Every setting is a configuration key; unknown keys (also in `seeding`) and value
 | `allow_shared_hits` | false | bool | whether a used hit stays available to later candidates |
 | `seeding` | {} | keys of `seed_finder` | settings of the reseeding |
 
-Why these values (the measurements are in "Validation"):
+Why these values (the measurements are in "Validation" and "Choice of the defaults"):
 
 - `algorithm`: the only one until the combinatorial Kalman filter (step 18b). `direction`: along the motion; choosing
   it from the hits, for the tracks that stop, is step 20.
@@ -504,23 +509,23 @@ Why these values (the measurements are in "Validation"):
   unless the dead time hides them; 3 changes the efficiency by 0.3 points.
 - `road_passes` 2: a short road from the seed and one over the whole tracker from its fit, the least that
   `road_first_stations` allows; 3 changes one primary.
-- `road_first_stations` 6: the seed station and five on each side. Measured (Validation, "Cuts of the acceptance"):
-  with the per-coordinate seed covariance, against 4 it loses no primary of the single interactions (849 of 1124 in
-  both) and one of 565 in the spills, and lowers the clones by 6.6 points in the single interactions and 2.5 in the
-  spills. With the earlier covariance (5 mm, 0.1) the same change cost 1.4 points of efficiency. Four stations, a
-  lever arm of about seven, where the sagitta of a 1 GeV/c track in 0.6 T (about 5 mm over 0.5 m) measures q/p to
-  some 10%, is the least that does not lose efficiency (2 and 3 do).
+- `road_first_stations` 6: the seed station and five on each side. Measured ("Choice of the defaults", cuts of the
+  acceptance): with the per-coordinate seed covariance, against 4 it loses no primary of the single interactions (849 of
+  1124 in both) and one of 565 in the spills, and lowers the clones by 6.6 points in the single interactions and 2.5 in
+  the spills. With the earlier covariance (5 mm, 0.1) the same change cost 1.4 points of efficiency. Four stations, a
+  lever arm of about seven, where the sagitta of a 1 GeV/c track in 0.6 T (about 5 mm over 0.5 m) measures q/p to some
+  10%, is the least that does not lose efficiency (2 and 3 do).
 - `used_weight` 0.5: the weight of a hit is the probability that it belongs to the track; above 0.5 it is more likely
   on the track than not.
 - `min_wires` 7: six parameters plus one, the least for ndf >= 1 (also the lower bound of the key), as for the seeds.
 - `max_chi2_ndf` 5: above the 99.73% quantile of chi2 / ndf at the smallest ndf (3.0 at ndf 7), with
   room for the pion hypothesis on other particles; the scale of the cut of the seeds (issue 189). From 3 to 10 the
-  rates change by at most 0.2 points (Validation).
-- `max_used_fraction` 0.2: measured (Validation, "Cuts of the acceptance"): against 0.5, 3.5 points fewer clones in
-  the single interactions and 3.0 in the spills, with the same efficiency: a seed with some hits of an accepted track
-  mostly gave a clone of it. Below 0.2 the clones change by less than 0.5 points and at 0 the efficiency falls by 0.4
-  points. The seed of an accepted track has all its hits used; the seed of a neighbour shares a group of adjacent
-  wires (3 of its 9 wires).
+  rates change by at most 0.2 points ("Choice of the defaults").
+- `max_used_fraction` 0.2: measured ("Choice of the defaults", cuts of the acceptance): against 0.5, 3.5 points fewer
+  clones in the single interactions and 3.0 in the spills, with the same efficiency: a seed with some hits of an
+  accepted track mostly gave a clone of it. Below 0.2 the clones change by less than 0.5 points and at 0 the efficiency
+  falls by 0.4 points. The seed of an accepted track has all its hits used; the seed of a neighbour shares a group of
+  adjacent wires (3 of its 9 wires).
 - `max_iterations` 2: one reseeding on the free hits; a third pass finds one more primary of 1124.
 - `allow_shared_hits` false: a hit belongs to one track; true gives more clones and fakes and no more efficiency.
 - `seeding` {}: the settings of the reseeding. They **must be the configuration of `sand::tracker::seed_finder`** in
@@ -554,7 +559,7 @@ both.
 3. **Acceptance.** The weight of a hit in a fit is the sum of the DAF weights of its two side candidates: the
    probability that it belongs to the track, whatever its side. A hit within about 0.2 mm of its wire splits its weight
    about evenly between the sides, so the larger side alone would drop it; on 200 single interactions the two rules
-   differ on 0.09% of the hits of the output tracks (all of them within 0.21 mm of the wire, median 0). A candidate
+   differ on 0.09% of the hits of the output tracks (median 0.02 mm from the wire, 90% within 0.19 mm). A candidate
    whose DAF outcome is ok is reduced to its assigned hits (weight above `used_weight`) and refitted with the same
    prior, starting from its weights (`prune_and_refit()`); it is accepted if the refit is ok, has at least `min_wires`
    distinct wires among its assigned hits, and chi2 / ndf at most `max_chi2_ndf` (`judge()`). All the hits of the
@@ -612,8 +617,9 @@ interactions, 695 of 814 DAF fits failed and the primary efficiency was 42% with
 µ+, 184 fits of about 400 failed, all on the positive definiteness of the smoothed covariance in the final pass. Two
 causes, both in the prior:
 
-- the default seed covariance (5 mm, 0.1) is wide against the true errors of the seeds (ty error about 0.009); with
-  1 mm and 0.02 the failures of the µ+ fall from 184 to 3, and those of the 200 MeV protons from 332 to 30;
+- the seed covariance of then (5 mm and 0.1 for every coordinate) is wide against the true errors of the seeds (ty error
+  about 0.009); with 1 mm and 0.02 the failures of the µ+ fall from 184 to 3, and those of the 200 MeV protons from 332
+  to 30;
 - q/p of a seed is known to about 100% (a triplet has a short lever arm): on a 1 GeV π+ the seeds had q/p from
   -0.0002 to +0.0020 /MeV against a true +0.00088. Moved 1.5 m upstream to the first site, the prior has sigma_y
   about 190 mm and sigma_ty 0.26, and the DAF converges to a wrong curvature (q/p about 0.0003) that fits 10 to 20 of
@@ -632,7 +638,7 @@ so the hits of the first fit are not counted twice. The development steps, on th
 | the same, and the fit as prior of the second fit (the code) | 74.2% | 36.5% | 96.3% | 24.3% |
 | first road 8 stations, then the whole tracker, seed as prior | 71.8% | 28.0% | 95.6% | 20.1% |
 
-The scan of `road_first_stations` with the final code is in "Validation".
+The scan of `road_first_stations` with the final code is in "Choice of the defaults".
 
 ### Validation
 
@@ -645,294 +651,198 @@ reconstructable primaries) and 250 spills (565 reconstructable primaries). The r
 `tracker_ideal_tracks` (issue 181: the DAF on the true hits of each particle, with its true hypothesis) on the same
 events.
 
-Two configurations: **A**, the defaults; **B**, the defaults with the seed covariance of 1 mm and 0.02 (the group
-`covariance` of the seed finder and of `seeding`), closer to the true errors of the seeds (see "Why the first road is
-short"). B is not the default: changing the covariance of the seeds is a change of the seed finder, proposed here and
-left to the review.
+Every number of this section is measured with the defaults: the seed covariance per coordinate of the seed finder
+(and of `seeding`), `road_first_stations` 6 and `max_used_fraction` 0.2. The exceptions are the scans of "Choice of
+the defaults", which compare configurations, and the profile of the reseeding, both marked.
 
 **Efficiency and rates.** Efficiency of the primaries (a primary match with hit purity at least 0.5), clone and fake
-rates over the tracks, mean hit purity; ranges over the guns of each species:
+rates over the tracks, mean hit purity; ranges over the guns of each species; the last column is the efficiency and
+the clone rate with the earlier defaults (A, below):
 
-| sample (guns) | primary eff. A | primary eff. B | clone rate A / B | fake rate A / B | purity A / B |
+| sample (guns) | primary eff. | clone rate | fake rate | purity | earlier defaults: eff. / clones |
 |---|---|---|---|---|---|
-| µ+ (4) | 100% | 100% | 4.6 - 6.9% / 2.9 - 5.2% | <= 0.1% / 0 | 0.99 / 0.99 |
-| µ- (4) | 100% | 100% | 11.8 - 22.8% / 7.8 - 15.9% | 0 / 0 | 0.99 / 0.99 |
-| π± (8) | 95.8 - 98.0% | 96.9 - 98.9% | 26 - 31% / 25 - 28% | <= 0.5% / <= 0.2% | 0.95 - 0.96 / 0.95 - 0.96 |
-| protons (4) | 98.1 - 99.4% | 98.8 - 99.7% | 14 - 42% / 15 - 42% | <= 0.3% / <= 0.1% | 0.92 - 0.96 / 0.92 - 0.96 |
-| e± (8) | 97.6 - 99.8% | 98.1 - 99.9% | 36 - 62% / 35 - 64% | <= 0.2% / <= 0.4% | 0.96 - 0.99 / 0.96 - 0.99 |
-| single interactions | 73.8% (830 / 1124) | 75.8% (852 / 1124) | 35.1% / 35.3% | 0.2% / 0.4% | 0.95 / 0.95 |
-| spills | 95.6% (540 / 565) | 95.6% (540 / 565) | 29.1% / 28.6% | 0 / 0 | 0.99 / 0.99 |
+| µ+ (4) | 100% | 1.2 - 4.0% | 0 | 0.99 | 100% / 4.6 - 6.9% |
+| µ- (4) | 100% | 6.0 - 11.6% | 0 | 0.99 | 100% / 11.8 - 22.8% |
+| π± (8) | 97.1 - 98.8% | 16.1 - 21.3% | <= 0.2% | 0.96 - 0.97 | 95.8 - 98.0% / 26 - 31% |
+| protons (4) | 98.8 - 99.4% | 10.6 - 34.2% | <= 0.1% | 0.92 - 0.97 | 98.1 - 99.4% / 14 - 42% |
+| e± (8) | 96.5 - 99.9% | 28.3 - 46.0% | <= 0.2% | 0.96 - 0.98 | 97.6 - 99.8% / 36 - 62% |
+| single interactions | 75.4% (847 / 1124) | 24.6% | 0.1% | 0.95 | 73.8% / 35.1% |
+| spills | 95.4% (539 / 565) | 22.6% | 0 | 0.99 | 95.6% / 29.1% |
 
-The single interactions have the lowest efficiency: their primaries share the vertex region with the other particles
-of the interaction (the efficiency falls with their number, below), and a third of the missed ones leave hits in at
-most four stations. In the spills the efficiency does not depend on the number of other primaries.
+The single interactions give 1736 tracks, the spills 727. The single interactions have the lowest efficiency: their
+primaries share the vertex region with the other particles of the interaction (the efficiency falls with their
+number, below), and a third of the missed ones leave hits in at most four stations. In the spills the efficiency does
+not depend on the number of other primaries. The e- of 250 MeV have the lowest efficiency of the guns (96.5%) and the
+most clones (46.0%).
 
-**Fit of the found tracks** against the ideal tracks (configuration A; the primary match, its state at the start of
-the track, core sigma of residuals and pulls; found / ideal, pulls of the found tracks):
+**Fit of the found tracks** against the ideal tracks (the primary match, its state at the start of the track, core
+sigma of residuals and pulls; found / ideal, pulls of the found tracks):
 
 | sample | dp/p | tx [mrad] | ty [mrad] | t [ns] | pulls q/p, tx, ty, t |
 |---|---|---|---|---|---|
-| µ+ 1 GeV | 0.0330 / 0.0325 | 3.60 / 3.54 | 1.62 / 1.64 | 0.32 / 0.30 | 1.04, 0.97, 0.89, 1.04 |
-| µ- 1 GeV | 0.0338 / 0.0325 | 3.61 / 3.54 | 1.72 / 1.71 | 0.33 / 0.30 | 1.04, 0.95, 0.92, 1.04 |
-| µ- 1.5 GeV | 0.0363 / 0.0334 | 2.77 / 2.61 | 1.35 / 1.30 | 0.34 / 0.31 | 1.06, 1.00, 0.94, 1.07 |
-| π+ 1 GeV | 0.0402 / 0.0389 | 3.95 / 3.85 | 1.76 / 1.77 | 0.38 / 0.36 | 1.16, 1.05, 0.95, 1.09 |
-| π- 1 GeV | 0.0400 / 0.0395 | 3.74 / 3.68 | 1.76 / 1.73 | 0.39 / 0.34 | 1.11, 1.01, 0.97, 1.08 |
-| protons 500 MeV | 0.0519 / 0.0444 | 4.75 / 4.49 | 2.37 / 2.25 | 0.44 / 0.37 | 1.41, 1.18, 1.21, 1.65 |
-| protons 200 MeV | 0.1089 / 0.0902 | 11.88 / 8.79 | 9.81 / 4.45 | 0.86 / 0.60 | 2.77, 1.70, 2.98, 2.63 |
-| spills | 0.0375 / 0.0355 | 4.84 / 4.21 | 2.16 / 1.76 | 0.41 / 0.37 | 1.07, 1.09, 1.08, 1.24 |
-| single interactions | 0.0921 / 0.0708 | 10.28 / 6.13 | 6.15 / 2.83 | 0.99 / 0.60 | 1.51, 1.28, 1.34, 1.68 |
+| µ+ 1 GeV | 0.0323 / 0.0325 | 3.59 / 3.54 | 1.62 / 1.64 | 0.31 / 0.30 | 1.01, 0.97, 0.87, 1.04 |
+| µ- 1 GeV | 0.0328 / 0.0325 | 3.59 / 3.54 | 1.73 / 1.71 | 0.32 / 0.30 | 1.02, 0.95, 0.93, 1.02 |
+| µ- 1.5 GeV | 0.0339 / 0.0334 | 2.71 / 2.61 | 1.29 / 1.30 | 0.33 / 0.31 | 1.03, 0.95, 0.89, 1.03 |
+| π+ 1 GeV | 0.0419 / 0.0389 | 3.80 / 3.85 | 1.75 / 1.77 | 0.38 / 0.36 | 1.16, 1.03, 0.95, 1.09 |
+| π- 1 GeV | 0.0385 / 0.0395 | 3.76 / 3.68 | 1.71 / 1.73 | 0.37 / 0.34 | 1.13, 0.99, 0.93, 1.06 |
+| protons 500 MeV | 0.0506 / 0.0444 | 4.72 / 4.49 | 2.34 / 2.25 | 0.43 / 0.37 | 1.41, 1.20, 1.22, 1.68 |
+| protons 200 MeV | 0.1051 / 0.0902 | 12.06 / 8.79 | 9.77 / 4.45 | 0.83 / 0.60 | 2.78, 1.64, 2.91, 2.62 |
+| spills | 0.0370 / 0.0355 | 4.80 / 4.21 | 1.99 / 1.76 | 0.42 / 0.37 | 1.05, 1.06, 1.04, 1.31 |
+| single interactions | 0.0872 / 0.0708 | 8.42 / 6.13 | 4.84 / 2.83 | 0.93 / 0.60 | 1.49, 1.23, 1.40, 1.68 |
 
 For muons and pions the found tracks are within a few percent of the ideal ones, with pulls about 1: the road and the
 DAF find the hits of the ideal fit. The protons are fitted with the pion hypothesis (the ideal tracks with the true
 one): energy loss and scattering are underestimated, the pulls are 1.2 to 3. The single interactions mix all the
-species, with many protons. Configuration B gives the same resolutions within the statistics (for example µ+ 1 GeV
-dp/p 0.0328, π+ 1 GeV 0.0402). The electrons (no bremsstrahlung in the fit, issue 174) have dp/p 0.14 - 0.28 and a
-q/p pull of 2 - 6.
+species, with many protons. The electrons (no bremsstrahlung in the fit, issue 174) have dp/p 0.14 - 0.26 and a q/p
+pull of 2.2 - 5.1.
 
-**Efficiency in busy events** (configuration B; forward primaries: polar angle at production below 63°, the
-`triplets.max_slope` of the seeds, and at least 5 stations with digits), by the number of other forward primaries of
-the same event:
+**Efficiency in busy events** (forward primaries: polar angle at production below 63°, the `triplets.max_slope` of
+the seeds, and at least 5 stations with digits), by the number of other forward primaries of the same event:
 
 | other forward primaries | 0 | 1 | 2 | 3 | 4 or more |
 |---|---|---|---|---|---|
-| single interactions | 91.3% (242 / 265) | 85.3% (227 / 266) | 82.6% (166 / 201) | 76.4% (55 / 72) | 65.1% (54 / 83) |
-| spills | 100% (69 / 69) | 98.4% (122 / 124) | 98.5% (133 / 135) | 98.8% (83 / 84) | 98.4% (122 / 124) |
+| single interactions | 90.9% (241 / 265) | 85.3% (227 / 266) | 83.6% (168 / 201) | 79.2% (57 / 72) | 66.3% (55 / 83) |
+| spills | 100% (69 / 69) | 98.4% (122 / 124) | 98.5% (133 / 135) | 97.6% (82 / 84) | 98.4% (122 / 124) |
 
-**Missed primaries** of the single interactions (configuration B; the categories of issue 189, in order: the first
-that applies), 272 of 1124:
+**Missed primaries** of the single interactions (the categories of issue 189, in order: the first that applies), 277
+of 1124:
 
 | category | missed | of all primaries | main particles |
 |---|---|---|---|
-| at most 4 stations with digits | 92 | 8.2% | p 45, π+ 25, µ- 13 |
-| backward (polar angle above 90°) | 17 | 1.5% | p 8, π+ 6 |
-| large angle (63° to 90°) | 20 | 1.8% | p 7, µ- 6, π- 4 |
-| no seed, 2 or more other forward primaries | 78 | 6.9% | π+ 30, π- 20, p 18 |
-| no seed, other | 58 | 5.2% | µ- 20, p 17, π+ 15 |
-| a seed but no track, busy | 3 | 0.3% | |
-| a seed but no track, other | 4 | 0.4% | |
+| at most 4 stations with digits | 94 | 8.4% | p 45, π+ 26, µ- 13 |
+| backward (polar angle above 90°) | 21 | 1.9% | π+ 8, p 8, π- 4 |
+| large angle (63° to 90°) | 23 | 2.0% | p 8, µ- 6, π- 4 |
+| no seed, 2 or more other forward primaries | 71 | 6.3% | π+ 27, π- 21, p 14 |
+| no seed, other | 58 | 5.2% | µ- 19, p 18, π+ 14 |
+| a seed but no track, busy | 5 | 0.4% | π+ 3 |
+| a seed but no track, other | 5 | 0.4% | π+ 3, µ- 2 |
 
-The track finder loses 7 primaries that have a seed (0.6%); the other misses are those of the seeds (issue 189).
+The track finder loses 10 primaries that have a seed (0.9%); the other misses are those of the seeds (issue 189).
 
-**Clones.** A clone is a second matched track of a particle. By category (configuration A; "particle stops": the
-particle ends in the tracker; "after" and "before": the clone starts after or before the primary match along the
-motion):
+**Clones.** A clone is a second matched track of a particle (`docs/tracker/validation.md`). Each clone and the
+primary match of its particle make a pair; the short track of the pair is the one with fewer distinct digits (it is
+the clone in 57 to 70% of the pairs: a clone is not always the shorter track). The pairs were compared with the truth
+of their particle (study material outside the repository; the thresholds are parameters of the study script):
 
-| sample | tracks | clones | e± | particle stops | other, after | other, before |
+- *position* of the short track along the motion (true times of its digits): before, after or inside the span of the
+  long one, or overlapping it;
+- *kink*: the largest angle between the true directions at consecutive plane crossings of the particle, in the span of
+  the short track and in the gap between the two tracks; 50 mrad is a kink, as in issue 169. The true process of the
+  trajectory points in that region (edep-sim: hadronic elastic or inelastic) and the delta rays above 1 MeV that start
+  there are recorded;
+- *end of range*: the particle stops in the tracker, with the stations it crosses after the short track;
+- *states*: the smoothed state of the long track closest in time, propagated with material and the pion hypothesis to
+  the closest site of the short track, against the state there: chi2 of the difference with the sum of the two
+  covariances (six parameters), and the residuals of the hits of the short track on that state;
+- *same particle*: the hit purity of the short track and the owner of its other hits.
+
+Categories, in this order: e± (the particle is an electron or a positron); kink (above 50 mrad in the span or in the
+gap); end of range (the particle stops within 3 stations after the short track); other, of which those with
+compatible states (chi2 probability above 0.01) are merge candidates. N = 3 stations for the end of range: for the
+stopping particles without a kink the number of stations crossed after the short track peaks at 0 and 1 (protons of
+the guns: 144 of 239) and is flat from 4 on, with a tail of 10 or more (53 of 239), the particles that stop far from
+the short track.
+
+| sample | pairs | e± | kink (below 400 MeV/c) | end of range | other (compatible) | main particles |
 |---|---|---|---|---|---|---|
-| single interactions | 2049 | 719 | 20% | 29% | 24% | 27% |
-| spills | 800 | 233 | 2% | 24% | 35% | 39% |
-| µ- 1.5 GeV | 1301 | 296 | 0% | 0% | 47% | 52% |
-| π+ 1 GeV | 2007 | 519 | 4% | 18% | 31% | 46% |
-| protons 200 MeV | 1884 | 781 | 0% | 90% | 8% | 3% |
-| e- 1 GeV | 2223 | 969 | 100% | 0% | 0% | 0% |
+| single interactions | 427 | 14% | 37% (27%) | 2% | 47% (15%) | π+ 29%, p 21%, π- 18% |
+| spills | 164 | 4% | 38% (27%) | 2% | 57% (26%) | µ- 82%, p 8%, µ+ 6% |
+| µ± guns (8) | 510 | 1% | 5% (0) | 0 | 94% (22%) | µ- 82%, µ+ 17% |
+| π± guns (8) | 2621 | 2% | 47% (14%) | 2% | 49% (12%) | π- 45%, π+ 39%, p 11% |
+| proton guns (4) | 1169 | 0.4% | 59% (27%) | 13% | 27% (4%) | p 98% |
+| e± guns (8) | 5146 | 99.9% | | | | e-, e+ |
 
-The electrons (issue 174) and the stopping particles (step 20) are expected. For the others the first guess was the
-degeneracy of time and position of drift tubes: with the track time wrong by δt every radius changes by v_d δt, a
-track shifted sideways by as much fits the wires on one side, misses those on the other side by twice as much, and
-the DAF drops them, so that the dropped half gives a second track. It was checked on the clone pairs (each clone and
-the primary match of its particle, defaults) with the truth of every hit: the time error of each track against its
-own uncertainty (the time pull at the start of the track) and, in each view, the true side of its hits.
+The percentages are of the pairs; in brackets, the part of the kinks with the true momentum in the region below 400
+MeV/c, and the part of the others with compatible states. The end-of-range pairs are protons (78 to 100%, fitted as
+pions). The maximum angle (span or gap) of the pairs that are not e± is spread over all values in the interactions
+(single interactions: 18% below 10 mrad, 25% from 10 to 30, 13% from 30 to 50, 23% from 50 to 200, 20% above 200)
+and small for the muons (61% below 10 mrad, 5% above 50).
 
-| sample | clones | (a) | (b) | (c) | (d) | (e) | (f) |
-|---|---|---|---|---|---|---|---|
-| single interactions | 719 | 2% | 36% | 62% | 84% | 37% | 61% / 39% |
-| µ- 1.5 GeV | 296 | 25% | 17% | 58% | 93% | 57% | 49% / 51% |
-| µ+ 1.5 GeV | 59 | 5% | 22% | 73% | 93% | 44% | 67% / 33% |
-| π+ 1 GeV | 519 | 2% | 22% | 76% | 91% | 31% | 71% / 29% |
-| π+ 500 MeV | 479 | 1% | 27% | 72% | 88% | 26% | 65% / 35% |
-| protons 500 MeV | 339 | 1% | 34% | 65% | 92% | 24% | 71% / 29% |
+**Kinks against the tracks without a clone.** Multiple scattering alone gives angles above 50 mrad between two
+crossings at low momentum. The same angle on the primary match of the particles without a clone (its whole span,
+longer than the region of a pair) separates the two; fraction above 50 mrad, pairs / tracks without a clone, by true
+momentum in the region:
 
-(a) degeneracy: the time of one of the two tracks off (time pull above 3) and that track on one side (in every view
-with at least three of its hits, at least 80% of them on one true side of the wires); (b) the time off, both sides;
-(c) both times right; (d) the shorter track comes from the first pass over the seeds; (e) the shorter track was
-accepted first; (f) when the longer was accepted first, the hits of the shorter that the longer had in its road and
-rejected / that were not in its road.
-
-The degeneracy exists: on the clone pairs of the µ- of 1.5 GeV, the tracks with the time off by more than 1 ns have
-fitted radii smaller than the true ones by v_d times the time error and are shifted sideways by as much (median ratios
-1.00 and 1.04), and 79% of the tracks off by more than 10 ns are one-sided in every view. But it makes a quarter of the
-clones of the µ- of 1.5 GeV and 1 to 5% elsewhere, 2% in the single interactions. What the clones are instead:
-
-- **Two short tracks.** Both tracks of a pair are short: the shorter has a median of 18 to 30 hits, the longer 35 to
-  111, against 51 (single interactions) and 150 (guns) for a particle with a single track; the shorter has a poor
-  momentum (median |dp/p| 0.12 to 0.34).
-- **A second seed, not the reseeding.** The shorter track comes from another seed of the same particle in the first
-  pass over the seeds (84 to 93%); the reseeding makes the rest.
-- **The longer fit drops a segment.** When the longer track is accepted first, the hits of the shorter were in its road
-  but its DAF gave them a weight below `used_weight` (49 to 71%), or its road did not reach them (29 to 51%, mostly
-  beyond its ends). The dropped hits have residuals of 21 to 56 ns (medians) in the first fit of the longer track,
-  against 2 ns for the hits it kept: the fit leaves the trajectory over a segment (in the pairs looked at one by one,
-  the residuals grow with the distance from the kept hits). The segment is at an end of the track for the muons (93% of
-  the dropped hits of the µ+), at an end or in the middle for the pions and protons (about 30%, 40%, 30%; a
-  scattering is the likely cause, not checked), and in the single interactions mostly upstream or in the middle (86%),
-  where 67% of the dropped hits are on a site with another hit in the gate (more than two candidates).
-- **The wrong time without one side** (17 to 36%): short tracks (about 20 hits) with the time off, whose hits are on
-  both sides; their time is weakly constrained by few hits.
-
-So the clones are mostly segments of one particle that the first track does not take, built into a track by another
-seed of the same particle; a fit restarted with another time does not address them. A restart with the time moved by
-half the median residual of the dropped hits (configuration B, prototype not in the code) reduced the clone rate of
-the µ- of 1.5 GeV from 15.4% to 12.2%, of the π+ of 1 GeV from 24.3% to 23.7%, and of the single interactions from
-36.5% to 36.0%, consistently with the table. Merging the segments of one particle or the combinatorial Kalman filter of
-step 18b are the candidates; neither is implemented.
-
-The µ- have more clones than the µ+ (11.8 - 22.8% against 4.6 - 6.9%): the guns point along z and the field bends the
-negative particles towards ty < 0, where the seeds have a worse time (issue 189: tracks almost along the wire grids).
-
-**Weight of a hit.** The sum of the side weights and the larger side alone assign the same hits except for 20 of the
-22 842 hits of the output tracks on 200 single interactions (0.09%), all within 0.21 mm of the wire (median 0). After
-the refit of the assigned hits, 1.1% of the hits of the output tracks have a weight of at most `used_weight`: they stay
-in the track and used.
-
-**Scans** (configuration B, one key changed; single interactions: primary efficiency, clone rate, fake rate; spills:
-primary efficiency, clone rate):
-
-| configuration | interactions: efficiency | clones | fakes | spills: efficiency | clones |
-|---|---|---|---|---|---|
-| B (defaults otherwise) | 75.8% | 35.3% | 0.4% | 95.6% | 28.6% |
-| `max_iterations` 1 | 72.7% | 32.1% | 0.3% | 95.6% | 25.6% |
-| `max_iterations` 3 | 75.9% | 35.5% | 0.4% | 95.6% | 28.6% |
-| `max_iterations` 4 | 75.9% | 35.5% | 0.4% | 95.6% | 28.6% |
-| `road_passes` 1, `road_first_stations` 0 | 63.6% | 32.4% | 1.7% | 93.8% | 22.9% |
-| `road_passes` 2, `road_first_stations` 0 | 64.9% | 31.0% | 2.2% | 93.8% | 19.9% |
-| `road_passes` 3 | 75.9% | 35.2% | 0.3% | 95.6% | 27.9% |
-| `road_first_stations` 2 | 68.7% | 51.4% | 0.4% | 92.9% | 39.0% |
-| `road_first_stations` 3 | 75.0% | 39.8% | 0.4% | 95.6% | 31.0% |
-| `road_first_stations` 5 | 75.4% | 31.9% | 0.2% | 95.4% | 27.0% |
-| `road_first_stations` 6 | 75.5% | 28.9% | 0.1% | 95.2% | 26.9% |
-| `road_first_stations` 8 | 73.3% | 25.9% | 0.3% | 95.0% | 25.3% |
-| `road_first_stations` 10 | 73.0% | 24.7% | 0.2% | 95.0% | 23.2% |
-| `road_sigmas` 2 | 75.6% | 34.6% | 0.3% | 95.6% | 29.0% |
-| `max_missing_stations` 3 | 75.5% | 35.5% | 0.5% | 95.6% | 29.0% |
-| `allow_shared_hits` true | 75.3% | 38.6% | 0.7% | 95.6% | 32.6% |
-
-- `max_iterations`: the reseeding on the free hits finds 35 more primaries (3.1 points) in the single interactions; a
-  third pass finds 9 more tracks (1 primary) and nothing in the spills, a fourth nothing. Proposal: keep 2.
-- `road_passes`: the second road, from the fit, is what finds the tracks (0 stations: a whole-tracker road from the
-  seed); a third pass changes 1 primary. Proposal: keep 2.
-- `road_first_stations`: the efficiency is highest at 4 (2 and 3 stations do not measure q/p well enough, 8
-  and 10 lose the particles that scatter or curl in the first stations); a longer first road gives fewer clones, which
-  are mostly the interleaved splits of one particle described above. On the guns, 5 and 6 stations keep the efficiency
-  and lower the clones (π+ 1 GeV 25.2% at 4, 21.5% at 5, 20.6% at 6; µ- 1.5 GeV 15.9%, 12.4%, 13.8%). Proposal: keep
-  4, the highest efficiency; 6 trades 0.3 points of efficiency in the single interactions (4 primaries of 1124, 2 of
-  565 in the spills) for 6 points fewer clones, a choice for the review. With the per-coordinate seed covariance 6 loses
-  no primary of the single interactions: see the cuts of the acceptance below.
-- `road_sigmas` 2 and `max_missing_stations` 3 change the efficiency by less than 0.3 points. Keep the defaults.
-- `allow_shared_hits`: on the single interactions the shared hits give more tracks (2245 against 2149), more clones
-  and fakes, and 0.5 points less efficiency (the first track takes the hits, the later candidates of the same particle
-  pass the cuts with them). Proposal: keep false.
-- Seed covariance 1 mm and 0.02 (B): +2.0 points of efficiency in the single interactions, +0.2 to +1.1 for pions,
-  fewer µ clones (µ- 1.5 GeV 15.9% against 22.8%), the same in the spills. The seed pulls (below) do not support
-  1 mm and 0.02 either: see the seed covariance.
-
-**Seed covariance.** The pulls of the seeds (seed finder alone, its validation of issue 189, 28 guns, single
-interactions and spills; core sigma of a Gaussian fit, ranges over the samples) show whether a covariance matches the
-errors of the seeds: a width of 1 means the prior neither over- nor under-weights the seed. The errors are not the same
-in x and y: the wires measure y (the views at 0 and ±5° stereo), so x is known to about sigma_y / sin(5°). The core
-residuals of the seeds are 1.6 - 2.5 mm in x (single interactions 2.07), 0.16 - 0.26 mm in y (0.20), 0.024 - 0.055 in
-tx (0.037), 0.0076 - 0.016 in ty (0.011).
-
-| covariance (x, y, tx, ty) | pull x | pull y | pull tx | pull ty |
+| sample | below 400 MeV/c | 400 - 1000 MeV/c | above 1000 MeV/c | all |
 |---|---|---|---|---|
-| A, defaults: 5 mm, 5 mm, 0.1, 0.1 | 0.32 - 0.41 | 0.03 - 0.04 | 0.24 - 0.37 | 0.08 - 0.11 |
-| B: 1 mm, 1 mm, 0.02, 0.02 | 1.58 - 2.07 | 0.16 - 0.20 | 1.22 - 1.84 | 0.38 - 0.54 |
-| PC, per coordinate: 2 mm, 0.2 mm, 0.03, 0.01 | 0.79 - 1.03 | 0.82 - 1.02 | 0.81 - 1.23 | 0.76 - 1.08 |
+| single interactions | 64% / 59% | 30% / 17% | 14% / 3% | 43% / 26% |
+| spills | 68% / 56% | 28% / 10% | 11% / 1% | 39% / 9% |
+| µ± guns | - | 9% / 1% | 3% / 0% | 5% / 0% |
+| π± guns | 58% / 58% | 47% / 12% | 43% / 5% | 48% / 15% |
+| proton guns | 69% / 54% | 50% / 33% | 58% / 6% | 60% / 27% |
 
-With PC the half widths of the central 68% are 0.82 - 1.35. One value for x and y cannot give pulls near 1 in both: B is
-too narrow in x and tx and ten times too wide in y. The track finder with PC (efficiency of the primaries / clone rate
-/ fake rate, ranges over the guns of each species; the hit purity of the guns is 0.92 - 0.99 in all three, that of
-the single interactions and spills is the fourth value):
+Above 1 GeV/c the kinks are 5 to 11 times more frequent in the pairs than in the tracks without a clone, from 400
+MeV/c to 1 GeV/c 1.5 to 4 times (muons 9), and they are hadronic scatterings: above 400 MeV/c a hadronic elastic or
+inelastic point of the particle is in the region in 98% of these pairs of the pion guns, 86% of the protons and 80%
+of the single interactions (mostly elastic); in the spills, 41% (the rest are muons). Below 400 MeV/c the
+two are as frequent: the 50 mrad there is the multiple scattering of low momenta, not a cause that the pairs have and
+the other tracks do not.
 
-| sample | A | B | PC |
-|---|---|---|---|
-| µ+ (4) | 100% / 4.6 - 6.9% / <= 0.1% | 100% / 2.9 - 5.2% / 0 | 100% / 3.4 - 5.6% / <= 0.1% |
-| µ- (4) | 100% / 11.8 - 22.8% / 0 | 100% / 7.8 - 15.9% / 0 | 100% / 7.2 - 12.5% / 0 |
-| π± (8) | 95.8 - 98.0% / 26 - 31% / <= 0.5% | 96.9 - 98.9% / 25 - 28% / <= 0.2% | 97.0 - 98.9% / 24 - 28% / <= 0.3% |
-| p (4) | 98.1 - 99.4% / 14 - 42% / <= 0.3% | 98.8 - 99.7% / 15 - 42% / <= 0.1% | 98.8 - 99.8% / 16 - 42% / <= 0.1% |
-| e± (8) | 97.6 - 99.8% / 36 - 62% / <= 0.2% | 98.1 - 99.9% / 35 - 64% / <= 0.4% | 98.3 - 99.9% / 36 - 65% / <= 0.2% |
-| single interactions | 73.8% / 35.1% / 0.2% / 0.951 | 75.8% / 35.3% / 0.4% / 0.951 | 75.5% / 35.1% / 0.5% / 0.951 |
-| spills | 95.6% / 29.1% / 0 / 0.987 | 95.6% / 28.6% / 0 / 0.988 | 95.6% / 29.3% / 0 / 0.987 |
+**What the clones are, and what each category points to.**
 
-PC and B give the same rates within the differences between samples (single interactions: 849 against 852 primaries
-of 1124), both better than A. Proposal, for the review: replace `covariance.sigma_position` and
-`covariance.sigma_slope` of the seed finder with four keys, `sigma_x` 2 mm, `sigma_y` 0.2 mm, `sigma_tx` 0.03,
-`sigma_ty` 0.01, the values with pulls near 1. Not done here: it changes the configuration of the seed finder and of
-`seeding`, and the seeds it writes.
+- **e±** (all the pairs of the e± guns, 14% in the single interactions): the electrons, fitted as pions without
+  bremsstrahlung, lose their hits to the radiation. Issue 174 (electron hypothesis and bremsstrahlung).
+- **Kink above 400 MeV/c** (10 to 33% of the pairs of the hadrons and of the single interactions; 5% for the muons,
+  without a hadronic point): a hadronic scattering ends the road or the fit, and the rest of the particle is another
+  track. Step 34 (kinks).
+- **Kink below 400 MeV/c** (14 to 27%; protons and pions in the interactions, the µ- that slow down in the spills):
+  low-momentum tracks whose angles between crossings are those of the tracks without a clone; what separates them
+  from the tracks that are found whole is not identified by this study. The pion hypothesis underestimates the
+  scattering and the energy loss of the protons, so the hypothesis (step 20) is the likely candidate, not checked.
+- **End of range** (2% in the interactions and the spills, 13% of the protons): stopping protons fitted with the pion
+  hypothesis along the motion, whose last stations are another track. Step 20 (direction and hypothesis of the
+  stopping tracks).
+- **Other with compatible states** (4 to 26% of the pairs; 22% of the muons): the long state propagated to the short
+  track agrees with it within the two covariances: merge candidates, for a merging of the tracks or an extension of
+  the road of a track over the free hits in the finder. Not implemented.
+- **Other, incompatible** (23 to 72% of the pairs; most of the muons): the short track lies inside the span of the
+  long one or overlaps it (81 to 95%), has 18 to 25 hits against 57 to 111 (medians), and its hits are 8 to 17 sigma
+  (medians) off the state of the long track there (1.6 to 6.8 for the compatible ones): two different fits of hits
+  of one particle in the same stations, not a segment beyond its end. No kink above 50 mrad, and not at the end of
+  range; their cause is not identified by this study.
 
-**Cuts of the acceptance, and the first road with the per-coordinate covariance.** One key at a time, then with the
-covariance PC (above); 8 guns (µ+ 1 GeV, µ- 1.5 GeV, π+ 1 GeV, π- 500 MeV, protons 200 and 500 MeV, e- 1 GeV, e+ 500
-MeV), the single interactions and the spills; Release build, the defaults otherwise (A). Single interactions:
-efficiency of the primaries / clone rate / fake rate; spills: efficiency / clone rate; guns: clone rate (ranges over
-the two guns of a species; f: `road_first_stations`, u: `max_used_fraction`):
+**Matching.** The pairs are pairs of one particle: the short track has a hit purity below 0.7 in 0 to 3.3% of the pairs,
+and the second owner of its hits is a descendant of the particle (mostly a delta ray) with at least 30% of the hits in
+at most 1.3%. A particle owns the hits of its own deposits only (no folding of the secondaries into their parent), so a
+delta ray does not join a segment to its parent; the rules of the matching do not make the clones. The delta rays above
+1 MeV are in the region of 5 to 68% of the pairs that are not e± (muons 68%), but the control has no such count, so
+their part is not measured.
 
-| configuration | interactions | spills | µ- 1.5 GeV | π | protons | e± |
-|---|---|---|---|---|---|---|
-| A (defaults) | 73.8% / 35.1% / 0.2% | 95.6% / 29.1% | 22.8% | 25.9 - 27.0% | 21.1 - 41.5% | 43.3 - 43.6% |
-| `max_chi2_ndf` 3 | 73.9% / 35.0% / 0.2% | 95.6% / 28.8% | 22.6% | 25.3 - 26.8% | 20.7 - 41.1% | 43.0 - 43.1% |
-| `max_chi2_ndf` 4 | 73.8% / 35.1% / 0.2% | 95.6% / 29.1% | 22.8% | 25.8 - 27.0% | 21.1 - 41.4% | 43.1 - 43.5% |
-| `max_chi2_ndf` 7 | 73.8% / 35.2% / 0.2% | 95.6% / 29.2% | 22.8% | 25.8 - 27.2% | 21.2 - 41.5% | 43.3 - 43.6% |
-| `max_chi2_ndf` 10 | 73.8% / 35.3% / 0.2% | 95.6% / 29.2% | 22.8% | 25.8 - 27.2% | 21.2 - 41.5% | 43.3 - 43.6% |
-| `max_used_fraction` 0 | 73.4% / 31.3% / 0.2% | 95.6% / 26.4% | 21.2% | 21.4 - 23.0% | 16.9 - 33.0% | 38.5 - 40.1% |
-| `max_used_fraction` 0.1 | 73.7% / 31.2% / 0.2% | 95.6% / 26.2% | 21.0% | 21.6 - 23.3% | 17.5 - 33.7% | 38.8 - 40.1% |
-| `max_used_fraction` 0.2 | 73.8% / 31.6% / 0.2% | 95.6% / 26.1% | 21.2% | 22.4 - 24.0% | 18.3 - 34.3% | 39.5 - 40.7% |
-| `max_used_fraction` 0.3 | 74.0% / 32.7% / 0.3% | 95.6% / 26.3% | 21.7% | 23.1 - 24.7% | 18.8 - 36.2% | 40.4 - 41.7% |
-| `max_used_fraction` 0.7 | 74.2% / 41.8% / 0.2% | 95.6% / 42.7% | 23.6% | 29.9 - 39.1% | 25.3 - 47.2% | 48.2 - 53.4% |
-| `max_used_fraction` 1 | 74.2% / 43.5% / 0.3% | 95.6% / 47.0% | 24.0% | 32.0 - 43.9% | 27.4 - 50.4% | 50.5 - 56.6% |
-| `road_first_stations` 6 | 72.4% / 29.5% / 0.7% | 95.2% / 27.0% | 18.2% | 22.4 - 25.0% | 18.9 - 42.2% | 37.9 - 40.2% |
-| PC | 75.5% / 35.1% / 0.5% | 95.6% / 29.3% | 11.8% | 25.3 - 26.7% | 20.4 - 42.1% | 44.1 - 44.2% |
-| PC, u 0.3 | 75.4% / 32.8% / 0.4% | 95.6% / 27.0% | 11.0% | 22.6 - 24.6% | 18.4 - 37.0% | 41.2 - 41.9% |
-| PC, u 0.2 | 75.4% / 31.7% / 0.3% | 95.6% / 26.5% | 10.6% | 21.6 - 23.7% | 17.8 - 35.3% | 40.0 - 40.7% |
-| PC, u 0.1 | 75.3% / 31.1% / 0.3% | 95.6% / 25.8% | 10.4% | 21.0 - 23.2% | 17.5 - 34.5% | 39.5 - 40.3% |
-| PC, f 6 | 75.5% / 28.5% / 0.2% | 95.4% / 26.8% | 11.2% | 19.2 - 24.5% | 18.2 - 41.7% | 36.8 - 39.4% |
-| PC, f 6, u 0.2 | 75.4% / 24.6% / 0.1% | 95.4% / 22.6% | 9.6% | 16.3 - 21.3% | 15.6 - 34.2% | 31.4 - 35.8% |
+**The degeneracy of time and position** of drift tubes was the first guess: with the track time wrong by δt every
+radius changes by v_d δt, and a track shifted sideways by as much fits the wires on one side, so that the DAF drops
+the other side and the dropped hits give a second track. It was tested on the clone pairs with the truth of every hit
+(time pull of each track, true side of its hits; earlier defaults A): it exists (the tracks off by more than 1 ns have
+radii smaller than the true ones by v_d times the time error) but explains a quarter of the clones of the µ- of 1.5 GeV
+and 1 to 5% elsewhere (2% in the single interactions). A restart of the fit with another time is therefore not a fix;
+the categories above are.
 
-The efficiencies of the guns change by at most 0.5 points (µ 100% in all; π 95.4 - 98.3%, protons 97.8 - 99.8%, e±
-99.0 - 99.7%), the purity by at most 0.01.
+**Weight of a hit.** The sum of the side weights and the larger side alone assign the same hits except for 19 of the
+22 133 hits of the output tracks on 200 single interactions (0.09%), with a median drift radius of 0.02 mm and 90%
+within 0.19 mm. After the refit of the assigned hits, 0.9% of the hits of the output tracks have a weight of at most
+`used_weight`: they stay in the track and used.
 
-- `max_chi2_ndf`: from 3 to 10 the efficiency and the clones change by at most 0.2 points. Proposal: keep 5.
-- `max_used_fraction`: below 0.5 a seed with a few hits of an accepted track is no longer tried, and its candidate was
-  mostly a clone (the clones fall, the efficiency does not): 0.2 lowers the clones by 3.5 points in the single
-  interactions and 3.0 in the spills, with the same efficiency; below 0.2 the gain is small and the efficiency starts to
-  fall (0: -0.4 points). Proposal: 0.2.
-- `road_first_stations` 6 against 4: with the default covariance it costs 1.4 points of efficiency in the single
-  interactions (16 primaries), with PC none (849 primaries in both) and one primary of 565 in the spills; the clones
-  fall by 6.6 points (single interactions) and 2.5 (spills). Likely, not checked: the longer first road needs the
-  narrower prior in y and ty of PC. Proposal: 6, together with PC.
-- Together (PC, `road_first_stations` 6, `max_used_fraction` 0.2) against the defaults: +1.6 points of efficiency in
-  the single interactions (847 against 830 primaries), one primary fewer in the spills (539 against 540), clones from
-  35.1% to 24.6% (single interactions) and from 29.1% to 22.6% (spills), fakes from 0.2% to 0.1%, µ- clones from 22.8%
-  to 9.6%. The clones stay above 10% except for the muons: what remains are the short tracks of "Clones" above, which
-  these cuts do not address.
+**Quality of the seeds.** On the 30 samples, 0 seeds of the reseeding are dropped because `kalman::seed_quality()`
+fails, and 0 stored seeds of the seed finder fail it (`seeds.quality_failures` of the seed validation).
 
-Time of the track finder per event (as in "Time" below: Release, one core of an idle machine, mean of two runs that
-agree within 4%; PC with a build of the same code that reads the per-coordinate covariance):
+**Time.** Release build, one core of an otherwise idle machine, log level warn; the time of the track finder is the
+difference between the whole chain (digitization to track finder) and the same chain without it, mean of two runs (they
+agree within 6%, the spills with A within 12%); A is set by its keys on the same build, in the same session:
 
-| sample | A (defaults) | PC | PC, f 6, u 0.2 |
-|---|---|---|---|
-| 300 single interactions | 109 ms | 98 ms | 98 ms |
-| 250 spills | 55 ms | 54 ms | 53 ms |
-| 1000 π+ of 1 GeV | 26 ms | 25 ms | 25 ms |
-| 1000 µ- of 1 GeV | 18.5 ms | 18.8 ms | 18.4 ms |
+| sample | chain up to the seeds | track finder | track finder, `max_iterations` 1 | track finder, A |
+|---|---|---|---|---|
+| 300 single interactions | 220 ms / event | 102 ms / event | 17 ms / event | 115 ms / event |
+| 250 spills | 77 ms / spill | 68 ms / spill | 40 ms / spill | 58 ms / spill |
+| 1000 π+ of 1 GeV | 24 ms / event | 27 ms / event | 20 ms / event | 28 ms / event |
+| 1000 µ- of 1 GeV | 16 ms / event | 20 ms / event | 18 ms / event | 20 ms / event |
 
-The chain up to the seeds takes 211 ms per single interaction, 72 ms per spill, 23 and 15 ms per π+ and µ- event
-(measured with A; the covariance of a seed is set after its fit, so it does not change this time).
+In the single interactions the second pass (the reseeding) costs most of the time, although it tries few seeds: it runs
+the same `build_seeds` as the seed finder on every triplet of the free hits. The reseeding finds 3 points of efficiency
+(`max_iterations`, below). Against A, the defaults take 11% less in the single interactions and the same in the guns; in
+the spills 15% more here, but 2% less in an earlier session of the same comparison (53 against 55 ms), so the difference
+there is within the spread of the measurement.
 
-**Time.** Release build, one core of an otherwise idle machine, log level warn, configuration B; the time of the
-track finder is the difference between the whole chain (digitization to track finder) and the same chain without it,
-mean of two runs (the runs agree within 1%):
-
-| sample | chain up to the seeds | track finder | track finder, `max_iterations` 1 |
-|---|---|---|---|
-| 300 single interactions | 215 ms / event | 105 ms / event | 17 ms / event |
-| 250 spills | 73 ms / spill | 59 ms / spill | 40 ms / spill |
-| 1000 π+ of 1 GeV | 23 ms / event | 26 ms / event | 21 ms / event |
-| 1000 µ- of 1 GeV | 16 ms / event | 18 ms / event | 17 ms / event |
-
-In the single interactions the second pass (the reseeding) costs most of the time, although it tries few seeds: on the
-868 interactions, 749 new seeds against 6260 in the first pass, accepting 208 tracks against 1941. The reseeding finds 3
-points of efficiency (`max_iterations` above).
-
-**Where the time of the reseeding goes.** callgrind, 40 single interactions, RelWithDebInfo, defaults, instructions:
+**Where the time of the reseeding goes** (earlier defaults A). callgrind, 40 single interactions, RelWithDebInfo,
+instructions:
 
 | part | `max_iterations` 1 | `max_iterations` 2 |
 |---|---|---|
@@ -954,26 +864,160 @@ there to the next) and composed the Jacobians. On the seed finder alone (40 sing
 add 5 G. It changes the seeds: the Runge-Kutta steps are shorter, which moves the curved states of the fit (up to tens
 of mm in x for low momenta), and 2.2 - 5.5% of the seeds get other hits (seed finder, 6 samples). Some of the fitted
 states then fail the propagation of `kalman::seed_quality()`, which then threw (it now returns the status
-`propagation_failed`, and the seed is dropped). Not proposed: it saves less than a third of
-the seeding, in the seed finder and in the reseeding alike, and changes the seeds of the seed finder. The cost is the
-number of triplet fits, so a larger gain needs fewer fits (fewer triplets of the free hits, or fewer starts and
-iterations per fit), a change of the seeding left to a later issue.
+`propagation_failed`, and the seed is dropped). Not proposed: it saves less than a third of the seeding, in the seed
+finder and in the reseeding alike, and changes the seeds of the seed finder. The cost is the number of triplet fits,
+so a larger gain needs fewer fits (fewer triplets of the free hits, or fewer starts and iterations per fit), a change
+of the seeding left to a later issue.
+
+### Choice of the defaults
+
+The defaults were chosen on scans of configurations. Three configurations appear: **A**, the earlier defaults (seed
+covariance 5 mm for x and y and 0.1 for tx and ty, `road_first_stations` 4, `max_used_fraction` 0.5); **B**, A with
+the seed covariance 1 mm and 0.02, closer to the true errors of the seeds (see "Why the first road is short"); **PC**,
+A with the seed covariance per coordinate (2 mm, 0.2 mm, 0.03, 0.01), now the default. The numbers of the defaults
+are those of "Validation".
+
+**Scans** (configuration B, one key changed; single interactions: primary efficiency, clone rate, fake rate; spills:
+primary efficiency, clone rate):
+
+| configuration | interactions: efficiency | clones | fakes | spills: efficiency | clones |
+|---|---|---|---|---|---|
+| B (A otherwise) | 75.8% | 35.3% | 0.4% | 95.6% | 28.6% |
+| `max_iterations` 1 | 72.7% | 32.1% | 0.3% | 95.6% | 25.6% |
+| `max_iterations` 3 | 75.9% | 35.5% | 0.4% | 95.6% | 28.6% |
+| `max_iterations` 4 | 75.9% | 35.5% | 0.4% | 95.6% | 28.6% |
+| `road_passes` 1, `road_first_stations` 0 | 63.6% | 32.4% | 1.7% | 93.8% | 22.9% |
+| `road_passes` 2, `road_first_stations` 0 | 64.9% | 31.0% | 2.2% | 93.8% | 19.9% |
+| `road_passes` 3 | 75.9% | 35.2% | 0.3% | 95.6% | 27.9% |
+| `road_first_stations` 2 | 68.7% | 51.4% | 0.4% | 92.9% | 39.0% |
+| `road_first_stations` 3 | 75.0% | 39.8% | 0.4% | 95.6% | 31.0% |
+| `road_first_stations` 5 | 75.4% | 31.9% | 0.2% | 95.4% | 27.0% |
+| `road_first_stations` 6 | 75.5% | 28.9% | 0.1% | 95.2% | 26.9% |
+| `road_first_stations` 8 | 73.3% | 25.9% | 0.3% | 95.0% | 25.3% |
+| `road_first_stations` 10 | 73.0% | 24.7% | 0.2% | 95.0% | 23.2% |
+| `road_sigmas` 2 | 75.6% | 34.6% | 0.3% | 95.6% | 29.0% |
+| `max_missing_stations` 3 | 75.5% | 35.5% | 0.5% | 95.6% | 29.0% |
+| `allow_shared_hits` true | 75.3% | 38.6% | 0.7% | 95.6% | 32.6% |
+
+- `max_iterations`: the reseeding on the free hits finds 35 more primaries (3.1 points) in the single interactions; a
+  third pass finds 9 more tracks (1 primary) and nothing in the spills, a fourth nothing. Kept at 2.
+- `road_passes`: the second road, from the fit, is what finds the tracks (0 stations: a whole-tracker road from the
+  seed); a third pass changes 1 primary. Kept at 2.
+- `road_first_stations`: the efficiency is highest at 4 (2 and 3 stations do not measure q/p well enough, 8
+  and 10 lose the particles that scatter or curl in the first stations); a longer first road gives fewer clones, which
+  are mostly the interleaved splits of one particle described above. On the guns, 5 and 6 stations keep the efficiency
+  and lower the clones (π+ 1 GeV 25.2% at 4, 21.5% at 5, 20.6% at 6; µ- 1.5 GeV 15.9%, 12.4%, 13.8%). With B, 6
+  trades 0.3 points of efficiency in the single interactions (4 primaries of 1124, 2 of 565 in the spills) for 6
+  points fewer clones; with the per-coordinate seed covariance it loses no primary of the single interactions (the
+  cuts of the acceptance, below): 6 is the default.
+- `road_sigmas` 2 and `max_missing_stations` 3 change the efficiency by less than 0.3 points. Kept.
+- `allow_shared_hits`: on the single interactions the shared hits give more tracks (2245 against 2149), more clones
+  and fakes, and 0.5 points less efficiency (the first track takes the hits, the later candidates of the same particle
+  pass the cuts with them). Kept false.
+- Seed covariance 1 mm and 0.02 (B) against A: +2.0 points of efficiency in the single interactions, +0.2 to +1.1
+  for pions, fewer µ clones (µ- 1.5 GeV 15.9% against 22.8%), the same in the spills. The seed pulls (below) do not
+  support 1 mm and 0.02 either: the default is one value per coordinate.
+
+**Seed covariance.** The pulls of the seeds (seed finder alone, its validation of issue 189, 28 guns, single
+interactions and spills; core sigma of a Gaussian fit, ranges over the samples) show whether a covariance matches the
+errors of the seeds: a width of 1 means the prior neither over- nor under-weights the seed. The errors are not the same
+in x and y: the wires measure y (the views at 0 and ±5° stereo), so x is known to about sigma_y / sin(5°). The core
+residuals of the seeds are 1.6 - 2.5 mm in x (single interactions 2.07), 0.16 - 0.26 mm in y (0.20), 0.024 - 0.055 in
+tx (0.037), 0.0076 - 0.016 in ty (0.011).
+
+| covariance (x, y, tx, ty) | pull x | pull y | pull tx | pull ty |
+|---|---|---|---|---|
+| A, defaults: 5 mm, 5 mm, 0.1, 0.1 | 0.32 - 0.41 | 0.03 - 0.04 | 0.24 - 0.37 | 0.08 - 0.11 |
+| B: 1 mm, 1 mm, 0.02, 0.02 | 1.58 - 2.07 | 0.16 - 0.20 | 1.22 - 1.84 | 0.38 - 0.54 |
+| PC, per coordinate: 2 mm, 0.2 mm, 0.03, 0.01 | 0.79 - 1.03 | 0.79 - 1.19 | 0.81 - 1.23 | 0.76 - 1.41 |
+
+The PC row is measured on the 30 samples without the e- of 250 MeV (x 1.25, y 1.30, tx 1.82, ty 1.62: multiple
+scattering); the largest in ty is the protons of 100 MeV (1.41). With PC the half widths of the central 68% are 0.77 to
+1.41, except y in the e- guns of 2 and 4 GeV (1.37, 1.93) and the e- of 250 MeV (2.1 to 6.2). One value for x and y
+cannot give pulls near 1 in both: B is too narrow in x and tx and ten times too wide in y. The track finder with PC
+(efficiency of the primaries / clone rate / fake rate, ranges over the guns of each species; the hit purity of the guns
+is 0.92 - 0.99 in all three, that of the single interactions and spills is the fourth value):
+
+| sample | A | B | PC |
+|---|---|---|---|
+| µ+ (4) | 100% / 4.6 - 6.9% / <= 0.1% | 100% / 2.9 - 5.2% / 0 | 100% / 3.4 - 5.6% / <= 0.1% |
+| µ- (4) | 100% / 11.8 - 22.8% / 0 | 100% / 7.8 - 15.9% / 0 | 100% / 7.2 - 12.5% / 0 |
+| π± (8) | 95.8 - 98.0% / 26 - 31% / <= 0.5% | 96.9 - 98.9% / 25 - 28% / <= 0.2% | 97.0 - 98.9% / 24 - 28% / <= 0.3% |
+| p (4) | 98.1 - 99.4% / 14 - 42% / <= 0.3% | 98.8 - 99.7% / 15 - 42% / <= 0.1% | 98.8 - 99.8% / 16 - 42% / <= 0.1% |
+| e± (8) | 97.6 - 99.8% / 36 - 62% / <= 0.2% | 98.1 - 99.9% / 35 - 64% / <= 0.4% | 98.3 - 99.9% / 36 - 65% / <= 0.2% |
+| single interactions | 73.8% / 35.1% / 0.2% / 0.951 | 75.8% / 35.3% / 0.4% / 0.951 | 75.5% / 35.1% / 0.5% / 0.951 |
+| spills | 95.6% / 29.1% / 0 / 0.987 | 95.6% / 28.6% / 0 / 0.988 | 95.6% / 29.3% / 0 / 0.987 |
+
+PC and B give the same rates within the differences between samples (single interactions: 849 against 852 primaries
+of 1124), both better than A. PC is the default: the keys `covariance.sigma_x` 2 mm, `sigma_y` 0.2 mm, `sigma_tx`
+0.03 and `sigma_ty` 0.01 of the seed finder and of `seeding` replace `sigma_position` and `sigma_slope`, the values
+with pulls near 1. The seeds are the same except their covariance.
+
+**Cuts of the acceptance, and the first road with the per-coordinate covariance.** One key at a time, then with the
+covariance PC (above); 8 guns (µ+ 1 GeV, µ- 1.5 GeV, π+ 1 GeV, π- 500 MeV, protons 200 and 500 MeV, e- 1 GeV, e+ 500
+MeV), the single interactions and the spills; Release build, A otherwise. Single interactions:
+efficiency of the primaries / clone rate / fake rate; spills: efficiency / clone rate; guns: clone rate (ranges over
+the two guns of a species; f: `road_first_stations`, u: `max_used_fraction`):
+
+| configuration | interactions | spills | µ- 1.5 GeV | π | protons | e± |
+|---|---|---|---|---|---|---|
+| A | 73.8% / 35.1% / 0.2% | 95.6% / 29.1% | 22.8% | 25.9 - 27.0% | 21.1 - 41.5% | 43.3 - 43.6% |
+| `max_chi2_ndf` 3 | 73.9% / 35.0% / 0.2% | 95.6% / 28.8% | 22.6% | 25.3 - 26.8% | 20.7 - 41.1% | 43.0 - 43.1% |
+| `max_chi2_ndf` 4 | 73.8% / 35.1% / 0.2% | 95.6% / 29.1% | 22.8% | 25.8 - 27.0% | 21.1 - 41.4% | 43.1 - 43.5% |
+| `max_chi2_ndf` 7 | 73.8% / 35.2% / 0.2% | 95.6% / 29.2% | 22.8% | 25.8 - 27.2% | 21.2 - 41.5% | 43.3 - 43.6% |
+| `max_chi2_ndf` 10 | 73.8% / 35.3% / 0.2% | 95.6% / 29.2% | 22.8% | 25.8 - 27.2% | 21.2 - 41.5% | 43.3 - 43.6% |
+| `max_used_fraction` 0 | 73.4% / 31.3% / 0.2% | 95.6% / 26.4% | 21.2% | 21.4 - 23.0% | 16.9 - 33.0% | 38.5 - 40.1% |
+| `max_used_fraction` 0.1 | 73.7% / 31.2% / 0.2% | 95.6% / 26.2% | 21.0% | 21.6 - 23.3% | 17.5 - 33.7% | 38.8 - 40.1% |
+| `max_used_fraction` 0.2 | 73.8% / 31.6% / 0.2% | 95.6% / 26.1% | 21.2% | 22.4 - 24.0% | 18.3 - 34.3% | 39.5 - 40.7% |
+| `max_used_fraction` 0.3 | 74.0% / 32.7% / 0.3% | 95.6% / 26.3% | 21.7% | 23.1 - 24.7% | 18.8 - 36.2% | 40.4 - 41.7% |
+| `max_used_fraction` 0.7 | 74.2% / 41.8% / 0.2% | 95.6% / 42.7% | 23.6% | 29.9 - 39.1% | 25.3 - 47.2% | 48.2 - 53.4% |
+| `max_used_fraction` 1 | 74.2% / 43.5% / 0.3% | 95.6% / 47.0% | 24.0% | 32.0 - 43.9% | 27.4 - 50.4% | 50.5 - 56.6% |
+| `road_first_stations` 6 | 72.4% / 29.5% / 0.7% | 95.2% / 27.0% | 18.2% | 22.4 - 25.0% | 18.9 - 42.2% | 37.9 - 40.2% |
+| PC | 75.5% / 35.1% / 0.5% | 95.6% / 29.3% | 11.8% | 25.3 - 26.7% | 20.4 - 42.1% | 44.1 - 44.2% |
+| PC, u 0.3 | 75.4% / 32.8% / 0.4% | 95.6% / 27.0% | 11.0% | 22.6 - 24.6% | 18.4 - 37.0% | 41.2 - 41.9% |
+| PC, u 0.2 | 75.4% / 31.7% / 0.3% | 95.6% / 26.5% | 10.6% | 21.6 - 23.7% | 17.8 - 35.3% | 40.0 - 40.7% |
+| PC, u 0.1 | 75.3% / 31.1% / 0.3% | 95.6% / 25.8% | 10.4% | 21.0 - 23.2% | 17.5 - 34.5% | 39.5 - 40.3% |
+| PC, f 6 | 75.5% / 28.5% / 0.2% | 95.4% / 26.8% | 11.2% | 19.2 - 24.5% | 18.2 - 41.7% | 36.8 - 39.4% |
+| PC, f 6, u 0.2 | 75.4% / 24.6% / 0.1% | 95.4% / 22.6% | 9.6% | 16.3 - 21.3% | 15.6 - 34.2% | 31.4 - 35.8% |
+
+The efficiencies of the guns change by at most 0.5 points (µ 100% in all; π 95.4 - 98.3%, protons 97.8 - 99.8%, e±
+99.0 - 99.7%), the purity by at most 0.01.
+
+- `max_chi2_ndf`: from 3 to 10 the efficiency and the clones change by at most 0.2 points. Kept at 5.
+- `max_used_fraction`: below 0.5 a seed with a few hits of an accepted track is no longer tried, and its candidate was
+  mostly a clone (the clones fall, the efficiency does not): 0.2 lowers the clones by 3.5 points in the single
+  interactions and 3.0 in the spills, with the same efficiency; below 0.2 the gain is small and the efficiency starts to
+  fall (0: -0.4 points). The default is 0.2.
+- `road_first_stations` 6 against 4: with the default covariance it costs 1.4 points of efficiency in the single
+  interactions (16 primaries), with PC none (849 primaries in both) and one primary of 565 in the spills; the clones
+  fall by 6.6 points (single interactions) and 2.5 (spills). Likely, not checked: the longer first road needs the
+  narrower prior in y and ty of PC. The default is 6, with PC.
+- Together (PC, `road_first_stations` 6, `max_used_fraction` 0.2, the defaults) against A: +1.6 points of efficiency in
+  the single interactions (847 against 830 primaries), one primary fewer in the spills (539 against 540), clones from
+  35.1% to 24.6% (single interactions) and from 29.1% to 22.6% (spills), fakes from 0.2% to 0.1%, µ- clones from 22.8%
+  to 9.6%. The clones stay above 10% except for the muons: what remains is described in "Clones" (Validation), which
+  these cuts do not address.
 
 ### Limits
 
+- **Clones are a known limit of this version.** With the defaults the clone rate is 24.6% of the tracks in the single
+  interactions, 22.6% in the spills, 1.2 - 11.6% for the muon guns, 16 - 21% for the pions, 11 - 34% for the protons
+  and 28 - 46% for the electrons ("Clones" in Validation). They are not merged. What they are, and where each kind
+  goes: the electrons (issue 174); hadronic scatterings above 400 MeV/c, a third of the clones of the hadrons (kinks,
+  step 34); low-momentum tracks with angles of multiple scattering and the stopping protons fitted as pions (the
+  hypothesis and the direction of step 20); short tracks whose state agrees with the long track of the same particle,
+  candidates for a merging or an extension of the road in the finder; and short tracks inside the span of the long
+  one that do not agree with it, most of the muon clones, whose cause is not identified. The degeneracy of time and
+  position of drift tubes makes 1 to 5% of the clones (a quarter for the µ- of 1.5 GeV).
 - **Stopping tracks** are fitted along the motion like the others, with the pion hypothesis, until step 20 chooses
   the direction from the hits: the end of a stopping proton is lost by the road (the pion energy loss underestimates
-  the proton's) and found again as a second track, a clone (the "particle stops" row of the clone table).
+  the proton's) and found again as a second track, a clone (the end-of-range clones).
 - **Electrons** are fitted with the pion hypothesis and no bremsstrahlung until issue 174: they lose hits to the
   radiation and give short tracks and clones.
 - **Tracks that turn back** in the field (low momentum, large angle) are not followed until step 22: the road stops
   where the propagation fails.
 - **Kinks** (hadronic scattering, decays in flight) end the road, which cannot follow a change of direction of tens of
   mrad with the narrow covariance of a fit; the rest of the particle is found as another track, until step 34.
-- **Clones.** The DAF of a track can drop a segment of its particle (an end, a scattering, a busy region near the
-  vertex); another seed of the same particle then makes it a second track ("Clones" above). The degeneracy of time
-  and position of drift tubes adds the tracks shifted by v_d δt that hold one side of the wires (2% of the clones in
-  the single interactions, a quarter for the µ- of 1.5 GeV). The segments are not merged.
 - Seeds and hence tracks need a particle moving downstream with a slope below `triplets.max_slope` (2, 63°) and at
   least three stations; backward and large-angle particles are not found (see the seeds).
 
