@@ -477,11 +477,11 @@ Every setting is a configuration key; unknown keys (also in `seeding`) and value
 | `road_time_tolerance` | 10 ns | >= 0 | tolerance of the time gate |
 | `max_missing_stations` | 2 | >= 0 | consecutive stations without a gated hit that stop a road |
 | `road_passes` | 2 | >= 1 | roads and fits per seed |
-| `road_first_stations` | 4 | >= 0 (> 0: `road_passes` >= 2) | stations of the first road per side; 0: all |
+| `road_first_stations` | 6 | >= 0 (> 0: `road_passes` >= 2) | stations of the first road per side; 0: all |
 | `used_weight` | 0.5 | [0, 1) | least weight of an assigned hit |
 | `min_wires` | 7 | >= 7 | least number of assigned wires |
 | `max_chi2_ndf` | 5 | > 0 | largest chi2 / ndf of an accepted track |
-| `max_used_fraction` | 0.5 | [0, 1] | largest fraction of used hits of a seed that is tried |
+| `max_used_fraction` | 0.2 | [0, 1] | largest fraction of used hits of a seed that is tried |
 | `max_iterations` | 2 | >= 1 | passes over the seeds (1: no reseeding) |
 | `allow_shared_hits` | false | bool | whether a used hit stays available to later candidates |
 | `seeding` | {} | keys of `seed_finder` | settings of the reseeding |
@@ -497,18 +497,23 @@ Why these values (the measurements are in "Validation"):
   unless the dead time hides them; 3 changes the efficiency by 0.3 points.
 - `road_passes` 2: a short road from the seed and one over the whole tracker from its fit, the least that
   `road_first_stations` allows; 3 changes one primary.
-- `road_first_stations` 4: the seed station and three on each side, a lever arm of about seven stations, where the
-  sagitta of a 1 GeV/c track in 0.6 T (about 5 mm over 0.5 m) measures q/p to some 10%; chosen with the scan below. With
-  the per-coordinate seed covariance (Validation), 6 is proposed.
+- `road_first_stations` 6: the seed station and five on each side. Measured (Validation, "Cuts of the acceptance"):
+  with the per-coordinate seed covariance, against 4 it loses no primary of the single interactions (849 of 1124 in
+  both) and one of 565 in the spills, and lowers the clones by 6.6 points in the single interactions and 2.5 in the
+  spills. With the earlier covariance (5 mm, 0.1) the same change cost 1.4 points of efficiency. Four stations, a
+  lever arm of about seven, where the sagitta of a 1 GeV/c track in 0.6 T (about 5 mm over 0.5 m) measures q/p to
+  some 10%, is the least that does not lose efficiency (2 and 3 do).
 - `used_weight` 0.5: the weight of a hit is the probability that it belongs to the track; above 0.5 it is more likely
   on the track than not.
 - `min_wires` 7: six parameters plus one, the least for ndf >= 1 (also the lower bound of the key), as for the seeds.
-- `max_chi2_ndf` 5: hand-chosen, above the 99.73% quantile of chi2 / ndf at the smallest ndf (3.0 at ndf 7), with
+- `max_chi2_ndf` 5: above the 99.73% quantile of chi2 / ndf at the smallest ndf (3.0 at ndf 7), with
   room for the pion hypothesis on other particles; the scale of the cut of the seeds (issue 189). From 3 to 10 the
   rates change by at most 0.2 points (Validation).
-- `max_used_fraction` 0.5: hand-chosen. The seed of an accepted track has all its hits used; the seed of a neighbour
-  shares a group of adjacent wires (3 of its 9 wires). The scan in Validation proposes 0.2 (fewer clones, the same
-  efficiency).
+- `max_used_fraction` 0.2: measured (Validation, "Cuts of the acceptance"): against 0.5, 3.5 points fewer clones in
+  the single interactions and 3.0 in the spills, with the same efficiency: a seed with some hits of an accepted track
+  mostly gave a clone of it. Below 0.2 the clones change by less than 0.5 points and at 0 the efficiency falls by 0.4
+  points. The seed of an accepted track has all its hits used; the seed of a neighbour shares a group of adjacent
+  wires (3 of its 9 wires).
 - `max_iterations` 2: one reseeding on the free hits; a third pass finds one more primary of 1124.
 - `allow_shared_hits` false: a hit belongs to one track; true gives more clones and fakes and no more efficiency.
 - `seeding` {}: the settings of the reseeding. They **must be the configuration of `sand::tracker::seed_finder`** in

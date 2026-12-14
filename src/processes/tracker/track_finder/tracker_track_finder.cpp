@@ -81,11 +81,11 @@ namespace sand::tracker {
    * | `road_time_tolerance`  | double  | 10         | Tolerance of the time gate [ns], >= 0                          |
    * | `max_missing_stations` | integer | 2          | Consecutive stations without a gated hit that stop, >= 0       |
    * | `road_passes`          | integer | 2          | Roads and fits per seed (1: no road from the fit), >= 1        |
-   * | `road_first_stations`  | integer | 4          | Stations of the first road per side; 0: all, > 0: passes >= 2  |
+   * | `road_first_stations`  | integer | 6          | Stations of the first road per side; 0: all, > 0: passes >= 2  |
    * | `used_weight`          | double  | 0.5        | Least weight of an assigned hit, in [0, 1)                     |
    * | `min_wires`            | integer | 7          | Least number of assigned wires, >= 7 (ndf >= 1)                |
    * | `max_chi2_ndf`         | double  | 5          | Largest chi2 / ndf of an accepted track, > 0                   |
-   * | `max_used_fraction`    | double  | 0.5        | Largest fraction of used hits of a seed tried, in [0, 1]       |
+   * | `max_used_fraction`    | double  | 0.2        | Largest fraction of used hits of a seed tried, in [0, 1]       |
    * | `max_iterations`       | integer | 2          | Passes over the seeds (1: no reseeding), >= 1                  |
    * | `allow_shared_hits`    | bool    | false      | Whether a used hit stays available to later candidates         |
    * | `seeding`              | object  | {}         | Reseeding: the keys of sand::tracker::seed_finder              |

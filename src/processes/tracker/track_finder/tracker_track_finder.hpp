@@ -49,25 +49,29 @@ namespace sand::tracker {
       /// the seeds. max_missing_stations = 2: hand-chosen (every station has three views, so a particle that crosses
       /// it leaves hits there unless a dead time hides them); 3 changes the efficiency by 0.3 points (issue 190).
       /// road_passes = 2: one short road from the seed and one over the whole tracker from its fit, the least that
-      /// road_first_stations allows; 3 changes 1 primary of 1124 (issue 190). road_first_stations = 4: the seed
-      /// station and 3 on each side, a lever arm of about 7 stations, where the sagitta of a 1 GeV/c track in 0.6 T
-      /// (about 5 mm over 0.5 m) measures q/p to some 10%; the highest efficiency of the scan of issue 190 (2 to 10
-      /// stations; 0, the whole tracker from the seed, 11 points less: the q/p of a seed is known to about 100%),
-      /// 6 gives fewer clones for 0.3 points less efficiency
-      finding::road_config road{3., 10., 2, 2, 4};
+      /// road_first_stations allows; 3 changes 1 primary of 1124 (issue 190). road_first_stations = 6: the seed
+      /// station and 5 on each side; measured (issue 190) with the per-coordinate seed covariance: against 4 it
+      /// loses no primary of the single interactions (849 of 1124 in both) and 1 of 565 in the spills, and lowers
+      /// the clones by 6.6 points in the single interactions and 2.5 in the spills (2 and 3 stations do not measure
+      /// q/p well enough; 8 and 10 lose the particles that scatter or curl in the first stations; 0, the whole tracker
+      /// from the seed, 11 points less: the q/p of a seed is known to about 100%)
+      finding::road_config road{3., 10., 2, 2, 6};
       /// used_weight = 0.5: the weight of a hit (the sum of the DAF weights of its two sides) is the probability that
       /// it belongs to the track; above 0.5 it is more likely on the track than not
       double used_weight{0.5};
       /// min_wires = 7: 6 parameters + 1, the least number for ndf >= 1 (also the lower bound of the key), as for the
       /// seeds
       std::size_t min_wires{7};
-      /// max_chi2_ndf = 5: hand-chosen, to be tuned with the validation: above the 99.73% quantile of chi2 / ndf at
-      /// the smallest ndf (3.0 at ndf = 7), with room for the pion hypothesis on other particles; the scale of the
-      /// cut of the seeds (issue 189)
+      /// max_chi2_ndf = 5: above the 99.73% quantile of chi2 / ndf at the smallest ndf (3.0 at ndf = 7), with room
+      /// for the pion hypothesis on other particles; the scale of the cut of the seeds (issue 189); measured (issue
+      /// 190): from 3 to 10 the efficiency and the clone rate change by at most 0.2 points
       double max_chi2_ndf{5.};
-      /// max_used_fraction = 0.5: hand-chosen, to be tuned with the validation: a seed of an accepted track has all
-      /// its hits used, a seed of a neighbour shares a group of adjacent wires (3 of its 9 wires)
-      double max_used_fraction{0.5};
+      /// max_used_fraction = 0.2: measured (issue 190): against 0.5, 3.5 points fewer clones in the single
+      /// interactions and 3.0 in the spills, with the same efficiency (a seed with some hits of an accepted track
+      /// mostly gave a clone of it); below 0.2 the clones change by less than 0.5 points and at 0 the efficiency
+      /// falls by 0.4 points. A seed of an accepted track has all its hits used, a seed of a neighbour shares a
+      /// group of adjacent wires (3 of its 9 wires)
+      double max_used_fraction{0.2};
       /// max_iterations = 2: one reseeding on the free hits, 3 points of efficiency in single interactions; a third
       /// pass finds 1 more primary of 1124 (issue 190)
       int max_iterations{2};
