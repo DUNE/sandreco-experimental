@@ -97,7 +97,7 @@
         "timeranges": "ecal_timeranges"
       },
       "prods": {
-        "clusters": "ecal_preclusters"
+        "hits": "ecal_hits_store"
       }
     },
     {
@@ -108,7 +108,7 @@
       "write": [
         "ecal_reco_cells",
         "ecal_timeranges",
-        "ecal_preclusters"
+        "ecal_hits_store"
       ]
     }
   ]
