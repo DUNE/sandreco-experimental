@@ -71,6 +71,10 @@ namespace sand::tracker {
       std::array<double, sand::tracker::track::state_size> pulls{
           validation::s_nan, validation::s_nan, validation::s_nan,
           validation::s_nan, validation::s_nan, validation::s_nan}; ///< Pulls of x, y, tx, ty, q/p, t at the start
+      /// Residuals (fit - true) of x, y [mm], tx, ty, q/p [1/MeV], t [ns] at the start
+      std::array<double, sand::tracker::track::state_size> residuals{validation::s_nan, validation::s_nan,
+                                                                     validation::s_nan, validation::s_nan,
+                                                                     validation::s_nan, validation::s_nan};
       double sides_correct{validation::s_nan};   ///< Fraction of the hits of the particle on the correct side
       int sides_checked{};                       ///< Hits of the particle whose side was checked
       double photon_fraction{validation::s_nan}; ///< Fraction of energy radiated in photons, first to last digit

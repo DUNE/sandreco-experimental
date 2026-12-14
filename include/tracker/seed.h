@@ -49,7 +49,7 @@ namespace sand::tracker {
    *   seed with the measurement model and variance of the Kalman fit, the state taken as exact (no state covariance,
    *   no multiple scattering), ndf = number of hits - 6. ndf >= 1, so a seed has at least 7 hits. A seeder keeps its
    *   own fit quantities for its search and publishes the result of seed_quality(), so that seeds of different
-   *   algorithms are comparable.
+   *   algorithms are comparable. A seeder drops a seed whose seed_quality() fails (its status is not ok).
    *
    * \par Persistency
    * The seed is ROOT-streamable and is used as a collection in a context, sand::tracker::seeds (SAND_DATA_COLLECTION),

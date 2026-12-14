@@ -63,8 +63,9 @@ namespace sand::tracker {
    *   particle on the plane of the site from the first digit of the site that it owns
    *   (sand::tracker::mc_truth::particle_truth::digit_states); if it owns none, its crossing of the plane closest in
    *   time to the fitted time (the true time of the first digit of the site for a track not fitted).
-   * - **Fit quality**, for the primary matches with a fit (status other than not_fitted): success rate, dp/p and the
-   *   pulls of x, y, tx, ty, q/p and t at the start of the track with the stored covariance, chi2/ndf, and the
+   * - **Fit quality**, for the primary matches with a fit (status other than not_fitted): success rate, dp/p, the
+   *   residuals (fit - true) of x, y, tx, ty, q/p and t at the start of the track and their pulls with the stored
+   *   covariance, chi2/ndf, and the
    *   fraction of the digits of the particle whose candidate with the larger DAF weight is on the true side. In the
    *   summary: core mean and sigma (mean and rms iterated 10 times within 3 rms, as in the studies of
    *   docs/kalman/validation.md), median and half width 16-84% (quantiles linearly interpolated), and the tails:
@@ -444,6 +445,7 @@ namespace sand::tracker {
     m_tracks_tree->Branch("dp_over_p", &r.dp_over_p);
     for (std::size_t k = 0; k < tt::state_size; ++k) {
       m_tracks_tree->Branch((std::string("pull_") + s_pull_names[k]).c_str(), &r.pulls[k]);
+      m_tracks_tree->Branch((std::string("residual_") + s_pull_names[k]).c_str(), &r.residuals[k]);
     }
     m_tracks_tree->Branch("sides_correct", &r.sides_correct);
     m_tracks_tree->Branch("sides_checked", &r.sides_checked);
@@ -653,6 +655,7 @@ namespace sand::tracker {
           auto const c = val::compare_state(t.sites.front(), *start, p.charge);
           r.dp_over_p  = c.dp_over_p;
           r.pulls      = c.pulls;
+          r.residuals  = c.residuals;
         }
         if (t.fitted()) {
           // Left-right sides of the digits of the particle, on the sites where it has a true state
@@ -892,7 +895,7 @@ namespace sand::tracker {
     auto fit_quality = [](const std::vector<const track_row*>& rows) {
       std::size_t fits = 0, ok = 0, not_fitted = 0;
       std::vector<double> dp, chi2, sides;
-      std::array<std::vector<double>, tt::state_size> pulls;
+      std::array<std::vector<double>, tt::state_size> pulls, residuals;
       for (auto const* r : rows) {
         if (r->status == static_cast<int>(tt::fit_status::not_fitted)) {
           ++not_fitted;
@@ -906,6 +909,7 @@ namespace sand::tracker {
         dp.push_back(r->dp_over_p);
         for (std::size_t k = 0; k < tt::state_size; ++k) {
           pulls[k].push_back(r->pulls[k]);
+          residuals[k].push_back(r->residuals[k]);
         }
         if (r->ndf > 0.) {
           chi2.push_back(r->chi2 / r->ndf);
@@ -920,6 +924,10 @@ namespace sand::tracker {
       j["pulls"]        = ufw::json::object();
       for (std::size_t k = 0; k < tt::state_size; ++k) {
         j["pulls"][s_pull_names[k]] = sample_summary(pulls[k], true);
+      }
+      j["residuals"] = ufw::json::object();
+      for (std::size_t k = 0; k < tt::state_size; ++k) {
+        j["residuals"][s_pull_names[k]] = sample_summary(residuals[k], false);
       }
       j["chi2_ndf_median"] = val::quantile(chi2, 0.5);
       double sum           = 0.;

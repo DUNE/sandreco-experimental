@@ -89,8 +89,9 @@ For the primary matches. A track has a **fit** if its status is not `not_fitted`
 - **Success rate**: tracks with status `ok` over the tracks with a fit.
 - **dp/p** = (p_fit - p_true) / p_true at the start of the track, with p_fit = \|q\| / \|q/p\| from the state of the
   site and q the true charge.
-- **Pulls** of x, y, tx, ty, q/p and t at the start of the track: (fit - true) / sqrt(C_kk), with C the stored
-  covariance of the site.
+- **Residuals** of x, y, tx, ty, q/p and t at the start of the track: fit - true (mm, slopes, 1/MeV, ns): the
+  resolutions of position, angle and time.
+- **Pulls** of the same: (fit - true) / sqrt(C_kk), with C the stored covariance of the site.
 - **chi2/ndf**: the filter chi2 and the ndf stored in the track, for ndf > 0.
 - **Correct left-right side**: on each site where the particle has a true state, for each digit of the site that it
   owns, the candidate of the two sides with the larger DAF weight is on the true side; equal weights are a failure.
@@ -98,14 +99,15 @@ For the primary matches. A track has a **fit** if its status is not `not_fitted`
   u (u from head to tail): the sign of the distance of closest approach of the Kalman library, the side +1 being
   `wire_side::left`. The number of the summary is the mean over the tracks of the fraction of each track.
 
-In the summary, for dp/p and each pull, over the tracks with status `ok`:
+In the summary, for dp/p, each residual (`residuals`) and each pull (`pulls`), over the tracks with status `ok`:
 
 - **core mean and core sigma**: the mean and rms of the finite values, then up to 10 times the mean and rms of the
   values within 3 rms of the mean (it stops if fewer than two values are left). The same definition as the studies of
   [Tests and validation](../kalman/validation.md#fits-of-truth-assigned-tracks); it is not a Gaussian fit;
 - **median** and **half width 16-84%**: (q84 - q16) / 2, quantiles linearly interpolated between the sorted values (the
   default of `numpy.quantile`);
-- **tails**: the fraction of \|pull\| beyond 3; for dp/p, the fraction of \|dp/p - core mean\| beyond 3 core sigma.
+- **tails**: the fraction of \|pull\| beyond 3; for dp/p and the residuals, the fraction of \|value - core mean\|
+  beyond 3 core sigma.
 
 The chi2/ndf median is the median with the same interpolation. The summary has these numbers for the groups `all`,
 `along` and `against` (the direction of the fit with respect to the motion), `primary/along`, `primary/against`,
@@ -174,8 +176,8 @@ The ROOT file holds:
 - the ntuple `tracks`, one row per track: status and reason, fit hypothesis, directions, sites, hits, the associated
   particle, owned hits, purity and class (0 primary match, 1 clone, 2 fake), the true species, charge and origin,
   whether the particle is reconstructable, the true momentum and polar angle at the start of the track and at
-  production, chi2, ndf, dp/p, the six pulls, the correct sides, the two radiated fractions, and per hypothesis
-  summary its code, status, chi2/ndf, dp/p and q/p pull;
+  production, chi2, ndf, dp/p, the six residuals (`residual_x` ... `residual_t`) and pulls, the correct sides, the
+  two radiated fractions, and per hypothesis summary its code, status, chi2/ndf, dp/p and q/p pull;
 - the ntuple `particles` ([Per true particle](#per-true-particle));
 - `efficiency_p`, `efficiency_theta` (TEfficiency, versus the momentum and polar angle at production), `fake_rate_p`,
   `clone_rate_p` (versus the true momentum at the start of the track);
@@ -231,6 +233,9 @@ the same functions of `validation_metrics.hpp`, and is bound by the same rule: v
   with digits in only two stations cannot have a seed (three stations are needed): it counts in the denominator.
 - **Seeds per particle**: the matched seeds of each reconstructable particle (mean and median). **Fake seeds**: seeds
   not matched; the fake rate is their fraction of all seeds.
+- **Quality failures** (`seeds.quality_failures`): the seeds whose `kalman::seed_quality()`, recomputed with a session
+  of the engine (so the job needs `sand::tracker::kalman::engine` in its globals), does not return the status ok. A
+  seeder drops such seeds, so the count is 0 for one that keeps the contract of the seeds.
 - **Residuals and pulls.** For every matched seed (primary match or clone) whose particle crosses the seed plane: seed
   minus true state of x, y, tx, ty, q/p and t on that plane (`mc_truth::particle_truth::crossing_at()`, the crossing
   closest in time to the seed), and the pulls with the diagonal of the seed covariance. A matched seed whose most

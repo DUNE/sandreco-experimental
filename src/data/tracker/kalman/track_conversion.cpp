@@ -10,6 +10,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace sand::tracker::kalman {
@@ -426,20 +427,33 @@ namespace sand::tracker::kalman {
     auto const& cal       = kf.calibration();
     double const variance = cal.time_resolution * cal.time_resolution; // the measurement variance of the DAF
     seed_quality_result q;
+    // A failure that depends on the data: the status and the reason, chi2 NaN and ndf 0
+    auto const failure = [](seed_quality_status status, std::string reason) {
+      seed_quality_result f;
+      f.status = status;
+      f.reason = std::move(reason);
+      f.chi2   = std::numeric_limits<double>::quiet_NaN();
+      return f;
+    };
     for (auto const& k : s.hits) {
       auto const& h         = hits[k.get()];
       wire_geometry const w = wire_of(h);
       auto const p          = kf.propagate_in_field(st, w.z(), s_seed_time_hypothesis);
       if (!p) {
-        UFW_EXCEPT(std::runtime_error,
-                   fmt::format("{}: the propagation of the seed from z = {} mm to the wire plane z = {} mm failed",
-                               name, st.z, w.z()));
+        return failure(seed_quality_status::propagation_failed,
+                       fmt::format("{}: the propagation of the seed from z = {} mm to the plane z = {} mm of the wire "
+                                   "of hit {} failed",
+                                   name, st.z, w.z(), k.get()));
       }
       // The unsigned distance: the side is the sign of the distance of closest approach of the state
       double d, L;
       detail::wire_distance(p->out.par, w, d, L);
       int const side = d >= 0. ? +1 : -1;
       double const r = h.tdc() - wire_time(p->out, w, side, cal).value;
+      if (!std::isfinite(r)) {
+        return failure(seed_quality_status::residual_not_finite,
+                       fmt::format("{}: the residual of hit {} is not finite (TDC {} ns)", name, k.get(), h.tdc()));
+      }
       q.chi2 += r * r / variance;
     }
     q.ndf = static_cast<int>(s.hits.size()) - static_cast<int>(s_dim);

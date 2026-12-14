@@ -33,8 +33,9 @@ namespace sand::test {
    * - its state is finite, its time within `window_tolerance` of its window, its q/p below 1 / `min_momentum`;
    * - its covariance is diagonal, with positive finite variances;
    * - the contract of the quality (sand::tracker::seed): ndf >= 1, ndf = hits - 6, and chi2 and ndf equal, bit for
-   *   bit, to sand::tracker::kalman::seed_quality() recomputed here with a session of the engine; chi2 / ndf is at
-   *   most `max_chi2_ndf`. Every seeder must pass this check in its module tests;
+   *   bit, to sand::tracker::kalman::seed_quality() recomputed here with a session of the engine, whose status is
+   *   ok (a seeder drops the seeds whose quality fails); chi2 / ndf is at most `max_chi2_ndf`. Every seeder must
+   *   pass this check in its module tests;
    * - with `min_seeds`, a list, context k has at least min_seeds[k] seeds (a context whose hits make no seed, as a
    *   shower, is allowed with 0).
    * The seeds are written to `csv` (mode "write") or compared bit for bit with it (mode "compare": the same chain run
@@ -172,6 +173,7 @@ namespace sand::test {
       UFW_ASSERT(s.ndf >= 1 && s.hits.size() == static_cast<std::size_t>(s.ndf) + sand::tracker::kalman::s_dim,
                  "Context {}: seed {} has ndf {} with {} hits.", ctx, i, s.ndf, s.hits.size());
       auto const q = sand::tracker::kalman::seed_quality(s, hits, tracker, m_session);
+      UFW_ASSERT(q.ok(), "Context {}: seed_quality fails on stored seed {}: {}", ctx, i, q.reason);
       UFW_ASSERT(q.chi2 == s.chi2 && q.ndf == s.ndf,
                  "Context {}: seed {} stores chi2 {} ndf {}, seed_quality gives chi2 {} ndf {}.", ctx, i, s.chi2, s.ndf,
                  q.chi2, q.ndf);

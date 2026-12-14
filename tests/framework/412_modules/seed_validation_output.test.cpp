@@ -52,6 +52,7 @@ BOOST_AUTO_TEST_CASE(summary) {
              == 11);
   BOOST_TEST(seeds.at("fake_rate").get<double>() == seeds.at("fakes").get<int>() / 11.);
   BOOST_TEST(seeds.at("per_event").get<double>() == 11. / 3.);
+  BOOST_TEST(seeds.at("quality_failures").get<int>() == 0); // the seed finder drops the seeds whose quality fails
 
   auto const& all = s.at("efficiency").at("all");
   BOOST_TEST(all.at("particles").get<int>() == 5);
