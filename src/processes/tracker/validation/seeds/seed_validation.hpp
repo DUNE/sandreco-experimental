@@ -2,6 +2,8 @@
 
 #include "../validation_metrics.hpp"
 
+#include <kalman/session.hpp>
+
 #include <ufw/process.hpp>
 
 #include <array>
@@ -107,6 +109,9 @@ namespace sand::tracker {
     std::vector<particle_row> m_particle_rows; ///< All the rows, for the summary
     std::vector<pair_row> m_pair_rows;         ///< All the rows, for the summary
     std::map<int, std::string> m_names;        ///< Name of each PDG code seen
+    sand::tracker::kalman::session m_session;  ///< For kalman::seed_quality(), from the engine of the job
+    bool m_session_ready{false};               ///< Whether m_session was made
+    long m_quality_failures{0};                ///< Seeds whose kalman::seed_quality() is not ok
     long m_events{0};                          ///< Events processed
     long m_windows{0};                         ///< Windows processed
     long m_windows_two_interactions{0};        ///< Windows with matched seeds of at least two interactions

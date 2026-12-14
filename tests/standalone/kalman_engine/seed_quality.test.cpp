@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 // sand::tracker::kalman::seed_quality() alone, on a constructed track: nine wires, three stations of three views (0,
@@ -32,8 +33,11 @@
 //   track and for the same wires on the other side of it.
 // - The conversions of the seed state: to_kalman_state() and set_seed_state() map the six parameters and the
 //   covariance through the same table, both ways, bit for bit.
-// - The errors: fewer than 7 hits, a key outside the store, a hit twice, a state that is not finite, a bad direction,
-//   an unbound session, a propagation that fails.
+// - The errors of the call throw: fewer than 7 hits, a key outside the store, a hit twice, a state that is not finite,
+//   a bad direction, an unbound session.
+// - The failures that depend on the data are returned with a status and a reason, and do not throw: a propagation that
+//   fails (a state too steep for the propagator; a momentum so low that the track curls before the planes of the
+//   wires) and a residual that is not finite (a TDC that is not finite).
 
 namespace kf = sand::tracker::kalman;
 using kf::test::standard_daf;
@@ -91,7 +95,11 @@ namespace {
     }
 
     /// The hits of the TDC t in a store, hit i on wire i
-    sand::tracker::tracker_hits store(const std::vector<double>& t) const {
+    sand::tracker::tracker_hits store(const std::vector<double>& t) const { return store(t, t); }
+
+    /// The hits of a store with the TDC `recorded`, and the crossing times of the TDC t (a hit refuses a time interval
+    /// that is not finite, not a TDC)
+    sand::tracker::tracker_hits store(const std::vector<double>& t, const std::vector<double>& recorded) const {
       sand::tracker::tracker_hits hits;
       for (std::size_t i = 0; i < wires.size(); ++i) {
         auto const& w = wires[i];
@@ -101,7 +109,7 @@ namespace {
         sand::dir_3d const along(w.tail()[0] - w.head()[0], w.tail()[1] - w.head()[1], w.tail()[2] - w.head()[2]);
         double const radius = 10.;
         hits.push_back(sand::tracker::hit(i, ch, head + 0.5 * along, along / w.length(),
-                                          kf::crossing_time(t[i], radius, w.length(), s_cal), radius, t[i]));
+                                          kf::crossing_time(t[i], radius, w.length(), s_cal), radius, recorded[i]));
       }
       return hits;
     }
@@ -295,16 +303,55 @@ BOOST_AUTO_TEST_CASE(errors) {
     s.z_direction = 0;
     BOOST_CHECK_THROW(check(s), std::invalid_argument);
   }
-  // A propagation that fails: a slope above the max_slope of the propagator
-  {
-    auto s                            = good;
-    s.state[sand::tracker::track::TX] = 2. * s_prop.max_slope;
-    BOOST_CHECK_THROW(check(s), std::runtime_error);
-  }
   // An unbound session
   {
     kf::session unbound;
     BOOST_CHECK_THROW(kf::seed_quality(good, hits, c.lookup(), unbound), std::logic_error);
+  }
+}
+
+BOOST_AUTO_TEST_CASE(failures_of_the_data_are_a_status) {
+  constructed c;
+  auto const hits  = c.store(c.tdc);
+  auto const good  = c.seed(hits);
+  auto const check = [&](const sand::tracker::seed& s) { return kf::seed_quality(s, hits, c.lookup(), c.kfs); };
+  auto const ok    = check(good);
+  BOOST_TEST(ok.ok());
+  BOOST_TEST((ok.status == kf::seed_quality_status::ok));
+  BOOST_TEST(ok.reason.empty());
+  // A state too steep for the propagator: a slope above its max_slope
+  {
+    auto s                            = good;
+    s.state[sand::tracker::track::TX] = 2. * s_prop.max_slope;
+    kf::seed_quality_result q;
+    BOOST_CHECK_NO_THROW(q = check(s));
+    BOOST_TEST(!q.ok());
+    BOOST_TEST((q.status == kf::seed_quality_status::propagation_failed));
+    BOOST_TEST(!q.reason.empty());
+    BOOST_TEST(std::isnan(q.chi2));
+    BOOST_TEST(q.ndf == 0);
+  }
+  // A momentum of 1 MeV: in 0.6 T the radius of curvature is about 6 mm, and the track turns back before the planes
+  // of the wires, 35 to 90 mm upstream of the seed
+  {
+    auto s                             = good;
+    s.state[sand::tracker::track::QOP] = -1.;
+    kf::seed_quality_result q;
+    BOOST_CHECK_NO_THROW(q = check(s));
+    BOOST_TEST((q.status == kf::seed_quality_status::propagation_failed));
+    BOOST_TEST(std::isnan(q.chi2));
+  }
+  // A TDC that is not finite: the residual of its hit is not finite
+  {
+    auto recorded  = c.tdc;
+    recorded[4]    = std::numeric_limits<double>::quiet_NaN();
+    auto const bad = c.store(c.tdc, recorded);
+    kf::seed_quality_result q;
+    BOOST_CHECK_NO_THROW(q = kf::seed_quality(c.seed(bad), bad, c.lookup(), c.kfs));
+    BOOST_TEST((q.status == kf::seed_quality_status::residual_not_finite));
+    BOOST_TEST(q.reason.find("hit 4") != std::string::npos);
+    BOOST_TEST(std::isnan(q.chi2));
+    BOOST_TEST(q.ndf == 0);
   }
 }
 

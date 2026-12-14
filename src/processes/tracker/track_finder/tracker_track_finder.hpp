@@ -103,6 +103,7 @@ namespace sand::tracker {
     sand::tracker::kalman::session m_session;           ///< Propagations and fits of the engine
     sand::tracker::kalman::particle_hypothesis m_hyp{}; ///< The hypothesis of the fits, s_fit_hypothesis
     finding::finder_counters m_counters;                ///< Totals of the job, logged at each event
+    seeding::build_counters m_reseed_counters;          ///< Triplets of the reseeding that seed_quality() failed
     std::size_t m_tracks{0};                            ///< Tracks of the job
   };
 

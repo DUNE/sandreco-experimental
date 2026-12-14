@@ -50,7 +50,8 @@ namespace sand::tracker {
    *    first fit are not in the track and stay free.
    * 4. After all the seeds, new seeds are built on the free hits by the code of the seed finder
    *    (seeding::build_seeds(), with the settings of the group `seeding`) and tried in the same way, up to
-   *    `max_iterations` passes in all; an iteration that accepts no track ends the search.
+   *    `max_iterations` passes in all; an iteration that accepts no track ends the search. A triplet whose
+   *    kalman::seed_quality() fails gives no seed, as in the seed finder; the job count is in the log of each event.
    *
    * **Road + DAF** (`algorithm` "road_daf", sand::tracker::finding::road_daf()): from the seed state with its
    * covariance, propagated plane by plane upstream and downstream with the session of the engine (field and
@@ -262,7 +263,8 @@ namespace sand::tracker {
         for (auto p : free) {
           free_keys.push_back(hits.key(p));
         }
-        return seeding::build_seeds(hits, free_keys, iw, windows[iw], tracker, m_layout, m_probe, m_session, s.seeding);
+        return seeding::build_seeds(hits, free_keys, iw, windows[iw], tracker, m_layout, m_probe, m_session, s.seeding,
+                                    m_reseed_counters);
       };
       for (auto& a : finding::find_tracks(seeds_of[iw], wh, step, reseed, m_session, cfg, m_counters)) {
         auto const& c         = a.track;
@@ -281,10 +283,11 @@ namespace sand::tracker {
     };
     UFW_INFO("{}: {} tracks in this event; in the job {} tracks from {} seeds tried: {} skipped for their used hits, "
              "{} without a candidate, {} fits failed, {} with too few wires, {} above the chi2 cut; accepted per "
-             "iteration {}, seeds per iteration {}.",
+             "iteration {}, seeds per iteration {}; {} fitted triplets of the reseeding dropped because "
+             "seed_quality() failed.",
              s_name, m_tracks - before, m_tracks, m_counters.seeds, m_counters.skipped_used, m_counters.no_candidate,
              m_counters.fit_failed, m_counters.few_wires, m_counters.bad_chi2, list(m_counters.accepted),
-             list(m_counters.new_seeds));
+             list(m_counters.new_seeds), m_reseed_counters.quality_failed);
   }
 
 } // namespace sand::tracker

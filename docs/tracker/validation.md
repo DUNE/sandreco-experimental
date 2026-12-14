@@ -233,6 +233,9 @@ the same functions of `validation_metrics.hpp`, and is bound by the same rule: v
   with digits in only two stations cannot have a seed (three stations are needed): it counts in the denominator.
 - **Seeds per particle**: the matched seeds of each reconstructable particle (mean and median). **Fake seeds**: seeds
   not matched; the fake rate is their fraction of all seeds.
+- **Quality failures** (`seeds.quality_failures`): the seeds whose `kalman::seed_quality()`, recomputed with a session
+  of the engine (so the job needs `sand::tracker::kalman::engine` in its globals), does not return the status ok. A
+  seeder drops such seeds, so the count is 0 for one that keeps the contract of the seeds.
 - **Residuals and pulls.** For every matched seed (primary match or clone) whose particle crosses the seed plane: seed
   minus true state of x, y, tx, ty, q/p and t on that plane (`mc_truth::particle_truth::crossing_at()`, the crossing
   closest in time to the seed), and the pulls with the diagonal of the seed covariance. A matched seed whose most

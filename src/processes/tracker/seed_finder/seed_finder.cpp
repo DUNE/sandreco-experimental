@@ -45,10 +45,11 @@ namespace sand::tracker {
    * 4. **Quality.** The seed holds the fitted state and the hits of the fit; its chi2 and ndf are those of
    *    sand::tracker::kalman::seed_quality() on them, as for every seeder (see sand::tracker::seed). A seed whose fit
    *    fails, whose time is outside its window by more than `window_tolerance`, whose momentum is below
-   *    `min_momentum` or whose chi2 / ndf of seed_quality() is above `max_chi2_ndf` is rejected; a triplet with fewer
-   *    than `min_wires` wires is not fitted. Of the triplets ending on one point, the one with the smallest chi2 / ndf
-   *    is kept; the seeds of a station are accepted by increasing chi2 / ndf, each with points not yet in a seed if
-   *    `unique_points`.
+   *    `min_momentum` or whose chi2 / ndf of seed_quality() is above `max_chi2_ndf` is rejected, as is one whose
+   *    seed_quality() fails (its status is not ok: a propagation to a wire that fails, a residual that is not finite;
+   *    counted, and logged with UFW_DEBUG); a triplet with fewer than `min_wires` wires is not fitted. Of the
+   *    triplets ending on one point, the one with the smallest chi2 / ndf is kept; the seeds of a station are accepted
+   *    by increasing chi2 / ndf, each with points not yet in a seed if `unique_points`.
    * 5. **Covariance.** Diagonal: `covariance.sigma_x`, `sigma_y`, `sigma_tx` and `sigma_ty` for x, y, tx and ty
    *    (x and tx are less precise: the wires measure mainly y, x only through the stereo views); for q/p the
    *    variance of the fit of step 3, scaled by chi2 / ndf when above 1, plus (`covariance.sigma_qop_relative` q/p)^2
@@ -151,14 +152,16 @@ namespace sand::tracker {
       m_probe    = geo.make_field_probe();
       m_prepared = true;
     }
-    auto const keys = hits_per_window(hits, windows);
+    auto const keys          = hits_per_window(hits, windows);
+    std::size_t const before = m_counters.quality_failed;
     for (std::size_t iw = 0; iw < windows.size(); ++iw) {
-      for (auto& sd :
-           seeding::build_seeds(hits, keys[iw], iw, windows[iw], tracker, m_layout, m_probe, m_session, m_settings)) {
+      for (auto& sd : seeding::build_seeds(hits, keys[iw], iw, windows[iw], tracker, m_layout, m_probe, m_session,
+                                           m_settings, m_counters)) {
         output.push_back(std::move(sd));
       }
     }
-    UFW_DEBUG("{}: {} windows, {} seeds.", s_name, windows.size(), output.size());
+    UFW_DEBUG("{}: {} windows, {} seeds; {} fitted triplets dropped because seed_quality() failed ({} in the job).",
+              s_name, windows.size(), output.size(), m_counters.quality_failed - before, m_counters.quality_failed);
   }
 
 } // namespace sand::tracker

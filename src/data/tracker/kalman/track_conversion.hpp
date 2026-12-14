@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <string>
 
 /**
  * @file track_conversion.hpp
@@ -204,10 +205,22 @@ namespace sand::tracker::kalman {
    */
   void set_seed_state(sand::tracker::seed& s, const state& st);
 
+  /// Outcome of seed_quality(): the failures that depend on the data, not on how the function is called.
+  enum class seed_quality_status {
+    ok,                  ///< chi2 and ndf are valid
+    propagation_failed,  ///< The propagation of the state to the plane of a wire failed (a track too steep, ...)
+    residual_not_finite, ///< The residual of a hit is not finite (a TDC that is not finite, ...)
+  };
+
   /// Quality of a seed against its hits: see seed_quality()
   struct seed_quality_result {
-    double chi2{0.}; ///< Sum over the hits of the squared TDC residual over the measurement variance
-    int ndf{0};      ///< Number of hits minus 6, at least 1
+    seed_quality_status status{seed_quality_status::ok}; ///< What happened
+    std::string reason;                                  ///< Explanation of a failure (with the hit), empty if ok
+    double chi2{0.}; ///< Sum over the hits of the squared TDC residual over the measurement variance; NaN on failure
+    int ndf{0};      ///< Number of hits minus 6, at least 1; 0 on failure
+
+    /// Whether chi2 and ndf are valid
+    bool ok() const { return status == seed_quality_status::ok; }
   };
 
   /**
@@ -233,11 +246,15 @@ namespace sand::tracker::kalman {
    * @param hits    The `tracker_hits` store the keys of the seed point into
    * @param wire_of The wire of a hit
    * @param kf      Session: field, Runge-Kutta settings and calibration
-   * @return chi2 and ndf
+   * The failures that depend on the data are returned, not thrown, as for daf_fit(): a propagation to the plane of a
+   * wire that fails (seed_quality_status::propagation_failed, for example a state too steep for the propagator) or a
+   * residual that is not finite (seed_quality_status::residual_not_finite). The result then has the status, a reason
+   * naming the hit, chi2 NaN and ndf 0. The errors of the call (the seed, the keys, the session) still throw.
+   *
+   * @return The status; chi2 and ndf if ok()
    * @throws std::invalid_argument if the seed has fewer than 7 hits (ndf < 1), a hit twice, a state that is not
    *         finite or a z_direction that is not +1 or -1
    * @throws std::out_of_range if a key of the seed is not the position of a hit in the store
-   * @throws std::runtime_error if the propagation to the plane of a wire fails
    * @throws std::logic_error if the session is unbound
    */
   seed_quality_result seed_quality(const sand::tracker::seed& s, const sand::tracker::tracker_hits& hits,

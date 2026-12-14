@@ -130,7 +130,8 @@ namespace sand::tracker::seeding {
   std::vector<seed> build_seeds(const tracker_hits& hits, const std::vector<tracker_hits_index>& keys,
                                 std::size_t window, const reco::timerange& range,
                                 const sand::geoinfo::tracker_info& tracker, const station_layout& layout,
-                                sand::field_probe& probe, kf::session& kfs, const pipeline_settings& s) {
+                                sand::field_probe& probe, kf::session& kfs, const pipeline_settings& s,
+                                build_counters& counters) {
     std::vector<seed> output;
     // The hits, with their wires
     std::vector<seed_hit> in;
@@ -252,7 +253,13 @@ namespace sand::tracker::seeding {
             sd.hits.push_back(hits.key(p));
           }
           // The stored quality is the one of the contract; the chi2 of the fit only steered the search
-          auto const q       = kf::seed_quality(sd, hits, lookup, kfs);
+          auto const q = kf::seed_quality(sd, hits, lookup, kfs);
+          if (!q.ok()) {
+            // A failure that depends on the data: the triplet gives no seed
+            ++counters.quality_failed;
+            UFW_DEBUG("{}", q.reason);
+            continue;
+          }
           sd.chi2            = q.chi2;
           sd.ndf             = q.ndf;
           double const chi2n = q.chi2 / q.ndf;

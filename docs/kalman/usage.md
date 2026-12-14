@@ -394,13 +394,17 @@ keys of its hits, and a chi2 and ndf. The engine layer converts it and computes 
 
 - `to_kalman_state(seed)` gives the `kalman::state` that starts the fit (the same layout table as the tracks);
   `set_seed_state(seed, state)` writes a state into a seed;
-- `seed_quality(seed, hits, wire_lookup, session)` (an overload takes `sand::geoinfo::tracker_info`) returns
-  `{chi2, ndf}`, the only source of the chi2 and ndf of a seed. Each hit is predicted with the measurement model of the
-  DAF, `wire_time()` with the side the sign of the distance d (so the drift term is |d| / v_d: no left-right choice),
-  on the state propagated to its wire by `session::propagate_in_field()` at beta = 1
-  (`s_seed_time_hypothesis`, the hypothesis of the time of a seed); chi2 is the sum of the squared TDC residuals over
-  `time_resolution^2`, and ndf = hits - 6. The state is exact: no covariance, multiple scattering or energy loss. A
-  seed with fewer than 7 hits is refused (`std::invalid_argument`), as are a hit twice and a state not finite.
+- `seed_quality(seed, hits, wire_lookup, session)` (an overload takes `sand::geoinfo::tracker_info`) returns `{status,
+  reason, chi2, ndf}`, the only source of the chi2 and ndf of a seed. Each hit is predicted with the measurement model
+  of the DAF, `wire_time()` with the side the sign of the distance d (so the drift term is |d| / v_d: no left-right
+  choice), on the state propagated to its wire by `session::propagate_in_field()` at beta = 1 (`s_seed_time_hypothesis`,
+  the hypothesis of the time of a seed); chi2 is the sum of the squared TDC residuals over `time_resolution^2`, and ndf
+  = hits - 6. The state is exact: no covariance, multiple scattering or energy loss. A seed with fewer than 7 hits is
+  refused (`std::invalid_argument`), as are a hit twice and a state not finite. The failures that depend on the data are
+  returned, not thrown, as for `daf_fit()`: `seed_quality_status` `propagation_failed` (the propagation to the plane of
+  a wire fails, for example a state too steep for the propagator) or `residual_not_finite` (a TDC that is not finite);
+  the result then has a reason naming the hit, chi2 NaN and ndf 0, and a seeder drops the seed. chi2 and ndf are valid
+  only if `ok()`.
 
 `session::propagate_in_field()` is the field-only propagation of a session whatever its material: a session of a
 `"stations"` engine refuses a massless hypothesis in `propagate()` (energy loss), and a seed needs the time of flight
@@ -413,8 +417,12 @@ seed sd;
 set_seed_state(sd, fitted_state);
 sd.hits = keys_of_the_hits; // sorted, each once
 auto const q = seed_quality(sd, hits, instance<sand::geoinfo>().tracker(), m_kf);
-sd.chi2 = q.chi2;
-sd.ndf  = q.ndf;
+if (!q.ok()) {
+  UFW_DEBUG("{}", q.reason); // drop the seed
+} else {
+  sd.chi2 = q.chi2;
+  sd.ndf  = q.ndf;
+}
 ```
 
 ## Tracks from the truth

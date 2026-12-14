@@ -146,6 +146,13 @@ namespace sand::tracker::seeding {
     std::unordered_map<const sand::geoinfo::tracker_info::wire*, wire_place> m_places; ///< Place of each wire
   };
 
+  /// Counters of build_seeds(), summed over the calls that share them
+  struct build_counters {
+    /// Fitted triplets dropped because kalman::seed_quality() failed (a failure that depends on the data, such as a
+    /// propagation of the fitted state to the plane of a wire that fails)
+    std::size_t quality_failed{0};
+  };
+
   /**
    * @brief The seeds of a set of hits of one time window: the algorithm of sand::tracker::seed_finder.
    *
@@ -165,13 +172,15 @@ namespace sand::tracker::seeding {
    * @param probe    Field probe, for the bending frame of each triplet
    * @param kfs      Session of the Kalman engine: propagation and calibration of the time fit and of seed_quality()
    * @param settings Settings
-   * @return The seeds, with their chi2 and ndf from kalman::seed_quality()
+   * @param counters Incremented for each fitted triplet dropped because kalman::seed_quality() failed (logged with
+   *                 UFW_DEBUG and its reason)
+   * @return The seeds, with their chi2 and ndf from kalman::seed_quality(), whose status is ok for every seed
    * @throws ufw::exception if the wire of a hit is not in the stations of the layout
    */
   std::vector<seed> build_seeds(const tracker_hits& hits, const std::vector<tracker_hits_index>& keys,
                                 std::size_t window, const reco::timerange& range,
                                 const sand::geoinfo::tracker_info& tracker, const station_layout& layout,
                                 sand::field_probe& probe, sand::tracker::kalman::session& kfs,
-                                const pipeline_settings& settings);
+                                const pipeline_settings& settings, build_counters& counters);
 
 } // namespace sand::tracker::seeding

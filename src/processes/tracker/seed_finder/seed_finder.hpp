@@ -25,12 +25,16 @@ namespace sand::tracker {
     /// The settings, as configured
     const settings& configuration() const { return m_settings; }
 
+    /// The counters of the job: the fitted triplets dropped because kalman::seed_quality() failed
+    const seeding::build_counters& counters() const { return m_counters; }
+
    private:
     settings m_settings;                      ///< The configuration
     bool m_prepared{false};                   ///< Whether the geometry is prepared
     seeding::station_layout m_layout;         ///< Stations and views of the tracker, by z
     sand::field_probe m_probe;                ///< Field lookup, for the bending frame of each triplet
     sand::tracker::kalman::session m_session; ///< Propagations and calibration of the engine
+    seeding::build_counters m_counters;       ///< Counters of the job
   };
 
 } // namespace sand::tracker
