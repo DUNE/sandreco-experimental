@@ -113,12 +113,12 @@ def structural_stats(cam, W):
 def quant_report(W, w_hat, S, colsums, nonz, rng, n_sub=4_000_000):
     """Compare dequantized w_hat against original w.
 
-    frac_zeroed and the S/colsum errors are exact (full-matrix reductions).
-    The relative-error percentiles are estimated from a random sample of up to
+    frac_zeroed and the S/colsum errors are exact (full-matrix reductions),
+    as is relerr_max (chunked full-matrix pass, no sort needed). The
+    relative-error percentiles are estimated from a random sample of up to
     n_sub non-zero entries: sorting all ~1.6e8 non-zeros per scheme dominates
     the runtime, and sample percentiles over ~8e6 draws agree with the exact
-    values to far below the differences between schemes. relerr_max is
-    therefore a (tight) lower bound on the true maximum.
+    values to far below the differences between schemes.
     """
     r = {}
     n_nz = int(nonz.sum())
@@ -132,7 +132,15 @@ def quant_report(W, w_hat, S, colsums, nonz, rng, n_sub=4_000_000):
     rel = np.abs(wq[m] - wv[m]) / wv[m]
     r["relerr_med"] = float(np.median(rel))
     r["relerr_p99"] = float(np.percentile(rel, 99))
-    r["relerr_max"] = float(rel.max())
+    # exact max over ALL non-zeros (chunked; a handful of subnormal-tail entries
+    # per camera can exceed the fp16 half-ulp and are rarely hit by the sample)
+    mx = 0.0
+    for i in range(0, W.shape[0], 32768):
+        wc, qc, nc = W[i:i + 32768], w_hat[i:i + 32768], nonz[i:i + 32768]
+        if nc.any():
+            wcv, qcv = wc[nc], qc[nc]
+            mx = max(mx, float((np.abs(qcv - wcv) / wcv).max()))
+    r["relerr_max"] = mx
     S_hat = w_hat.sum(axis=1)
     rows_ok = S > 0
     if rows_ok.any():
