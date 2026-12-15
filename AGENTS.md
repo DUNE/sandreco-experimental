@@ -49,13 +49,16 @@ Each algorithm, data type, or streamer is its own module (shared library). Use t
 - prefer using exisitng functions and libraries over new code
 
 ### Logging and exceptions
-Everything goes through the ufw macros (`ufw/utils.hpp`): no raw `throw`, no `std::cout`/`std::cerr`/`printf`, no direct `spdlog` calls, no `abort`/`exit`.
-- **Logging**: `UFW_DEBUG`, `UFW_INFO`, `UFW_WARN`, with fmt format strings: `UFW_INFO("Magnetic field: {}.", f.description());`
-- **Errors**: `UFW_ERROR(...)` logs and throws `ufw::exception`. When callers or tests rely on the type (documented `@throws`), use `UFW_EXCEPT(type, args...)`, which logs and throws that type: `UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::update: the weight must be positive");`
+All printing and error reporting goes through the ufw macros (`ufw/utils.hpp`) — nothing else may print or report errors: no `std::cout`/`std::cerr`/`std::clog`, no `printf` family, no `fmt::print`/`std::print`, no Geant4 `G4cout`/`G4cerr`, no direct `spdlog` calls, no ROOT `Printf`, no raw `throw`, no `abort`/`exit`. Classify every message:
+- **`UFW_DEBUG`** — trivial or diagnostic information (progress chatter, internal names, values useful only when tracing).
+- **`UFW_INFO`** — useful information about what the job is doing (configuration, main steps).
+- **`UFW_WARN`** — unexpected situations that are ignored and the run continues.
+- **`UFW_ERROR(...)`** — unrecoverable: logs and throws `ufw::exception`. When callers or tests rely on the type (documented `@throws`), use `UFW_EXCEPT(type, args...)`, which logs and throws that type: `UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::update: the weight must be positive");`
+- **`UFW_FATAL`** — unrecoverable, terminates the job. **`UFW_ASSERT(cond, "message {}", arg)`** checks invariants that cannot fail on any input; check inputs with `UFW_EXCEPT` instead.
+- fmt format strings everywhere: `UFW_INFO("Magnetic field: {}.", f.description());`
 - **Rethrow** inside a `catch` with `throw;`. `static_assert` is fine for compile-time facts; `UFW_EXCEPT` cannot be used in a `constexpr` function.
-- **Assertions**: `UFW_ASSERT(cond, "message {}", arg)` for invariants that cannot fail on any input: it terminates the job. Check inputs with `UFW_EXCEPT` instead.
 - **Expected failures are returned, not thrown**: a per-track fit failure is a status and a reason in the result (e.g. the DAF's `daf_outcome`).
-- The ctest `framework_logging` enforces this in the tracker components (scope and allow-list in `tests/code_rules/check_framework_logging.py`).
+- The rule applies to the whole repository.
 
 ## Dependencies
 Critical external libraries: `ROOT`, `ufw`, `spdlog`, `pybind11`, `duneanaobj`, `Boost` (tests). Complex data libraries like `sand_geoinfo` are internal dependencies listed in each module's `target_link_libraries`.
