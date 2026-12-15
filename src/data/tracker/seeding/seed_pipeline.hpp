@@ -22,8 +22,9 @@
  *        the settings from a configuration, the stations of the geometry in z order, and build_seeds(), which chains
  *        the steps of seeding.hpp (groups, station points, triplets, time fit, quality, covariance).
  *
- * The module sand::tracker::seed_finder and the reseeding of the track finder (sand::tracker::tracker_track_finder)
- * both call build_seeds() with settings read by parse_settings(): one code for both, so that the seeds of the
+ * The global sand::tracker::seeding::seed_builder (seed_builder.hpp) holds the settings and the layout of the job and
+ * calls build_seeds(); the module sand::tracker::seed_finder and the reseeding of the track finder
+ * (sand::tracker::tracker_track_finder) both use it: one code and one configuration for both, so that the seeds of the
  * reseeding are those that the seed finder would make on the same hits. See docs/tracker/pattern_recognition.md,
  * sections "Seeds" and "Track finding".
  */
@@ -92,11 +93,11 @@ namespace sand::tracker::seeding {
   /**
    * @brief The settings of the seed finder from a configuration block.
    *
-   * The keys are those of the table of sand::tracker::seed_finder (points, triplets, bending_frame, fit, min_wires,
-   * max_chi2_ndf, min_momentum, window_tolerance, unique_points, covariance); every key is optional and takes the
-   * default of pipeline_settings.
+   * The keys are those of the table of sand::tracker::seeding::seed_builder (points, triplets, bending_frame, fit,
+   * min_wires, max_chi2_ndf, min_momentum, window_tolerance, unique_points, covariance); every key is optional and
+   * takes the default of pipeline_settings.
    *
-   * @param cfg The block: the configuration of sand::tracker::seed_finder, or the group `seeding` of the track finder
+   * @param cfg The configuration of the global sand::tracker::seeding::seed_builder
    * @param who Name of the module (and group) for the messages
    * @throws std::invalid_argument if cfg is not an object, has an unknown key (also inside a group), or a value out of
    *         its range: min_wires below 7 (ndf >= 1 in kalman::seed_quality()), a non-positive chi2, ...

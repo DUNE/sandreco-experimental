@@ -3,13 +3,11 @@
 #include "finding.hpp"
 #include "road_daf.hpp"
 
-#include "../seed_finder/seed_pipeline.hpp"
-
 #include <geoinfo/tracker_info.hpp>
 #include <kalman/particle.hpp>
 #include <kalman/session.hpp>
 #include <kalman/track.hpp>
-#include <magnetic_field/magnetic_field.hpp>
+#include <seeding/seed_pipeline.hpp>
 
 #include <ufw/process.hpp>
 
@@ -78,9 +76,6 @@ namespace sand::tracker {
       /// allow_shared_hits = false: a hit belongs to one track; true gives more clones and fakes and no more efficiency
       /// (issue 190)
       bool allow_shared_hits{false};
-      /// seeding: the settings of the reseeding, read by seeding::parse_settings() as those of the seed finder; they
-      /// must match the configuration of sand::tracker::seed_finder (ufw has no shared configuration blocks)
-      seeding::pipeline_settings seeding{};
     };
 
     tracker_track_finder();
@@ -91,19 +86,17 @@ namespace sand::tracker {
     const settings& configuration() const { return m_settings; }
 
    private:
-    /// Stations, planes, session, probe and hypothesis, once per job
+    /// Planes, session and hypothesis, once per job
     void prepare();
 
     settings m_settings;                  ///< The configuration
     bool m_prepared{false};               ///< Whether prepare() ran
-    seeding::station_layout m_layout;     ///< Stations and views of the tracker, by z, for the reseeding
     std::vector<finding::plane> m_planes; ///< Wire planes ordered by z
     std::unordered_map<const sand::geoinfo::tracker_info::wire*, std::size_t> m_plane_of; ///< Plane of each wire
-    sand::field_probe m_probe;                          ///< Field lookup, for the reseeding
-    sand::tracker::kalman::session m_session;           ///< Propagations and fits of the engine
+    sand::tracker::kalman::session m_session;           ///< Propagations, fits and reseeding of the engine
     sand::tracker::kalman::particle_hypothesis m_hyp{}; ///< The hypothesis of the fits, s_fit_hypothesis
     finding::finder_counters m_counters;                ///< Totals of the job, logged at each event
-    seeding::build_counters m_reseed_counters;          ///< Triplets of the reseeding that seed_quality() failed
+    seeding::build_counters m_reseed_counters;          ///< Counters of the reseeding in the job, summed over the calls
     std::size_t m_tracks{0};                            ///< Tracks of the job
   };
 

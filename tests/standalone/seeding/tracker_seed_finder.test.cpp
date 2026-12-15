@@ -1,7 +1,7 @@
 #define BOOST_TEST_MODULE tracker_seed_finder
 #include <boost/test/included/unit_test.hpp>
 
-#include <processes/tracker/seed_finder/seeding.hpp>
+#include <seeding/seeding.hpp>
 #include <test_helpers.hpp>
 
 #include "kalman/kalman_test_helpers.hpp"

@@ -6,4 +6,4 @@ add_test_with_libs(tracker_track_finder sand_tracker_tracker_track_finder sand_t
 
 # The configuration of the module, and its group `seeding` against the configuration of the seed finder
 add_executable(tracker_track_finder_config tracker_track_finder_config.test.cpp)
-add_test_with_libs(tracker_track_finder_config sand_tracker_tracker_track_finder sand_tracker_seed_finder sand_geoinfo)
+add_test_with_libs(tracker_track_finder_config sand_tracker_tracker_track_finder sand_geoinfo)

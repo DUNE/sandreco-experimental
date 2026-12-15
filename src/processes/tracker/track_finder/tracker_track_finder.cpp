@@ -1,6 +1,5 @@
 #include "tracker_track_finder.hpp"
 
-#include "../seed_finder/settings_reader.hpp"
 
 #include <common/timerange.h>
 #include <geoinfo/geoinfo.hpp>
@@ -9,6 +8,8 @@
 #include <kalman/measurement.hpp>
 #include <kalman/track_conversion.hpp>
 #include <particle_table/particle_table.hpp>
+#include <seeding/seed_builder.hpp>
+#include <seeding/settings_reader.hpp>
 #include <tracker/hit.h>
 #include <tracker/seed.h>
 #include <tracker/time_windows.h>
@@ -48,8 +49,8 @@ namespace sand::tracker {
    *    It is accepted if the refit is ok, has at least `min_wires` distinct wires with a hit of weight above
    *    `used_weight`, and chi2 / ndf at most `max_chi2_ndf`. Its hits are then used; hits with a low weight in the
    *    first fit are not in the track and stay free.
-   * 4. After all the seeds, new seeds are built on the free hits by the code of the seed finder
-   *    (seeding::build_seeds(), with the settings of the group `seeding`) and tried in the same way, up to
+   * 4. After all the seeds, new seeds are built on the free hits by the global sand::tracker::seeding::seed_builder,
+   *    the seed building of sand::tracker::seed_finder with the same settings, and tried in the same way, up to
    *    `max_iterations` passes in all; an iteration that accepts no track ends the search. A triplet whose
    *    kalman::seed_quality() fails gives no seed, as in the seed finder; the job count is in the log of each event.
    *
@@ -70,9 +71,9 @@ namespace sand::tracker {
    * field of the finder: the iteration and the seed of a track are not stored.
    *
    * \subsection Configuration
-   * Every key is optional; unknown keys, also in the group `seeding`, are rejected with std::invalid_argument, as are
-   * values out of their range. The reason of each default is in the documentation of
-   * sand::tracker::tracker_track_finder::settings and in docs/tracker/pattern_recognition.md.
+   * Every key is optional; unknown keys are rejected with std::invalid_argument, as are values out of their range.
+   * The reason of each default is in the documentation of sand::tracker::tracker_track_finder::settings and in
+   * docs/tracker/pattern_recognition.md.
    *
    * | Name                   | Type    | Default    | Description                                                    |
    * |------------------------|---------|------------|----------------------------------------------------------------|
@@ -89,19 +90,17 @@ namespace sand::tracker {
    * | `max_used_fraction`    | double  | 0.2        | Largest fraction of used hits of a seed tried, in [0, 1]       |
    * | `max_iterations`       | integer | 2          | Passes over the seeds (1: no reseeding), >= 1                  |
    * | `allow_shared_hits`    | bool    | false      | Whether a used hit stays available to later candidates         |
-   * | `seeding`              | object  | {}         | Reseeding: the keys of sand::tracker::seed_finder              |
    *
-   * The group `seeding` must match the configuration of sand::tracker::seed_finder in the same job, so that the
-   * reseeding builds the seeds that the seed finder would build on the same hits: ufw has no way to share a block of
-   * configuration between two processes, so the two blocks are read by the same function and their equality is the
-   * duty of the configuration.
+   * The reseeding has no settings here: it uses the global sand::tracker::seeding::seed_builder, as the seed finder,
+   * so that it builds the seeds that the seed finder would build on the same hits.
    *
    * \subsection Dependencies
-   * | Type                            | Comment                                                       |
-   * |---------------------------------|---------------------------------------------------------------|
-   * | `sand::geoinfo`                 | Stations, planes and wires of the tracker; the field          |
-   * | `sand::tracker::kalman::engine` | Session for the propagations and the fits: calibration, DAF   |
-   * | `sand::particle_table`          | The pion hypothesis of the fits                               |
+   * | Type                                   | Comment                                                       |
+   * |----------------------------------------|---------------------------------------------------------------|
+   * | `sand::geoinfo`                        | Planes and wires of the tracker                               |
+   * | `sand::tracker::seeding::seed_builder` | The reseeding, and the stations of the tracker by z           |
+   * | `sand::tracker::kalman::engine`        | Session for the propagations and the fits: calibration, DAF   |
+   * | `sand::particle_table`                 | The pion hypothesis of the fits                               |
    *
    * \subsection Requirements
    * | Name         | Type                          | Comment                                                   |
@@ -143,7 +142,7 @@ namespace sand::tracker {
     sr::check_keys(cfg, s_name, "",
                    {"algorithm", "direction", "road_sigmas", "road_time_tolerance", "max_missing_stations",
                     "road_passes", "road_first_stations", "used_weight", "min_wires", "max_chi2_ndf",
-                    "max_used_fraction", "max_iterations", "allow_shared_hits", "seeding"});
+                    "max_used_fraction", "max_iterations", "allow_shared_hits"});
     settings s;
     s.algorithm                 = static_cast<algorithm_kind>(sr::choice_or(cfg, s_name, "algorithm", 0, {"road_daf"}));
     s.direction                 = sr::choice_or(cfg, s_name, "direction", 0, {"along", "against"}) == 0
@@ -174,8 +173,6 @@ namespace sand::tracker {
     s.max_used_fraction = sr::number_or(cfg, s_name, "max_used_fraction", s.max_used_fraction, 0., true, 1.);
     s.max_iterations    = sr::integer_or(cfg, s_name, "max_iterations", s.max_iterations, 1);
     s.allow_shared_hits = sr::boolean_or(cfg, s_name, "allow_shared_hits", s.allow_shared_hits);
-    s.seeding           = seeding::parse_settings(cfg.contains("seeding") ? cfg.at("seeding") : ufw::json::object(),
-                                                  fmt::format("{} (group 'seeding')", s_name));
     m_settings          = s;
   }
 
@@ -183,12 +180,13 @@ namespace sand::tracker {
     namespace kf        = sand::tracker::kalman;
     auto const& geo     = instance<sand::geoinfo>();
     auto const& tracker = geo.tracker();
-    m_layout            = seeding::station_layout(tracker);
+    // The stations by z of the seed building, so that the reseeding and the planes agree on them
+    auto const& layout = instance<seeding::seed_builder>().layout();
     // Planes: the wires of a station grouped by z, within the tolerance of a wire plane
     std::vector<std::tuple<std::size_t, double, const sand::geoinfo::tracker_info::wire*>> wires;
     for (auto const& st : tracker.stations()) {
       for (auto const& w : st->wires) {
-        wires.emplace_back(m_layout.place(*w).station, kf::to_wire_geometry(*w).z(), w.get());
+        wires.emplace_back(layout.place(*w).station, kf::to_wire_geometry(*w).z(), w.get());
       }
     }
     std::stable_sort(wires.begin(), wires.end(), [](const auto& a, const auto& b) {
@@ -211,7 +209,6 @@ namespace sand::tracker {
       }
     }
     m_session  = instance<kf::engine>().make_session();
-    m_probe    = geo.make_field_probe();
     m_hyp      = kf::hypothesis_from_pdg(instance<sand::particle_table>(), s_fit_hypothesis);
     m_prepared = true;
   }
@@ -227,8 +224,8 @@ namespace sand::tracker {
     if (!m_prepared) {
       prepare();
     }
-    auto const& geo     = instance<sand::geoinfo>();
-    auto const& tracker = geo.tracker();
+    auto const& tracker = instance<sand::geoinfo>().tracker();
+    auto const& builder = instance<seeding::seed_builder>();
     auto const& s       = m_settings;
     auto const keys     = hits_per_window(hits, windows);
     std::vector<std::vector<seed>> seeds_of(windows.size());
@@ -255,7 +252,7 @@ namespace sand::tracker {
           UFW_ERROR("{}: the wire of channel {} is not in the stations of the tracker.", s_name, h.channel());
         }
         wh.add({key.get(), kf::to_wire_geometry(w), w.max_radius, h.tdc(), h.t().earliest(), h.t().latest(), it->second,
-                m_layout.place(w).id});
+                builder.layout().place(w).id});
       }
       finding::reseeder const reseed = [&](const std::vector<std::size_t>& free) {
         std::vector<tracker_hits_index> free_keys;
@@ -263,8 +260,9 @@ namespace sand::tracker {
         for (auto p : free) {
           free_keys.push_back(hits.key(p));
         }
-        return seeding::build_seeds(hits, free_keys, iw, windows[iw], tracker, m_layout, m_probe, m_session, s.seeding,
-                                    m_reseed_counters);
+        auto r = builder.build(hits, free_keys, iw, windows[iw], m_session);
+        m_reseed_counters.quality_failed += r.counters.quality_failed;
+        return std::move(r.seeds);
       };
       for (auto& a : finding::find_tracks(seeds_of[iw], wh, step, reseed, m_session, cfg, m_counters)) {
         auto const& c         = a.track;

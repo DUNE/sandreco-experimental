@@ -22,7 +22,8 @@
         "initial_weights" : "equal", "final_prior_scale" : 10000.0
       },
       "material_model" : { "type" : "none" }
-    }
+    },
+    "sand::tracker::seeding::seed_builder" : {}
   },
   "contexts" : {
     "keys" : 3,

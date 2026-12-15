@@ -1,7 +1,7 @@
-#define BOOST_TEST_MODULE tracker_seed_finder_config
+#define BOOST_TEST_MODULE tracker_seed_builder_config
 #include <boost/test/included/unit_test.hpp>
 
-#include <processes/tracker/seed_finder/seed_finder.hpp>
+#include <seeding/seed_pipeline.hpp>
 #include <test_helpers.hpp>
 
 #include <ufw/config.hpp>
@@ -11,16 +11,15 @@
 #include <stdexcept>
 #include <vector>
 
-// The configuration of sand::tracker::seed_finder: the defaults, every key, and the rejection of unknown keys, of
-// groups that are not objects and of invalid values, all with std::invalid_argument. configure() needs no context.
+// The configuration of the seed building (the global sand::tracker::seeding::seed_builder), read by
+// seeding::parse_settings(): the defaults, every key, and the rejection of unknown keys, of groups that are not objects
+// and of invalid values, all with std::invalid_argument. Reading the settings needs no context.
 
 namespace {
 
-  /// The settings of a new seed finder configured with cfg
-  sand::tracker::seed_finder::settings configure(const ufw::json& cfg) {
-    sand::tracker::seed_finder finder;
-    finder.configure(ufw::config(cfg));
-    return finder.configuration();
+  /// The settings read from cfg
+  sand::tracker::seeding::pipeline_settings configure(const ufw::json& cfg) {
+    return sand::tracker::seeding::parse_settings(cfg, "sand::tracker::seeding::seed_builder");
   }
 
 } // namespace

@@ -2,6 +2,7 @@
 
 #include <common/timerange.h>
 #include <kalman/engine.hpp>
+#include <seeding/seed_builder.hpp>
 #include <tracker/hit.h>
 #include <tracker/seed.h>
 #include <tracker/time_windows.h>
@@ -57,51 +58,23 @@ namespace sand::tracker {
    *    variance of the fit, scaled as q/p, plus the square of the largest time difference of the other starts within
    *    `fit.ambiguity_chi2` of the best chi2.
    *
-   * The steps of one window are the function seeding::build_seeds() (seed_pipeline.hpp), which the reseeding of the
-   * track finder (sand::tracker::tracker_track_finder) calls too, with the settings read by seeding::parse_settings():
-   * the module only slices the hits by window and collects the seeds.
+   * The steps of one window are those of the global sand::tracker::seeding::seed_builder (seeding::build_seeds(),
+   * seed_pipeline.hpp), which the reseeding of the track finder (sand::tracker::tracker_track_finder) calls too: one
+   * configuration of the seeds for the job, in "globals". The module only slices the hits by window, calls the
+   * builder on all the hits of each window and collects the seeds.
    *
    * The seeds are ordered by window, then in the order they are accepted: by station from downstream, then by chi2 /
    * ndf, then by point. The order and the values depend on the hits only. See docs/tracker/pattern_recognition.md,
    * section "Seeds", for the studies behind the defaults.
    *
    * \subsection Configuration
-   * Every key is optional; unknown keys, in the top level or in a group, are rejected with std::invalid_argument, as
-   * are values out of their range. The reason of each default is in the documentation of
-   * sand::tracker::seeding::pipeline_settings and in docs/tracker/pattern_recognition.md.
-   *
-   * | Name                            | Type    | Default    | Description                                           |
-   * |---------------------------------|---------|------------|-------------------------------------------------------|
-   * | `points.max_chi2`               | double  | 9          | Largest chi2 of the three views of a point, > 0       |
-   * | `points.min_crossing`           | double  | 0.05       | Least \|sin\| of two crossing views, in (0, 1]        |
-   * | `triplets.max_gap`              | integer | 1          | Stations that may be skipped in a triplet, >= 0       |
-   * | `triplets.max_slope`            | double  | 2          | Largest slope of two points, bending plane, > 0       |
-   * | `triplets.max_line_chi2`        | double  | 9          | Largest chi2 of the line, non-bending plane, > 0      |
-   * | `bending_frame.min_sin`         | double  | 0.1        | Least sine of the angle of the field with z, in (0, 1]|
-   * | `fit.max_iterations`            | integer | 10         | Largest number of iterations of the fit, >= 1         |
-   * | `fit.convergence`               | double  | 0.01       | Change of the time that stops the fit [ns], > 0       |
-   * | `fit.prior_position`            | double  | 20         | Prior of the fit on x and y [mm], > 0                 |
-   * | `fit.prior_slope`               | double  | 0.5        | Prior of the fit on tx and ty, > 0                    |
-   * | `fit.prior_qop`                 | double  | 0.01       | Prior of the fit on q/p [1/MeV], > 0                  |
-   * | `fit.start_offsets`             | array   | [0, -4, 4] | Shifts of the starts of the fit [mm]; finite, nonempty|
-   * | `fit.ambiguity_chi2`            | double  | 4          | chi2 above the best for an ambiguous start, >= 0      |
-   * | `min_wires`                     | integer | 7          | Least number of wires of a seed, >= 7 (ndf >= 1)      |
-   * | `max_chi2_ndf`                  | double  | 5          | Largest chi2 / ndf of seed_quality(), > 0             |
-   * | `min_momentum`                  | double  | 20         | Least momentum of a seed [MeV], > 0                   |
-   * | `window_tolerance`              | double  | 10         | Largest time outside the window [ns], >= 0            |
-   * | `unique_points`                 | bool    | true       | A station point is in at most one seed                |
-   * | `covariance.sigma_x`            | double  | 2          | Standard deviation of x [mm], > 0                     |
-   * | `covariance.sigma_y`            | double  | 0.2        | Standard deviation of y [mm], > 0                     |
-   * | `covariance.sigma_tx`           | double  | 0.03       | Standard deviation of tx, > 0                         |
-   * | `covariance.sigma_ty`           | double  | 0.01       | Standard deviation of ty, > 0                         |
-   * | `covariance.sigma_qop_relative` | double  | 0.5        | Scattering term of q/p, relative to \|q/p\|, > 0      |
-   * | `covariance.sigma_qop_min`      | double  | 1e-4       | Least standard deviation of q/p [1/MeV], > 0          |
+   * None: the settings of the seeds are those of the global sand::tracker::seeding::seed_builder.
    *
    * \subsection Dependencies
-   * | Type                            | Comment                                                       |
-   * |---------------------------------|---------------------------------------------------------------|
-   * | `sand::geoinfo`                 | Stations, views and wires of the tracker; the field           |
-   * | `sand::tracker::kalman::engine` | Session for the fit and seed_quality(): calibration, settings |
+   * | Type                                   | Comment                                                       |
+   * |----------------------------------------|---------------------------------------------------------------|
+   * | `sand::tracker::seeding::seed_builder` | The seed building: settings, stations of sand::geoinfo        |
+   * | `sand::tracker::kalman::engine`        | Session for the fit and seed_quality(): calibration, settings |
    *
    * \subsection Requirements
    * | Name         | Type                          | Comment                                                   |
@@ -133,30 +106,22 @@ namespace sand::tracker {
 
   } // namespace
 
-  void seed_finder::configure(const ufw::config& cfg) {
-    process::configure(cfg);
-    m_settings = seeding::parse_settings(cfg, s_name);
-  }
-
   /// \brief Fills the seeds of the time windows of the current context.
   void seed_finder::run() {
     auto const& hits    = get<tracker_hits>("hits");
     auto const& windows = get<reco::timeranges>("timeranges");
     auto& output        = set<seeds>("seeds");
     output.clear();
-    auto const& geo     = instance<sand::geoinfo>();
-    auto const& tracker = geo.tracker();
-    if (!m_prepared) {
-      m_layout   = seeding::station_layout(tracker);
-      m_session  = instance<sand::tracker::kalman::engine>().make_session();
-      m_probe    = geo.make_field_probe();
-      m_prepared = true;
+    auto const& builder = instance<seeding::seed_builder>();
+    if (!m_session) {
+      m_session = instance<sand::tracker::kalman::engine>().make_session();
     }
     auto const keys          = hits_per_window(hits, windows);
     std::size_t const before = m_counters.quality_failed;
     for (std::size_t iw = 0; iw < windows.size(); ++iw) {
-      for (auto& sd : seeding::build_seeds(hits, keys[iw], iw, windows[iw], tracker, m_layout, m_probe, m_session,
-                                           m_settings, m_counters)) {
+      auto r = builder.build(hits, keys[iw], iw, windows[iw], m_session);
+      m_counters.quality_failed += r.counters.quality_failed;
+      for (auto& sd : r.seeds) {
         output.push_back(std::move(sd));
       }
     }
