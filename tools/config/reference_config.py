@@ -25,7 +25,16 @@ Usage:
   reference_config.py format <file>...   rewrite in the canonical layout (2 spaces, justification lines <= 120 columns)
   reference_config.py values <file>      print the configuration block of the module (or of the global), for a job
   reference_config.py table <file>       print a Markdown table: key, value, unit, justification
+  reference_config.py docs <md>...       rewrite the generated tables of Markdown pages (below)
+  reference_config.py docs --check <md>...  exit status 1 if a generated table differs from its reference
+
+A generated table of a Markdown page is the text between the lines
+    <!-- reference table: <name> -->
+    <!-- end of reference table -->
+where <name> is a reference of the folder config/tracker of the repository (config/tracker/<name>.json).
 """
+import os
+import re
 import json
 import sys
 import textwrap
@@ -123,6 +132,38 @@ def table(ref):
     return "\n".join(rows) + "\n"
 
 
+REFERENCE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config", "tracker")
+TABLE_BLOCK = re.compile(r"^(<!-- reference table: ([A-Za-z0-9_]+) -->\n)(.*?)^(<!-- end of reference table -->)$",
+                         re.S | re.M)
+TABLE_START = re.compile(r"^<!-- reference table: .* -->$", re.M)
+
+
+def with_tables(text, page):
+    """The Markdown text with each generated table rewritten from its reference."""
+    def table_of(m):
+        ref = load(os.path.join(REFERENCE_DIR, m.group(2) + ".json"))
+        return m.group(1) + table(ref) + m.group(4)
+    out = TABLE_BLOCK.sub(table_of, text)
+    if TABLE_START.search(TABLE_BLOCK.sub("", text)):
+        raise FormError("{}: a reference table without its end line".format(page))
+    return out
+
+
+def docs(pages, check_only):
+    """Rewrite (or check) the generated tables of the pages."""
+    for page in pages:
+        with open(page) as f:
+            text = f.read()
+        new = with_tables(text, page)
+        if new == text:
+            continue
+        if check_only:
+            raise FormError("{}: a reference table differs from config/tracker, run 'reference_config.py docs'".format(
+                page))
+        with open(page, "w") as f:
+            f.write(new)
+
+
 def load(path):
     with open(path) as f:
         ref = json.load(f)
@@ -131,7 +172,7 @@ def load(path):
 
 
 def main(argv):
-    if len(argv) < 3 or argv[1] not in ("check", "format", "values", "table"):
+    if len(argv) < 3 or argv[1] not in ("check", "format", "values", "table", "docs"):
         sys.stderr.write(__doc__)
         return 2
     cmd, files = argv[1], argv[2:]
@@ -149,6 +190,9 @@ def main(argv):
         elif cmd == "values":
             ref = load(files[0])
             sys.stdout.write(json.dumps({ref["type"]: values(ref["keys"])}, indent=2) + "\n")
+        elif cmd == "docs":
+            check_only = files[0] == "--check"
+            docs(files[1:] if check_only else files, check_only)
         else:
             sys.stdout.write(table(load(files[0])))
     except (FormError, ValueError, OSError) as e:

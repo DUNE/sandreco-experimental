@@ -15,11 +15,20 @@ hits compatible in time: the time windows.
 `sand::tracker::spill_slicer` (`src/processes/tracker/spill_slicer/`) reads the store of tracker hits, `tracker_hits`
 (made by `sand::tracker::tracker_hit_builder`), and produces only the windows, as `sand::reco::timeranges`. The hits are
 not copied, split or changed. It follows the pattern of the ECAL and GRAIN slicers (`sand::ecal::spill_slicer`,
-`sand::grain::spill_slicer`). The configuration, requirements and products are in the Doxygen block of the module.
+`sand::grain::spill_slicer`). The requirements and products are in the Doxygen block of the module. Every key is
+required; the values, units and justifications are in the reference configuration `config/tracker/spill_slicer.json`
+(convention in [Configuration of the chain](configuration.md)):
+
+<!-- reference table: spill_slicer -->
+| Key | Value | Unit | Justification |
+|---|---|---|---|
+| `margin` | 10.0 | ns | Measured, issue 188: the largest gap between the hits of a reconstructable particle is at most 3.1 ns over the 56,572 reconstructable particles of the guns, single interactions and spills; 10 ns covers it three times over, about 3 sigma of the 3.5 ns TDC resolution, and merges 2 of the 343 pairs of consecutive windows of different interactions of the spills (docs/tracker/pattern_recognition.md, section Time windows, Choice of the margin). |
+| `min_hits` | 1 | hits | Hand-chosen: no window is dropped; the seed building has its own cut on the wires of a seed (min_wires of the seed builder). |
+<!-- end of reference table -->
 
 ```json
 {
-  "sand::tracker::spill_slicer" : { "margin" : 10.0 },
+  "sand::tracker::spill_slicer" : { "margin" : 10.0, "min_hits" : 1 },
   "reqs" : { "hits" : "tracker_hits_store" },
   "prods" : { "timeranges" : "tracker_timeranges" }
 }
@@ -49,8 +58,8 @@ width of the intervals.
 
 The windows are ordered and disjoint by construction (a window starts more than `margin` after the end of the previous
 one), and each hit belongs, by the start of its interval, to exactly one window; its whole interval is inside it. A
-window with fewer than `min_hits` hits (default 1) is dropped, and its hits are in no window. A hit whose interval is
-not finite is an error (`UFW_ERROR`); the hit builder never makes one.
+window with fewer than `min_hits` hits (1 in the reference) is dropped, and its hits are in no window. A hit whose
+interval is not finite is an error (`UFW_ERROR`); the hit builder never makes one.
 
 **Choice of `best`.** The median of the best times of the hits is insensitive to the few hits far from the bulk of the
 window (a late particle that joins it, a hit at the edge of a window that merges two groups), which a midpoint of the
@@ -158,9 +167,9 @@ for (std::size_t w = 0; w < windows.size(); ++w) {
 - `tracker_time_windows` (standalone, `tests/standalone/spill_slicer`): the algorithm and the adapter on constructed
   hits: overlapping and separate intervals, a gap below, at and above the margin, identical start times (order by
   key), a single hit, an empty store, `min_hits`, invalid intervals, windows and parameters.
-- `tracker_spill_slicer_config` (standalone, same folder): the configuration of the module; unknown keys, a
-  configuration that is not an object, a missing `margin`, and invalid values of `margin` (negative, NaN, infinite,
-  not a number) and `min_hits` (below 1, not an integer) are rejected.
+- `tracker_spill_slicer_config` (standalone, same folder): the configuration of the module; the reference is accepted;
+  a configuration that is not an object, a missing `margin` or `min_hits`, and invalid values of `margin` (negative,
+  NaN, infinite, not a number) and `min_hits` (below 1, not an integer) are rejected with `std::invalid_argument`.
 - `410_tracker_spill_slicer` and `411_tracker_spill_slicer_rerun` (framework): digitization, `tracker_hit_builder`
   and the slicer on the first three events of the test sample of the image; each has one window that contains all its
   hits, the windows agree with an independent check of the rules above, and a second run of the chain gives the same
@@ -230,49 +239,61 @@ equal, bit for bit, to `seed_quality()` recomputed with a session of the engine.
 ### Module
 
 `sand::tracker::seed_finder` (`src/processes/tracker/seed_finder/`) reads the hits and the windows of
-`sand::tracker::spill_slicer` and produces the seeds. The algorithm is in `seeding.hpp`, usable without the
-framework; the propagations, the calibration and `seed_quality()` use a session of `sand::tracker::kalman::engine`.
-Every setting is a configuration key; unknown keys and values out of range are rejected with `std::invalid_argument`.
-The defaults and why:
+`sand::tracker::spill_slicer` and produces the seeds. It has no settings: the seeds are built by the global
+`sand::tracker::seeding::seed_builder` (library `sand_tracker_seeding`, `src/data/tracker/seeding/`), configured once in
+`globals` and shared with the reseeding of the track finder ([Configuration of the chain](configuration.md), section
+"The global of the seeds"). The algorithm is in `seeding.hpp` and `seed_pipeline.hpp`, usable without the framework;
+the propagations, the calibration and `seed_quality()` use a session of `sand::tracker::kalman::engine`, which the
+seed finder owns and passes to `seed_builder::build()`.
 
-| Key | Default | Justification |
-|---|---|---|
-| `points.max_chi2` | 9 | 99.73% quantile (3 sigma) of a chi2 with 1 dof (three views, two coordinates) |
-| `points.min_crossing` | 0.05 | Geometric: below sin 5° = 0.087, the smallest angle of two views, above 0 (parallel views) |
-| `triplets.max_gap` | 1 | Design choice: three stations, at most one skipped; values above 1 have not been studied |
-| `triplets.max_slope` | 2 | Hand-chosen (63° from z in the bending plane), to be tuned with the seed validation |
-| `triplets.max_line_chi2` | 9 | 99.73% quantile of a chi2 with 1 dof (a line through three points) |
-| `bending_frame.min_sin` | 0.1 | Hand-chosen: a field closer than about 6° to z bends in xy, which the stations do not measure |
-| `fit.max_iterations` | 10 | Hand-chosen, to be tuned with the seed validation |
-| `fit.convergence` | 0.01 ns | Resolution scale: 1/350 of the 3.5 ns time resolution |
-| `fit.prior_position` | 20 mm | Geometric: the wire pitch (a station point is known within a cell) |
-| `fit.prior_slope` | 0.5 | Hand-chosen, wide against the slope errors of a triplet (0.03), to be tuned |
-| `fit.prior_qop` | 0.01 /MeV | Hand-chosen (100 MeV), wide, to be tuned |
-| `fit.start_offsets` | [0, -4, 4] mm | Measured (issue 189): seven starts gain at most 1.4 points within 5 ns |
-| `fit.ambiguity_chi2` | 4 | chi2 difference of 2 sigma on one parameter (the time) |
-| `min_wires` | 7 | 6 parameters + 1: ndf >= 1; also the least value accepted |
-| `max_chi2_ndf` | 5 | 3 sigma quantile of chi2 / ndf at the typical ndf = 3 (4.7); measured (issue 189, see Validation) |
-| `min_momentum` | 20 MeV | Hand-chosen, to be tuned with the seed validation |
-| `window_tolerance` | 10 ns | The margin of the spill slicer (issue 188), about 3 sigma of the time resolution |
-| `unique_points` | true | Hand-chosen (one seed per downstream station point), to be tuned with the seed validation |
-| `covariance.sigma_x` | 2 mm | Measured (issue 190): x pulls of core sigma 0.79 - 1.25; residual core 1.6 - 2.5 mm |
-| `covariance.sigma_y` | 0.2 mm | Measured (issue 190): pulls of y 0.79 - 1.30; y residual core 0.16 - 0.26 mm |
-| `covariance.sigma_tx` | 0.03 | Measured (issue 190): tx pulls 0.81 - 1.23 (e- 250 MeV 1.82); residual 0.024 - 0.055 |
-| `covariance.sigma_ty` | 0.01 | Measured (issue 190): ty pulls 0.76 - 1.41 (e- 250 MeV 1.62); residual 0.008 - 0.016 |
-| `covariance.sigma_qop_relative` | 0.5 | Measured (issue 189): q/p pulls of core sigma 0.5 to 0.9 above 250 MeV |
-| `covariance.sigma_qop_min` | 1e-4 /MeV | Hand-chosen: the q/p of 10 GeV, a floor for straight seeds |
+Every key of the global is required; a missing key, a wrong type or a value out of range stops the job at configuration
+with `std::invalid_argument`. The values, units and justifications are in the reference configuration
+`config/tracker/seed_builder.json`:
 
-The same justifications are in the code (`seeding::pipeline_settings`, `seed_pipeline.hpp`). The literals left in the
-code are mathematics (the standard deviation of a uniform distribution, sqrt(12); midpoints; the three points of a
-triplet) and two rounding tolerances: the collinearity test of the circle (relative 1e-12) and the angle under which two
-wires are parallel, one view (1e-6 rad).
+<!-- reference table: seed_builder -->
+| Key | Value | Unit | Justification |
+|---|---|---|---|
+| `points.max_chi2` | 9.0 | - | The 99.73% quantile (3 sigma) of a chi2 with 1 degree of freedom: two coordinates from three views. |
+| `points.min_crossing` | 0.05 | - | Geometric scale: below sin 5 deg = 0.087, the smallest angle between two views of the drift geometry, so that every pair of views of a station crosses, and above 0, so that parallel views do not. |
+| `triplets.max_gap` | 1 | stations | Design choice of issue 189: three stations, at most one skipped. Values above 1 are accepted but have not been studied. |
+| `triplets.max_slope` | 2.0 | - | Hand-chosen (63 deg from z in the bending plane), to be tuned with the seed validation: particles above it have no seed (issue 189). |
+| `triplets.max_line_chi2` | 9.0 | - | The 99.73% quantile (3 sigma) of a chi2 with 1 degree of freedom: a line through three points. |
+| `bending_frame.min_sin` | 0.1 | - | Hand-chosen: the field must be at least about 6 deg from z for the stations to measure its curvature (a field along z bends in xy). The field of SAND is along x, sine 1. |
+| `fit.max_iterations` | 10 | - | Hand-chosen, to be tuned with the seed validation. |
+| `fit.convergence` | 0.01 | ns | Resolution scale: 1/350 of the 3.5 ns time resolution. |
+| `fit.prior_position` | 20.0 | mm | Geometric scale: the wire pitch; a station point is known within a cell. |
+| `fit.prior_slope` | 0.5 | - | Hand-chosen, wide against the slope errors of a triplet (0.03, issue 189), to be tuned. |
+| `fit.prior_qop` | 0.01 | 1/MeV | Hand-chosen (the q/p of 100 MeV), wide against the errors of a triplet, to be tuned. |
+| `fit.start_offsets` | [0.0, -4.0, 4.0] | mm | Measured, issue 189: seven starts gain at most 1.4 points of seeds with a time within 5 ns on the particle guns. |
+| `fit.ambiguity_chi2` | 4.0 | - | The chi2 difference of 2 sigma on one parameter, the time. |
+| `min_wires` | 7 | wires | 6 parameters + 1: the least number of wires for ndf >= 1 in kalman::seed_quality(), also the least value accepted. |
+| `max_chi2_ndf` | 5.0 | - | The 99.73% quantile (3 sigma) of chi2 / ndf at the typical ndf = 3 (4.7). Measured, issue 189: against 10, +2 to +4 points of seeds with a time within 5 ns and half the fakes, for 0 to 2 points of efficiency (docs/tracker/pattern_recognition.md, section Seeds, Validation). |
+| `min_momentum` | 20.0 | MeV | Hand-chosen, to be tuned with the seed validation. |
+| `window_tolerance` | 10.0 | ns | The margin of the spill slicer (issue 188), about 3 sigma of the 3.5 ns time resolution. |
+| `unique_points` | true | - | Hand-chosen (one seed per downstream station point), to be tuned with the seed validation. |
+| `covariance.sigma_x` | 2.0 | mm | Measured, issue 190: the core of the x residual of the matched seeds is 1.6 to 2.5 mm, and with this value the core width of the x pulls is 0.79 to 1.25 (28 guns, single interactions, spills). x is about ten times less precise than y: the wires measure mainly y, x only through the stereo views at +-5 deg. With one value of 5 mm for x and y and 0.1 for tx and ty, as before issue 190, the core widths of the pulls were 0.03 to 0.4. |
+| `covariance.sigma_y` | 0.2 | mm | Measured, issue 190: the core of the y residual of the matched seeds is 0.16 to 0.26 mm; core width of the y pulls 0.79 to 1.30. |
+| `covariance.sigma_tx` | 0.03 | - | Measured, issue 190: the core of the tx residual of the matched seeds is 0.024 to 0.055; core width of the tx pulls 0.81 to 1.23 (e- of 250 MeV 1.82: the multiple scattering of low momenta, which one fixed covariance does not follow). |
+| `covariance.sigma_ty` | 0.01 | - | Measured, issue 190: the core of the ty residual of the matched seeds is 0.0076 to 0.016; core width of the ty pulls 0.76 to 1.41 (e- of 250 MeV 1.62). |
+| `covariance.sigma_qop_relative` | 0.5 | - | Measured, issue 189: q/p pulls of core sigma 0.5 to 0.9 above 250 MeV. The term covers the multiple scattering, which the time fit does not model; relative to \|q/p\|. |
+| `covariance.sigma_qop_min` | 0.0001 | 1/MeV | Hand-chosen: the q/p of 10 GeV, a floor for straight seeds. |
+<!-- end of reference table -->
+
+The literals left in the code are mathematics (the standard deviation of a uniform distribution, sqrt(12); midpoints;
+the three points of a triplet) and two rounding tolerances: the collinearity test of the circle (relative 1e-12) and
+the angle under which two wires are parallel, one view (1e-6 rad, `seeding::station_layout::s_same_direction`).
 
 ```json
-{
-  "sand::tracker::seed_finder" : {},
-  "reqs" : { "hits" : "tracker_hits_store", "timeranges" : "tracker_timeranges" },
-  "prods" : { "seeds" : "tracker_seeds" }
-}
+"globals" : {
+  "sand::tracker::seeding::seed_builder" : { "points" : { "max_chi2" : 9.0, "min_crossing" : 0.05 }, "..." : "..." }
+},
+"run" : [
+  {
+    "sand::tracker::seed_finder" : {},
+    "reqs" : { "hits" : "tracker_hits_store", "timeranges" : "tracker_timeranges" },
+    "prods" : { "seeds" : "tracker_seeds" }
+  }
+]
 ```
 
 ### Geometry seen by the seeds
@@ -299,8 +320,8 @@ The finder takes everything from `sand::geoinfo`; with the drift geometry of the
    views and the views cross at |sin| >= `points.min_crossing`. The covariance of a point is the least-squares one:
    with ±5° stereo, x is known 16 times worse than y.
 2. **Triplets.** From the most downstream station, each point not yet used is the last of a triplet with points of two
-   stations upstream, at most `triplets.max_gap` stations skipped (default 1, the design choice; values above 1 are
-   accepted but have not been studied). The non-bending coordinate must follow a line
+   stations upstream, at most `triplets.max_gap` stations skipped (1 in the reference, the design choice; values
+   above 1 are accepted but have not been studied). The non-bending coordinate must follow a line
    (`triplets.max_line_chi2`), the bending one a slope below `triplets.max_slope` between points. A circle through
    the three points in the bending plane gives the slopes at the last point and q/p: p_T = 0.3 B R, the charge from
    the side of the centre (motion downstream).
@@ -428,14 +449,15 @@ study material is outside the repository (issue 189).
 
 ### Tests
 
-- `tracker_seed_finder` (standalone, `tests/standalone/seed_finder`): groups of adjacent wires; the point of two views
+- `tracker_seed_finder` (standalone, `tests/standalone/seeding`): groups of adjacent wires; the point of two views
   and its stereo covariance (exact); the point of three views; ghosts of two particles removed by the third view, a
   missing third view flagged, and the ghost of three particles that no view removes; the bending frame of the field;
   circle, p_T and sign of q/p on constructed triplets (mirror, reversed field, dip, straight); the time of a constructed
   track from exact TDCs (exact to 1e-6 ns) and on smeared toys; the window cut; the order of the output for shuffled
   inputs.
-- `tracker_seed_finder_config` (same folder): defaults, every key, unknown keys and invalid values
-  (`std::invalid_argument`), `min_wires` 6 refused and 7 accepted.
+- `tracker_seed_builder_config` (same folder): the global built in a context with `sand::geoinfo`; the values of the
+  reference read into its settings, other values, every key required, invalid values (`std::invalid_argument`),
+  `min_wires` 6 refused and 7 accepted.
 - `seed_quality` (standalone, `tests/standalone/kalman_engine`): `kalman::seed_quality()` alone on a constructed track
   of nine wires: exact TDC give chi2 = 0 and ndf = 3; TDC shifted by known amounts give their chi2 (1, 4 + 9,
   (1 mm / v_d / sigma_t)^2, and 9 for the time of the seed late by sigma_t); TDC written from the unsigned distance
@@ -472,78 +494,65 @@ finder has no copy of them).
 
 ```json
 {
-  "sand::tracker::tracker_track_finder" : { "seeding" : {} },
+  "sand::tracker::tracker_track_finder" : {
+    "algorithm" : "road_daf", "direction" : "along", "road_sigmas" : 3.0, "road_time_tolerance" : 10.0,
+    "max_missing_stations" : 2, "road_passes" : 2, "road_first_stations" : 6, "used_weight" : 0.5, "min_wires" : 7,
+    "max_chi2_ndf" : 5.0, "max_used_fraction" : 0.2, "max_iterations" : 2, "allow_shared_hits" : false
+  },
   "reqs" : { "hits" : "tracker_hits_store", "timeranges" : "tracker_timeranges", "seeds" : "tracker_seeds" },
   "prods" : { "tracks" : "tracker_tracks" }
 }
 ```
 
-Every setting is a configuration key; unknown keys (also in `seeding`) and values out of range are rejected with
-`std::invalid_argument`.
+Every key is required; a missing key, a wrong type or a value out of range stops the job at configuration with
+`std::invalid_argument`. The ranges:
 
-| key | default | range | meaning |
+| key | range | meaning |
+|---|---|---|
+| `algorithm` | "road_daf" | the algorithm-specific step |
+| `direction` | "along", "against" | direction of the fits with respect to the motion |
+| `road_sigmas` | > 0 | distance gate, in standard deviations of the prediction |
+| `road_time_tolerance` | >= 0 | tolerance of the time gate |
+| `max_missing_stations` | >= 0 | consecutive stations without a gated hit that stop a road |
+| `road_passes` | >= 1 | roads and fits per seed |
+| `road_first_stations` | >= 0 (> 0: `road_passes` >= 2) | stations of the first road per side; 0: all |
+| `used_weight` | [0, 1) | least weight of an assigned hit |
+| `min_wires` | >= 7 | least number of assigned wires |
+| `max_chi2_ndf` | > 0 | largest chi2 / ndf of an accepted track |
+| `max_used_fraction` | [0, 1] | largest fraction of used hits of a seed that is tried |
+| `max_iterations` | >= 1 | passes over the seeds (1: no reseeding) |
+| `allow_shared_hits` | bool | whether a used hit stays available to later candidates |
+
+The values, units and justifications are in the reference configuration `config/tracker/tracker_track_finder.json`
+(the measurements are in "Validation" and "Choice of the defaults"):
+
+<!-- reference table: tracker_track_finder -->
+| Key | Value | Unit | Justification |
 |---|---|---|---|
-| `algorithm` | "road_daf" | "road_daf" | the algorithm-specific step |
-| `direction` | "along" | "along", "against" | direction of the fits with respect to the motion |
-| `road_sigmas` | 3 | > 0 | distance gate, in standard deviations of the prediction |
-| `road_time_tolerance` | 10 ns | >= 0 | tolerance of the time gate |
-| `max_missing_stations` | 2 | >= 0 | consecutive stations without a gated hit that stop a road |
-| `road_passes` | 2 | >= 1 | roads and fits per seed |
-| `road_first_stations` | 6 | >= 0 (> 0: `road_passes` >= 2) | stations of the first road per side; 0: all |
-| `used_weight` | 0.5 | [0, 1) | least weight of an assigned hit |
-| `min_wires` | 7 | >= 7 | least number of assigned wires |
-| `max_chi2_ndf` | 5 | > 0 | largest chi2 / ndf of an accepted track |
-| `max_used_fraction` | 0.2 | [0, 1] | largest fraction of used hits of a seed that is tried |
-| `max_iterations` | 2 | >= 1 | passes over the seeds (1: no reseeding) |
-| `allow_shared_hits` | false | bool | whether a used hit stays available to later candidates |
-| `seeding` | {} | keys of `seed_finder` | settings of the reseeding |
+| `algorithm` | "road_daf" | - | The only algorithm-specific step until the combinatorial Kalman filter (step 18b). |
+| `direction` | "along" | - | The fit along the motion. Choosing the direction from the hits, for the tracks that stop in the tracker, is step 20. |
+| `road_sigmas` | 3.0 | - | The 99.73% quantile (3 sigma) of the position predicted across the wire, a Gaussian of one degree of freedom. Measured, issue 190: 2 changes the efficiency by 0.2 points. |
+| `road_time_tolerance` | 10.0 | ns | About 3 sigma of the 3.5 ns time resolution: the margin of the spill slicer (issue 188) and the window tolerance of the seeds. |
+| `max_missing_stations` | 2 | stations | Hand-chosen: every station has three views, so a particle that crosses it leaves hits there unless a dead time hides them. Measured, issue 190: 3 changes the efficiency by 0.3 points. |
+| `road_passes` | 2 | - | One short road from the seed and one over the whole tracker from its fit, the least that road_first_stations allows. Measured, issue 190: 3 changes 1 primary of 1124. |
+| `road_first_stations` | 6 | stations | The seed station and 5 on each side. Measured, issue 190, with the per-coordinate seed covariance: against 4 it loses no primary of the single interactions (849 of 1124 in both) and 1 of 565 in the spills, and lowers the clones by 6.6 points in the single interactions and 2.5 in the spills. 2 and 3 stations do not measure q/p well enough; 8 and 10 lose the particles that scatter or curl in the first stations; 0, the whole tracker from the seed, loses 11 points: the q/p of a seed is known to about 100% (docs/tracker/pattern_recognition.md, section Track finding, Choice of the defaults). |
+| `used_weight` | 0.5 | - | The weight of a hit (the sum of the DAF weights of its two sides) is the probability that it belongs to the track; above 0.5 it is more likely on the track than not. |
+| `min_wires` | 7 | wires | 6 parameters + 1: the least number of wires for ndf >= 1, also the least value accepted, as for the seeds. |
+| `max_chi2_ndf` | 5.0 | - | Above the 99.73% quantile of chi2 / ndf at the smallest ndf (3.0 at ndf = 7), with room for the pion hypothesis on other particles; the scale of the cut of the seeds (issue 189). Measured, issue 190: from 3 to 10 the efficiency and the clone rate change by at most 0.2 points. |
+| `max_used_fraction` | 0.2 | - | Measured, issue 190: against 0.5, 3.5 points fewer clones in the single interactions and 3.0 in the spills, with the same efficiency (a seed with some hits of an accepted track mostly gave a clone of it); below 0.2 the clones change by less than 0.5 points and at 0 the efficiency falls by 0.4 points. A seed of an accepted track has all its hits used, a seed of a neighbour shares a group of adjacent wires (3 of its 9 wires). |
+| `max_iterations` | 2 | - | One reseeding on the free hits: 3 points of efficiency in the single interactions. Measured, issue 190: a third pass finds 1 more primary of 1124. |
+| `allow_shared_hits` | false | - | A hit belongs to one track. Measured, issue 190: true gives more clones and fakes and no more efficiency. |
+<!-- end of reference table -->
 
-Why these values (the measurements are in "Validation" and "Choice of the defaults"):
+The only numeric literals of the finder that are not keys are the fit hypothesis, the pion (211,
+`tracker_track_finder::s_fit_hypothesis`: not a key, because choosing the hypothesis of a track is the particle
+identification, a later step) and, in the seed building, a midpoint (0.5), the three points of a triplet and the angle
+under which two wires are parallel (1e-6 rad).
 
-- `algorithm`: the only one until the combinatorial Kalman filter (step 18b). `direction`: along the motion; choosing
-  it from the hits, for the tracks that stop, is step 20.
-- `road_sigmas` 3: the 99.73% quantile of the predicted position across the wire, a Gaussian of one degree of freedom.
-- `road_time_tolerance` 10 ns: about 3 sigma of the 3.5 ns time resolution; the margin of the slicer (issue 188) and
-  the window tolerance of the seeds.
-- `max_missing_stations` 2: hand-chosen. Every station has three views, so a particle that crosses it leaves hits there
-  unless the dead time hides them; 3 changes the efficiency by 0.3 points.
-- `road_passes` 2: a short road from the seed and one over the whole tracker from its fit, the least that
-  `road_first_stations` allows; 3 changes one primary.
-- `road_first_stations` 6: the seed station and five on each side. Measured ("Choice of the defaults", cuts of the
-  acceptance): with the per-coordinate seed covariance, against 4 it loses no primary of the single interactions (849 of
-  1124 in both) and one of 565 in the spills, and lowers the clones by 6.6 points in the single interactions and 2.5 in
-  the spills. With the earlier covariance (5 mm, 0.1) the same change cost 1.4 points of efficiency. Four stations, a
-  lever arm of about seven, where the sagitta of a 1 GeV/c track in 0.6 T (about 5 mm over 0.5 m) measures q/p to some
-  10%, is the least that does not lose efficiency (2 and 3 do).
-- `used_weight` 0.5: the weight of a hit is the probability that it belongs to the track; above 0.5 it is more likely
-  on the track than not.
-- `min_wires` 7: six parameters plus one, the least for ndf >= 1 (also the lower bound of the key), as for the seeds.
-- `max_chi2_ndf` 5: above the 99.73% quantile of chi2 / ndf at the smallest ndf (3.0 at ndf 7), with
-  room for the pion hypothesis on other particles; the scale of the cut of the seeds (issue 189). From 3 to 10 the
-  rates change by at most 0.2 points ("Choice of the defaults").
-- `max_used_fraction` 0.2: measured ("Choice of the defaults", cuts of the acceptance): against 0.5, 3.5 points fewer
-  clones in the single interactions and 3.0 in the spills, with the same efficiency: a seed with some hits of an
-  accepted track mostly gave a clone of it. Below 0.2 the clones change by less than 0.5 points and at 0 the efficiency
-  falls by 0.4 points. The seed of an accepted track has all its hits used; the seed of a neighbour shares a group of
-  adjacent wires (3 of its 9 wires).
-- `max_iterations` 2: one reseeding on the free hits; a third pass finds one more primary of 1124.
-- `allow_shared_hits` false: a hit belongs to one track; true gives more clones and fakes and no more efficiency.
-- `seeding` {}: the settings of the reseeding. They **must be the configuration of `sand::tracker::seed_finder`** in
-  the same job (below).
-
-The same justifications are in the code (`tracker_track_finder::settings`). The only numeric literals of the finder
-that are not defaults of a key are the fit hypothesis, the pion (211, `tracker_track_finder::s_fit_hypothesis`: not a
-key, because choosing the hypothesis of a track is the particle identification, a later step) and, in the seeding moved
-from the seed finder unchanged, a midpoint (0.5), the three points of a triplet and the angle under which two wires
-are parallel (1e-6 rad).
-
-**Configuration of the reseeding.** ufw has no way to share a block of configuration between two processes: the
-`globals` are complex data (one instance per program), and the other top-level keys (`ufw-env`, `ufw-basepath`,
-`ufw-ldpath`, `ufw-loglevel`, `ufw-ignore-errors`) are settings of the framework. The finder therefore has its own
-group `seeding`, read by the same function as the seed finder (`seeding::parse_settings()`), and **it must match the
-configuration of `sand::tracker::seed_finder` in the same job**, so that the reseeding builds the seeds that the seed
-finder would build on the same hits. The configuration test checks that the same block gives the same settings to
-both.
+**Seeds of the reseeding.** The reseeding builds its seeds with the global `sand::tracker::seeding::seed_builder`, the
+one of the seed finder: the same settings and the same station layout, configured once in `globals`. It builds the
+seeds that the seed finder would build on the same hits. The finder has no seed settings of its own, and gets the
+global in its `configure()`, so that a job without it stops at configuration.
 
 ### Common part
 
@@ -567,7 +576,7 @@ both.
    output tracks contain only their assigned hits, so that two tracks never hold the same hit without
    `allow_shared_hits`.
 4. **Iteration.** After all the seeds of the window, new seeds are built on the free hits by exactly the code of the
-   seed finder (`seeding::build_seeds()`, with the settings of `seeding`) and tried in the same way, up to
+   seed finder (`seed_builder::build()` of the global) and tried in the same way, up to
    `max_iterations` passes in all. A pass that accepts no track ends the search.
 
 **Output.** One `sand::tracker::track` per accepted candidate, in the order of the windows and of acceptance:
@@ -603,7 +612,7 @@ acceptance, iterations, output) is common.
    engine (`session::fit()`), with the seed as prior moved with its covariance to the first site of the fit order:
    far from the first site, the covariance that the final pass of the DAF inflates (`final_prior_scale`) would be
    transported over that distance in every pass, and the smoother loses positive definiteness there.
-3. **Next roads.** With `road_passes` 2 (the default) the road is made again from the smoothed states of the fit (each
+3. **Next roads.** With `road_passes` 2 (the reference) the road is made again from the smoothed states of the fit (each
    becomes the current state when the walk reaches it, with the narrow covariance of the fit), over the whole tracker,
    and fitted again with, as prior, the smoothed state of the previous fit closest to the new first site. A road with
    the same hits as the previous one ends the passes (the fit would be the same); a failed fit ends them, keeping the
@@ -651,9 +660,9 @@ reconstructable primaries) and 250 spills (565 reconstructable primaries). The r
 `tracker_ideal_tracks` (issue 181: the DAF on the true hits of each particle, with its true hypothesis) on the same
 events.
 
-Every number of this section is measured with the defaults: the seed covariance per coordinate of the seed finder
-(and of `seeding`), `road_first_stations` 6 and `max_used_fraction` 0.2. The exceptions are the scans of "Choice of
-the defaults", which compare configurations, and the profile of the reseeding, both marked.
+Every number of this section is measured with the defaults, now the values of the reference configurations: the seed
+covariance per coordinate, `road_first_stations` 6 and `max_used_fraction` 0.2. The exceptions are the scans of "Choice
+of the defaults", which compare configurations, and the profile of the reseeding, both marked.
 
 **Efficiency and rates.** Efficiency of the primaries (a primary match with hit purity at least 0.5), clone and fake
 rates over the tracks, mean hit purity; ranges over the guns of each species; the last column is the efficiency and
@@ -871,7 +880,8 @@ of the seeding left to a later issue.
 
 ### Choice of the defaults
 
-The defaults were chosen on scans of configurations. Three configurations appear: **A**, the earlier defaults (seed
+The defaults, now the values of the reference configurations (`config/tracker`), were chosen on scans of
+configurations. Three configurations appear: **A**, the earlier defaults (seed
 covariance 5 mm for x and y and 0.1 for tx and ty, `road_first_stations` 4, `max_used_fraction` 0.5); **B**, A with
 the seed covariance 1 mm and 0.02, closer to the true errors of the seeds (see "Why the first road is short"); **PC**,
 A with the seed covariance per coordinate (2 mm, 0.2 mm, 0.03, 0.01), now the default. The numbers of the defaults
@@ -950,7 +960,7 @@ is 0.92 - 0.99 in all three, that of the single interactions and spills is the f
 
 PC and B give the same rates within the differences between samples (single interactions: 849 against 852 primaries
 of 1124), both better than A. PC is the default: the keys `covariance.sigma_x` 2 mm, `sigma_y` 0.2 mm, `sigma_tx`
-0.03 and `sigma_ty` 0.01 of the seed finder and of `seeding` replace `sigma_position` and `sigma_slope`, the values
+0.03 and `sigma_ty` 0.01 of the seed finder and of the reseeding replace `sigma_position` and `sigma_slope`, the values
 with pulls near 1. The seeds are the same except their covariance.
 
 **Cuts of the acceptance, and the first road with the per-coordinate covariance.** One key at a time, then with the
@@ -1033,9 +1043,9 @@ The efficiencies of the guns change by at most 0.5 points (µ 100% in all; π 95
   bookkeeping of used hits (sum of the side weights); the acceptance (fit failed, too few wires, chi2 cut); the
   iterations on two tracks where the second gets a seed only after the first frees its hits (one iteration finds one
   track, three find both); shared hits.
-- `tracker_track_finder_config` (same folder): defaults, every key, the group `seeding` read as the seed finder reads
-  the same block, unknown keys, invalid values, `min_wires` 6 refused and 7 accepted, `road_first_stations` above 0
-  with `road_passes` 1 refused.
+- `tracker_track_finder_config` (same folder): the values of the reference read into the settings, other values, every
+  key required, invalid values, `min_wires` 6 refused and 7 accepted, `road_first_stations` above 0 with `road_passes`
+  1 refused; `configure()` gets the global of the seeds, so the test runs in a context with it.
 - `414_tracker_track_finder` (framework): digitization, hit builder, slicer, seed finder and track finder on four
   events of the test sample of the image, checked by an independent module (`tests/framework/414_modules`): every
   track fitted with the pion hypothesis along the motion, valid, with ndf >= 1 and chi2 / ndf within `max_chi2_ndf`,

@@ -97,9 +97,14 @@ add_test(NAME mc_truth_boundary
                  --graph ${mc_truth_link_graph} --overlay ${CMAKE_CURRENT_BINARY_DIR}/mc_truth_sources)
 
 # The form and canonical layout of the reference configurations of the tracker chain (config/tracker, read by
-# tools/config/reference_config.py). Both folders are kept by the CI test job. That each reference has exactly the keys
-# of its module is checked by the standalone test tracker_reference_configurations.
+# tools/config/reference_config.py), and the tables of docs/tracker generated from them. These folders are kept by the
+# CI test job. That each reference has exactly the keys of its module is checked by the standalone test
+# tracker_reference_configurations.
 file(GLOB tracker_references CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/config/tracker/*.json)
 add_test(NAME reference_configurations_form COMMAND ${Python3_EXECUTABLE}
                                                     ${CMAKE_SOURCE_DIR}/tools/config/reference_config.py check
                                                     ${tracker_references})
+file(GLOB tracker_pages CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/docs/tracker/*.md)
+add_test(NAME reference_configurations_docs COMMAND ${Python3_EXECUTABLE}
+                                                    ${CMAKE_SOURCE_DIR}/tools/config/reference_config.py docs --check
+                                                    ${tracker_pages})
