@@ -89,7 +89,219 @@ namespace sand::common::true_track_details {
       return false;
     }
 
+    // Region roots: exact logical-volume names, from region_roots in sand-analyses (src/produce/tree.h), plus
+    // STTtracker_PV, the tracker of the STT geometries of sandreco.
+    struct region_root {
+      const char* volume;
+      mc::region_t region;
+    };
+
+    const region_root region_roots[] = {
+        {"SANDtracker_PV", mc::kTracker},
+        {"STTtracker_PV", mc::kTracker},
+        {"kloe_calo_volume_PV", mc::kEcal},
+        {"GRAIN_lv_PV", mc::kGrain},
+        {"KLOEYokeBarrel_volume_PV", mc::kYoke},
+        {"KLOEYokeEndcapAL_volume_PV", mc::kYoke},
+        {"KLOEYokeEndcapAR_volume_PV", mc::kYoke},
+        {"KLOEYokeEndcapBL_volume_PV", mc::kYoke},
+        {"KLOEYokeEndcapBR_volume_PV", mc::kYoke},
+        {"KLOEYokeEndcapCL_volume_PV", mc::kYoke},
+        {"KLOEYokeEndcapCR_volume_PV", mc::kYoke},
+        {"KLOEYokeEndcapDL_volume_PV", mc::kYoke},
+        {"KLOEYokeEndcapDR_volume_PV", mc::kYoke},
+        {"KLOESolenoidCoil_volume_PV", mc::kMagnet},
+        {"KLOESolenoidCoilShell_volume_PV", mc::kMagnet},
+        {"KLOESolenoidCryostatEndcapL_volume_PV", mc::kMagnet},
+        {"KLOESolenoidCryostatEndcapR_volume_PV", mc::kMagnet},
+        {"KLOESolenoidCryostatInnerWall_volume_PV", mc::kMagnet},
+        {"KLOESolenoidCryostatOuterWall_volume_PV", mc::kMagnet},
+        {"volSAND_PV", mc::kSandAir},
+        {"MagIntVol_volume_PV", mc::kSandAir},
+        {"sand_inner_volume_PV", mc::kSandAir},
+        {"volTaggerFar_PV", mc::kPlanes},
+        {"volTaggerNear_PV", mc::kPlanes},
+        {"volCatcherNear_PV", mc::kPlanes},
+        {"volCatcherFar_PV", mc::kPlanes},
+        {"volDetEnclosure_PV", mc::kHall},
+        {"rockBox_lv_PV", mc::kRock},
+    };
+
+    // Node name -> logical-volume name: TGeo names every node "<volume>_<copy number>".
+    std::string volume_name(const std::string& node_name) {
+      const std::size_t underscore = node_name.rfind('_');
+      if (underscore == std::string::npos || underscore + 1 >= node_name.size()) {
+        return node_name;
+      }
+      for (std::size_t i = underscore + 1; i < node_name.size(); ++i) {
+        if (node_name[i] < '0' || node_name[i] > '9') {
+          return node_name;
+        }
+      }
+      return node_name.substr(0, underscore);
+    }
+
+    // Region of the point, found by navigating the geometry. A point outside the world is mc::kOther.
+    mc::region_t region_of(const pos_3d& point, root_tgeomanager::tgeonav& navigator) {
+      if (navigator.find_node(point) == nullptr) {
+        return mc::kOther;
+      }
+      return classify_path(navigator.get_path());
+    }
+
+    // Safeguards of the navigation, the same as in trackerLengthBetween of sand-analyses.
+    constexpr int max_steps           = 10000; // cap against an infinite loop
+    constexpr double zero_step        = 1e-6;  // step forced when the point is exactly on a boundary [mm]
+    constexpr double min_piece_length = 1e-3;  // a shorter piece comes from a point on a boundary [mm]
+
+    // Part of a straight segment that lies in one region.
+    struct region_piece {
+      double length; //[mm]
+      mc::region_t region;
+    };
+
+    // Walks the straight line from `start` to `stop` with exact geometry navigation, as trackerLengthBetween of
+    // sand-analyses does: the navigator gives the distance to the next volume boundary, the region of the current
+    // volume is read BEFORE stepping (after Step() the navigator is already in the next volume), and the walk goes
+    // on until the line is used up. Consecutive volumes of the same region give one piece.
+    std::vector<region_piece> split_by_region(const pos_3d& start, const pos_3d& stop,
+                                              root_tgeomanager::tgeonav& navigator) {
+      std::vector<region_piece> pieces;
+      const dir_3d line   = stop - start;
+      const double length = std::sqrt(line.Mag2());
+      if (length <= 0) {
+        return pieces;
+      }
+
+      navigator.set_track(start, line.Unit());
+      double done = 0;
+      int n_steps = 0;
+      while (done < length && n_steps < max_steps) {
+        mc::region_t region = mc::kOther;
+        if (!navigator.IsOutside()) {
+          region = classify_path(navigator.get_path());
+        }
+
+        navigator.FindNextBoundary(length - done);
+        double step = navigator.GetStep();
+        if (step <= 0) {
+          step = zero_step;
+          navigator.SetStep(step);
+        }
+        if (step > length - done) {
+          step = length - done;
+        }
+
+        if (!pieces.empty() && pieces.back().region == region) {
+          pieces.back().length += step;
+        } else {
+          pieces.push_back({step, region});
+        }
+        done += step;
+        ++n_steps;
+        if (done >= length) {
+          break;
+        }
+        navigator.Step();
+      }
+      if (done < length) {
+        UFW_WARN("Region walk stopped after {} steps, {} mm before the end of the segment: the rest goes to the last "
+                 "piece.",
+                 n_steps, length - done);
+        pieces.back().length += length - done;
+      }
+
+      // A piece shorter than min_piece_length is a point lying exactly on a boundary, not a real crossing: its length
+      // goes to the next piece (to the previous one if it is the last), then neighbours of the same region merge.
+      std::vector<region_piece> cleaned;
+      double carried = 0;
+      for (std::size_t i = 0; i < pieces.size(); ++i) {
+        const bool is_last = (i + 1 == pieces.size());
+        if (pieces[i].length < min_piece_length && !is_last) {
+          carried += pieces[i].length;
+          continue;
+        }
+        region_piece piece = pieces[i];
+        piece.length += carried;
+        carried = 0;
+        if (piece.length < min_piece_length && !cleaned.empty()) {
+          cleaned.back().length += piece.length;
+          continue;
+        }
+        if (!cleaned.empty() && cleaned.back().region == piece.region) {
+          cleaned.back().length += piece.length;
+        } else {
+          cleaned.push_back(piece);
+        }
+      }
+      return cleaned;
+    }
+
+    // Momentum at a fraction of the way from `a` to `b`: linear interpolation, as momentumAt of sand-analyses.
+    mom_3d interpolate(const mom_3d& a, const mom_3d& b, double fraction) { return a + (b - a) * fraction; }
+
+    // The segments between two consecutive trajectory points. If the straight line between them stays in one region
+    // there is one segment; if it crosses from one region to another, it is cut at each crossing. At a cut the time
+    // and the momentum are interpolated linearly along the line, and the process is -1: there is no trajectory point.
+    std::vector<mc::true_track::segment> make_segments(const EDEPTrajectoryPoint& from, const EDEPTrajectoryPoint& to,
+                                                       root_tgeomanager::tgeonav& navigator) {
+      const vec_4d& start = from.GetPosition();
+      const vec_4d& stop  = to.GetPosition();
+      const pos_3d start_point(start.X(), start.Y(), start.Z());
+      const pos_3d stop_point(stop.X(), stop.Y(), stop.Z());
+      const dir_3d ds     = stop.Vect() - start.Vect();
+      const double length = std::sqrt(ds.Mag2());
+
+      std::vector<region_piece> pieces = split_by_region(start_point, stop_point, navigator);
+      if (pieces.empty()) {
+        // the two points coincide
+        pieces.push_back({0, region_of(start_point, navigator)});
+      }
+
+      std::vector<mc::true_track::segment> segments;
+      double fraction_done = 0; // fraction of the line already used, from the start
+      dir_3d ds_done(0, 0, 0);
+      for (std::size_t i = 0; i < pieces.size(); ++i) {
+        const bool is_last        = (i + 1 == pieces.size());
+        const double fraction_end = is_last ? 1.0 : fraction_done + pieces[i].length / length;
+        const double time_start   = start.T() + (stop.T() - start.T()) * fraction_done;
+        const double time_end     = is_last ? stop.T() : start.T() + (stop.T() - start.T()) * fraction_end;
+
+        mc::true_track::segment s;
+        // the last piece takes what is left, so that the pieces add up exactly to the original segment
+        s.ds         = is_last ? ds - ds_done : ds * (fraction_end - fraction_done);
+        s.sigma_xs   = 0;
+        s.q_r        = dir_3d(undefined, undefined, undefined);
+        s.dE         = undefined;
+        s.dT         = reco::timerange(0.5 * (time_start + time_end), time_start, time_end);
+        s.p_start    = interpolate(from.GetMomentum(), to.GetMomentum(), fraction_done);
+        s.p          = is_last ? to.GetMomentum() : interpolate(from.GetMomentum(), to.GetMomentum(), fraction_end);
+        s.process    = is_last ? to.GetProcess() : -1;
+        s.subprocess = is_last ? to.GetSubprocess() : -1;
+        s.region     = pieces[i].region;
+        segments.push_back(s);
+
+        ds_done += s.ds;
+        fraction_done = fraction_end;
+      }
+      return segments;
+    }
+
   } // namespace
+
+  mc::region_t classify_path(const std::string& path) {
+    const std::vector<std::string> tokens = split_path(path);
+    // From the innermost volume (the end of the path) to the outermost: the first region root found decides.
+    for (int i = static_cast<int>(tokens.size()) - 1; i >= 0; --i) {
+      const std::string volume = volume_name(tokens[i]);
+      for (const auto& root : region_roots) {
+        if (volume == root.volume) {
+          return root.region;
+        }
+      }
+    }
+    return mc::kOther;
+  }
 
   bool is_tracker(subdetector_t component) {
     return component == subdetector_t::STT || component == subdetector_t::DRIFT;
@@ -172,7 +384,7 @@ namespace sand::common::true_track_details {
     }
   }
 
-  true_track make_true_track(const EDEPTrajectory& primary) {
+  mc::true_track make_true_track(const EDEPTrajectory& primary, root_tgeomanager::tgeonav& navigator) {
     const vec_4d p0 = primary.GetInitialMomentum();
     const mom_4d p_start(p0.X(), p0.Y(), p0.Z(), p0.T());
 
@@ -180,35 +392,25 @@ namespace sand::common::true_track_details {
     if (points.empty()) {
       UFW_WARN("Primary {} (PDG {}) has no trajectory points: begin, end and p_end are undefined.", primary.GetId(),
                primary.GetPDGCode());
-      true_track track(vec_4d(undefined, undefined, undefined, undefined));
-      track.set_track_id(primary.GetId());
-      track.set_pdg(primary.GetPDGCode());
-      track.set_p_start(p_start);
-      track.set_p_end(mom_4d(undefined, undefined, undefined, undefined));
+      mc::true_track track(vec_4d(undefined, undefined, undefined, undefined));
+      track.track_id = primary.GetId();
+      track.pdg      = primary.GetPDGCode();
+      track.p_start  = p_start;
+      track.p_end    = mom_4d(undefined, undefined, undefined, undefined);
       return track;
     }
 
-    true_track track(points.front().GetPosition());
-    track.set_track_id(primary.GetId());
-    track.set_pdg(primary.GetPDGCode());
-    track.set_p_start(p_start);
+    mc::true_track track(points.front().GetPosition());
+    track.track_id = primary.GetId();
+    track.pdg      = primary.GetPDGCode();
+    track.p_start  = p_start;
 
-    // One segment per pair of consecutive trajectory points, in step order: the segment ends at point k and
-    // carries what the Monte Carlo knows there (momentum, process).
+    // Segments from each pair of consecutive trajectory points, in step order: one segment if the straight line
+    // between the two points stays in one region of SAND, more if it crosses from one region to another.
     for (std::size_t k = 1; k < points.size(); ++k) {
-      const vec_4d& previous = points[k - 1].GetPosition();
-      const vec_4d& current  = points[k].GetPosition();
-
-      true_track::segment s;
-      s.ds         = current.Vect() - previous.Vect();
-      s.sigma_xs   = 0;
-      s.q_r        = dir_3d(undefined, undefined, undefined);
-      s.dE         = undefined;
-      s.dT         = reco::timerange(0.5 * (previous.T() + current.T()), previous.T(), current.T());
-      s.p          = points[k].GetMomentum();
-      s.process    = points[k].GetProcess();
-      s.subprocess = points[k].GetSubprocess();
-      track.push(s);
+      for (const auto& s : make_segments(points[k - 1], points[k], navigator)) {
+        track.push(s);
+      }
     }
 
     // |p| at the last point is ~0 if the particle stops, the exit momentum if it leaves the world. The mass is the
@@ -216,11 +418,11 @@ namespace sand::common::true_track_details {
     const mom_3d& last_p = points.back().GetMomentum();
     const double mass    = p_start.M();
     const double last_e  = std::sqrt(last_p.Mag2() + mass * mass);
-    track.set_p_end(mom_4d(last_p.X(), last_p.Y(), last_p.Z(), last_e));
+    track.p_end          = mom_4d(last_p.X(), last_p.Y(), last_p.Z(), last_e);
     return track;
   }
 
-  void fill_from_hits(true_track& track, const hit_summary& summary) {
+  void fill_from_hits(mc::true_track& track, const hit_summary& summary) {
     for (const auto& i : summary.grain_hits) {
       track.push(i);
     }
@@ -230,12 +432,12 @@ namespace sand::common::true_track_details {
     for (const auto& i : summary.ecal_hits) {
       track.push(i);
     }
-    track.set_n_tracker_segments(summary.n_tracker_segments);
-    track.set_n_tracker_hits(summary.n_tracker_hits);
-    track.set_n_layers(static_cast<int>(summary.layers.size()));
-    track.set_n_modules(static_cast<int>(summary.modules.size()));
-    track.set_dE(summary.dE);
-    track.set_dE_primaries(summary.dE_primaries);
+    track.n_tracker_segments = summary.n_tracker_segments;
+    track.n_tracker_hits     = summary.n_tracker_hits;
+    track.n_layers           = static_cast<int>(summary.layers.size());
+    track.n_modules          = static_cast<int>(summary.modules.size());
+    track.dE                 = summary.dE;
+    track.dE_primaries       = summary.dE_primaries;
   }
 
 } // namespace sand::common::true_track_details
