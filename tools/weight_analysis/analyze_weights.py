@@ -9,11 +9,12 @@ Default input: /var/tmp/grain-weights/weights_15mm_pde10.h5
 Two phases:
   A. structural stats (ALL cameras, cheap): sparsity, non-zero range in octaves,
      between-voxel vs within-row vs within-column dynamic range, row-normalized
-     shape (the EM consumes w/S[v]), per-camera max (scale constants).
+     shape (the EM consumes w/S[v]), per-camera max (scale constants), per-camera
+     total weight sum (camera-relevance proxy).
   B. format simulations (subset of cameras, heavy): bf16, fp16 (raw / per-camera
      power-of-2 scale / per-row power-of-2 scale), int16 (global / per-row),
      int8 (per-row). For each: relative-error percentiles (random sample of
-     non-zeros, fixed seed), fraction crushed to zero (exact), and error
+     non-zeros, fixed seed) and exact max, fraction crushed to zero (exact), and error
      injected into the row sums S[v] and column sums that the
      expectation/maximization kernels consume (exact).
 
@@ -94,6 +95,7 @@ def structural_stats(cam, W):
         "zeros_frac": float(nonz.mean()),
         "wmax": wmax,
         "wmin_nz": wmin_nz,
+        "total_weight_sum": float(S.sum(dtype=np.float64)),
         "global_oct": float(np.log2(wabs_max / wmin_nz)) if (wmin_nz == wmin_nz and wmin_nz > 0) else None,
         "between_row_oct": between_oct,
         "intra_row_oct_med": float(np.log2(np.median(irr))) if irr.size else None,
@@ -278,7 +280,7 @@ def main():
     agg = {}
     for k in ["zeros_frac", "global_oct", "between_row_oct", "intra_row_oct_med", "intra_row_oct_p90",
               "intra_row_oct_max", "intra_col_oct_med", "intra_col_oct_max", "pmax_med", "pmax_max",
-              "fp16_raw_frac_underflow", "fp16_raw_frac_subnormal"]:
+              "total_weight_sum", "fp16_raw_frac_underflow", "fp16_raw_frac_subnormal"]:
         vals = [r[k] for r in all_res if r.get(k) is not None]
         if vals:
             agg[k] = {"med": float(np.median(vals)), "min": float(np.min(vals)), "max": float(np.max(vals))}
@@ -300,6 +302,13 @@ def main():
     for r in all_res:
         print(f"  {r['cam']:<14} wmax={r['wmax']:.4e} scale=2^{int(np.log2(r['fp16_camscale']))} "
               f"({r['fp16_camscale']:.3g})")
+
+    print("\nper-camera total weight sum (relevance proxy; sorted desc):")
+    by_sum = sorted(all_res, key=lambda r: r["total_weight_sum"], reverse=True)
+    grand = sum(r["total_weight_sum"] for r in all_res)
+    for r in by_sum:
+        print(f"  {r['cam']:<14} sum={r['total_weight_sum']:.4e}  share={r['total_weight_sum'] / grand * 100:.2f}%")
+    print(f"  total={grand:.4e}  max/min camera sum ratio={by_sum[0]['total_weight_sum'] / by_sum[-1]['total_weight_sum']:.2f}")
 
     with open(args.out, "w") as fh:
         json.dump({"file": args.path, "cameras": all_res,
