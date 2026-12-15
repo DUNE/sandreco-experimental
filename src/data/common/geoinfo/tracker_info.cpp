@@ -37,6 +37,8 @@ namespace sand {
    *
    * Applies the catenary of the relevant wire segment as a vertical compensation,
    * so the returned point sits slightly higher than the input.
+   * A segment whose catenary is not set (a = NAN) carries no sag information: the correction is skipped and the
+   * point is returned unchanged.
    *
    * @param measured Point referenced to this wire, in global coordinates.
    * @return The sag-corrected position in global coordinates.
@@ -45,8 +47,10 @@ namespace sand {
     auto seg     = segment(measured);
     catenary cat = catenaries[seg];
     auto real    = measured;
-    auto yoff    = cat.a * std::cosh((measured.x() - cat.minimum.x()) / cat.a) - cat.a;
-    real.SetY(measured.y() + yoff);
+    if (std::isfinite(cat.a)) {
+      auto yoff = cat.a * std::cosh((measured.x() - cat.minimum.x()) / cat.a) - cat.a;
+      real.SetY(measured.y() + yoff);
+    }
     return real;
   }
 
