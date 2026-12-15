@@ -43,7 +43,7 @@ namespace sand::ecal {
 
   void spill_slicer::configure(const ufw::config& cfg) {
     process::configure(cfg);
-    m_print_output = cfg.value("print_output", false);
+    m_print_output = cfg.value("print_output", m_print_output);
   }
 
   std::vector<reco::timerange>

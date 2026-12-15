@@ -216,9 +216,7 @@ namespace sand::test {
       same(errs, pattern(h.tdc()), next(), "tracker.tdc");
     });
     check_store("ecal", eh, tr.ecal_hits(), [](const auto& h, const expected_hit& e, field_errors& errs) {
-      if (h.test_string() != e.dummy) {
-        errs.add("ecal.test_string");
-      }
+      same(errs, pattern(h.e), std::stoull(e.dummy), "ecal.energy");
     });
 
     // Guard against a vacuous pass: the read-back stores must not be empty.

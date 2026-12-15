@@ -26,9 +26,9 @@ namespace sand::test {
   //
   // The numeric columns hold the bit pattern of the value, so the read-back values can be
   // compared bit by bit instead of within a tolerance (doubles printed in decimal would need 17
-  // significant digits to round-trip exactly). The ecal dummy is a string member and is written
-  // verbatim; the grain dummy is a float, encoded like the others; the tracker dummy holds the tracker accessors of
-  // the hit (digit, channel, maximum radius, which is the base width, and TDC), see tracker_dummy().
+  // significant digits to round-trip exactly). The last column holds the grain dummy float,
+  // the tracker accessors (digit, channel, maximum radius and TDC, see tracker_dummy()),
+  // or the real ECAL energy.
   struct track_hits_fill : public ufw::process {
     track_hits_fill();
     void run() override;
@@ -79,7 +79,6 @@ namespace sand::test {
     std::uniform_real_distribution<double> real(0., 100.);
     std::uniform_real_distribution<float> realf(0.f, 100.f);
     std::uniform_real_distribution<double> realw(0., 10.);
-    std::uniform_int_distribution<int> string_id(0, 999999);
     std::uniform_int_distribution<std::size_t> digit_index(0, 100000);
     std::uniform_int_distribution<std::uint64_t> raw_channel(1, std::numeric_limits<std::uint64_t>::max() - 1);
 
@@ -128,13 +127,13 @@ namespace sand::test {
     }
     std::vector<sand::ecal::ecal_hits_index> ekeys;
     for (std::size_t i = 0; i < n_ecal; ++i) {
-      auto h = sand::ecal::hit{pos_3d(real(gen), real(gen), real(gen)),
-                               dir_3d(real(gen), real(gen), real(gen)),
-                               reco::timerange(real(gen), 1.0),
-                               realw(gen),
-                               std::to_string(string_id(gen))};
+      sand::ecal::hit h;
+      static_cast<reco::hit&>(h) =
+          reco::hit(pos_3d(real(gen), real(gen), real(gen)), dir_3d(real(gen), real(gen), real(gen)),
+                    reco::timerange(real(gen), 1.0), realw(gen));
+      h.e = real(gen);
       ekeys.push_back(eh.push_back(h));
-      emit("ecal", i, h, h.test_string());
+      emit("ecal", i, h, bits(h.e));
     }
 
     // Assemble the track: every pushed hit is referenced exactly once, in a random

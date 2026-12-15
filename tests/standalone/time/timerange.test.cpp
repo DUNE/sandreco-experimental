@@ -6,6 +6,7 @@
 #include <common/digi.h>
 #include <common/timeslicer.h>
 
+#include <limits>
 #include <random>
 
 using namespace sand::reco;
@@ -43,6 +44,20 @@ BOOST_AUTO_TEST_CASE(time_range_random_samples) {
     }
   }
   BOOST_TEST(overlap + non_overlap == num_samples - 1);
+}
+
+BOOST_AUTO_TEST_CASE(disjoint_window_validation) {
+  const double inf = std::numeric_limits<double>::infinity();
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+
+  BOOST_CHECK_NO_THROW(timeslicer::validate_disjoint_windows({}));
+  BOOST_CHECK_NO_THROW(timeslicer::validate_disjoint_windows({{0, -inf, 0}, {0, 0, inf}}));
+  BOOST_CHECK_THROW(timeslicer::validate_disjoint_windows({{1, 0, 2}, {2, 1, 3}}), ufw::exception);
+  BOOST_CHECK_THROW(timeslicer::validate_disjoint_windows({{3, 2, 4}, {1, 0, 2}}), ufw::exception);
+  BOOST_CHECK_THROW(timeslicer::validate_disjoint_windows({{1, 1, 1}}), ufw::exception);
+  BOOST_CHECK_THROW(timeslicer::validate_disjoint_windows({{1, nan, 2}}), ufw::exception);
+  BOOST_CHECK_THROW(timeslicer::validate_disjoint_windows({{1, 0, nan}}), ufw::exception);
+  BOOST_CHECK_THROW(timeslicer::validate_disjoint_windows({{inf, 0, inf}}), ufw::exception);
 }
 
 BOOST_AUTO_TEST_CASE(time_slice) {
