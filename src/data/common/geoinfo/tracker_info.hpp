@@ -2,6 +2,7 @@
 
 #include <geoinfo/subdetector_info.hpp>
 
+#include <cmath>
 #include <optional>
 #include <utility>
 #include <string>
@@ -42,7 +43,7 @@ namespace sand {
     struct wire {
       struct catenary {
         pos_3d minimum;
-        double a;
+        double a = NAN; ///< Scale parameter of the catenary [mm]; NAN while the catenary is not set, see actual()
       };
 
       struct AABB {
