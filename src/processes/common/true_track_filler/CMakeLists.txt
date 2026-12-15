@@ -6,5 +6,4 @@ target_sources(sand_common_true_track_filler
   true_track_filler_details.cpp
 )
 
-add_dependencies(sand_common_true_track_filler sand_edep_reader)
 target_link_libraries(sand_common_true_track_filler PRIVATE sand_edep_reader sand_root_tgeomanager)

@@ -3,84 +3,132 @@
 #include <common/data.h>
 #include <common/sand.h>
 #include <common/timerange.h>
+
 #include <cmath>
 #include <numeric>
 #include <type_traits>
 #include <vector>
 
-namespace sand {
+namespace sand::mc {
 
-  /// @brief Key of a true hit (EDEPHit) of the grain.
+  /**
+   * \brief Region of SAND that contains a point, for active and passive volumes.
+   *
+   * Same codes as the `region` branch of `sand tree` (sand-analyses, `src/produce/tree.h`). The region of a point is
+   * the one of the innermost volume, along its geometry path, that is a region root (table in true_track_filler).
+   * kTracker, kEcal, kGrain and kPlanes are active volumes (they have hits); the others are passive (trajectory
+   * points only). Not to be confused with sand::geo_id::region_t (ECAL barrel or endcap).
+   */
+  enum region_t {
+    kTracker  = 0, ///< SANDtracker_PV (drift) or STTtracker_PV (STT): gas, wires, targets, frames
+    kEcal     = 1, ///< kloe_calo_volume_PV: barrel and endcap modules
+    kGrain    = 2, ///< GRAIN_lv_PV: LAr and its vessels
+    kYoke     = 3, ///< KLOEYoke* volumes (iron)
+    kMagnet   = 4, ///< KLOESolenoid* volumes: coil and cryostat
+    kOther    = 5, ///< no region root on the path, e.g. the world outside the rock
+    kRock     = 6, ///< rockBox_lv_PV
+    kHall     = 7, ///< volDetEnclosure_PV (air of the hall)
+    kPlanes   = 8, ///< tagger and catcher planes (absent in the sandreco geometries)
+    kSandAir  = 9, ///< air of SAND outside the detectors: volSAND_PV, MagIntVol_volume_PV, sand_inner_volume_PV
+    kNRegions = 10
+  };
+
+  /// \brief Key of a true hit (EDEPHit) of GRAIN.
   struct grain_truth_index : truth_index {
     using truth_index::truth_index;
   };
 
-  /// @brief Key of a true hit (EDEPHit) of the tracker.
+  /// \brief Key of a true hit (EDEPHit) of the tracker (STT or drift chambers).
   struct tracker_truth_index : truth_index {
     using truth_index::truth_index;
   };
 
-  /// @brief Key of a true hit (EDEPHit) of the ecal.
+  /// \brief Key of a true hit (EDEPHit) of the ECAL.
   struct ecal_truth_index : truth_index {
     using truth_index::truth_index;
   };
 
   /**
-   * \class sand::true_track
+   * \class sand::mc::true_track
    *
-   * \brief Monte Carlo truth of a primary particle, with the structure of \p sand::reco::track
+   * \brief Monte Carlo truth of one primary particle, with the structure of sand::reco::track.
    *
-   * The true_track class represents a true track with the same internal representation as \p sand::reco::track:
-   * a set of typed keys into the true hits of each subdetector (one vector per subdetector) and a list of
-   * \p sand::true_track::segments, plus the true quantities of the particle.
-   * The track is composed of an ordered sequence of segments, each implicitly beginning at the end of the previous.
-   * The first segment starts from begin()
+   * The geometric part has the same interface as sand::reco::track: begin(), end(), a list of segments filled with
+   * push(const segment&), one vector of typed hit keys per subdetector filled with push(key), length(),
+   * for_each_hit(), accumulate_on_hits() and accumulate_on_segments(). It stays private, so that end() is always
+   * begin() plus the sum of the segments.
+   *
+   * The true quantities of the particle are public members, as in sand::grain::photon: they are written directly and
+   * read in ROOT as simple branches (`true_tracks.pdg`, `true_tracks.dE`, ...). Segments and hit keys are read with a
+   * loop over the vectors of each track.
+   *
+   * A hit key is the id of the hit in the edep-sim event. It is resolved to the EDEPHit (`*key`) through the
+   * sand::edep_reader of the current context, so only inside a ufw job: in a ROOT file it is a plain number.
+   *
+   * Each segment lies in one region of SAND (region_t). The filler cuts the straight line between two trajectory
+   * points where it crosses from one region to another; at a cut the time and the momentum are interpolated linearly
+   * and the Geant4 process is -1, because there is no trajectory point there.
+   *
+   * Units: mm, ns, MeV. A floating point value that is not defined is NaN. The uncertainties are 0: a Monte Carlo
+   * trajectory is exact.
    */
   class true_track {
    public:
+    /// \brief Step between two consecutive trajectory points: the reco::track::segment members plus the true ones.
     struct segment {
-      dir_3d ds;          //< segment [mm]
-      double sigma_xs;    //< one sigma uncertainty radius around ds [mm]
-      dir_3d q_r;         //< charge-curvature [e/mm]
-      double dE;          //< visible energy [MeV]
-      reco::timerange dT; //< time span of the segment [ns]
+      dir_3d ds;           ///< Displacement from the previous point [mm]
+      double sigma_xs = 0; ///< One sigma uncertainty radius around ds: 0, a true trajectory is exact [mm]
+      dir_3d q_r;          ///< Charge-curvature (not filled for a true trajectory) [e/mm]
+      double dE;           ///< Visible energy (not filled for a true trajectory) [MeV]
+      reco::timerange dT;  ///< Time interval of the segment: earliest = start, latest = end [ns]
 
-      mom_3d p;            //< true momentum at the end of the segment [MeV]
-      int process    = -1; //< Geant4 process type at the end of the segment
-      int subprocess = -1; //< Geant4 process subtype at the end of the segment
+      mom_3d p_start;           ///< True momentum at the start of the segment [MeV]
+      mom_3d p;                 ///< True momentum at the end of the segment [MeV]
+      int process     = -1;     ///< Geant4 process type at the end of the segment; -1 at a cut on a region boundary
+      int subprocess  = -1;     ///< Geant4 process subtype at the end of the segment; -1 at a cut on a region boundary
+      region_t region = kOther; ///< Region of SAND in which the whole segment lies
     };
 
+    /// Default constructor required by ROOT
     true_track() = default;
 
+    /// Track starting at \p begin, with no segments yet: end() == begin()
     explicit true_track(const vec_4d& begin) : m_begin(begin), m_end(begin) {}
 
+    /// First trajectory point: the vertex position [mm] and time [ns]
     vec_4d begin() const { return m_begin; }
 
+    /// Last trajectory point: begin() plus the sum of the segments [mm, ns]
     vec_4d end() const { return m_end; }
 
-    /// @brief Read-only access to the keys of the grain true hits, in stored (push) order.
+    /// Keys of the GRAIN true hits of the particle itself, in push order
     const std::vector<grain_truth_index>& grain_hits() const { return m_grain_hits; }
 
-    /// @brief Read-only access to the keys of the tracker true hits, in stored (push) order.
+    /// Keys of the tracker true hits of the particle itself, in push order
     const std::vector<tracker_truth_index>& tracker_hits() const { return m_tracker_hits; }
 
-    /// @brief Read-only access to the keys of the ecal true hits, in stored (push) order.
+    /// Keys of the ECAL true hits of the particle itself, in push order
     const std::vector<ecal_truth_index>& ecal_hits() const { return m_ecal_hits; }
 
+    /// Segments of the track, in step order
+    const std::vector<segment>& segments() const { return m_segments; }
+
     /**
-     * Iterate over the true hits of the track as if they were a single container of
-     * \p EDEPHit: each key is resolved through the \p sand::edep_reader of the context and
-     * the hit is passed to \p f.
-     * The order in which the subdetectors are visited is unspecified.
+     * Calls \p f on every true hit of the track, as if the three vectors were one container of EDEPHit.
+     * Each key is resolved through the sand::edep_reader of the current context. The order of the subdetectors is
+     * unspecified.
      */
     template <typename Fn>
     void for_each_hit(Fn&& f) const {
-      for (const auto& i : m_grain_hits)
+      for (const auto& i : m_grain_hits) {
         f(*i);
-      for (const auto& i : m_tracker_hits)
+      }
+      for (const auto& i : m_tracker_hits) {
         f(*i);
-      for (const auto& i : m_ecal_hits)
+      }
+      for (const auto& i : m_ecal_hits) {
         f(*i);
+      }
     }
 
     template <typename Acc, typename Fn>
@@ -95,6 +143,7 @@ namespace sand {
       return std::accumulate(m_segments.begin(), m_segments.end(), init, std::forward<Fn>(f));
     }
 
+    /// Length of the trajectory: sum of |ds| over the segments [mm]
     double length() const {
       return accumulate_on_segments([](double a, const segment& b) { return a + std::sqrt(b.ds.Mag2()); }, 0.0);
     }
@@ -105,30 +154,25 @@ namespace sand {
 
     void push(const ecal_truth_index& i) { m_ecal_hits.push_back(i); }
 
+    /// Appends \p s and moves end() by its displacement and time span
     void push(const segment& s) {
       m_segments.push_back(s);
       m_end += sand::vec_4d(s.ds.x(), s.ds.y(), s.ds.z(), s.dT.span());
     }
 
-    void set_track_id(int track_id) { m_track_id = track_id; }
+    int track_id = -1; ///< Geant4 track id
+    int pdg      = 0;  ///< PDG code, signed
 
-    void set_pdg(int pdg) { m_pdg = pdg; }
+    mom_4d p_start; ///< 4-momentum at the vertex [MeV]
+    mom_4d p_end;   ///< 4-momentum at the last trajectory point, with the mass of the primary [MeV]
 
-    void set_p_start(const mom_4d& p_start) { m_p_start = p_start; }
+    int n_tracker_segments = 0; ///< Tracker hits of the particle and of all its descendants
+    int n_tracker_hits     = 0; ///< Tracker hits of the particle itself that lie in a tracker layer
+    int n_layers           = 0; ///< Distinct tracker layers (views) among those hits
+    int n_modules          = 0; ///< Distinct tracker modules (stations) among those hits
 
-    void set_p_end(const mom_4d& p_end) { m_p_end = p_end; }
-
-    void set_n_tracker_segments(int n) { m_n_tracker_segments = n; }
-
-    void set_n_tracker_hits(int n) { m_n_tracker_hits = n; }
-
-    void set_n_layers(int n) { m_n_layers = n; }
-
-    void set_n_modules(int n) { m_n_modules = n; }
-
-    void set_dE(double dE) { m_dE = dE; }
-
-    void set_dE_primaries(double dE_primaries) { m_dE_primaries = dE_primaries; }
+    double dE           = 0; ///< Energy deposited by the particle and its descendants, all sensitive detectors [MeV]
+    double dE_primaries = 0; ///< Energy deposited in the tracker by the particle itself [MeV]
 
    private:
     std::vector<grain_truth_index> m_grain_hits;
@@ -137,26 +181,12 @@ namespace sand {
     std::vector<segment> m_segments;
     vec_4d m_begin;
     vec_4d m_end;
-
-    int m_track_id = -1; //< Geant4 track id
-    int m_pdg      = 0;  //< PDG code, signed
-
-    mom_4d m_p_start; //< 4-momentum at the vertex [MeV]
-    mom_4d m_p_end;   //< 4-momentum at the last trajectory point [MeV]
-
-    int m_n_tracker_segments = 0; //< tracker hit segments of the primary and its descendants
-    int m_n_tracker_hits     = 0; //< tracker hits of the primary itself
-    int m_n_layers           = 0; //< distinct tracker layers hit
-    int m_n_modules          = 0; //< distinct tracker modules hit
-
-    double m_dE           = 0; //< energy deposited by the primary and its descendants [MeV]
-    double m_dE_primaries = 0; //< energy deposited by the primary itself [MeV]
   };
 
-} // namespace sand
+} // namespace sand::mc
 
-UFW_DECLARE_UNMANAGED_DATA(sand::grain_truth_index)
-UFW_DECLARE_UNMANAGED_DATA(sand::tracker_truth_index)
-UFW_DECLARE_UNMANAGED_DATA(sand::ecal_truth_index)
-UFW_DECLARE_UNMANAGED_DATA(sand::true_track::segment)
-SAND_DATA_COLLECTION(sand, true_track, true_tracks)
+UFW_DECLARE_UNMANAGED_DATA(sand::mc::grain_truth_index)
+UFW_DECLARE_UNMANAGED_DATA(sand::mc::tracker_truth_index)
+UFW_DECLARE_UNMANAGED_DATA(sand::mc::ecal_truth_index)
+UFW_DECLARE_UNMANAGED_DATA(sand::mc::true_track::segment)
+SAND_DATA_COLLECTION(sand::mc, true_track, true_tracks)
