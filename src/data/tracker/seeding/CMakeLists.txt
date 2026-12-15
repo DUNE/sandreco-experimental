@@ -6,8 +6,7 @@
 #    steps on the hits of one time window;
 #  - seed_builder.hpp: the global, configured once in "globals", with the settings and the station layout.
 
-sandreco_add_complex_data(sand_tracker_seeding EXPORT_HEADERS seeding.hpp seed_pipeline.hpp seed_builder.hpp
-                                                              settings_reader.hpp)
+sandreco_add_complex_data(sand_tracker_seeding EXPORT_HEADERS seeding.hpp seed_pipeline.hpp seed_builder.hpp)
 
 target_sources(sand_tracker_seeding PRIVATE seeding.cpp seed_pipeline.cpp seed_builder.cpp)
 
