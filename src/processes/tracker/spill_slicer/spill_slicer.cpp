@@ -4,9 +4,8 @@
 #include <ufw/context.hpp>
 #include <ufw/factory.hpp>
 
-#include <algorithm>
 #include <cmath>
-#include <initializer_list>
+#include <stdexcept>
 #include <string_view>
 
 namespace sand::tracker {
@@ -38,12 +37,15 @@ namespace sand::tracker {
    * samples.
    *
    * \subsection Configuration
-   * | Name       | Type    | Unit | Required/Default | Description                                                               |
-   * |------------|---------|------|------------------|---------------------------------------------------------------------------|
-   * | `margin`   | double  | ns   | Required         | Largest gap between the end of a window and the start of a hit that joins it; >= 0. Recommended: 10 |
-   * | `min_hits` | integer |      | Default: 1       | Smallest number of hits of a window that is kept; >= 1                    |
+   * Every key is required and there are no defaults in the code: the reference configuration
+   * config/tracker/spill_slicer.json has every key with its value, unit and justification, and
+   * docs/tracker/configuration.md the convention. A missing key, a value of the wrong type or out of its range throws
+   * std::invalid_argument with a message that names the module and the key.
    *
-   * Unknown keys are rejected.
+   * | Name       | Type    | Unit | Range | Description                                                             |
+   * |------------|---------|------|-------|-------------------------------------------------------------------------|
+   * | `margin`   | double  | ns   | >= 0  | Largest gap from the end of a window to the start of a hit that joins it |
+   * | `min_hits` | integer |      | >= 1  | Smallest number of hits of a window that is kept                        |
    *
    * \subsection Dependencies
    * None.
@@ -61,7 +63,7 @@ namespace sand::tracker {
    * Example:
    * \code{.json}
    * {
-   *   "sand::tracker::spill_slicer" : { "margin" : 10.0 },
+   *   "sand::tracker::spill_slicer" : { "margin" : 10.0, "min_hits" : 1 },
    *   "reqs" : { "hits" : "tracker_hits_store" },
    *   "prods" : { "timeranges" : "tracker_timeranges" }
    * }
@@ -74,50 +76,38 @@ namespace sand::tracker {
 
     constexpr std::string_view s_name = "sand::tracker::spill_slicer";
 
-    /// Throw if cfg is not an object or has a key that is not in allowed.
-    void check_keys(const ufw::json& cfg, std::initializer_list<std::string_view> allowed) {
+    /// The value of the key of cfg, which must be present.
+    const ufw::json& required(const ufw::json& cfg, const char* key) {
       if (!cfg.is_object()) {
-        UFW_ERROR("{}: the configuration must be an object, got {}.", s_name, cfg.dump());
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("{}: the configuration must be an object of keys, got {}.", s_name, cfg.dump()));
       }
-      for (auto const& item : cfg.items()) {
-        if (std::find(allowed.begin(), allowed.end(), item.key()) == allowed.end()) {
-          UFW_ERROR("{}: unknown key '{}' in the configuration.", s_name, item.key());
-        }
+      if (!cfg.contains(key)) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: missing required key '{}'.", s_name, key));
       }
+      return cfg.at(key);
     }
 
   } // namespace
 
   void spill_slicer::configure(const ufw::config& cfg) {
     process::configure(cfg);
-    check_keys(cfg, {"margin", "min_hits"});
+    // Every key is required: no defaults in the code (config/tracker/spill_slicer.json)
+    auto const& margin = required(cfg, "margin");
+    // A NaN or infinite number is written as null by dump(): the check is on the value
+    if (!margin.is_number() || !std::isfinite(margin.get<double>()) || !(margin.get<double>() >= 0.)) {
+      UFW_EXCEPT(std::invalid_argument,
+                 fmt::format("{}: 'margin' must be a finite number >= 0 [ns], got {}.", s_name,
+                             margin.is_number() ? fmt::format("{}", margin.get<double>()) : margin.dump()));
+    }
+    m_margin = margin.get<double>();
 
-    if (!cfg.contains("margin")) {
-      UFW_ERROR("{}: missing required key 'margin'.", s_name);
+    auto const& min_hits = required(cfg, "min_hits");
+    if (!min_hits.is_number_integer() || min_hits.get<long long>() < 1) {
+      UFW_EXCEPT(std::invalid_argument,
+                 fmt::format("{}: 'min_hits' must be an integer of at least 1, got {}.", s_name, min_hits.dump()));
     }
-    auto const& margin = cfg.at("margin");
-    if (!margin.is_number()) {
-      UFW_ERROR("{}: 'margin' must be a finite number >= 0 [ns], got {}.", s_name, margin.dump());
-    }
-    double const value = margin;
-    if (!(value >= 0.) || !std::isfinite(value)) {
-      // the value, not the json text: a NaN or infinite number is written as null
-      UFW_ERROR("{}: 'margin' must be a finite number >= 0 [ns], got {}.", s_name, value);
-    }
-    m_margin = value;
-
-    m_min_hits = 1;
-    if (cfg.contains("min_hits")) {
-      auto const& mh = cfg.at("min_hits");
-      if (!mh.is_number_integer()) {
-        UFW_ERROR("{}: 'min_hits' must be an integer of at least 1, got {}.", s_name, mh.dump());
-      }
-      long long const n = mh;
-      if (n < 1) {
-        UFW_ERROR("{}: 'min_hits' must be an integer of at least 1, got {}.", s_name, mh.dump());
-      }
-      m_min_hits = static_cast<std::size_t>(n);
-    }
+    m_min_hits = min_hits.get<std::size_t>();
   }
 
   /// \brief Fills the windows of the hits of the current context.

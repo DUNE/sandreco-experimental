@@ -3,6 +3,7 @@
 #include <kalman/engine.hpp>
 #include <kalman/session.hpp>
 #include <kalman/track_conversion.hpp>
+#include <seeding/seed_builder.hpp>
 #include <tracker/hit.h>
 #include <tracker/seed.h>
 #include <tracker/time_windows.h>
@@ -42,8 +43,9 @@ namespace sand::test {
    * again, or the seeds read back from a file, must give the same seeds). The test fails in "compare" mode if the csv
    * has no seed, so that a lost product cannot pass.
    *
-   * Configuration: `window_tolerance` [ns], `min_momentum` [MeV] and `max_chi2_ndf`, those of the seed finder;
-   * `min_seeds` (optional, one number per context); `csv`, relative to the basepath; `mode`, "write" or "compare".
+   * The cuts `window_tolerance` [ns], `min_momentum` [MeV] and `max_chi2_ndf` are those of the job, read from the
+   * global sand::tracker::seeding::seed_builder. Configuration: `min_seeds` (optional, one number per context); `csv`,
+   * relative to the basepath; `mode`, "write" or "compare".
    */
   class tracker_seed_finder_check : public ufw::process {
    public:
@@ -55,9 +57,11 @@ namespace sand::test {
 
     void configure(const ufw::config& cfg) override {
       process::configure(cfg);
-      m_tolerance    = cfg.at("window_tolerance");
-      m_min_momentum = cfg.at("min_momentum");
-      m_max_chi2_ndf = cfg.at("max_chi2_ndf");
+      // The cuts of the seed building of the job: one configuration of the seeds
+      auto const& seeds = instance<sand::tracker::seeding::seed_builder>().settings();
+      m_tolerance       = seeds.window_tolerance;
+      m_min_momentum    = seeds.min_momentum;
+      m_max_chi2_ndf    = seeds.max_chi2_ndf;
       if (cfg.contains("min_seeds")) {
         m_min_seeds = cfg.at("min_seeds").get<std::vector<std::size_t>>();
       }

@@ -65,10 +65,12 @@ namespace sand::tracker {
    *
    * The seeds are ordered by window, then in the order they are accepted: by station from downstream, then by chi2 /
    * ndf, then by point. The order and the values depend on the hits only. See docs/tracker/pattern_recognition.md,
-   * section "Seeds", for the studies behind the defaults.
+   * section "Seeds", for the studies behind the settings.
    *
    * \subsection Configuration
-   * None: the settings of the seeds are those of the global sand::tracker::seeding::seed_builder.
+   * None: the settings of the seeds are those of the global sand::tracker::seeding::seed_builder, in "globals"; the
+   * reference configuration config/tracker/seed_finder.json has no key. configure() asks for the builder, so that an
+   * error of its configuration stops the job at configuration.
    *
    * \subsection Dependencies
    * | Type                                   | Comment                                                       |
@@ -105,6 +107,12 @@ namespace sand::tracker {
     constexpr std::string_view s_name = "sand::tracker::seed_finder";
 
   } // namespace
+
+  void seed_finder::configure(const ufw::config& cfg) {
+    process::configure(cfg);
+    // The global is built at its first instance<>(): here, so that its configuration is checked before any event
+    instance<seeding::seed_builder>();
+  }
 
   /// \brief Fills the seeds of the time windows of the current context.
   void seed_finder::run() {

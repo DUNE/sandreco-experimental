@@ -8,6 +8,7 @@
 #include <mc_truth/mc_truth.hpp>
 #include <particle_table/particle_table.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
+#include <seeding/seed_pipeline.hpp>
 #include <tracker/digi.h>
 #include <tracker/hit.h>
 #include <tracker/seed.h>
@@ -29,6 +30,8 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -61,17 +64,22 @@ namespace sand::tracker {
    * For validation only: it reads the truth library sand_tracker_mc_truth (ctest mc_truth_boundary).
    *
    * \subsection Configuration
-   * | Name                                       | Type    | Default              | Description                  |
-   * |--------------------------------------------|---------|----------------------|------------------------------|
-   * | `label`                                    | string  | ""                   | Label of the sample          |
-   * | `min_purity`                               | double  | 0.5                  | Purity of a match, in (0, 1] |
-   * | `reconstructable.min_hits`                 | integer | 10                   | Least owned digits           |
-   * | `reconstructable.min_stations_with_digits` | integer | 2                    | Least stations with digits   |
-   * | `output.root`                              | string  | seed_validation.root | ROOT file                    |
-   * | `output.summary`                           | string  | seed_validation.json | JSON summary                 |
+   * Every key is required and there are no defaults in the code: the reference configuration
+   * config/tracker/seed_validation.json has every key with its value, unit and justification, and
+   * docs/tracker/configuration.md the convention. A missing key, a value of the wrong type or out of its range throws
+   * std::invalid_argument with a message that names the module and the key.
    *
-   * Unknown keys are rejected. Each instance needs its own output files: a path held by another living instance of the
-   * module stops the job at configuration.
+   * | Name                                       | Type    | Range  | Description                  |
+   * |--------------------------------------------|---------|--------|------------------------------|
+   * | `label`                                    | string  |        | Label of the sample          |
+   * | `min_purity`                               | double  | (0, 1] | Purity of a match            |
+   * | `reconstructable.min_hits`                 | integer | >= 1   | Least owned digits           |
+   * | `reconstructable.min_stations_with_digits` | integer | >= 1   | Least stations with digits   |
+   * | `output.root`                              | string  |        | ROOT file                    |
+   * | `output.summary`                           | string  |        | JSON summary                 |
+   *
+   * Each instance needs its own output files: a path held by another living instance of the module stops the job at
+   * configuration.
    *
    * \subsection Dependencies
    * `sand::geoinfo`, `sand::particle_table`, `sand::edep_reader` (the truth of the event), `sand::root_tgeomanager`,
@@ -93,6 +101,8 @@ namespace sand::tracker {
    * \code{.json}
    * {
    *   "sand::tracker::seed_validation" : {
+   *     "min_purity" : 0.5,
+   *     "reconstructable" : { "min_hits" : 10, "min_stations_with_digits" : 2 },
    *     "label" : "gun_mu+_1000MeV",
    *     "output" : { "root" : "seeds_mu+_1000MeV.root", "summary" : "seeds_mu+_1000MeV.json" }
    *   },
@@ -122,41 +132,47 @@ namespace sand::tracker {
     const std::vector<double> s_p_edges{0., 100., 200., 300., 500., 750., 1000., 1500., 2000., 3000., 5000.};
     const std::vector<double> s_theta_edges{0., 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 2.0, 3.2};
 
-    /// Throw if cfg is not an object or has a key that is not in allowed.
-    void check_keys(const ufw::json& cfg, std::string_view where, std::initializer_list<std::string_view> allowed) {
+    /// The value at the dotted path of cfg (e.g. "output.root"); the group on the way must be an object.
+    const ufw::json& required(const ufw::json& cfg, std::string_view path) {
+      auto const dot = path.find('.');
       if (!cfg.is_object()) {
-        UFW_ERROR("{}: the {} configuration must be an object, got {}.", s_name, where, cfg.dump());
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("{}: the configuration must be an object of keys, got {}.", s_name, cfg.dump()));
       }
-      for (auto const& item : cfg.items()) {
-        if (std::find(allowed.begin(), allowed.end(), item.key()) == allowed.end()) {
-          UFW_ERROR("{}: unknown key '{}' in the {} configuration.", s_name, item.key(), where);
-        }
+      std::string const head(path.substr(0, dot));
+      if (!cfg.contains(head)) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: missing required key '{}'.", s_name, path));
       }
+      if (dot == std::string_view::npos) {
+        return cfg.at(head);
+      }
+      auto const& group = cfg.at(head);
+      if (!group.is_object()) {
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("{}: '{}' must be an object of keys, got {}.", s_name, head, group.dump()));
+      }
+      std::string const key(path.substr(dot + 1));
+      if (!group.contains(key)) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: missing required key '{}'.", s_name, path));
+      }
+      return group.at(key);
     }
 
-    const ufw::json& object_or_empty(const ufw::json& cfg, const char* key) {
-      static const ufw::json empty = ufw::json::object();
-      return cfg.contains(key) ? cfg.at(key) : empty;
-    }
-
-    std::size_t count_or(const ufw::json& cfg, std::string_view where, const char* key, std::size_t fallback) {
-      if (!cfg.contains(key)) {
-        return fallback;
-      }
-      auto const& v = cfg.at(key);
+    /// The integer at path, at least 1.
+    std::size_t count(const ufw::json& cfg, std::string_view path) {
+      auto const& v = required(cfg, path);
       if (!v.is_number_integer() || v.get<long long>() < 1) {
-        UFW_ERROR("{}: '{}.{}' must be an integer of at least 1, got {}.", s_name, where, key, v.dump());
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("{}: '{}' must be an integer of at least 1, got {}.", s_name, path, v.dump()));
       }
       return v.get<std::size_t>();
     }
 
-    std::string string_or(const ufw::json& cfg, std::string_view where, const char* key, const char* fallback) {
-      if (!cfg.contains(key)) {
-        return fallback;
-      }
-      auto const& v = cfg.at(key);
+    /// The string at path.
+    std::string text(const ufw::json& cfg, std::string_view path) {
+      auto const& v = required(cfg, path);
       if (!v.is_string()) {
-        UFW_ERROR("{}: '{}{}' must be a string, got {}.", s_name, where, key, v.dump());
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a string, got {}.", s_name, path, v.dump()));
       }
       return v.get<std::string>();
     }
@@ -235,8 +251,8 @@ namespace sand::tracker {
      * from its hits, which for sand::tracker::seed_finder are the wires of the groups of its points.
      */
     int least_views(const seed& s, const tracker_hits& hits, const sand::geoinfo::tracker_info& tracker) {
-      // Wires of one view are parallel up to rounding: the tolerance of sand::tracker::seed_finder [rad]
-      constexpr double same_direction = 1e-6;
+      // Wires of one view are parallel up to rounding: the tolerance of the seed building [rad]
+      constexpr double same_direction = sand::tracker::seeding::station_layout::s_same_direction;
       std::map<const void*, std::vector<double>> angles; // per station, the directions of its views
       for (auto const& key : s.hits) {
         auto const& w  = tracker.wire_at(hits[key.get()].channel());
@@ -258,24 +274,18 @@ namespace sand::tracker {
 
   void seed_validation::configure(const ufw::config& cfg) {
     process::configure(cfg);
-    check_keys(cfg, "top level", {"min_purity", "reconstructable", "label", "output"});
-    m_min_purity = 0.5; // default: the particle owns the majority of the hits, the usual definition of a match
-    if (cfg.contains("min_purity")) {
-      auto const& v = cfg.at("min_purity");
-      if (!v.is_number() || !(v.get<double>() > 0.) || v.get<double>() > 1.) {
-        UFW_ERROR("{}: 'min_purity' must be a number in (0, 1], got {}.", s_name, v.dump());
-      }
-      m_min_purity = v.get<double>();
+    // Every key is required: no defaults in the code (config/tracker/seed_validation.json)
+    auto const& purity = required(cfg, "min_purity");
+    if (!purity.is_number() || !(purity.get<double>() > 0.) || !(purity.get<double>() <= 1.)) {
+      UFW_EXCEPT(std::invalid_argument,
+                 fmt::format("{}: 'min_purity' must be a number in (0, 1], got {}.", s_name, purity.dump()));
     }
-    auto const& rc = object_or_empty(cfg, "reconstructable");
-    check_keys(rc, "reconstructable", {"min_hits", "min_stations_with_digits"});
-    m_cut.min_hits                 = count_or(rc, "reconstructable", "min_hits", 10);
-    m_cut.min_stations_with_digits = count_or(rc, "reconstructable", "min_stations_with_digits", 2);
-    m_label                        = string_or(cfg, "", "label", "");
-    auto const& out                = object_or_empty(cfg, "output");
-    check_keys(out, "output", {"root", "summary"});
-    m_root_path    = string_or(out, "output.", "root", "seed_validation.root");
-    m_summary_path = string_or(out, "output.", "summary", "seed_validation.json");
+    m_min_purity                   = purity.get<double>();
+    m_cut.min_hits                 = count(cfg, "reconstructable.min_hits");
+    m_cut.min_stations_with_digits = count(cfg, "reconstructable.min_stations_with_digits");
+    m_label                        = text(cfg, "label");
+    m_root_path                    = text(cfg, "output.root");
+    m_summary_path                 = text(cfg, "output.summary");
 
     claim_output(m_root_path);
     claim_output(m_summary_path);

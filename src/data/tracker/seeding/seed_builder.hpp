@@ -53,41 +53,20 @@ namespace sand::tracker::seeding {
    * \par Construction
    * The constructor reads the settings (seed_pipeline.hpp, pipeline_settings), then gets sand::geoinfo from the
    * context and builds the station layout of its tracker (station_layout). The job therefore needs sand::geoinfo in
-   * "globals" too, with a field (the bending plane of each triplet comes from the field). As every global, the builder
-   * is built at the first instance<>() of a module, in its first run(): an error of its configuration stops the job
-   * there, before any event is processed.
+   * "globals" too, with a field (the bending plane of each triplet comes from the field). A global is built at the
+   * first instance<>() of a module; sand::tracker::seed_finder and sand::tracker::tracker_track_finder ask for the
+   * builder in their configure(), so that an error of its configuration stops the job at configuration (ufw adds the
+   * name of the module that asked for it).
    *
    * \par Configuration
-   * Key `"sand::tracker::seeding::seed_builder"` in the `"globals"` section of the job. Every key is optional; unknown
-   * keys, in the top level or in a group, are rejected with std::invalid_argument, as are values out of their range.
-   * The reason of each default is in the documentation of pipeline_settings and in docs/tracker/pattern_recognition.md.
-   *
-   * | Name                            | Type    | Default    | Description                                           |
-   * |---------------------------------|---------|------------|-------------------------------------------------------|
-   * | `points.max_chi2`               | double  | 9          | Largest chi2 of the three views of a point, > 0       |
-   * | `points.min_crossing`           | double  | 0.05       | Least \|sin\| of two crossing views, in (0, 1]        |
-   * | `triplets.max_gap`              | integer | 1          | Stations that may be skipped in a triplet, >= 0       |
-   * | `triplets.max_slope`            | double  | 2          | Largest slope of two points, bending plane, > 0       |
-   * | `triplets.max_line_chi2`        | double  | 9          | Largest chi2 of the line, non-bending plane, > 0      |
-   * | `bending_frame.min_sin`         | double  | 0.1        | Least sine of the angle of the field with z, in (0, 1]|
-   * | `fit.max_iterations`            | integer | 10         | Largest number of iterations of the fit, >= 1         |
-   * | `fit.convergence`               | double  | 0.01       | Change of the time that stops the fit [ns], > 0       |
-   * | `fit.prior_position`            | double  | 20         | Prior of the fit on x and y [mm], > 0                 |
-   * | `fit.prior_slope`               | double  | 0.5        | Prior of the fit on tx and ty, > 0                    |
-   * | `fit.prior_qop`                 | double  | 0.01       | Prior of the fit on q/p [1/MeV], > 0                  |
-   * | `fit.start_offsets`             | array   | [0, -4, 4] | Shifts of the starts of the fit [mm]; finite, nonempty|
-   * | `fit.ambiguity_chi2`            | double  | 4          | chi2 above the best for an ambiguous start, >= 0      |
-   * | `min_wires`                     | integer | 7          | Least number of wires of a seed, >= 7 (ndf >= 1)      |
-   * | `max_chi2_ndf`                  | double  | 5          | Largest chi2 / ndf of seed_quality(), > 0             |
-   * | `min_momentum`                  | double  | 20         | Least momentum of a seed [MeV], > 0                   |
-   * | `window_tolerance`              | double  | 10         | Largest time outside the window [ns], >= 0            |
-   * | `unique_points`                 | bool    | true       | A station point is in at most one seed                |
-   * | `covariance.sigma_x`            | double  | 2          | Standard deviation of x [mm], > 0                     |
-   * | `covariance.sigma_y`            | double  | 0.2        | Standard deviation of y [mm], > 0                     |
-   * | `covariance.sigma_tx`           | double  | 0.03       | Standard deviation of tx, > 0                         |
-   * | `covariance.sigma_ty`           | double  | 0.01       | Standard deviation of ty, > 0                         |
-   * | `covariance.sigma_qop_relative` | double  | 0.5        | Scattering term of q/p, relative to \|q/p\|, > 0      |
-   * | `covariance.sigma_qop_min`      | double  | 1e-4       | Least standard deviation of q/p [1/MeV], > 0          |
+   * Key `"sand::tracker::seeding::seed_builder"` in the `"globals"` section of the job, with the groups `points`,
+   * `triplets`, `bending_frame`, `fit` and `covariance` and the keys `min_wires`, `max_chi2_ndf`, `min_momentum`,
+   * `window_tolerance` and `unique_points`. Every key is required and there are no defaults in the code: the reference
+   * configuration config/tracker/seed_builder.json has every key with its value, unit and justification, and
+   * docs/tracker/configuration.md the convention. A missing key, a value of the wrong type or out of its range (the
+   * ranges are in pipeline_settings: min_wires at least 7, for ndf >= 1 in kalman::seed_quality(); positive chi2 cuts,
+   * priors and standard deviations; sines in (0, 1]; ...) throws std::invalid_argument with a message that names the
+   * builder and the key.
    *
    * See docs/tracker/pattern_recognition.md, section "Seeds", for the algorithm.
    */

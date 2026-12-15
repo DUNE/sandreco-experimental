@@ -9,18 +9,15 @@
 #include <tracker/hit.h>
 #include <tracker/seed.h>
 
-#include <ufw/config.hpp>
-
 #include <cstddef>
-#include <string_view>
 #include <unordered_map>
 #include <vector>
 
 /**
  * @file seed_pipeline.hpp
- * @brief The seed finder of the tracker as one function on the hits of a time window: its settings, the reading of
- *        the settings from a configuration, the stations of the geometry in z order, and build_seeds(), which chains
- *        the steps of seeding.hpp (groups, station points, triplets, time fit, quality, covariance).
+ * @brief The seed finder of the tracker as one function on the hits of a time window: its settings, the stations of
+ *        the geometry in z order, and build_seeds(), which chains the steps of seeding.hpp (groups, station points,
+ *        triplets, time fit, quality, covariance).
  *
  * The global sand::tracker::seeding::seed_builder (seed_builder.hpp) holds the settings and the layout of the job and
  * calls build_seeds(); the module sand::tracker::seed_finder and the reseeding of the track finder
@@ -32,77 +29,30 @@
 namespace sand::tracker::seeding {
 
   /**
-   * @brief Settings of the seed finder, from the configuration (keys in parse_settings()).
+   * @brief Settings of the seed building: the configuration of the global sand::tracker::seeding::seed_builder.
    *
-   * Every value here is the default of a configuration key; the comment of each says where it comes from (also in
-   * docs/tracker/pattern_recognition.md, section "Seeds").
+   * No defaults: every member comes from a key of the configuration, read by the builder. The value of each key in
+   * the reference configuration, its unit and its justification are in config/tracker/seed_builder.json.
    */
   struct pipeline_settings {
-    /// points.max_chi2 = 9: the 99.73% quantile (3 sigma) of a chi2 with 1 degree of freedom (two coordinates from
-    /// three views). points.min_crossing = 0.05: a geometric scale, below sin(5 deg) = 0.087, the smallest angle
-    /// between two views of the drift geometry, so that every pair of views of a station crosses, and above 0, so
-    /// that parallel views do not
-    point_config points{9.0, 0.05};
-    /// triplets.max_slope = 2 (63 deg from z in the bending plane): hand-chosen, to be tuned with the seed
-    /// validation (issue 189: particles above it have no seed). triplets.max_line_chi2 = 9: the 99.73% quantile of a
-    /// chi2 with 1 degree of freedom (a line through three points). triplets.max_gap = 1: the design choice of issue
-    /// 189 (three stations, at most one skipped); values above 1 are accepted but have not been studied
-    triplet_config triplets{2.0, 9.0, 1};
-    /// bending_frame.min_sin = 0.1: hand-chosen; the field must be at least about 6 deg from z for the stations to
-    /// measure its curvature (the field of SAND is along x, sine 1)
-    double bending_min_sin{0.1};
-    /// fit.max_iterations = 10: hand-chosen, to be tuned with the seed validation. fit.convergence = 0.01 ns: a
-    /// resolution scale, 1/350 of the 3.5 ns TDC resolution. fit.prior_position = 20 mm: a geometric scale, the wire
-    /// pitch (a station point is known within a cell). fit.prior_slope = 0.5 and fit.prior_qop = 0.01 /MeV
-    /// (100 MeV): hand-chosen, wide compared with the errors of the triplet (slopes 0.03, issue 189), to be tuned.
-    /// fit.start_offsets = [0, -4, 4] mm: measured, issue 189 (seven starts gain at most 1.4 points within 5 ns on
-    /// the guns). fit.ambiguity_chi2 = 4: the chi2 difference of 2 sigma on one parameter (the time)
-    fit_config fit{10, 0.01, 20.0, 0.5, 0.01, {0., -4., 4.}, 4.};
-    /// min_wires = 7: 6 parameters + 1, the least number for ndf >= 1 (also the lower bound of the key)
-    std::size_t min_wires{7};
-    /// max_chi2_ndf = 5: the 99.73% quantile (3 sigma) of chi2 / ndf at the typical ndf = 3 (4.7), cut on chi2 / ndf
-    /// of kalman::seed_quality(); measured, issue 189: against 10, t within 5 ns +2 to +4 points and half the fakes,
-    /// for 0 to 2 points of efficiency
-    double max_chi2_ndf{5.};
-    /// min_momentum = 20 MeV: hand-chosen, to be tuned with the seed validation
-    double min_momentum{20.};
-    /// window_tolerance = 10 ns: the margin of the spill slicer (issue 188), about 3 sigma of the TDC resolution
-    double window_tolerance{10.};
-    /// unique_points = true: hand-chosen (one seed per downstream station point), to be tuned with the validation
-    bool unique_points{true};
-    // The covariance of x, y, tx, ty, per coordinate, measured (issue 190) with the pulls of the matched seeds of the
-    // seed validation (28 guns, single interactions, spills): with these values the core widths of the pulls are 0.76
-    // to 1.25 (e- of 250 MeV up to 1.8 and protons of 100 MeV 1.4 in ty: the multiple scattering of low momenta, which
-    // one fixed covariance does not follow), against 0.03 to 0.4 with one value of 5 mm for x and y and 0.1 for tx and
-    // ty. x and tx are about ten times less precise than y and ty: the field is along x, the wires measure mainly y,
-    // and x comes only from the stereo views at +-5 degrees (sigma_x about sigma_y / sin 5 degrees).
-    /// covariance.sigma_x = 2 mm: measured (issue 190), the core of the x residual of the seeds is 1.6 to 2.5 mm
-    double sigma_x{2.};
-    /// covariance.sigma_y = 0.2 mm: measured (issue 190), the core of the y residual is 0.16 to 0.26 mm
-    double sigma_y{0.2};
-    /// covariance.sigma_tx = 0.03: measured (issue 190), the core of the tx residual is 0.024 to 0.055
-    double sigma_tx{0.03};
-    /// covariance.sigma_ty = 0.01: measured (issue 190), the core of the ty residual is 0.0076 to 0.016
-    double sigma_ty{0.01};
-    /// covariance.sigma_qop_relative = 0.5: measured, issue 189 (q/p pulls of core sigma 0.5 to 0.9 above 250 MeV)
-    double sigma_qop_relative{0.5};
-    /// covariance.sigma_qop_min = 1e-4 /MeV: hand-chosen, the q/p of 10 GeV, a floor for straight seeds
-    double sigma_qop_min{1e-4};
+    point_config points;     ///< Keys points.max_chi2 and points.min_crossing
+    triplet_config triplets; ///< Keys triplets.max_slope, triplets.max_line_chi2 and triplets.max_gap
+    double bending_min_sin;  ///< Key bending_frame.min_sin: least sine of the angle of the field with z, in (0, 1]
+    /// Keys fit.max_iterations, fit.convergence, fit.prior_position, fit.prior_slope, fit.prior_qop,
+    /// fit.start_offsets and fit.ambiguity_chi2
+    fit_config fit;
+    std::size_t min_wires;     ///< Key min_wires: least number of wires of a seed, >= 7 (ndf >= 1)
+    double max_chi2_ndf;       ///< Key max_chi2_ndf: largest chi2 / ndf of kalman::seed_quality(), > 0
+    double min_momentum;       ///< Key min_momentum: least momentum of a seed [MeV], > 0
+    double window_tolerance;   ///< Key window_tolerance: largest time outside the window [ns], >= 0
+    bool unique_points;        ///< Key unique_points: a station point is in at most one seed
+    double sigma_x;            ///< Key covariance.sigma_x: standard deviation of x [mm], > 0
+    double sigma_y;            ///< Key covariance.sigma_y: standard deviation of y [mm], > 0
+    double sigma_tx;           ///< Key covariance.sigma_tx: standard deviation of tx, > 0
+    double sigma_ty;           ///< Key covariance.sigma_ty: standard deviation of ty, > 0
+    double sigma_qop_relative; ///< Key covariance.sigma_qop_relative: scattering term of q/p, relative to |q/p|, > 0
+    double sigma_qop_min;      ///< Key covariance.sigma_qop_min: least standard deviation of q/p [1/MeV], > 0
   };
-
-  /**
-   * @brief The settings of the seed finder from a configuration block.
-   *
-   * The keys are those of the table of sand::tracker::seeding::seed_builder (points, triplets, bending_frame, fit,
-   * min_wires, max_chi2_ndf, min_momentum, window_tolerance, unique_points, covariance); every key is optional and
-   * takes the default of pipeline_settings.
-   *
-   * @param cfg The configuration of the global sand::tracker::seeding::seed_builder
-   * @param who Name of the module (and group) for the messages
-   * @throws std::invalid_argument if cfg is not an object, has an unknown key (also inside a group), or a value out of
-   *         its range: min_wires below 7 (ndf >= 1 in kalman::seed_quality()), a non-positive chi2, ...
-   */
-  pipeline_settings parse_settings(const ufw::json& cfg, std::string_view who);
 
   /// Where a wire is: its station in z order, its view, its identifier
   struct wire_place {

@@ -1,5 +1,4 @@
 #include "seed_pipeline.hpp"
-#include "settings_reader.hpp"
 
 #include <kalman/state.hpp>
 #include <kalman/track_conversion.hpp>
@@ -18,66 +17,6 @@
 namespace sand::tracker::seeding {
 
   namespace kf = sand::tracker::kalman;
-  namespace sr = sand::tracker::settings_reader;
-
-  pipeline_settings parse_settings(const ufw::json& cfg, std::string_view who) {
-    sr::check_keys(cfg, who, "",
-                   {"points", "triplets", "bending_frame", "fit", "min_wires", "max_chi2_ndf", "min_momentum",
-                    "window_tolerance", "unique_points", "covariance"});
-    pipeline_settings s;
-    auto const pts           = sr::group(cfg, who, "points", {"max_chi2", "min_crossing"});
-    s.points.max_chi2        = sr::number_or(pts, who, "max_chi2", s.points.max_chi2, 0., false);
-    s.points.min_crossing    = sr::number_or(pts, who, "min_crossing", s.points.min_crossing, 0., false, 1.);
-    auto const tri           = sr::group(cfg, who, "triplets", {"max_gap", "max_slope", "max_line_chi2"});
-    s.triplets.max_gap       = sr::integer_or(tri, who, "max_gap", s.triplets.max_gap, 0);
-    s.triplets.max_slope     = sr::number_or(tri, who, "max_slope", s.triplets.max_slope, 0., false);
-    s.triplets.max_line_chi2 = sr::number_or(tri, who, "max_line_chi2", s.triplets.max_line_chi2, 0., false);
-    auto const bend          = sr::group(cfg, who, "bending_frame", {"min_sin"});
-    s.bending_min_sin        = sr::number_or(bend, who, "min_sin", s.bending_min_sin, 0., false, 1.);
-    auto const fit           = sr::group(cfg, who, "fit",
-                                         {"max_iterations", "convergence", "prior_position", "prior_slope", "prior_qop",
-                                          "start_offsets", "ambiguity_chi2"});
-    s.fit.max_iterations     = sr::integer_or(fit, who, "max_iterations", s.fit.max_iterations, 1);
-    s.fit.convergence        = sr::number_or(fit, who, "convergence", s.fit.convergence, 0., false);
-    s.fit.prior_position     = sr::number_or(fit, who, "prior_position", s.fit.prior_position, 0., false);
-    s.fit.prior_slope        = sr::number_or(fit, who, "prior_slope", s.fit.prior_slope, 0., false);
-    s.fit.prior_qop          = sr::number_or(fit, who, "prior_qop", s.fit.prior_qop, 0., false);
-    if (fit.contains("start_offsets")) {
-      auto const& o   = fit.at("start_offsets");
-      auto const fail = [&] {
-        UFW_EXCEPT(
-            std::invalid_argument,
-            fmt::format("{}: 'start_offsets' must be a nonempty array of finite numbers [mm], got {}.", who, o.dump()));
-      };
-      if (!o.is_array() || o.empty()) {
-        fail();
-      }
-      s.fit.start_offsets.clear();
-      for (auto const& x : o) {
-        if (!x.is_number() || !std::isfinite(x.get<double>())) {
-          fail();
-        }
-        s.fit.start_offsets.push_back(x.get<double>());
-      }
-    }
-    s.fit.ambiguity_chi2 = sr::number_or(fit, who, "ambiguity_chi2", s.fit.ambiguity_chi2, 0., true);
-    // At least one degree of freedom for kalman::seed_quality()
-    s.min_wires = static_cast<std::size_t>(
-        sr::integer_or(cfg, who, "min_wires", static_cast<int>(s.min_wires), static_cast<int>(kf::s_dim) + 1));
-    s.max_chi2_ndf     = sr::number_or(cfg, who, "max_chi2_ndf", s.max_chi2_ndf, 0., false);
-    s.min_momentum     = sr::number_or(cfg, who, "min_momentum", s.min_momentum, 0., false);
-    s.window_tolerance = sr::number_or(cfg, who, "window_tolerance", s.window_tolerance, 0., true);
-    s.unique_points    = sr::boolean_or(cfg, who, "unique_points", s.unique_points);
-    auto const cov = sr::group(cfg, who, "covariance",
-                               {"sigma_x", "sigma_y", "sigma_tx", "sigma_ty", "sigma_qop_relative", "sigma_qop_min"});
-    s.sigma_x      = sr::number_or(cov, who, "sigma_x", s.sigma_x, 0., false);
-    s.sigma_y      = sr::number_or(cov, who, "sigma_y", s.sigma_y, 0., false);
-    s.sigma_tx     = sr::number_or(cov, who, "sigma_tx", s.sigma_tx, 0., false);
-    s.sigma_ty     = sr::number_or(cov, who, "sigma_ty", s.sigma_ty, 0., false);
-    s.sigma_qop_relative = sr::number_or(cov, who, "sigma_qop_relative", s.sigma_qop_relative, 0., false);
-    s.sigma_qop_min      = sr::number_or(cov, who, "sigma_qop_min", s.sigma_qop_min, 0., false);
-    return s;
-  }
 
   station_layout::station_layout(const sand::geoinfo::tracker_info& tracker) {
     auto const& stations = tracker.stations();

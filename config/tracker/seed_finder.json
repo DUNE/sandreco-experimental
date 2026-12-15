@@ -1,0 +1,6 @@
+{
+  "type" : "sand::tracker::seed_finder",
+  "section" : "run",
+  "keys" : {
+  }
+}

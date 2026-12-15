@@ -126,10 +126,10 @@ namespace sand::tracker {
     void book();
     void write_summary();
 
-    double m_min_purity{0.5};                 ///< Purity threshold of a matched track
-    validation::reconstructable_cut m_cut;    ///< Cuts of a reconstructable particle
-    double m_photon_threshold{10.};           ///< Least photon energy of the radiated fraction [MeV]
-    bool m_genie{false};                      ///< Use sand::genie_reader for the vertex
+    double m_min_purity{};                    ///< Purity threshold of a matched track
+    validation::reconstructable_cut m_cut{};  ///< Cuts of a reconstructable particle
+    double m_photon_threshold{};              ///< Least photon energy of the radiated fraction [MeV]
+    bool m_genie{};                           ///< Use sand::genie_reader for the vertex
     std::string m_label;                      ///< Label of the sample in the summary
     std::string m_input;                      ///< Public id of the tracks, for the summary
     std::string m_root_path;                  ///< Path of the ROOT file

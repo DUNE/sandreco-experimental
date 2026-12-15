@@ -11,6 +11,8 @@ namespace sand::tracker {
   class seed_finder : public ufw::process {
    public:
     seed_finder();
+    /// No keys of its own; builds the global sand::tracker::seeding::seed_builder, so that its errors stop the job here
+    void configure(const ufw::config& cfg) override;
     void run() override;
 
     /// The counters of the job: the fitted triplets dropped because kalman::seed_quality() failed

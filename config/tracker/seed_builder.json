@@ -1,0 +1,201 @@
+{
+  "type" : "sand::tracker::seeding::seed_builder",
+  "section" : "globals",
+  "keys" : {
+    "points" : {
+      "max_chi2" : {
+        "value" : 9.0,
+        "unit" : "",
+        "justification" : [
+          "The 99.73% quantile (3 sigma) of a chi2 with 1 degree of freedom: two coordinates from three views."
+        ]
+      },
+      "min_crossing" : {
+        "value" : 0.05,
+        "unit" : "",
+        "justification" : [
+          "Geometric scale: below sin 5 deg = 0.087, the smallest angle between two views of the drift geometry, so",
+          "that every pair of views of a station crosses, and above 0, so that parallel views do not."
+        ]
+      }
+    },
+    "triplets" : {
+      "max_gap" : {
+        "value" : 1,
+        "unit" : "stations",
+        "justification" : [
+          "Design choice of issue 189: three stations, at most one skipped. Values above 1 are accepted but have not",
+          "been studied."
+        ]
+      },
+      "max_slope" : {
+        "value" : 2.0,
+        "unit" : "",
+        "justification" : [
+          "Hand-chosen (63 deg from z in the bending plane), to be tuned with the seed validation: particles above it",
+          "have no seed (issue 189)."
+        ]
+      },
+      "max_line_chi2" : {
+        "value" : 9.0,
+        "unit" : "",
+        "justification" : [
+          "The 99.73% quantile (3 sigma) of a chi2 with 1 degree of freedom: a line through three points."
+        ]
+      }
+    },
+    "bending_frame" : {
+      "min_sin" : {
+        "value" : 0.1,
+        "unit" : "",
+        "justification" : [
+          "Hand-chosen: the field must be at least about 6 deg from z for the stations to measure its curvature (a",
+          "field along z bends in xy). The field of SAND is along x, sine 1."
+        ]
+      }
+    },
+    "fit" : {
+      "max_iterations" : {
+        "value" : 10,
+        "unit" : "",
+        "justification" : [
+          "Hand-chosen, to be tuned with the seed validation."
+        ]
+      },
+      "convergence" : {
+        "value" : 0.01,
+        "unit" : "ns",
+        "justification" : [
+          "Resolution scale: 1/350 of the 3.5 ns time resolution."
+        ]
+      },
+      "prior_position" : {
+        "value" : 20.0,
+        "unit" : "mm",
+        "justification" : [
+          "Geometric scale: the wire pitch; a station point is known within a cell."
+        ]
+      },
+      "prior_slope" : {
+        "value" : 0.5,
+        "unit" : "",
+        "justification" : [
+          "Hand-chosen, wide against the slope errors of a triplet (0.03, issue 189), to be tuned."
+        ]
+      },
+      "prior_qop" : {
+        "value" : 0.01,
+        "unit" : "1/MeV",
+        "justification" : [
+          "Hand-chosen (the q/p of 100 MeV), wide against the errors of a triplet, to be tuned."
+        ]
+      },
+      "start_offsets" : {
+        "value" : [0.0, -4.0, 4.0],
+        "unit" : "mm",
+        "justification" : [
+          "Measured, issue 189: seven starts gain at most 1.4 points of seeds with a time within 5 ns on the particle",
+          "guns."
+        ]
+      },
+      "ambiguity_chi2" : {
+        "value" : 4.0,
+        "unit" : "",
+        "justification" : [
+          "The chi2 difference of 2 sigma on one parameter, the time."
+        ]
+      }
+    },
+    "min_wires" : {
+      "value" : 7,
+      "unit" : "wires",
+      "justification" : [
+        "6 parameters + 1: the least number of wires for ndf >= 1 in kalman::seed_quality(), also the least value",
+        "accepted."
+      ]
+    },
+    "max_chi2_ndf" : {
+      "value" : 5.0,
+      "unit" : "",
+      "justification" : [
+        "The 99.73% quantile (3 sigma) of chi2 / ndf at the typical ndf = 3 (4.7). Measured, issue 189: against 10, +2",
+        "to +4 points of seeds with a time within 5 ns and half the fakes, for 0 to 2 points of efficiency",
+        "(docs/tracker/pattern_recognition.md, section Seeds, Validation)."
+      ]
+    },
+    "min_momentum" : {
+      "value" : 20.0,
+      "unit" : "MeV",
+      "justification" : [
+        "Hand-chosen, to be tuned with the seed validation."
+      ]
+    },
+    "window_tolerance" : {
+      "value" : 10.0,
+      "unit" : "ns",
+      "justification" : [
+        "The margin of the spill slicer (issue 188), about 3 sigma of the 3.5 ns time resolution."
+      ]
+    },
+    "unique_points" : {
+      "value" : true,
+      "unit" : "",
+      "justification" : [
+        "Hand-chosen (one seed per downstream station point), to be tuned with the seed validation."
+      ]
+    },
+    "covariance" : {
+      "sigma_x" : {
+        "value" : 2.0,
+        "unit" : "mm",
+        "justification" : [
+          "Measured, issue 190: the core of the x residual of the matched seeds is 1.6 to 2.5 mm, and with this value",
+          "the core width of the x pulls is 0.79 to 1.25 (28 guns, single interactions, spills). x is about ten times",
+          "less precise than y: the wires measure mainly y, x only through the stereo views at +-5 deg. With one value",
+          "of 5 mm for x and y and 0.1 for tx and ty, as before issue 190, the core widths of the pulls were 0.03 to",
+          "0.4."
+        ]
+      },
+      "sigma_y" : {
+        "value" : 0.2,
+        "unit" : "mm",
+        "justification" : [
+          "Measured, issue 190: the core of the y residual of the matched seeds is 0.16 to 0.26 mm; core width of the",
+          "y pulls 0.79 to 1.30."
+        ]
+      },
+      "sigma_tx" : {
+        "value" : 0.03,
+        "unit" : "",
+        "justification" : [
+          "Measured, issue 190: the core of the tx residual of the matched seeds is 0.024 to 0.055; core width of the",
+          "tx pulls 0.81 to 1.23 (e- of 250 MeV 1.82: the multiple scattering of low momenta, which one fixed",
+          "covariance does not follow)."
+        ]
+      },
+      "sigma_ty" : {
+        "value" : 0.01,
+        "unit" : "",
+        "justification" : [
+          "Measured, issue 190: the core of the ty residual of the matched seeds is 0.0076 to 0.016; core width of the",
+          "ty pulls 0.76 to 1.41 (e- of 250 MeV 1.62)."
+        ]
+      },
+      "sigma_qop_relative" : {
+        "value" : 0.5,
+        "unit" : "",
+        "justification" : [
+          "Measured, issue 189: q/p pulls of core sigma 0.5 to 0.9 above 250 MeV. The term covers the multiple",
+          "scattering, which the time fit does not model; relative to |q/p|."
+        ]
+      },
+      "sigma_qop_min" : {
+        "value" : 0.0001,
+        "unit" : "1/MeV",
+        "justification" : [
+          "Hand-chosen: the q/p of 10 GeV, a floor for straight seeds."
+        ]
+      }
+    }
+  }
+}

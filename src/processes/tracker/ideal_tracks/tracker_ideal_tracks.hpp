@@ -44,7 +44,7 @@ namespace sand::tracker {
     double m_sigma_qop_relative{}; ///< Seed smearing of q/p, relative to |q/p|
     double m_sigma_time{};         ///< Seed smearing of t [ns]
     std::vector<int> m_hypotheses; ///< Configured hypotheses (positive PDG codes); empty: the true particle's
-    direction_rule m_direction{direction_rule::truth_rule}; ///< Direction of the fits
+    direction_rule m_direction{};  ///< Direction of the fits
 
     sand::tracker::kalman::session m_kf; ///< Session of the fits, made at the first event
 
