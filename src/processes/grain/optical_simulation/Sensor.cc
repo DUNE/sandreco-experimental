@@ -19,14 +19,15 @@
 #include "G4Track.hh"
 #include "G4VTouchable.hh"
 #include "G4Navigator.hh"
-#include "G4ios.hh"
 #include "G4Box.hh"
 #include "G4OpticalPhoton.hh"
+
+#include <ufw/utils.hpp>
 
 namespace sand::grain {
 Sensor::Sensor(const G4String& name, const G4String& hitsCollectionName, const optical_simulation* optmen_edepsim)
     : G4VSensitiveDetector(name), _photonDetHitCollection(0), m_optmen_edepsim(optmen_edepsim) {
-  G4cout << "_photonDetHitCollection:" << hitsCollectionName << G4endl;
+  UFW_DEBUG("Sensitive detector '{}' hit collection '{}'", name, hitsCollectionName);
   collectionName.insert(hitsCollectionName);
   nHits = 0;
 
@@ -122,7 +123,6 @@ G4bool Sensor::ProcessHits(G4Step* aStep, G4TouchableHistory*) {
 	//kill photons from the back (lens assembly is not sealed)
 	if(m_optmen_edepsim->opticsType() != optical_simulation::OpticsType::MASK  &&
              ( ((G4Box*)theTouchable->GetSolid())->GetZHalfLength() - photonArrive.z() > 0.01) ){
-	      //std::cout << "Killed from the back" << std::endl;
               break;
 	}
 
