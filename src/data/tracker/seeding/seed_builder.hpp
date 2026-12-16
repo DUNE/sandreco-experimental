@@ -194,9 +194,6 @@ namespace sand::tracker::seeding {
     seed_builder(const seed_builder&)             = delete;
     seed_builder& operator= (const seed_builder&) = delete;
 
-    /// The settings, as configured
-    const pipeline_settings& settings() const { return m_settings; }
-
     /// The stations and views of the tracker of sand::geoinfo, by z, and the place of each wire
     const station_layout& layout() const { return m_layout; }
 
