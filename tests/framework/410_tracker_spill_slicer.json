@@ -48,7 +48,7 @@
       "prods" : { "hits" : "tracker_hits_store" }
     },
     {
-      "sand::tracker::spill_slicer" : { "margin" : 10.0 },
+      "sand::tracker::spill_slicer" : { "margin" : 10.0, "min_hits" : 1 },
       "reqs" : { "hits" : "tracker_hits_store" },
       "prods" : { "timeranges" : "tracker_timeranges" }
     },

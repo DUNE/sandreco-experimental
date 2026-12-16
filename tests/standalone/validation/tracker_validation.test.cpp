@@ -6,6 +6,8 @@
 #include <tracker_validation.hpp>
 #include <validation_metrics.hpp>
 
+#include <reference_config.hpp>
+
 #include <kalman/measurement.hpp>
 #include <kalman/state.hpp>
 
@@ -28,6 +30,7 @@
 #include <fstream>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -36,8 +39,8 @@
 // below the threshold, shared digits, digits without owner), matched, clone and fake tracks, the reconstructable cut,
 // dp/p and the pulls on a known state, the residuals and pulls of a seed, the left-right side against the Kalman
 // library, the core statistics and quantiles, the radiated fractions, and the configuration of the module (rejected
-// keys and values; the files of a job without events). The module itself, with the truth of a real sample, is
-// exercised by the framework test 409_tracker_validation.
+// values and missing keys, from its reference configuration; the files of a job without events). The module itself,
+// with the truth of a real sample, is exercised by the framework test 409_tracker_validation.
 
 namespace val = sand::tracker::validation;
 namespace mc  = sand::tracker::mc_truth;
@@ -71,6 +74,14 @@ namespace {
     a.purity   = static_cast<double>(owned) / static_cast<double>(hits);
     a.matched  = a.purity >= 0.5;
     return a;
+  }
+
+  /// The reference configuration of the module (config/tracker/tracker_validation.json) with patch applied as a JSON
+  /// merge patch: a value replaces the reference one, null removes the key
+  ufw::json reference_with(const ufw::json& patch) {
+    auto cfg = sand::test::reference_values("tracker_validation");
+    cfg.merge_patch(patch);
+    return cfg;
   }
 
 } // namespace
@@ -179,7 +190,6 @@ BOOST_AUTO_TEST_CASE(reconstructable_cut) {
   BOOST_TEST(!val::reconstructable(-1., 9, 2, cut));
   BOOST_TEST(!val::reconstructable(-1., 10, 1, cut));
   BOOST_TEST(!val::reconstructable(0., 30, 5, cut));
-  BOOST_TEST((val::reconstructable_cut{}.min_hits == 10u && val::reconstructable_cut{}.min_stations_with_digits == 2u));
 }
 
 BOOST_AUTO_TEST_CASE(dp_over_p_and_pulls_on_a_known_state) {
@@ -364,18 +374,18 @@ BOOST_AUTO_TEST_CASE(radiated_and_lost_fractions) {
 }
 
 BOOST_AUTO_TEST_CASE(configuration_errors) {
-  // Every invalid configuration stops at configure, before any file is opened
+  // Every invalid configuration stops at configure, before any file is opened: a value out of range or of the wrong
+  // type, a group that is not an object, a missing key (here the reference with one value changed or removed)
   for (auto const* text :
-       {R"({"unknown": 1})", R"({"min_purity": 0})", R"({"min_purity": 1.5})", R"({"min_purity": "high"})",
-        R"({"reconstructable": {"min_hits": 0}})", R"({"reconstructable": {"min_layers": 3}})",
-        R"({"reconstructable": {"min_stations_with_digits": 1.5}})", R"({"electrons": {"photon_threshold": -1}})",
-        R"({"electrons": {"threshold": 10}})", R"({"genie": 1})", R"({"label": 3})", R"({"output": {"file": "a"}})",
-        R"({"output": {"root": 1}})", R"({"binning": {"energy": [10, 0, 1]}})",
+       {R"({"min_purity": 0})", R"({"min_purity": 1.5})", R"({"min_purity": "high"})", R"({"min_purity": null})",
+        R"({"reconstructable": {"min_hits": 0}})", R"({"reconstructable": {"min_stations_with_digits": 1.5}})",
+        R"({"reconstructable": {"min_hits": null}})", R"({"electrons": {"photon_threshold": -1}})", R"({"genie": 1})",
+        R"({"label": 3})", R"({"output": {"root": 1}})", R"({"output": {"summary": null}})",
         R"({"binning": {"momentum": [0, 0, 1]}})", R"({"binning": {"momentum": [10, 1, 1]}})",
-        R"({"binning": {"pull": [10, -5]}})", R"({"binning": []})"}) {
+        R"({"binning": {"pull": [10, -5]}})", R"({"binning": {"theta": null}})", R"({"binning": []})"}) {
     BOOST_TEST_INFO(text);
     sand::tracker::tracker_validation p;
-    BOOST_CHECK_THROW(p.configure(ufw::config(ufw::json::parse(text))), ufw::exception);
+    BOOST_CHECK_THROW(p.configure(ufw::config(reference_with(ufw::json::parse(text)))), std::invalid_argument);
   }
 }
 
@@ -386,11 +396,9 @@ BOOST_AUTO_TEST_CASE(files_of_a_job_without_events) {
   auto const summary = (dir / "empty.json").string();
   {
     sand::tracker::tracker_validation p;
-    ufw::json cfg  = ufw::json::object();
-    cfg["label"]   = "empty";
-    cfg["output"]  = {{"root", root}, {"summary", summary}};
-    cfg["binning"] = {{"radiated_fraction", {4, 0., 1.}}};
-    p.configure(ufw::config(cfg));
+    p.configure(ufw::config(reference_with({{"label", "empty"},
+                                            {"output", {{"root", root}, {"summary", summary}}},
+                                            {"binning", {{"radiated_fraction", {4, 0., 1.}}}}})));
   } // the files are written by the destructor
   std::ifstream in(summary);
   BOOST_REQUIRE(in.good());
@@ -413,9 +421,7 @@ BOOST_AUTO_TEST_CASE(one_output_file_per_instance) {
   auto const dir = std::filesystem::temp_directory_path() / "sandreco_tracker_validation_paths";
   std::filesystem::create_directories(dir);
   auto const config = [](const std::string& root, const std::string& summary) {
-    ufw::json cfg = ufw::json::object();
-    cfg["output"] = {{"root", root}, {"summary", summary}};
-    return ufw::config(cfg);
+    return ufw::config(reference_with({{"output", {{"root", root}, {"summary", summary}}}}));
   };
   auto const root    = (dir / "a.root").string();
   auto const summary = (dir / "a.json").string();
@@ -454,9 +460,8 @@ BOOST_AUTO_TEST_CASE(write_failure_at_the_end_is_logged_not_thrown) {
   spdlog::default_logger()->sinks().push_back(sink);
   {
     auto p        = std::make_unique<sand::tracker::tracker_validation>();
-    ufw::json cfg = ufw::json::object();
-    cfg["output"] = {{"root", (dir / "full.root").string()}, {"summary", "/dev/full"}};
-    p->configure(ufw::config(cfg));
+    p->configure(
+        ufw::config(reference_with({{"output", {{"root", (dir / "full.root").string()}, {"summary", "/dev/full"}}}})));
     BOOST_CHECK_NO_THROW(p.reset());
   }
   spdlog::default_logger()->flush();

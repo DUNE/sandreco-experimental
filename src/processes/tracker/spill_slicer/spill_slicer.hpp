@@ -17,8 +17,8 @@ namespace sand::tracker {
     void run() override;
 
    private:
-    double m_margin{0.};       ///< Largest gap [ns] between a window and a hit that joins it
-    std::size_t m_min_hits{1}; ///< Smallest number of hits of a window that is kept
+    double m_margin{};        ///< Key margin: largest gap [ns] between a window and a hit that joins it
+    std::size_t m_min_hits{}; ///< Key min_hits: smallest number of hits of a window that is kept
   };
 
 } // namespace sand::tracker

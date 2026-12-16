@@ -27,8 +27,11 @@
 #include <cmath>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <mutex>
 #include <set>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 
 namespace sand::tracker {
@@ -98,27 +101,34 @@ namespace sand::tracker {
    * files are written at the end of the job.
    *
    * \subsection Configuration
-   * | Parameter Name                  | Type       | Unit | Default                      | Description                       |
-   * |---------------------------------|------------|------|------------------------------|-----------------------------------|
-   * | `min_purity`                    | `double`   |      | 0.5                          | Least purity of a matched track, in (0, 1] |
-   * | `reconstructable.min_hits`      | `int`      |      | 10                           | Least owned digits, >= 1          |
-   * | `reconstructable.min_stations_with_digits`  | `int`      |      | 2                            | Least stations with an owned digit, >= 1 |
-   * | `electrons.photon_threshold`    | `double`   | MeV  | 10.0                         | Least energy of a radiated photon, >= 0 |
-   * | `genie`                         | `bool`     |      | false                        | Vertex and nucleus from sand::genie_reader |
-   * | `label`                         | `string`   |      | ""                           | Name of the sample in the summary |
-   * | `output.root`                   | `string`   |      | `"tracker_validation.root"`  | ROOT file, recreated              |
-   * | `output.summary`                | `string`   |      | `"tracker_validation.json"`  | JSON summary, recreated           |
-   * | `binning.momentum`              | `[n, min, max]` | MeV | [40, 0, 4000]            | Momentum axis                     |
-   * | `binning.theta`                 | `[n, min, max]` | rad | [36, 0, pi]              | Polar angle axis                  |
-   * | `binning.dp_over_p`             | `[n, min, max]` |   | [200, -0.5, 0.5]           | dp/p axis                         |
-   * | `binning.pull`                  | `[n, min, max]` |   | [100, -10, 10]             | Pull axis                         |
-   * | `binning.chi2_ndf`              | `[n, min, max]` |   | [100, 0, 10]               | chi2/ndf axis                     |
-   * | `binning.purity`                | `[n, min, max]` |   | [20, 0, 1.0001]            | Purity axis                       |
-   * | `binning.radiated_fraction`     | `[n, min, max]` |   | [10, 0, 1]                 | Radiated fraction axis, also the bins of the electron summary |
+   * Every key is required and there are no defaults in the code: the reference configuration
+   * config/tracker/tracker_validation.json has every key with its value, unit and justification, and
+   * docs/tracker/configuration.md the convention. A missing key, a value of the wrong type or out of its range throws
+   * std::invalid_argument with a message that names the module and the key.
    *
-   * Unknown keys are rejected. The output files are opened at configuration: a path that cannot be written stops the
-   * job there, and so does a path already written by another instance of this module in the same program (two entries
-   * of the module in one job must name their own `output.root` and `output.summary`).
+   * | Name                                       | Type            | Range             | Description                |
+   * |--------------------------------------------|-----------------|-------------------|----------------------------|
+   * | `min_purity`                               | `double`        | (0, 1]            | Least purity of a match    |
+   * | `reconstructable.min_hits`                 | `int`           | >= 1              | Least owned digits         |
+   * | `reconstructable.min_stations_with_digits` | `int`           | >= 1              | Least stations with digits |
+   * | `electrons.photon_threshold`               | `double`        | >= 0              | Least photon [MeV]         |
+   * | `genie`                                    | `bool`          |                   | Vertex from genie_reader   |
+   * | `label`                                    | `string`        |                   | Name of the sample         |
+   * | `output.root`                              | `string`        |                   | ROOT file, recreated       |
+   * | `output.summary`                           | `string`        |                   | JSON summary, recreated    |
+   * | `binning.momentum`                         | `[n, min, max]` | n >= 1, max > min | Momentum [MeV]             |
+   * | `binning.theta`                            | `[n, min, max]` | n >= 1, max > min | Polar angle [rad]          |
+   * | `binning.dp_over_p`                        | `[n, min, max]` | n >= 1, max > min | dp/p                       |
+   * | `binning.pull`                             | `[n, min, max]` | n >= 1, max > min | Pulls                      |
+   * | `binning.chi2_ndf`                         | `[n, min, max]` | n >= 1, max > min | chi2/ndf                   |
+   * | `binning.purity`                           | `[n, min, max]` | n >= 1, max > min | Purity                     |
+   * | `binning.radiated_fraction`                | `[n, min, max]` | n >= 1, max > min | Radiated fraction (1)      |
+   *
+   * (1) Also the bins of the electron summary. The `binning` keys are the axes of the histograms.
+   *
+   * The output files are opened at configuration: a path that cannot be written stops the job there, and so does a
+   * path already written by another instance of this module in the same program (two entries of the module in one job
+   * must name their own `output.root` and `output.summary`).
    *
    * \subsection tracker_validation_writing Writing the output
    * ufw creates one instance of the module per entry of the job, runs all of them in one thread and offers no
@@ -147,8 +157,17 @@ namespace sand::tracker {
    * Example:
    * \code{.json}
    * {
-   *   "sand::tracker::tracker_validation" : { "label" : "gun_mu+_1000MeV",
-   *                                           "output" : { "root" : "val.root", "summary" : "val.json" } },
+   *   "sand::tracker::tracker_validation" : {
+   *     "min_purity" : 0.5,
+   *     "reconstructable" : { "min_hits" : 10, "min_stations_with_digits" : 2 },
+   *     "electrons" : { "photon_threshold" : 10.0 },
+   *     "genie" : false,
+   *     "label" : "gun_mu+_1000MeV",
+   *     "output" : { "root" : "val.root", "summary" : "val.json" },
+   *     "binning" : { "momentum" : [40, 0.0, 4000.0], "theta" : [36, 0.0, 3.141592653589793],
+   *                   "dp_over_p" : [200, -0.5, 0.5], "pull" : [100, -10.0, 10.0], "chi2_ndf" : [100, 0.0, 10.0],
+   *                   "purity" : [20, 0.0, 1.0001], "radiated_fraction" : [10, 0.0, 1.0] }
+   *   },
    *   "reqs" : { "digi" : "drift_digi", "hits" : "tracker_hits_store", "tracks" : "ideal_tracks" },
    *   "prods" : {}
    * }
@@ -167,44 +186,47 @@ namespace sand::tracker {
     namespace mc                      = sand::tracker::mc_truth;
     using tt                          = sand::tracker::track;
 
-    /// Throw if cfg is not an object or has a key that is not in allowed.
-    void check_keys(const ufw::json& cfg, std::string_view where, std::initializer_list<std::string_view> allowed) {
+    /// The value at the dotted path of cfg (e.g. "output.root"); the group on the way must be an object.
+    const ufw::json& required(const ufw::json& cfg, std::string_view path) {
+      auto const dot = path.find('.');
       if (!cfg.is_object()) {
-        UFW_ERROR("{}: the {} configuration must be an object, got {}.", s_name, where, cfg.dump());
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("{}: the configuration must be an object of keys, got {}.", s_name, cfg.dump()));
       }
-      for (auto const& item : cfg.items()) {
-        if (std::find(allowed.begin(), allowed.end(), item.key()) == allowed.end()) {
-          UFW_ERROR("{}: unknown key '{}' in the {} configuration.", s_name, item.key(), where);
-        }
+      std::string const head(path.substr(0, dot));
+      if (!cfg.contains(head)) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: missing required key '{}'.", s_name, path));
       }
+      if (dot == std::string_view::npos) {
+        return cfg.at(head);
+      }
+      auto const& group = cfg.at(head);
+      if (!group.is_object()) {
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("{}: '{}' must be an object of keys, got {}.", s_name, head, group.dump()));
+      }
+      std::string const key(path.substr(dot + 1));
+      if (!group.contains(key)) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: missing required key '{}'.", s_name, path));
+      }
+      return group.at(key);
     }
 
-    /// The object `key` of cfg, or an empty object if it is missing.
-    const ufw::json& object_or_empty(const ufw::json& cfg, const char* key) {
-      static const ufw::json empty = ufw::json::object();
-      return cfg.contains(key) ? cfg.at(key) : empty;
-    }
-
-    /// The integer `where.key` of cfg, at least 1, or fallback if the key is missing.
-    std::size_t count_or(const ufw::json& cfg, std::string_view where, const char* key, std::size_t fallback) {
-      if (!cfg.contains(key)) {
-        return fallback;
-      }
-      auto const& v = cfg.at(key);
+    /// The integer at path, at least 1.
+    std::size_t count(const ufw::json& cfg, std::string_view path) {
+      auto const& v = required(cfg, path);
       if (!v.is_number_integer() || v.get<long long>() < 1) {
-        UFW_ERROR("{}: '{}.{}' must be an integer of at least 1, got {}.", s_name, where, key, v.dump());
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("{}: '{}' must be an integer of at least 1, got {}.", s_name, path, v.dump()));
       }
       return v.get<std::size_t>();
     }
 
-    /// The string `key` of cfg, or fallback if the key is missing.
-    std::string string_or(const ufw::json& cfg, std::string_view where, const char* key, const char* fallback) {
-      if (!cfg.contains(key)) {
-        return fallback;
-      }
-      auto const& v = cfg.at(key);
+    /// The string at path.
+    std::string text(const ufw::json& cfg, std::string_view path) {
+      auto const& v = required(cfg, path);
       if (!v.is_string()) {
-        UFW_ERROR("{}: '{}{}' must be a string, got {}.", s_name, where, key, v.dump());
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a string, got {}.", s_name, path, v.dump()));
       }
       return v.get<std::string>();
     }
@@ -293,65 +315,48 @@ namespace sand::tracker {
 
   void tracker_validation::configure(const ufw::config& cfg) {
     process::configure(cfg);
-    check_keys(cfg, "top level", {"min_purity", "reconstructable", "electrons", "genie", "label", "output", "binning"});
-
-    m_min_purity = 0.5;
-    if (cfg.contains("min_purity")) {
-      auto const& v = cfg.at("min_purity");
-      if (!v.is_number() || !(v.get<double>() > 0.) || v.get<double>() > 1.) {
-        UFW_ERROR("{}: 'min_purity' must be a number in (0, 1], got {}.", s_name, v.dump());
-      }
-      m_min_purity = v.get<double>();
+    // Every key is required: no defaults in the code (config/tracker/tracker_validation.json)
+    auto const& purity = required(cfg, "min_purity");
+    if (!purity.is_number() || !(purity.get<double>() > 0.) || !(purity.get<double>() <= 1.)) {
+      UFW_EXCEPT(std::invalid_argument,
+                 fmt::format("{}: 'min_purity' must be a number in (0, 1], got {}.", s_name, purity.dump()));
     }
+    m_min_purity = purity.get<double>();
 
-    auto const& rc = object_or_empty(cfg, "reconstructable");
-    check_keys(rc, "reconstructable", {"min_hits", "min_stations_with_digits"});
-    m_cut.min_hits                 = count_or(rc, "reconstructable", "min_hits", 10);
-    m_cut.min_stations_with_digits = count_or(rc, "reconstructable", "min_stations_with_digits", 2);
+    m_cut.min_hits                 = count(cfg, "reconstructable.min_hits");
+    m_cut.min_stations_with_digits = count(cfg, "reconstructable.min_stations_with_digits");
 
-    auto const& el = object_or_empty(cfg, "electrons");
-    check_keys(el, "electrons", {"photon_threshold"});
-    m_photon_threshold = 10.;
-    if (el.contains("photon_threshold")) {
-      auto const& v = el.at("photon_threshold");
-      if (!v.is_number() || !(v.get<double>() >= 0.)) {
-        UFW_ERROR("{}: 'electrons.photon_threshold' must be a number >= 0, got {}.", s_name, v.dump());
-      }
-      m_photon_threshold = v.get<double>();
+    auto const& photon = required(cfg, "electrons.photon_threshold");
+    if (!photon.is_number() || !std::isfinite(photon.get<double>()) || !(photon.get<double>() >= 0.)) {
+      UFW_EXCEPT(
+          std::invalid_argument,
+          fmt::format("{}: 'electrons.photon_threshold' must be a finite number >= 0, got {}.", s_name, photon.dump()));
     }
+    m_photon_threshold = photon.get<double>();
 
-    m_genie = false;
-    if (cfg.contains("genie")) {
-      if (!cfg.at("genie").is_boolean()) {
-        UFW_ERROR("{}: 'genie' must be true or false, got {}.", s_name, cfg.at("genie").dump());
-      }
-      m_genie = cfg.at("genie").get<bool>();
+    auto const& genie = required(cfg, "genie");
+    if (!genie.is_boolean()) {
+      UFW_EXCEPT(std::invalid_argument,
+                 fmt::format("{}: 'genie' must be true or false, got {}.", s_name, genie.dump()));
     }
-    m_label = string_or(cfg, "", "label", "");
+    m_genie = genie.get<bool>();
 
-    auto const& out = object_or_empty(cfg, "output");
-    check_keys(out, "output", {"root", "summary"});
-    m_root_path    = string_or(out, "output.", "root", "tracker_validation.root");
-    m_summary_path = string_or(out, "output.", "summary", "tracker_validation.json");
+    m_label        = text(cfg, "label");
+    m_root_path    = text(cfg, "output.root");
+    m_summary_path = text(cfg, "output.summary");
 
-    m_axes = {{"momentum", {40, 0., 4000.}},      {"theta", {36, 0., TMath::Pi()}}, {"dp_over_p", {200, -0.5, 0.5}},
-              {"pull", {100, -10., 10.}},         {"chi2_ndf", {100, 0., 10.}},     {"purity", {20, 0., 1.0001}},
-              {"radiated_fraction", {10, 0., 1.}}};
-    auto const& bn = object_or_empty(cfg, "binning");
-    if (!bn.is_object()) {
-      UFW_ERROR("{}: the binning configuration must be an object, got {}.", s_name, bn.dump());
-    }
-    for (auto const& item : bn.items()) {
-      auto it = m_axes.find(item.key());
-      if (it == m_axes.end()) {
-        UFW_ERROR("{}: unknown key '{}' in the binning configuration.", s_name, item.key());
+    m_axes.clear();
+    for (auto const* name : {"momentum", "theta", "dp_over_p", "pull", "chi2_ndf", "purity", "radiated_fraction"}) {
+      std::string const path = std::string("binning.") + name;
+      auto const& v          = required(cfg, path);
+      if (!v.is_array() || v.size() != 3 || !v[0].is_number_integer() || v[0].get<long long>() < 1
+          || v[0].get<long long>() > std::numeric_limits<int>::max() || !v[1].is_number() || !v[2].is_number()
+          || !std::isfinite(v[1].get<double>()) || !std::isfinite(v[2].get<double>())
+          || !(v[2].get<double>() > v[1].get<double>())) {
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("{}: '{}' must be [bins >= 1, min, max > min], got {}.", s_name, path, v.dump()));
       }
-      auto const& v = item.value();
-      if (!v.is_array() || v.size() != 3 || !v[0].is_number_integer() || v[0].get<long long>() < 1 || !v[1].is_number()
-          || !v[2].is_number() || !(v[2].get<double>() > v[1].get<double>())) {
-        UFW_ERROR("{}: 'binning.{}' must be [bins >= 1, min, max > min], got {}.", s_name, item.key(), v.dump());
-      }
-      it->second = {v[0].get<int>(), v[1].get<double>(), v[2].get<double>()};
+      m_axes[name] = {v[0].get<int>(), v[1].get<double>(), v[2].get<double>()};
     }
 
     claim_output(m_root_path);

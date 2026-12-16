@@ -82,8 +82,8 @@ namespace sand::tracker::validation {
 
   /// Cuts of a reconstructable true particle: the denominator of the efficiency.
   struct reconstructable_cut {
-    std::size_t min_hits{10};                ///< Least number of digits owned by the particle
-    std::size_t min_stations_with_digits{2}; ///< Least number of tracker stations with a digit owned by the particle
+    std::size_t min_hits;                 ///< Least number of digits owned by the particle
+    std::size_t min_stations_with_digits; ///< Least number of tracker stations with a digit owned by the particle
   };
 
   /**

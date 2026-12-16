@@ -87,8 +87,8 @@ namespace sand::tracker {
     void claim_output(const std::string& path);
     void write_summary();
 
-    double m_min_purity{0.5};                 ///< Purity threshold of a matched seed
-    validation::reconstructable_cut m_cut;    ///< Cuts of a reconstructable particle
+    double m_min_purity{};                    ///< Purity threshold of a matched seed
+    validation::reconstructable_cut m_cut{};  ///< Cuts of a reconstructable particle
     std::string m_label;                      ///< Label of the sample in the summary
     std::string m_root_path;                  ///< Path of the ROOT file
     std::string m_summary_path;               ///< Path of the JSON summary

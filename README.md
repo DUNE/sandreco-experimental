@@ -8,6 +8,7 @@ A sandreco job is based on a `.json` configuration that specifies what [modules]
 The geometry, including the magnetic field, is described by [sand::geoinfo](docs/geoinfo.md); the field types are in [magnetic_field](src/data/common/magnetic_field/README.md).
 The material types (material properties, layers, the material budget and its probes) and the table of the properties of the materials of the geometry, with the ionisation parameters from Geant4, are in [material](src/data/common/material/README.md).
 The pattern recognition of the tracker, starting with the time windows of the spill, is described in [docs/tracker/pattern_recognition.md](docs/tracker/pattern_recognition.md).
+The modules of the tracker chain have no configuration defaults in the code: every key is required, with its value, unit and justification in a reference configuration per module ([docs/tracker/configuration.md](docs/tracker/configuration.md)).
 
 The typical goal of a "production" job is to produce a CAF-like file, an analysis-oriented `.root` file whose content matches the SAND portion of [the full CAF format](https://github.com/DUNE/duneanaobj).
 You can find a description of the data fields filled at present in the [truth_filler](src/processes/common/truth_filler/README.md) and [fast_matching](src/processes/common/fast_matching/README.md) READMEs.

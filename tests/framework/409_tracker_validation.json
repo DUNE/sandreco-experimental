@@ -51,16 +51,32 @@
       "prods" : { "hits" : "tracker_hits_store" }
     },
     {
-      "sand::tracker::tracker_ideal_tracks" : { "min_hits" : 5 },
+      "sand::tracker::tracker_ideal_tracks" : {
+        "min_hits" : 5,
+        "seed_smearing" : { "position" : 1.0, "slope" : 0.01, "qop_relative" : 0.1, "time" : 2.0 },
+        "hypotheses" : [],
+        "direction" : "truth_rule"
+      },
       "reqs" : { "digi" : "drift_digi", "hits" : "tracker_hits_store" },
       "prods" : { "tracks" : "ideal_tracks" }
     },
     {
       "sand::tracker::tracker_validation" : {
-        "label" : "409 test sample",
-        "genie" : true,
+        "min_purity" : 0.5,
         "reconstructable" : { "min_hits" : 5, "min_stations_with_digits" : 1 },
-        "output" : { "root" : "409_tracker_validation.root", "summary" : "409_tracker_validation.json" }
+        "electrons" : { "photon_threshold" : 10.0 },
+        "genie" : true,
+        "label" : "409 test sample",
+        "output" : { "root" : "409_tracker_validation.root", "summary" : "409_tracker_validation.json" },
+        "binning" : {
+          "momentum" : [40, 0.0, 4000.0],
+          "theta" : [36, 0.0, 3.141592653589793],
+          "dp_over_p" : [200, -0.5, 0.5],
+          "pull" : [100, -10.0, 10.0],
+          "chi2_ndf" : [100, 0.0, 10.0],
+          "purity" : [20, 0.0, 1.0001],
+          "radiated_fraction" : [10, 0.0, 1.0]
+        }
       },
       "reqs" : { "digi" : "drift_digi", "hits" : "tracker_hits_store", "tracks" : "ideal_tracks" },
       "prods" : {}

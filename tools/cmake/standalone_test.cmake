@@ -21,5 +21,7 @@ function(add_test_with_libs target)
   # Absolute path of tests/data, so that tests do not depend on the directory they are run from
   target_compile_definitions(${target} PRIVATE SAND_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
   target_compile_definitions(${target} PRIVATE SAND_IMAGE_DATA_DIR="${SANDRECO_IMAGE_DATA_DIR}")
+  # Absolute path of the reference configurations of the tracker chain (config/tracker, see reference_config.hpp)
+  target_compile_definitions(${target} PRIVATE SAND_REFERENCE_CONFIG_DIR="${CMAKE_SOURCE_DIR}/config/tracker")
   add_test(NAME ${target} COMMAND ${target})
 endfunction()

@@ -84,7 +84,7 @@ namespace sand::tracker::finding {
 
   /**
    * @brief The reseeding: new seeds from the free hits of the window, given by their positions in the store, in the
-   *        order of the window. The module calls seeding::build_seeds(), the code of the seed finder.
+   *        order of the window. The module calls the global sand::tracker::seeding::seed_builder, as the seed finder.
    */
   using reseeder = std::function<std::vector<sand::tracker::seed>(const std::vector<std::size_t>& free_hits)>;
 

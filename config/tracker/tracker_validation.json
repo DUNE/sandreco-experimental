@@ -1,0 +1,126 @@
+{
+  "type" : "sand::tracker::tracker_validation",
+  "section" : "run",
+  "keys" : {
+    "min_purity" : {
+      "value" : 0.5,
+      "unit" : "",
+      "justification" : [
+        "The particle owns the majority of the hits of the track: the usual definition of a match (issue 181,",
+        "docs/tracker/validation.md)."
+      ]
+    },
+    "reconstructable" : {
+      "min_hits" : {
+        "value" : 10,
+        "unit" : "digits",
+        "justification" : [
+          "Hand-chosen definition of a reconstructable particle, issue 181 (docs/tracker/validation.md); the same in",
+          "the studies of issues 188, 189 and 190."
+        ]
+      },
+      "min_stations_with_digits" : {
+        "value" : 2,
+        "unit" : "stations",
+        "justification" : [
+          "Hand-chosen definition of a reconstructable particle, issue 181 (docs/tracker/validation.md); the same in",
+          "the studies of issues 188, 189 and 190."
+        ]
+      }
+    },
+    "electrons" : {
+      "photon_threshold" : {
+        "value" : 10.0,
+        "unit" : "MeV",
+        "justification" : [
+          "The gamma threshold of edep-sim: photons are recorded only above about 10 MeV, so the radiated fraction is",
+          "complete above it (docs/tracker/validation.md)."
+        ]
+      }
+    },
+    "genie" : {
+      "value" : false,
+      "unit" : "",
+      "justification" : [
+        "Without GENIE the vertex is the first point of the primary ancestor, which every sample has; the particle",
+        "guns have no GENIE record. A job on neutrino interactions with their GENIE record may set true."
+      ]
+    },
+    "label" : {
+      "value" : "",
+      "unit" : "",
+      "justification" : [
+        "A name of the sample in the summary; each job sets its own."
+      ]
+    },
+    "output" : {
+      "root" : {
+        "value" : "tracker_validation.root",
+        "unit" : "",
+        "justification" : [
+          "A file name; each job sets its own."
+        ]
+      },
+      "summary" : {
+        "value" : "tracker_validation.json",
+        "unit" : "",
+        "justification" : [
+          "A file name; each job sets its own."
+        ]
+      }
+    },
+    "binning" : {
+      "momentum" : {
+        "value" : [40, 0.0, 4000.0],
+        "unit" : "MeV",
+        "justification" : [
+          "Presentation only, no selection depends on it: 40 bins of 100 MeV up to 4 GeV, the highest momentum of the",
+          "particle guns."
+        ]
+      },
+      "theta" : {
+        "value" : [36, 0.0, 3.141592653589793],
+        "unit" : "rad",
+        "justification" : [
+          "Presentation only, no selection depends on it: 36 bins of 5 deg over [0, pi]."
+        ]
+      },
+      "dp_over_p" : {
+        "value" : [200, -0.5, 0.5],
+        "unit" : "",
+        "justification" : [
+          "Presentation only, no selection depends on it: 200 bins of 0.005 over [-0.5, 0.5]."
+        ]
+      },
+      "pull" : {
+        "value" : [100, -10.0, 10.0],
+        "unit" : "",
+        "justification" : [
+          "Presentation only, no selection depends on it: 100 bins of 0.2 over [-10, 10]."
+        ]
+      },
+      "chi2_ndf" : {
+        "value" : [100, 0.0, 10.0],
+        "unit" : "",
+        "justification" : [
+          "Presentation only, no selection depends on it: 100 bins of 0.1 over [0, 10]."
+        ]
+      },
+      "purity" : {
+        "value" : [20, 0.0, 1.0001],
+        "unit" : "",
+        "justification" : [
+          "Presentation only, no selection depends on it: 20 bins of 0.05; the upper edge is above 1, so that a purity",
+          "of 1 is in the last bin."
+        ]
+      },
+      "radiated_fraction" : {
+        "value" : [10, 0.0, 1.0],
+        "unit" : "",
+        "justification" : [
+          "Presentation only, no selection depends on it: 10 bins of 0.1; also the bins of the electron summary."
+        ]
+      }
+    }
+  }
+}
