@@ -1,7 +1,7 @@
 #pragma once
 
 #include <kalman/session.hpp>
-#include <seeding/seed_pipeline.hpp>
+#include <seeding/triplet_seeding.hpp>
 
 #include <ufw/process.hpp>
 

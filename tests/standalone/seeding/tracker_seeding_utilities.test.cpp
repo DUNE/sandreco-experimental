@@ -1,7 +1,7 @@
-#define BOOST_TEST_MODULE tracker_seed_finder
+#define BOOST_TEST_MODULE tracker_seeding_utilities
 #include <boost/test/included/unit_test.hpp>
 
-#include <seeding/seeding.hpp>
+#include <seeding/seeding_utilities.hpp>
 #include <test_helpers.hpp>
 
 #include "kalman/kalman_test_helpers.hpp"
@@ -23,9 +23,10 @@
 #include <set>
 #include <vector>
 
-// The algorithm of sand::tracker::seed_finder on constructed wires (seeding.hpp): groups of adjacent wires, station
-// points with two and three views, the rejection of ghosts by the third view, the uncertainty of the stereo coordinate,
-// the circle and the sign of q/p, the time of a constructed track, the time window and the order of the output.
+// The algorithm of sand::tracker::seed_finder on constructed wires (seeding_utilities.hpp): groups of adjacent wires,
+// station points with two and three views, the rejection of ghosts by the third view, the uncertainty of the stereo
+// coordinate, the circle and the sign of q/p, the time of a constructed track, the time window and the order of the
+// output.
 
 namespace sk = sand::tracker::seeding;
 namespace kf = sand::tracker::kalman;

@@ -7,7 +7,7 @@
 #include <kalman/particle.hpp>
 #include <kalman/session.hpp>
 #include <kalman/track.hpp>
-#include <seeding/seed_pipeline.hpp>
+#include <seeding/triplet_seeding.hpp>
 
 #include <ufw/process.hpp>
 

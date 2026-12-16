@@ -1,6 +1,6 @@
 #pragma once
 
-#include "seeding.hpp"
+#include "seeding_utilities.hpp"
 
 #include <common/timerange.h>
 #include <geoinfo/tracker_info.hpp>
@@ -16,10 +16,10 @@
 #include <vector>
 
 /**
- * @file seed_pipeline.hpp
+ * @file triplet_seeding.hpp
  * @brief The seed finder of the tracker as one function on the hits of a time window: its settings, the stations of
- *        the geometry in z order, and build_seeds(), which chains the steps of seeding.hpp (groups, station points,
- *        triplets, time fit, quality, covariance).
+ *        the geometry in z order, and build_seeds(), which chains the steps of seeding_utilities.hpp (groups, station
+ *        points, triplets, time fit, quality, covariance).
  *
  * The global sand::tracker::seeding::seed_builder (seed_builder.hpp) holds the settings and the layout of the job and
  * calls build_seeds(); the module sand::tracker::seed_finder and the reseeding of the track finder

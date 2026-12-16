@@ -15,17 +15,17 @@
 #include <vector>
 
 /**
- * @file seeding.hpp
+ * @file seeding_utilities.hpp
  * @brief The algorithm of the seed finder of the tracker on plain inputs: groups of adjacent wires, station points,
  *        triplets of stations with a circle in the bending plane, and the fit of the TDC of the wires that refines the
  *        state and gives the time of the seed.
  *
  * Used through the global sand::tracker::seeding::seed_builder (seed_builder.hpp), which chains these steps on the
- * hits of a time window (build_seeds(), seed_pipeline.hpp) with the stations of sand::geoinfo: by the module
+ * hits of a time window (build_seeds(), triplet_seeding.hpp) with the stations of sand::geoinfo: by the module
  * sand::tracker::seed_finder on all the hits of each window, and by the reseeding of
  * sand::tracker::tracker_track_finder on the hits that no accepted track uses. The steps are checked on their own by
- * the standalone test tracker_seed_finder on constructed wires. Nothing here reads sand::geoinfo or the Monte Carlo
- * truth. See docs/tracker/pattern_recognition.md, section "Seeds".
+ * the standalone test tracker_seeding_utilities on constructed wires. Nothing here reads sand::geoinfo or the Monte
+ * Carlo truth. See docs/tracker/pattern_recognition.md, section "Seeds".
  */
 
 namespace sand::tracker::seeding {

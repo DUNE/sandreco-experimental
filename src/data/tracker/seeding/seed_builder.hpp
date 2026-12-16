@@ -1,6 +1,6 @@
 #pragma once
 
-#include "seed_pipeline.hpp"
+#include "triplet_seeding.hpp"
 
 #include <common/data.h>
 #include <common/timerange.h>
@@ -51,7 +51,7 @@ namespace sand::tracker::seeding {
    * call, which the caller sums.
    *
    * \par Construction
-   * The constructor reads the settings (seed_pipeline.hpp, pipeline_settings), then gets sand::geoinfo from the
+   * The constructor reads the settings (triplet_seeding.hpp, pipeline_settings), then gets sand::geoinfo from the
    * context and builds the station layout of its tracker (station_layout). The job therefore needs sand::geoinfo in
    * "globals" too, with a field (the bending plane of each triplet comes from the field). A global is built at the
    * first instance<>() of a module; sand::tracker::seed_finder and sand::tracker::tracker_track_finder ask for the

@@ -1,4 +1,4 @@
-#include "seed_pipeline.hpp"
+#include "triplet_seeding.hpp"
 
 #include <kalman/state.hpp>
 #include <kalman/track_conversion.hpp>

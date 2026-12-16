@@ -59,7 +59,7 @@ namespace sand::tracker {
    *    `fit.ambiguity_chi2` of the best chi2.
    *
    * The steps of one window are those of the global sand::tracker::seeding::seed_builder (seeding::build_seeds(),
-   * seed_pipeline.hpp), which the reseeding of the track finder (sand::tracker::tracker_track_finder) calls too: one
+   * triplet_seeding.hpp), which the reseeding of the track finder (sand::tracker::tracker_track_finder) calls too: one
    * configuration of the seeds for the job, in "globals". The module only slices the hits by window, calls the
    * builder on all the hits of each window and collects the seeds.
    *
