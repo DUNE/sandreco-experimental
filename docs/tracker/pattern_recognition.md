@@ -198,9 +198,9 @@ of interface.
 - `chi2`, `ndf`: the quality of the state on its hits, computed only by `kalman::seed_quality()` (below); ndf >= 1,
   so a seed has at least 7 hits.
 
-The station points, views and the internal chi2s of the seed finder are not part of the contract: the finder keeps
-them inside (`seeding.hpp`), and the validation recomputes what it needs from the hits (the views of the stations of a
-seed).
+The station points, views and the internal chi2s of the seed finder are not part of the contract: the finder keeps them
+inside (`seeding_utilities.hpp`, `triplet_seeding.hpp`), and the validation recomputes what it needs from the hits (the
+views of the stations of a seed).
 
 ### Quality of a seed: kalman::seed_quality()
 
@@ -236,9 +236,17 @@ equal, bit for bit, to `seed_quality()` recomputed with a session of the engine.
 `sand::tracker::spill_slicer` and produces the seeds. It has no settings: the seeds are built by the global
 `sand::tracker::seeding::seed_builder` (library `sand_tracker_seeding`, `src/data/tracker/seeding/`), configured once in
 `globals` and shared with the reseeding of the track finder ([Configuration of the chain](configuration.md), section
-"The global of the seeds"). The algorithm is in `seeding.hpp` and `seed_pipeline.hpp`, usable without the framework;
-the propagations, the calibration and `seed_quality()` use a session of `sand::tracker::kalman::engine`, which the
-seed finder owns and passes to `seed_builder::build()`.
+"The global of the seeds"). The algorithm is usable without the framework; the propagations, the calibration and
+`seed_quality()` use a session of `sand::tracker::kalman::engine`, which the seed finder owns and passes to
+`seed_builder::build()`. The library is organised by role:
+
+| File | Namespace | Content |
+|---|---|---|
+| `seeding_utilities.hpp` | `sand::tracker::seeding` | the parts common to any seeder: the stations in z order (`station_layout`), the hits (`seed_hit`), the groups of adjacent wires, the station points, the bending frame of the field, the time window and the fit of the TDC of the wires (`fit_seed()`, from any starting state) |
+| `triplet_seeding.hpp` | `sand::tracker::seeding::triplets` | the triplet seeder: triplets of station points and their circle, its settings (`triplet_settings`) and `build_triplet_seeds()`, the chaining of the steps on the hits of one window |
+| `seed_builder.hpp` | `sand::tracker::seeding` | the global, which reads the settings and runs the triplet seeder |
+
+Another seeder goes in its own pair of files and namespace, next to the triplets, and uses the utilities only.
 
 A job with the seed finder must therefore list `"sand::tracker::seeding::seed_builder"` in `globals`, with every key of
 the global. Without it the seed finder fails at configuration with the message of ufw
@@ -420,12 +428,13 @@ study material is outside the repository (issue 189).
 
 ### Tests
 
-- `tracker_seed_finder` (standalone, `tests/standalone/seeding`): groups of adjacent wires; the point of two views
-  and its stereo covariance (exact); the point of three views; ghosts of two particles removed by the third view, a
-  missing third view flagged, and the ghost of three particles that no view removes; the bending frame of the field;
-  circle, p_T and sign of q/p on constructed triplets (mirror, reversed field, dip, straight); the time of a constructed
-  track from exact TDCs (exact to 1e-6 ns) and on smeared toys; the window cut; the order of the output for shuffled
-  inputs.
+- `tracker_seeding_utilities` (standalone, `tests/standalone/seeding`): groups of adjacent wires; the point of two
+  views and its stereo covariance (exact); the point of three views; ghosts of two particles removed by the third view,
+  a missing third view flagged, and the ghost of three particles that no view removes; the bending frame of the field;
+  the time of a constructed track from exact TDCs (exact to 1e-6 ns) and on smeared toys; the window cut; the order of
+  the output for shuffled inputs.
+- `tracker_triplet_seeding` (same folder): circle, p_T and sign of q/p on constructed triplets (mirror, reversed field,
+  dip, straight).
 - `tracker_seed_builder_config` (same folder): the global built in a context with `sand::geoinfo`; the values of a
   configuration read into its settings, other values, missing keys, invalid values (`std::invalid_argument`),
   `min_wires` 6 refused and 7 accepted.
@@ -786,10 +795,10 @@ agree within 6%, the spills with A within 12%); A is set by its keys on the same
 | 1000 µ- of 1 GeV | 16 ms / event | 20 ms / event | 18 ms / event | 20 ms / event |
 
 In the single interactions the second pass (the reseeding) costs most of the time, although it tries few seeds: it runs
-the same `build_seeds` as the seed finder on every triplet of the free hits. The reseeding finds 3 points of efficiency
-(`max_iterations`, below). Against A, the defaults take 11% less in the single interactions and the same in the guns; in
-the spills 15% more here, but 2% less in an earlier session of the same comparison (53 against 55 ms), so the difference
-there is within the spread of the measurement.
+the same `build_triplet_seeds` as the seed finder on every triplet of the free hits. The reseeding finds 3 points of
+efficiency (`max_iterations`, below). Against A, the defaults take 11% less in the single interactions and the same in
+the guns; in the spills 15% more here, but 2% less in an earlier session of the same comparison (53 against 55 ms), so
+the difference there is within the spread of the measurement.
 
 **Where the time of the reseeding goes** (earlier defaults A). callgrind, 40 single interactions, RelWithDebInfo,
 instructions:
@@ -799,25 +808,25 @@ instructions:
 | whole job | 174.1 G | 208.8 G |
 | seed finder (`seed_finder::run`) | 151.9 G | 151.9 G |
 | track finder: roads and DAF fits | 14.0 G | 14.6 G |
-| track finder: reseeding (`seeding::build_seeds` on the free hits) | 0 | 34.1 G |
+| track finder: reseeding (`seeding::triplets::build_triplet_seeds` on the free hits) | 0 | 34.1 G |
 | time fits of a seed (`seeding::fit_seed`): calls | 35 183 | 35 183 + 8 358 |
 
-The second pass costs the seeding of the free hits, not the roads: the reseeding runs the same `build_seeds` as the
-seed finder, at the same cost per fit (4.1 million instructions against 4.3), on every triplet of the free hits. The
+The second pass costs the seeding of the free hits, not the roads: the reseeding runs the same `build_triplet_seeds` as
+the seed finder, at the same cost per fit (4.1 million instructions against 4.3), on every triplet of the free hits. The
 first pass looks cheap per seed because its seeds come from the seed finder, outside the track finder. In a fit, 82 -
-85% of the instructions are `propagate_in_field`: about 13.5 evaluations of the chi2 per fit, each propagating the
-seed from its plane to every wire separately (about 15 propagations per evaluation).
+85% of the instructions are `propagate_in_field`: about 13.5 evaluations of the chi2 per fit, each propagating the seed
+from its plane to every wire separately (about 15 propagations per evaluation).
 
-A prototype chained the propagations of an evaluation along z (from the seed plane to the nearest wire, then from
-there to the next) and composed the Jacobians. On the seed finder alone (40 single interactions) it lowers
-`build_seeds` from 90.3 G to 64.3 G instructions (-29%): the propagations fall by 43%, the products of the Jacobians
-add 5 G. It changes the seeds: the Runge-Kutta steps are shorter, which moves the curved states of the fit (up to tens
-of mm in x for low momenta), and 2.2 - 5.5% of the seeds get other hits (seed finder, 6 samples). Some of the fitted
-states then fail the propagation of `kalman::seed_quality()`, which then threw (it now returns the status
+A prototype chained the propagations of an evaluation along z (from the seed plane to the nearest wire, then from there
+to the next) and composed the Jacobians. On the seed finder alone (40 single interactions) it lowers
+`build_triplet_seeds` from 90.3 G to 64.3 G instructions (-29%): the propagations fall by 43%, the products of the
+Jacobians add 5 G. It changes the seeds: the Runge-Kutta steps are shorter, which moves the curved states of the fit (up
+to tens of mm in x for low momenta), and 2.2 - 5.5% of the seeds get other hits (seed finder, 6 samples). Some of the
+fitted states then fail the propagation of `kalman::seed_quality()`, which then threw (it now returns the status
 `propagation_failed`, and the seed is dropped). Not proposed: it saves less than a third of the seeding, in the seed
-finder and in the reseeding alike, and changes the seeds of the seed finder. The cost is the number of triplet fits,
-so a larger gain needs fewer fits (fewer triplets of the free hits, or fewer starts and iterations per fit), a change
-of the seeding left to a later issue.
+finder and in the reseeding alike, and changes the seeds of the seed finder. The cost is the number of triplet fits, so
+a larger gain needs fewer fits (fewer triplets of the free hits, or fewer starts and iterations per fit), a change of
+the seeding left to a later issue.
 
 ### Choice of the defaults
 
@@ -992,6 +1001,6 @@ The efficiencies of the guns change by at most 0.5 points (µ 100% in all; π 95
   sites ordered along the motion, hits in one window and on at least `min_wires` wires, no hit on two tracks; the
   number of tracks of each event is pinned (1, 3, 0, 2: the third event is a shower without seeds), so that a change
   that changes them is seen. The validation runs on the found tracks.
-- `seed_finder` is unchanged by the move of its pipeline into `seeding::build_seeds()`: the seeds of the 412 test,
-  and of 28 particle guns of 1000 events, 868 single interactions and 250 spills (337 501 seeds), are identical bit for
-  bit before and after.
+- `seed_finder` is unchanged by the move of its pipeline into `seeding::build_seeds()` (now
+  `seeding::triplets::build_triplet_seeds()`): the seeds of the 412 test, and of 28 particle guns of 1000 events, 868
+  single interactions and 250 spills (337 501 seeds), are identical bit for bit before and after.

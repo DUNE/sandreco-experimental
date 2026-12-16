@@ -41,14 +41,13 @@ are written once, in the Configuration section of the Doxygen block of the modul
   or `s_unset_count`, 0), an enumeration at a named value outside its enumerators (such as
   `tracker_track_finder::s_unset_algorithm`), an output path empty. A boolean has no initializer. A list that is
   valid when empty (`hypotheses` of `tracker_ideal_tracks`: the true particle) has no sentinel; its key is required.
-- **Checks once, at configuration.** Each settings struct has one owner that fills it from the job configuration:
-  the seed builder in its constructor, the modules in `configure()`. The owner checks the type of each key as it reads
-  it, then the ranges and the consistency of the settings once, after reading all the keys. A key forgotten in the
-  reading code leaves its member not set, and these checks reject it. The functions of the libraries
-  (`build_seeds()`, `find_tracks()`, `road_daf()` and the others) do not check their settings again: they require
-  settings that pass the checks of their owner. Where the checks of a struct are written in a `check()` function
-  (`seeding::check()`, `finding::check()`, `validation::check()`, `tracker_track_finder::check()`), only its owner
-  calls it.
+- **Checks once, at configuration.** Each settings struct has one owner that fills it from the job configuration: the
+  seed builder in its constructor, the modules in `configure()`. The owner checks the type of each key as it reads it,
+  then the ranges and the consistency of the settings once, after reading all the keys. A key forgotten in the reading
+  code leaves its member not set, and these checks reject it. The functions of the libraries (`build_triplet_seeds()`,
+  `find_tracks()`, `road_daf()` and the others) do not check their settings again: they require settings that pass the
+  checks of their owner. Where the checks of a struct are written in a `check()` function (`seeding::triplets::check()`,
+  `finding::check()`, `validation::check()`, `tracker_track_finder::check()`), only its owner calls it.
 - **Checks that NaN fails.** A range check is written so that NaN fails it: `!(x > 0.)` rather than `x <= 0.`, or
   `std::isfinite(x)` first.
 - **Checks by hand.** Each module reads its keys itself and writes its checks with `UFW_EXCEPT`. There is no common
@@ -116,10 +115,10 @@ The seeds are built by the global complex data `sand::tracker::seeding::seed_bui
 }
 ```
 
-Its constructor reads the settings (`seeding::pipeline_settings`) and builds the stations of the tracker in z order
-from `sand::geoinfo` (`seeding::station_layout`), so a job needs `sand::geoinfo` with a field in `globals`. Its one
-function, `build()`, is const: it builds the seeds of a window from the given hits with the caller's Kalman session and
-returns the seeds and the counters of that call. It has no mutable state, so several threads may share it.
+Its constructor reads the settings (`seeding::triplets::triplet_settings`) and builds the stations of the tracker in z
+order from `sand::geoinfo` (`seeding::station_layout`), so a job needs `sand::geoinfo` with a field in `globals`. Its
+one function, `build()`, is const: it builds the seeds of a window from the given hits with the caller's Kalman session
+and returns the seeds and the counters of that call. It has no mutable state, so several threads may share it.
 
 Two modules use it:
 
