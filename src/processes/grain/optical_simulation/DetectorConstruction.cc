@@ -35,6 +35,8 @@
 #include "G4NistManager.hh"
 #include "G4GDMLParser.hh"
 
+#include <ufw/utils.hpp>
+
 namespace sand::grain {
 
 DetectorConstruction::DetectorConstruction(const G4GDMLParser& parser, const optical_simulation* optmen_edepsim )
@@ -82,7 +84,7 @@ void DetectorConstruction::ConstructSDandField()
     std::string pdName = "lar_volume";
     G4LogicalVolume* myvol = findLogicalDetector(fParser.GetWorldVolume()->GetLogicalVolume(), pdName);
           
-    std::cout << myvol->GetName() << " " << pdName << std::endl;
+    UFW_DEBUG("Volume '{}' for '{}'", myvol->GetName(), pdName);
           
     myvol->SetSensitiveDetector(mydet);
   }
@@ -95,10 +97,10 @@ void DetectorConstruction::ConstructSDandField()
     G4String pdName = "cam_volume";
     G4LogicalVolume* myvol = findLogicalDetector(fParser.GetWorldVolume()->GetLogicalVolume(), pdName);
           
-    std::cout << myvol->GetName() << " " << pdName << std::endl;
+    UFW_DEBUG("Volume '{}' for '{}'", myvol->GetName(), pdName);
           
     if (myvol->GetName() != pdName) {
-      std::cout << "Skipping camera sensitive volume" << std::endl;
+      UFW_WARN("Skipping camera sensitive volume");
     } else {
       myvol->SetSensitiveDetector(camera_mydet);
     }
@@ -121,7 +123,7 @@ void DetectorConstruction::ConstructSDandField()
           std::string pdName = aux->first->GetName();
           G4LogicalVolume* myvol = findLogicalDetector(fParser.GetWorldVolume()->GetLogicalVolume(), pdName);
           
-          std::cout << myvol->GetName() << " " << pdName << std::endl;
+          UFW_DEBUG("Volume '{}' for '{}'", myvol->GetName(), pdName);
           
           myvol->SetSensitiveDetector(mydet);
         }

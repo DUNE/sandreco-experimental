@@ -48,6 +48,8 @@
 #include "G4Decay.hh"
 #include "G4hIonisation.hh"
 
+#include <ufw/utils.hpp>
+
 namespace sand::grain {
 PhysicsList::PhysicsList() : G4VUserPhysicsList() {
   defaultCutValue = 1.0 * CLHEP::mm;  // to be defined...
@@ -67,7 +69,7 @@ void PhysicsList::setCuts() { SetCutsWithDefault(); }
 
 void PhysicsList::ConstructParticle() {
 
-  G4cout << "PARTICLE DEFINITION...." << G4endl;
+  UFW_DEBUG("Constructing particles");
   
   //  mesons
   G4MesonConstructor mConstructor;
@@ -105,7 +107,7 @@ void PhysicsList::ConstructParticle() {
 }
 
 void PhysicsList::ConstructProcess() {
-  G4cout << "CONSTRUCT PROCESS...." << G4endl;
+  UFW_DEBUG("Constructing processes");
   AddTransportation();
   ConstructGeneral();
   ConstructEM();
@@ -224,7 +226,7 @@ void PhysicsList::ConstructOp() {
       pmanager->SetProcessOrderingToLast(fScintillationProcess, idxPostStep);
     }
     if (particleName == "opticalphoton") {
-      G4cout << " AddDiscreteProcess to OpticalPhoton " << G4endl;
+      UFW_DEBUG("Adding discrete processes to optical photon");
       pmanager->AddDiscreteProcess(fAbsorptionProcess);
       pmanager->AddDiscreteProcess(fRayleighScatteringProcess);
       pmanager->AddDiscreteProcess(fMieHGScatteringProcess);
