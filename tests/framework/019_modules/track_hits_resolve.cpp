@@ -13,7 +13,6 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
-#include <iostream>
 #include <map>
 #include <sstream>
 #include <string>
@@ -165,11 +164,6 @@ namespace sand::test {
     auto check_store = [&](const std::string& name, const auto& store, const auto& keys, auto check_dummy) {
       const std::size_t n = store.size();
       UFW_ASSERT(keys.size() == n, "The track must reference all {} {} hits, was {}.", n, name, keys.size());
-      std::cout << "track " << name << " key order: ";
-      for (const auto& k : keys) {
-        std::cout << k.get() << ' ';
-      }
-      std::cout << "\n";
       std::vector<bool> seen(n, false);
       for (const auto& k : keys) {
         UFW_ASSERT(static_cast<bool>(k), "The track's {} key must be valid after read-back.", name);

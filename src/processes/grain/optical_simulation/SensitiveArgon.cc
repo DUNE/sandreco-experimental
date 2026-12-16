@@ -17,13 +17,14 @@
 #include "G4TouchableHistory.hh"
 #include "G4Track.hh"
 #include "G4VTouchable.hh"
-#include "G4ios.hh"
 #include "G4Box.hh"
+
+#include <ufw/utils.hpp>
 
 namespace sand::grain {
 SensitiveArgon::SensitiveArgon(const G4String& name, const G4String& hitsCollectionName)
     : G4VSensitiveDetector(name), _argonDetHitCollection(0) {
-  G4cout << "_argonDetHitCollection:" << hitsCollectionName << G4endl;
+  UFW_DEBUG("Sensitive detector '{}' hit collection '{}'", name, hitsCollectionName);
   collectionName.insert(hitsCollectionName);
   nHits = 0;
 
