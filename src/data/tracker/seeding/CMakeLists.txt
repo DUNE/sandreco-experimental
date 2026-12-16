@@ -6,13 +6,12 @@
 #  - triplet_seeding.hpp (sand::tracker::seeding::triplets): the triplet seeder: triplets of station points, its
 #    settings and build_triplet_seeds(), the chaining of the steps on the hits of one time window;
 #  - seed_builder.hpp: the global, configured once in "globals", with the settings and the station layout.
-# A further seeder goes in its own pair of files and namespace, as the triplets. settings_check.cpp holds the check()
-# of the settings structures of both headers.
+# A further seeder goes in its own pair of files and namespace, as the triplets. Each file holds the check() of its
+# settings structures, with the shared helpers of sand::tracker::seeding::detail (seeding_utilities.hpp).
 
 sandreco_add_complex_data(sand_tracker_seeding EXPORT_HEADERS seeding_utilities.hpp triplet_seeding.hpp
                           seed_builder.hpp)
 
-target_sources(sand_tracker_seeding PRIVATE seeding_utilities.cpp triplet_seeding.cpp seed_builder.cpp
-                                            settings_check.cpp)
+target_sources(sand_tracker_seeding PRIVATE seeding_utilities.cpp triplet_seeding.cpp seed_builder.cpp)
 
 target_link_libraries(sand_tracker_seeding PUBLIC sand_tracker_kalman sand_tracker_kalman_engine sand_geoinfo)

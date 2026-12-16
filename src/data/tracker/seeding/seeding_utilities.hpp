@@ -10,9 +10,11 @@
 #include <array>
 #include <cstddef>
 #include <functional>
+#include <initializer_list>
 #include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -310,5 +312,27 @@ namespace sand::tracker::seeding {
    */
   fit_result fit_seed(const sand::tracker::kalman::state& initial, const std::vector<seed_hit>& wires,
                       sand::tracker::kalman::session& kfs, const fit_config& cfg, const std::array<double, 2>& shift);
+
+  /**
+   * @brief Helpers of the check() functions of the settings of the seed library: internal to the library
+   *        sand_tracker_seeding, not for use by other components.
+   *
+   * Each returns the problem of a setting as a message naming its key of sand::tracker::seeding::seed_builder, or
+   * nothing. The comparisons are written so that NaN, the value of a setting that is not set, fails them.
+   */
+  namespace detail {
+
+    /// The problem of a number that must be finite, above lower (at least lower if inclusive) and at most upper
+    std::optional<std::string> number(std::string_view key, double v, double lower, bool inclusive,
+                                      double upper = std::numeric_limits<double>::infinity());
+
+    /// The problem of an integer that must be in [lower, upper]
+    std::optional<std::string> integer(std::string_view key, long long v, long long lower,
+                                       long long upper = std::numeric_limits<int>::max());
+
+    /// The first problem of a list of checks, nothing if there is none
+    std::optional<std::string> first(std::initializer_list<std::optional<std::string>> problems);
+
+  } // namespace detail
 
 } // namespace sand::tracker::seeding
