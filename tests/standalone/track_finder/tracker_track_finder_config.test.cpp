@@ -14,7 +14,7 @@
 #include <string>
 
 // The configuration of sand::tracker::tracker_track_finder: the values of a configuration are read into its settings,
-// a missing key is an error, and invalid values (min_wires 6 among them) are rejected with std::invalid_argument.
+// a missing key is rejected by ufw::json::at(), and invalid values (min_wires 6 among them) with std::invalid_argument.
 // configure() gets the global sand::tracker::seeding::seed_builder, so that its configuration errors stop the job at
 // configuration: it needs the context of tracker_test_context.hpp.
 
@@ -110,9 +110,10 @@ BOOST_AUTO_TEST_CASE(other_values_are_read) {
 BOOST_AUTO_TEST_CASE(missing_keys_are_rejected) {
   auto cfg = scenario();
   cfg.erase("min_wires");
-  BOOST_TEST(rejected(cfg));
-  BOOST_TEST(rejected(ufw::json::object()));
-  BOOST_TEST(rejected(ufw::json::array()));
+  // The exception of ufw::json::at(), to which ufw adds the name of the task in a job
+  BOOST_CHECK_THROW(configure(cfg), ufw::json::out_of_range);
+  BOOST_CHECK_THROW(configure(ufw::json::object()), ufw::json::out_of_range);
+  BOOST_CHECK_THROW(configure(ufw::json::array()), ufw::json::type_error);
 }
 
 BOOST_AUTO_TEST_CASE(invalid_values_are_rejected) {

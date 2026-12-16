@@ -15,8 +15,8 @@
 #include <vector>
 
 // The configuration of sand::tracker::seed_validation: a configuration is accepted (its files are opened at
-// configuration, here in a temporary directory); a missing key and values out of range are rejected with
-// std::invalid_argument, with a message that names the module and the key, before any file is opened.
+// configuration, here in a temporary directory); a missing key is rejected by ufw::json::at() and values out of range
+// with std::invalid_argument, with a message that names the module and the key, before any file is opened.
 
 namespace {
 
@@ -64,9 +64,9 @@ BOOST_AUTO_TEST_CASE(valid_configuration) { BOOST_TEST(error_of(scenario()) == "
 BOOST_AUTO_TEST_CASE(missing_keys_are_rejected) {
   auto cfg = scenario();
   cfg["reconstructable"].erase("min_hits");
-  auto const what = error_of(cfg);
-  BOOST_TEST(contains(what, "sand::tracker::seed_validation"));
-  BOOST_TEST(contains(what, "missing required key 'reconstructable.min_hits'"));
+  // The exception of ufw::json::at(), to which ufw adds the name of the task in a job
+  sand::tracker::seed_validation p;
+  BOOST_CHECK_THROW(p.configure(ufw::config(cfg)), ufw::json::out_of_range);
 }
 
 BOOST_AUTO_TEST_CASE(invalid_values_are_rejected) {

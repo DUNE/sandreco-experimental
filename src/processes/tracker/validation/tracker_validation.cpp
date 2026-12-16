@@ -102,10 +102,10 @@ namespace sand::tracker {
    * files are written at the end of the job.
    *
    * \subsection Configuration
-   * Every key is required and there is no default in the code: a missing key, a value of the wrong type or out of its
-   * range throws std::invalid_argument with a message that names the module and the key. The reference values are those
-   * of the studies, with their justification; a job or a test may set other values for its scenario
-   * (docs/tracker/configuration.md).
+   * Every key is required and there is no default in the code. A missing key throws the exception of ufw::json::at(),
+   * to which ufw adds the name of the task; a value of the wrong type or out of its range throws std::invalid_argument
+   * with a message that names the module and the key. The reference values are those of the studies, with their
+   * justification; a job or a test may set other values for its scenario (docs/tracker/configuration.md).
    *
    * | Name                                       | Type            | Unit     | Range     | Description              |
    * |--------------------------------------------|-----------------|----------|-----------|--------------------------|
@@ -243,31 +243,6 @@ namespace sand::tracker {
     namespace mc                      = sand::tracker::mc_truth;
     using tt                          = sand::tracker::track;
 
-    /// The value at the dotted path of cfg (e.g. "output.root"); the group on the way must be an object.
-    const ufw::json& required(const ufw::json& cfg, std::string_view path) {
-      auto const dot = path.find('.');
-      if (!cfg.is_object()) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: the configuration must be an object of keys, got {}.", s_name, cfg.dump()));
-      }
-      std::string const head(path.substr(0, dot));
-      if (!cfg.contains(head)) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: missing required key '{}'.", s_name, path));
-      }
-      if (dot == std::string_view::npos) {
-        return cfg.at(head);
-      }
-      auto const& group = cfg.at(head);
-      if (!group.is_object()) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: '{}' must be an object of keys, got {}.", s_name, head, group.dump()));
-      }
-      std::string const key(path.substr(dot + 1));
-      if (!group.contains(key)) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: missing required key '{}'.", s_name, path));
-      }
-      return group.at(key);
-    }
 
     /// The number v of the key; its range is checked once all the keys are read.
     double number(const ufw::json& v, std::string_view key) {
@@ -399,27 +374,27 @@ namespace sand::tracker {
     process::configure(cfg);
     // Every key is required: no defaults in the code. The types are checked as the keys are read, the ranges once
     // all the keys are read, so that a key left out of the reading fails them with its value not set
-    m_min_purity   = number(required(cfg, "min_purity"), "min_purity");
-    m_cut.min_hits = count(required(cfg, "reconstructable.min_hits"), "reconstructable.min_hits");
+    m_min_purity   = number(cfg.at("min_purity"), "min_purity");
+    m_cut.min_hits = count(cfg.at("reconstructable").at("min_hits"), "reconstructable.min_hits");
     m_cut.min_stations_with_digits =
-        count(required(cfg, "reconstructable.min_stations_with_digits"), "reconstructable.min_stations_with_digits");
-    m_photon_threshold = number(required(cfg, "electrons.photon_threshold"), "electrons.photon_threshold");
+        count(cfg.at("reconstructable").at("min_stations_with_digits"), "reconstructable.min_stations_with_digits");
+    m_photon_threshold = number(cfg.at("electrons").at("photon_threshold"), "electrons.photon_threshold");
 
-    auto const& genie = required(cfg, "genie");
+    auto const& genie = cfg.at("genie");
     if (!genie.is_boolean()) {
       UFW_EXCEPT(std::invalid_argument,
                  fmt::format("{}: 'genie' must be true or false, got {}.", s_name, genie.dump()));
     }
     m_genie = genie.get<bool>();
 
-    m_label        = text(required(cfg, "label"), "label");
-    m_root_path    = text(required(cfg, "output.root"), "output.root");
-    m_summary_path = text(required(cfg, "output.summary"), "output.summary");
+    m_label        = text(cfg.at("label"), "label");
+    m_root_path    = text(cfg.at("output").at("root"), "output.root");
+    m_summary_path = text(cfg.at("output").at("summary"), "output.summary");
 
     m_axes.clear();
     for (auto const* name : s_axis_names) {
       std::string const key = std::string("binning.") + name;
-      auto const& v         = required(cfg, key);
+      auto const& v         = cfg.at("binning").at(name);
       if (!v.is_array() || v.size() != 3 || !v[0].is_number_integer() || v[0].get<long long>() < 0
           || v[0].get<long long>() > std::numeric_limits<int>::max() || !v[1].is_number() || !v[2].is_number()) {
         UFW_EXCEPT(std::invalid_argument,

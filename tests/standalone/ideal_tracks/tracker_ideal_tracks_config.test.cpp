@@ -13,8 +13,8 @@
 #include <vector>
 
 // The configuration of sand::tracker::tracker_ideal_tracks: a configuration is accepted, with an empty or a nonempty
-// list of hypotheses; a missing key and values out of range are rejected with std::invalid_argument, with a message
-// that names the module and the key. configure() needs no context.
+// list of hypotheses; a missing key is rejected by ufw::json::at(), values out of range with std::invalid_argument
+// with a message that names the module and the key. configure() needs no context.
 
 namespace {
 
@@ -54,12 +54,15 @@ BOOST_AUTO_TEST_CASE(valid_configurations) {
 BOOST_AUTO_TEST_CASE(missing_keys_are_rejected) {
   auto cfg = scenario();
   cfg.erase("hypotheses");
-  auto const what = error_of(cfg);
-  BOOST_TEST(contains(what, "sand::tracker::tracker_ideal_tracks"));
-  BOOST_TEST(contains(what, "missing required key 'hypotheses'"));
+  // The exception of ufw::json::at(), to which ufw adds the name of the task in a job
+  auto const configure = [](const ufw::json& c) {
+    sand::tracker::tracker_ideal_tracks p;
+    p.configure(ufw::config(c));
+  };
+  BOOST_CHECK_THROW(configure(cfg), ufw::json::out_of_range);
   cfg = scenario();
   cfg["seed_smearing"].erase("time");
-  BOOST_TEST(contains(error_of(cfg), "missing required key 'seed_smearing.time'"));
+  BOOST_CHECK_THROW(configure(cfg), ufw::json::out_of_range);
 }
 
 BOOST_AUTO_TEST_CASE(invalid_values_are_rejected) {

@@ -80,10 +80,10 @@ namespace sand::tracker {
    * gives it back.
    *
    * \subsection Configuration
-   * Every key is required and there is no default in the code: a missing key, a value of the wrong type or out of its
-   * range throws std::invalid_argument with a message that names the module and the key. The reference values are those
-   * of the studies, with their justification; a job or a test may set other values for its scenario
-   * (docs/tracker/configuration.md).
+   * Every key is required and there is no default in the code. A missing key throws the exception of ufw::json::at(),
+   * to which ufw adds the name of the task; a value of the wrong type or out of its range throws std::invalid_argument
+   * with a message that names the module and the key. The reference values are those of the studies, with their
+   * justification; a job or a test may set other values for its scenario (docs/tracker/configuration.md).
    *
    * | Name                         | Type     | Unit   | Range                            | Description               |
    * |------------------------------|----------|--------|----------------------------------|---------------------------|
@@ -173,37 +173,10 @@ namespace sand::tracker {
 
     constexpr std::string_view s_name = "sand::tracker::tracker_ideal_tracks";
 
-    /// The value at the dotted path of cfg (e.g. "seed_smearing.time"); the group on the way must be an object.
-    const ufw::json& required(const ufw::json& cfg, std::string_view path) {
-      auto const dot = path.find('.');
-      if (!cfg.is_object()) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: the configuration must be an object of keys, got {}.", s_name, cfg.dump()));
-      }
-      std::string const head(path.substr(0, dot));
-      if (!cfg.contains(head)) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: missing required key '{}'.", s_name, path));
-      }
-      if (dot == std::string_view::npos) {
-        return cfg.at(head);
-      }
-      auto const& group = cfg.at(head);
-      if (!group.is_object()) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: '{}' must be an object of keys, got {}.", s_name, head, group.dump()));
-      }
-      std::string const key(path.substr(dot + 1));
-      if (!group.contains(key)) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: missing required key '{}'.", s_name, path));
-      }
-      return group.at(key);
-    }
-
-    /// The number at path; its range is checked once all the keys are read.
-    double number(const ufw::json& cfg, std::string_view path) {
-      auto const& v = required(cfg, path);
+    /// The number v of the key; its range is checked once all the keys are read.
+    double number(const ufw::json& v, std::string_view key) {
       if (!v.is_number()) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a number, got {}.", s_name, path, v.dump()));
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a number, got {}.", s_name, key, v.dump()));
       }
       return v.get<double>();
     }
@@ -214,7 +187,7 @@ namespace sand::tracker {
     process::configure(cfg);
     // Every key is required: no defaults in the code. The types are checked as the keys are read, the ranges once
     // all the keys are read, so that a key left out of the reading fails them with its value not set
-    auto const& mh = required(cfg, "min_hits");
+    auto const& mh = cfg.at("min_hits");
     // Non-negative, so that the conversion keeps the value
     if (!mh.is_number_integer() || mh.get<long long>() < 0) {
       UFW_EXCEPT(std::invalid_argument,
@@ -222,14 +195,15 @@ namespace sand::tracker {
     }
     m_min_hits = mh.get<std::size_t>();
 
-    m_sigma_position     = number(cfg, "seed_smearing.position");
-    m_sigma_slope        = number(cfg, "seed_smearing.slope");
-    m_sigma_qop_relative = number(cfg, "seed_smearing.qop_relative");
-    m_sigma_time         = number(cfg, "seed_smearing.time");
+    auto const& smearing = cfg.at("seed_smearing");
+    m_sigma_position     = number(smearing.at("position"), "seed_smearing.position");
+    m_sigma_slope        = number(smearing.at("slope"), "seed_smearing.slope");
+    m_sigma_qop_relative = number(smearing.at("qop_relative"), "seed_smearing.qop_relative");
+    m_sigma_time         = number(smearing.at("time"), "seed_smearing.time");
 
     // An empty list: the hypothesis of the true particle of each track
     m_hypotheses.clear();
-    auto const& h = required(cfg, "hypotheses");
+    auto const& h = cfg.at("hypotheses");
     if (!h.is_array()) {
       UFW_EXCEPT(std::invalid_argument,
                  fmt::format("{}: 'hypotheses' must be an array of PDG codes (empty: the true particle's), got {}.",
@@ -244,7 +218,7 @@ namespace sand::tracker {
       m_hypotheses.push_back(x.get<int>());
     }
 
-    auto const& d = required(cfg, "direction");
+    auto const& d = cfg.at("direction");
     if (d == "along") {
       m_direction = direction_rule::along;
     } else if (d == "against") {

@@ -384,19 +384,26 @@ BOOST_AUTO_TEST_CASE(radiated_and_lost_fractions) {
 }
 
 BOOST_AUTO_TEST_CASE(configuration_errors) {
-  // Every invalid configuration stops at configure, before any file is opened: a value out of range or of the wrong
-  // type, a group that is not an object, a missing key (the configuration of the test with one value changed or
-  // removed)
+  // Every invalid configuration stops at configure, before any file is opened (the configuration of the test with
+  // one value changed or removed). A value out of range or of the wrong type: std::invalid_argument
   for (auto const* text :
-       {R"({"min_purity": 0})", R"({"min_purity": 1.5})", R"({"min_purity": "high"})", R"({"min_purity": null})",
+       {R"({"min_purity": 0})", R"({"min_purity": 1.5})", R"({"min_purity": "high"})",
         R"({"reconstructable": {"min_hits": 0}})", R"({"reconstructable": {"min_stations_with_digits": 1.5}})",
-        R"({"reconstructable": {"min_hits": null}})", R"({"electrons": {"photon_threshold": -1}})", R"({"genie": 1})",
-        R"({"label": 3})", R"({"output": {"root": 1}})", R"({"output": {"summary": null}})",
-        R"({"binning": {"momentum": [0, 0, 1]}})", R"({"binning": {"momentum": [10, 1, 1]}})",
-        R"({"binning": {"pull": [10, -5]}})", R"({"binning": {"theta": null}})", R"({"binning": []})"}) {
+        R"({"electrons": {"photon_threshold": -1}})", R"({"genie": 1})", R"({"label": 3})",
+        R"({"output": {"root": 1}})", R"({"output": {"root": ""}})", R"({"binning": {"momentum": [0, 0, 1]}})",
+        R"({"binning": {"momentum": [10, 1, 1]}})", R"({"binning": {"pull": [10, -5]}})"}) {
     BOOST_TEST_INFO(text);
     sand::tracker::tracker_validation p;
     BOOST_CHECK_THROW(p.configure(ufw::config(scenario_with(ufw::json::parse(text)))), std::invalid_argument);
+  }
+  // A missing key (null removes it from the configuration) or a group that is not an object: the exception of
+  // ufw::json::at(), to which ufw adds the name of the task in a job
+  for (auto const* text :
+       {R"({"min_purity": null})", R"({"reconstructable": {"min_hits": null}})", R"({"output": {"summary": null}})",
+        R"({"binning": {"theta": null}})", R"({"binning": []})"}) {
+    BOOST_TEST_INFO(text);
+    sand::tracker::tracker_validation p;
+    BOOST_CHECK_THROW(p.configure(ufw::config(scenario_with(ufw::json::parse(text)))), ufw::json::exception);
   }
 }
 

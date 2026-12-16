@@ -65,10 +65,10 @@ namespace sand::tracker {
    * For validation only: it reads the truth library sand_tracker_mc_truth (ctest mc_truth_boundary).
    *
    * \subsection Configuration
-   * Every key is required and there is no default in the code: a missing key, a value of the wrong type or out of its
-   * range throws std::invalid_argument with a message that names the module and the key. The reference values are those
-   * of the studies, with their justification; a job or a test may set other values for its scenario
-   * (docs/tracker/configuration.md).
+   * Every key is required and there is no default in the code. A missing key throws the exception of ufw::json::at(),
+   * to which ufw adds the name of the task; a value of the wrong type or out of its range throws std::invalid_argument
+   * with a message that names the module and the key. The reference values are those of the studies, with their
+   * justification; a job or a test may set other values for its scenario (docs/tracker/configuration.md).
    *
    * | Name                                       | Type     | Unit     | Range    | Description             |
    * |--------------------------------------------|----------|----------|----------|-------------------------|
@@ -152,31 +152,6 @@ namespace sand::tracker {
     const std::vector<double> s_p_edges{0., 100., 200., 300., 500., 750., 1000., 1500., 2000., 3000., 5000.};
     const std::vector<double> s_theta_edges{0., 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 2.0, 3.2};
 
-    /// The value at the dotted path of cfg (e.g. "output.root"); the group on the way must be an object.
-    const ufw::json& required(const ufw::json& cfg, std::string_view path) {
-      auto const dot = path.find('.');
-      if (!cfg.is_object()) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: the configuration must be an object of keys, got {}.", s_name, cfg.dump()));
-      }
-      std::string const head(path.substr(0, dot));
-      if (!cfg.contains(head)) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: missing required key '{}'.", s_name, path));
-      }
-      if (dot == std::string_view::npos) {
-        return cfg.at(head);
-      }
-      auto const& group = cfg.at(head);
-      if (!group.is_object()) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: '{}' must be an object of keys, got {}.", s_name, head, group.dump()));
-      }
-      std::string const key(path.substr(dot + 1));
-      if (!group.contains(key)) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: missing required key '{}'.", s_name, path));
-      }
-      return group.at(key);
-    }
 
     /// The number v of the key; its range is checked once all the keys are read.
     double number(const ufw::json& v, std::string_view key) {
@@ -321,13 +296,13 @@ namespace sand::tracker {
     process::configure(cfg);
     // Every key is required: no defaults in the code. The types are checked as the keys are read, the ranges once
     // all the keys are read, so that a key left out of the reading fails them with its value not set
-    m_min_purity   = number(required(cfg, "min_purity"), "min_purity");
-    m_cut.min_hits = count(required(cfg, "reconstructable.min_hits"), "reconstructable.min_hits");
+    m_min_purity   = number(cfg.at("min_purity"), "min_purity");
+    m_cut.min_hits = count(cfg.at("reconstructable").at("min_hits"), "reconstructable.min_hits");
     m_cut.min_stations_with_digits =
-        count(required(cfg, "reconstructable.min_stations_with_digits"), "reconstructable.min_stations_with_digits");
-    m_label        = text(required(cfg, "label"), "label");
-    m_root_path    = text(required(cfg, "output.root"), "output.root");
-    m_summary_path = text(required(cfg, "output.summary"), "output.summary");
+        count(cfg.at("reconstructable").at("min_stations_with_digits"), "reconstructable.min_stations_with_digits");
+    m_label        = text(cfg.at("label"), "label");
+    m_root_path    = text(cfg.at("output").at("root"), "output.root");
+    m_summary_path = text(cfg.at("output").at("summary"), "output.summary");
     check_common(m_min_purity, m_cut, m_root_path, m_summary_path);
 
     claim_output(m_root_path);

@@ -8,13 +8,19 @@ are written once, in the Configuration section of the Doxygen block of the modul
 
 - **Every key is required.** A module (or global) reads every key it uses from its block of the job configuration,
   with no fallback value. A missing key, a value of the wrong type or a value out of its range stops the job at
-  configuration. The error is a `std::invalid_argument` whose message names the module and the key (dotted for a key
-  of a group):
+  configuration. The modules read their keys with `cfg.at(...)` (nested keys with chained `at()`): a missing key
+  throws the exception of `ufw::json`, to which ufw adds the name of the task. The global of the seeds, built outside
+  any task, reads its keys with a helper that names the builder and the key. A value of the wrong type or out of its
+  range throws a `std::invalid_argument` whose message names the module and the key (dotted for a key of a group):
 
   ```
-  sand::tracker::spill_slicer: missing required key 'min_hits'.
+  Caught exception during configuration of task sand::tracker::spill_slicer:
+    [json.exception.out_of_range.403] key 'margin' not found
+  sand::tracker::seeding::seed_builder: missing required key 'points.max_chi2'.
   sand::tracker::seeding::seed_builder: 'covariance.sigma_x' must be a finite number > 0, got 0.
   ```
+
+  (the first message is one line in the log, cut here)
 
 - **The Doxygen table is the only place of the reference values.** The Configuration section of each module (and of
   the global of the seeds) has two tables: the keys, with their type, unit, range and meaning, and the reference
@@ -144,23 +150,22 @@ which two wires are parallel (`seeding::station_layout::s_same_direction`).
 
 ## Errors shown by ufw
 
-ufw adds the name of the task to an exception thrown by `configure()`, then the job aborts:
+ufw adds the name of the task to an exception thrown by `configure()`, then the job aborts. A missing key:
 
 ```
-[error] [spill_slicer.cpp:86] sand::tracker::spill_slicer: missing required key 'margin'.
 [error] [runner.cpp:136] Caught exception during configuration of task sand::tracker::spill_slicer:
-  sand::tracker::spill_slicer: missing required key 'margin'.
+  [json.exception.out_of_range.403] key 'margin' not found
 terminate called after throwing an instance of 'ufw::exception'
 ```
 
-(the second line is one line in the log, cut here)
+(the first line is one line in the log, cut here)
 
 A global is built at its first use. Built in the `configure()` of a module, its errors follow the same path. Built in
 an event, ufw adds no name: it logs the exception and the context, and the job stops on the exception limit:
 
 ```
-[error] [seed_builder.cpp:51] sand::tracker::seeding::seed_builder: 'points.max_chi2' must be a finite number > 0,
-  got -1.0.
+[error] [seed_builder.cpp:114] sand::tracker::seeding::seed_builder: 'points.max_chi2' must be a finite number > 0,
+  got -1.
 [warning] [runner.cpp:244] Caught exception 'std::invalid_argument' in context 0: '...'
 [error] [runner.cpp:249] Exception limit exceeded (1 out of 0 allowed)
 ```

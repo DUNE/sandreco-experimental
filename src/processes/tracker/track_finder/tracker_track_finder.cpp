@@ -72,10 +72,10 @@ namespace sand::tracker {
    * field of the finder: the iteration and the seed of a track are not stored.
    *
    * \subsection Configuration
-   * Every key is required and there is no default in the code: a missing key, a value of the wrong type or out of its
-   * range throws std::invalid_argument with a message that names the module and the key. The reference values are those
-   * of the studies, with their justification; a job or a test may set other values for its scenario
-   * (docs/tracker/configuration.md).
+   * Every key is required and there is no default in the code. A missing key throws the exception of ufw::json::at(),
+   * to which ufw adds the name of the task; a value of the wrong type or out of its range throws std::invalid_argument
+   * with a message that names the module and the key. The reference values are those of the studies, with their
+   * justification; a job or a test may set other values for its scenario (docs/tracker/configuration.md).
    *
    * | Name                   | Type     | Unit     | Range              | Description                            |
    * |------------------------|----------|----------|--------------------|----------------------------------------|
@@ -209,21 +209,10 @@ namespace sand::tracker {
 
     constexpr std::string_view s_name = "sand::tracker::tracker_track_finder";
 
-    /// The value of the key of cfg, which must be present.
-    const ufw::json& required(const ufw::json& cfg, const char* key) {
-      if (!cfg.is_object()) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: the configuration must be an object of keys, got {}.", s_name, cfg.dump()));
-      }
-      if (!cfg.contains(key)) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: missing required key '{}'.", s_name, key));
-      }
-      return cfg.at(key);
-    }
 
     /// The number of the key; its range is checked by tracker_track_finder::check().
     double number(const ufw::json& cfg, const char* key) {
-      auto const& j = required(cfg, key);
+      auto const& j = cfg.at(key);
       if (!j.is_number()) {
         UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a number, got {}.", s_name, key, j.dump()));
       }
@@ -232,7 +221,7 @@ namespace sand::tracker {
 
     /// The integer of the key, in [lower, INT_MAX]; the range of the setting is checked by tracker_track_finder::check
     int integer(const ufw::json& cfg, const char* key, int lower = std::numeric_limits<int>::min()) {
-      auto const& j      = required(cfg, key);
+      auto const& j      = cfg.at(key);
       constexpr auto top = std::numeric_limits<int>::max();
       if (!j.is_number_integer() || j.get<long long>() < lower || j.get<long long>() > top) {
         UFW_EXCEPT(std::invalid_argument,
@@ -243,7 +232,7 @@ namespace sand::tracker {
 
     /// The boolean of the key.
     bool boolean(const ufw::json& cfg, const char* key) {
-      auto const& j = required(cfg, key);
+      auto const& j = cfg.at(key);
       if (!j.is_boolean()) {
         UFW_EXCEPT(std::invalid_argument,
                    fmt::format("{}: '{}' must be true or false, got {}.", s_name, key, j.dump()));
@@ -253,7 +242,7 @@ namespace sand::tracker {
 
     /// The position of the string of the key in names.
     std::size_t choice(const ufw::json& cfg, const char* key, std::initializer_list<const char*> names) {
-      auto const& j = required(cfg, key);
+      auto const& j = cfg.at(key);
       std::size_t k = 0;
       std::string list;
       for (auto const* n : names) {
