@@ -3,8 +3,6 @@
 // common/version.h must precede the ufw headers
 #include <common/version.h>
 
-#include <reference_config.hpp>
-
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>
 
@@ -14,8 +12,8 @@
  * @file tracker_test_context.hpp
  * @brief A ufw context for the standalone tests of the tracker chain: the geometry of the sandreco test data, a
  *        sand::geoinfo with the drift configuration and the field of the framework tests (0.6 T along x), and the
- *        global sand::tracker::seeding::seed_builder with the values of its reference configuration. One context per
- *        test program, made at the first call: a global has one configuration per program.
+ *        global sand::tracker::seeding::seed_builder with the configuration of tracker_seed_builder_config(). One
+ *        context per test program, made at the first call: a global has one configuration per program.
  *
  * SAND_IMAGE_DATA_DIR is the data directory of the image, defined by add_test_with_libs().
  */
@@ -31,6 +29,24 @@ namespace sand::test {
     })");
   }
 
+  /// The configuration of sand::tracker::seeding::seed_builder of the context: the values of the framework tests
+  inline ufw::json tracker_seed_builder_config() {
+    return ufw::json::parse(R"({
+      "points" : { "max_chi2" : 9.0, "min_crossing" : 0.05 },
+      "triplets" : { "max_gap" : 1, "max_slope" : 2.0, "max_line_chi2" : 9.0 },
+      "bending_frame" : { "min_sin" : 0.1 },
+      "fit" : { "max_iterations" : 10, "convergence" : 0.01, "prior_position" : 20.0, "prior_slope" : 0.5,
+                "prior_qop" : 0.01, "start_offsets" : [0.0, -4.0, 4.0], "ambiguity_chi2" : 4.0 },
+      "min_wires" : 7,
+      "max_chi2_ndf" : 5.0,
+      "min_momentum" : 20.0,
+      "window_tolerance" : 10.0,
+      "unique_points" : true,
+      "covariance" : { "sigma_x" : 2.0, "sigma_y" : 0.2, "sigma_tx" : 0.03, "sigma_ty" : 0.01,
+                       "sigma_qop_relative" : 0.5, "sigma_qop_min" : 0.0001 }
+    })");
+  }
+
   /// Make the context once and return it; ufw::context::current() is then this context
   inline ufw::context& tracker_context() {
     static ufw::context ctx;
@@ -42,7 +58,7 @@ namespace sand::test {
            {{"sand::root_tgeomanager",
              {{"geometry", data_dir + "/test/SAND_opt3_DRIFT1.sand-events-in-sand_inner_volume.2.edep.root"}}},
             {"sand::geoinfo", tracker_geoinfo_config()},
-            {"sand::tracker::seeding::seed_builder", reference_values("seed_builder")}}},
+            {"sand::tracker::seeding::seed_builder", tracker_seed_builder_config()}}},
           {"contexts", {{"keys", 1}}}});
       ctx.before_run();
       return true;

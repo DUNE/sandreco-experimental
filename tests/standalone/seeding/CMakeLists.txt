@@ -5,6 +5,6 @@ include(${CMAKE_SOURCE_DIR}/tools/cmake/standalone_test.cmake)
 add_executable(tracker_seed_finder tracker_seed_finder.test.cpp)
 add_test_with_libs(tracker_seed_finder sand_tracker_seeding sand_tracker_kalman)
 
-# The configuration of the global, against its reference configuration: needs a context with geoinfo
+# The configuration of the global: needs a context with geoinfo
 add_executable(tracker_seed_builder_config tracker_seed_builder_config.test.cpp)
 add_test_with_libs(tracker_seed_builder_config sand_tracker_seeding sand_geoinfo sand_root_tgeomanager)

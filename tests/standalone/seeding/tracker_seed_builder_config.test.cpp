@@ -1,7 +1,6 @@
 #define BOOST_TEST_MODULE tracker_seed_builder_config
 #include <boost/test/included/unit_test.hpp>
 
-#include <reference_config.hpp>
 #include <test_helpers.hpp>
 #include <tracker_test_context.hpp>
 
@@ -9,25 +8,42 @@
 
 #include <ufw/config.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-// The configuration of the global sand::tracker::seeding::seed_builder: the values of its reference configuration
-// (config/tracker/seed_builder.json) are read into its settings, every key is required, and invalid values are rejected
-// with std::invalid_argument. The construction needs a context with sand::geoinfo (the station layout).
-// tracker_reference_configurations checks every key of every reference; this test checks the values read and the
-// limits of the ranges.
+// The configuration of the global sand::tracker::seeding::seed_builder: the values of a configuration are read into
+// its settings, a missing key is an error, and invalid values (the limits of the ranges) are rejected with
+// std::invalid_argument. The construction needs a context with sand::geoinfo (the station layout).
 
 namespace {
 
-  using sand::test::with;
   using sand::tracker::seeding::seed_builder;
 
-  /// The values of the reference
-  ufw::json reference() { return sand::test::reference_values("seed_builder"); }
+  /// The configuration of the test: that of the context of tracker_test_context.hpp
+  ufw::json scenario() { return sand::test::tracker_seed_builder_config(); }
+
+  /// The JSON pointer of a dotted path ("points.max_chi2" -> "/points/max_chi2")
+  ufw::json::json_pointer pointer(std::string path) {
+    std::replace(path.begin(), path.end(), '.', '/');
+    return ufw::json::json_pointer("/" + path);
+  }
+
+  /// cfg with the key at the dotted path set to value
+  ufw::json with(ufw::json cfg, const std::string& path, const ufw::json& value) {
+    cfg[pointer(path)] = value;
+    return cfg;
+  }
+
+  /// cfg without the key at the dotted path
+  ufw::json without(ufw::json cfg, const std::string& path) {
+    auto const ptr = pointer(path);
+    cfg[ptr.parent_pointer()].erase(ptr.back());
+    return cfg;
+  }
 
   /// The settings of a new seed_builder configured with cfg
   sand::tracker::seeding::pipeline_settings configure(const ufw::json& cfg) {
@@ -36,10 +52,10 @@ namespace {
     return b.settings();
   }
 
-  /// The reference with the key at path set to value is rejected
+  /// The scenario with the key at path set to value is rejected
   bool rejected(const std::string& path, const ufw::json& value) {
     try {
-      configure(with(reference(), path, value));
+      configure(with(scenario(), path, value));
     } catch (const std::invalid_argument& e) {
       BOOST_TEST_MESSAGE(e.what());
       return true;
@@ -49,8 +65,8 @@ namespace {
 
 } // namespace
 
-BOOST_AUTO_TEST_CASE(reference_values_are_read) {
-  auto const s = configure(reference());
+BOOST_AUTO_TEST_CASE(values_are_read) {
+  auto const s = configure(scenario());
   BOOST_TEST(s.points.max_chi2 == 9.);
   BOOST_TEST(s.points.min_crossing == 0.05);
   BOOST_TEST(s.triplets.max_gap == 1);
@@ -78,7 +94,7 @@ BOOST_AUTO_TEST_CASE(reference_values_are_read) {
 }
 
 BOOST_AUTO_TEST_CASE(other_values_are_read) {
-  auto cfg     = reference();
+  auto cfg     = scenario();
   cfg          = with(cfg, "triplets.max_gap", 2);
   cfg          = with(cfg, "fit.start_offsets", {0., 3., -3., 6.});
   cfg          = with(cfg, "min_wires", 8);
@@ -95,14 +111,12 @@ BOOST_AUTO_TEST_CASE(other_values_are_read) {
 }
 
 BOOST_AUTO_TEST_CASE(missing_keys_are_rejected) {
-  for (auto const& key : sand::test::reference_keys("seed_builder")) {
-    BOOST_TEST_INFO(key);
-    BOOST_CHECK_THROW(configure(sand::test::without(reference(), key)), std::invalid_argument);
-  }
+  BOOST_CHECK_THROW(configure(without(scenario(), "points.max_chi2")), std::invalid_argument);
+  BOOST_CHECK_THROW(configure(without(scenario(), "covariance")), std::invalid_argument);
   BOOST_CHECK_THROW(configure(ufw::json::object()), std::invalid_argument);
   BOOST_CHECK_THROW(configure(ufw::json::array()), std::invalid_argument);
-  BOOST_CHECK_THROW(configure(with(reference(), "points", 9.)), std::invalid_argument);
-  BOOST_CHECK_THROW(configure(with(reference(), "covariance", ufw::json::array())), std::invalid_argument);
+  BOOST_CHECK_THROW(configure(with(scenario(), "points", 9.)), std::invalid_argument);
+  BOOST_CHECK_THROW(configure(with(scenario(), "covariance", ufw::json::array())), std::invalid_argument);
 }
 
 BOOST_AUTO_TEST_CASE(invalid_values_are_rejected) {

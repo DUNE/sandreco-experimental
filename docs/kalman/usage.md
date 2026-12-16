@@ -481,18 +481,6 @@ the truth ([Tracker: validation against the Monte Carlo truth](../tracker/valida
 Doxygen block of the module and every key is required: the values, units and justifications are in the reference
 configuration `config/tracker/tracker_ideal_tracks.json` ([Configuration of the chain](../tracker/configuration.md)):
 
-<!-- reference table: tracker_ideal_tracks -->
-| Key | Value | Unit | Justification |
-|---|---|---|---|
-| `min_hits` | 10 | digits | Hand-chosen, issue 180: the value of the studies of the ideal tracks (docs/kalman/validation.md, section Fits of truth-assigned tracks), equal to the cut of a reconstructable particle of the validation (reconstructable.min_hits of tracker_validation). |
-| `seed_smearing.position` | 1.0 | mm | Hand-chosen, issue 180: the smearing of the studies of the Kalman fit (docs/kalman/validation.md, sections Fit direction and Fits of truth-assigned tracks). |
-| `seed_smearing.slope` | 0.01 | - | Hand-chosen, issue 180: the smearing of the studies of the Kalman fit (docs/kalman/validation.md, sections Fit direction and Fits of truth-assigned tracks). |
-| `seed_smearing.qop_relative` | 0.1 | - | Hand-chosen, issue 180: the smearing of the studies of the Kalman fit (docs/kalman/validation.md, sections Fit direction and Fits of truth-assigned tracks), 10% of \|q/p\|. |
-| `seed_smearing.time` | 2.0 | ns | Hand-chosen, issue 180: the smearing of the studies of the Kalman fit (docs/kalman/validation.md, sections Fit direction and Fits of truth-assigned tracks). |
-| `hypotheses` | [] | - | Empty: fit with the hypothesis of the true particle, its PDG code without sign (issue 180): the ideal tracks measure the fit, not the particle identification. Before issue 193 this was the meaning of the absent key; the key is now required, and [] asks for the true particle. |
-| `direction` | "truth_rule" | - | The rule of docs/kalman/usage.md, section Engine and session, with the truth in place of a reconstructed test: against the motion if the true particle stops in the tracker, along it otherwise. |
-<!-- end of reference table -->
-
 The framework test `406_tracker_ideal_tracks` runs it after the digitization and `tracker_hit_builder`.
 
 ## Public interface and namespace detail

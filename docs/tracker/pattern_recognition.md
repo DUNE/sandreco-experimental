@@ -19,13 +19,6 @@ not copied, split or changed. It follows the pattern of the ECAL and GRAIN slice
 required; the values, units and justifications are in the reference configuration `config/tracker/spill_slicer.json`
 (convention in [Configuration of the chain](configuration.md)):
 
-<!-- reference table: spill_slicer -->
-| Key | Value | Unit | Justification |
-|---|---|---|---|
-| `margin` | 10.0 | ns | Measured, issue 188: the largest gap between the hits of a reconstructable particle is at most 3.1 ns over the 56,572 reconstructable particles of the guns, single interactions and spills; 10 ns covers it three times over, about 3 sigma of the 3.5 ns TDC resolution, and merges 2 of the 343 pairs of consecutive windows of different interactions of the spills (docs/tracker/pattern_recognition.md, section Time windows, Choice of the margin). |
-| `min_hits` | 1 | hits | Hand-chosen: no window is dropped; the seed building has its own cut on the wires of a seed (min_wires of the seed builder). |
-<!-- end of reference table -->
-
 ```json
 {
   "sand::tracker::spill_slicer" : { "margin" : 10.0, "min_hits" : 1 },
@@ -255,35 +248,6 @@ of the seeds").
 Every key of the global is required; a missing key, a wrong type or a value out of range stops the job at configuration
 with `std::invalid_argument`. The values, units and justifications are in the reference configuration
 `config/tracker/seed_builder.json`:
-
-<!-- reference table: seed_builder -->
-| Key | Value | Unit | Justification |
-|---|---|---|---|
-| `points.max_chi2` | 9.0 | - | The 99.73% quantile (3 sigma) of a chi2 with 1 degree of freedom: two coordinates from three views. |
-| `points.min_crossing` | 0.05 | - | Geometric scale: below sin 5 deg = 0.087, the smallest angle between two views of the drift geometry, so that every pair of views of a station crosses, and above 0, so that parallel views do not. |
-| `triplets.max_gap` | 1 | stations | Design choice of issue 189: three stations, at most one skipped. Values above 1 are accepted but have not been studied. |
-| `triplets.max_slope` | 2.0 | - | Hand-chosen (63 deg from z in the bending plane), to be tuned with the seed validation: particles above it have no seed (issue 189). |
-| `triplets.max_line_chi2` | 9.0 | - | The 99.73% quantile (3 sigma) of a chi2 with 1 degree of freedom: a line through three points. |
-| `bending_frame.min_sin` | 0.1 | - | Hand-chosen: the field must be at least about 6 deg from z for the stations to measure its curvature (a field along z bends in xy). The field of SAND is along x, sine 1. |
-| `fit.max_iterations` | 10 | - | Hand-chosen, to be tuned with the seed validation. |
-| `fit.convergence` | 0.01 | ns | Resolution scale: 1/350 of the 3.5 ns time resolution. |
-| `fit.prior_position` | 20.0 | mm | Geometric scale: the wire pitch; a station point is known within a cell. |
-| `fit.prior_slope` | 0.5 | - | Hand-chosen, wide against the slope errors of a triplet (0.03, issue 189), to be tuned. |
-| `fit.prior_qop` | 0.01 | 1/MeV | Hand-chosen (the q/p of 100 MeV), wide against the errors of a triplet, to be tuned. |
-| `fit.start_offsets` | [0.0, -4.0, 4.0] | mm | Measured, issue 189: seven starts gain at most 1.4 points of seeds with a time within 5 ns on the particle guns. |
-| `fit.ambiguity_chi2` | 4.0 | - | The chi2 difference of 2 sigma on one parameter, the time. |
-| `min_wires` | 7 | wires | 6 parameters + 1: the least number of wires for ndf >= 1 in kalman::seed_quality(), also the least value accepted. |
-| `max_chi2_ndf` | 5.0 | - | The 99.73% quantile (3 sigma) of chi2 / ndf at the typical ndf = 3 (4.7). Measured, issue 189: against 10, +2 to +4 points of seeds with a time within 5 ns and half the fakes, for 0 to 2 points of efficiency (docs/tracker/pattern_recognition.md, section Seeds, Validation). |
-| `min_momentum` | 20.0 | MeV | Hand-chosen, to be tuned with the seed validation. |
-| `window_tolerance` | 10.0 | ns | The margin of the spill slicer (issue 188), about 3 sigma of the 3.5 ns time resolution. |
-| `unique_points` | true | - | Hand-chosen (one seed per downstream station point), to be tuned with the seed validation. |
-| `covariance.sigma_x` | 2.0 | mm | Measured, issue 190: the core of the x residual of the matched seeds is 1.6 to 2.5 mm, and with this value the core width of the x pulls is 0.79 to 1.25 (28 guns, single interactions, spills). x is about ten times less precise than y: the wires measure mainly y, x only through the stereo views at +-5 deg. With one value of 5 mm for x and y and 0.1 for tx and ty, as before issue 190, the core widths of the pulls were 0.03 to 0.4. |
-| `covariance.sigma_y` | 0.2 | mm | Measured, issue 190: the core of the y residual of the matched seeds is 0.16 to 0.26 mm; core width of the y pulls 0.79 to 1.30. |
-| `covariance.sigma_tx` | 0.03 | - | Measured, issue 190: the core of the tx residual of the matched seeds is 0.024 to 0.055; core width of the tx pulls 0.81 to 1.23 (e- of 250 MeV 1.82: the multiple scattering of low momenta, which one fixed covariance does not follow). |
-| `covariance.sigma_ty` | 0.01 | - | Measured, issue 190: the core of the ty residual of the matched seeds is 0.0076 to 0.016; core width of the ty pulls 0.76 to 1.41 (e- of 250 MeV 1.62). |
-| `covariance.sigma_qop_relative` | 0.5 | - | Measured, issue 189: q/p pulls of core sigma 0.5 to 0.9 above 250 MeV. The term covers the multiple scattering, which the time fit does not model; relative to \|q/p\|. |
-| `covariance.sigma_qop_min` | 0.0001 | 1/MeV | Hand-chosen: the q/p of 10 GeV, a floor for straight seeds. |
-<!-- end of reference table -->
 
 The literals left in the code are mathematics (the standard deviation of a uniform distribution, sqrt(12); midpoints;
 the three points of a triplet) and two rounding tolerances: the collinearity test of the circle (relative 1e-12) and
@@ -531,24 +495,6 @@ Every key is required; a missing key, a wrong type or a value out of range stops
 
 The values, units and justifications are in the reference configuration `config/tracker/tracker_track_finder.json`
 (the measurements are in "Validation" and "Choice of the defaults"):
-
-<!-- reference table: tracker_track_finder -->
-| Key | Value | Unit | Justification |
-|---|---|---|---|
-| `algorithm` | "road_daf" | - | The only algorithm-specific step until the combinatorial Kalman filter (step 18b). |
-| `direction` | "along" | - | The fit along the motion. Choosing the direction from the hits, for the tracks that stop in the tracker, is step 20. |
-| `road_sigmas` | 3.0 | - | The 99.73% quantile (3 sigma) of the position predicted across the wire, a Gaussian of one degree of freedom. Measured, issue 190: 2 changes the efficiency by 0.2 points. |
-| `road_time_tolerance` | 10.0 | ns | About 3 sigma of the 3.5 ns time resolution: the margin of the spill slicer (issue 188) and the window tolerance of the seeds. |
-| `max_missing_stations` | 2 | stations | Hand-chosen: every station has three views, so a particle that crosses it leaves hits there unless a dead time hides them. Measured, issue 190: 3 changes the efficiency by 0.3 points. |
-| `road_passes` | 2 | - | One short road from the seed and one over the whole tracker from its fit, the least that road_first_stations allows. Measured, issue 190: 3 changes 1 primary of 1124. |
-| `road_first_stations` | 6 | stations | The seed station and 5 on each side. Measured, issue 190, with the per-coordinate seed covariance: against 4 it loses no primary of the single interactions (849 of 1124 in both) and 1 of 565 in the spills, and lowers the clones by 6.6 points in the single interactions and 2.5 in the spills. 2 and 3 stations do not measure q/p well enough; 8 and 10 lose the particles that scatter or curl in the first stations; 0, the whole tracker from the seed, loses 11 points: the q/p of a seed is known to about 100% (docs/tracker/pattern_recognition.md, section Track finding, Choice of the defaults). |
-| `used_weight` | 0.5 | - | The weight of a hit (the sum of the DAF weights of its two sides) is the probability that it belongs to the track; above 0.5 it is more likely on the track than not. |
-| `min_wires` | 7 | wires | 6 parameters + 1: the least number of wires for ndf >= 1, also the least value accepted, as for the seeds. |
-| `max_chi2_ndf` | 5.0 | - | Above the 99.73% quantile of chi2 / ndf at the smallest ndf (3.0 at ndf = 7), with room for the pion hypothesis on other particles; the scale of the cut of the seeds (issue 189). Measured, issue 190: from 3 to 10 the efficiency and the clone rate change by at most 0.2 points. |
-| `max_used_fraction` | 0.2 | - | Measured, issue 190: against 0.5, 3.5 points fewer clones in the single interactions and 3.0 in the spills, with the same efficiency (a seed with some hits of an accepted track mostly gave a clone of it); below 0.2 the clones change by less than 0.5 points and at 0 the efficiency falls by 0.4 points. A seed of an accepted track has all its hits used, a seed of a neighbour shares a group of adjacent wires (3 of its 9 wires). |
-| `max_iterations` | 2 | - | One reseeding on the free hits: 3 points of efficiency in the single interactions. Measured, issue 190: a third pass finds 1 more primary of 1124. |
-| `allow_shared_hits` | false | - | A hit belongs to one track. Measured, issue 190: true gives more clones and fakes and no more efficiency. |
-<!-- end of reference table -->
 
 The only numeric literals of the finder that are not keys are the fit hypothesis, the pion (211,
 `tracker_track_finder::s_fit_hypothesis`: not a key, because choosing the hypothesis of a track is the particle
