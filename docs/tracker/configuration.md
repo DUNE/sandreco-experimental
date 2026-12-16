@@ -1,20 +1,29 @@
 # Tracker: configuration of the chain
 
 The modules of the tracker chain have no configuration defaults in the code. Every setting comes from the job
-configuration, and a missing key is an error. The value of each key, its unit and the reason for that value are
-written once, in a reference configuration per module.
+configuration, and a missing key is an error. The reference value of each key, its unit and the reason for that value
+are written once, in the Configuration section of the Doxygen block of the module.
 
 ## The convention
 
-- **Every key is required.** A module (or global) reads every key it uses from its block of the job configuration.
-  A missing key, a value of the wrong type or a value out of its range stops the job at configuration. The error is a
-  `std::invalid_argument` whose message names the module and the key (dotted for a key of a group):
+- **Every key is required.** A module (or global) reads every key it uses from its block of the job configuration,
+  with no fallback value. A missing key, a value of the wrong type or a value out of its range stops the job at
+  configuration. The error is a `std::invalid_argument` whose message names the module and the key (dotted for a key
+  of a group):
 
   ```
   sand::tracker::spill_slicer: missing required key 'min_hits'.
   sand::tracker::seeding::seed_builder: 'covariance.sigma_x' must be a finite number > 0, got 0.0.
   ```
 
+- **The Doxygen table is the only place of the reference values.** The Configuration section of each module (and of
+  the global of the seeds) has two tables: the keys, with their type, unit, range and meaning, and the reference
+  values, each with its justification (a chi2 quantile, a geometric scale, a measurement with its issue, or
+  "hand-chosen, to be tuned"). A long justification is a short phrase in the table and a numbered note below it. The
+  documentation pages point to these tables and do not copy the values.
+- **The tests carry the values of their scenarios.** The job files of `tests/framework` and the configurations of the
+  standalone tests hold the values that their scenario needs. They may differ from the reference values, and nothing
+  checks that they match.
 - **No unknown-key check.** A key that the module does not read is ignored: a misspelt key surfaces as the missing
   key that it was meant to be, but a stale key left in a job (one that a module no longer reads) is not reported.
 - **Settings and constants.** A setting is a configuration key. The literals left in the code are mathematics
@@ -22,84 +31,44 @@ written once, in a reference configuration per module.
   `seeding::station_layout::s_same_direction`, the angle under which two wires are parallel) and choices that belong
   to a later step (the pion hypothesis of the track finder, `tracker_track_finder::s_fit_hypothesis`).
 - **Checks by hand.** Each module reads its keys itself and writes its range checks with `UFW_EXCEPT`. There is no
-  common configuration-reading layer.
+  common configuration-reading layer. The rule is checked in review, not by a test.
 
 The same convention holds for the Kalman engine, `sand::tracker::kalman::engine` (`daf_config` and the other blocks
 of `docs/kalman/usage.md`). The engine keeps its own unknown-key check.
 
-## The reference configurations
+## Where the reference values are
 
-The references live in `config/tracker/`, one file per module and one for the global of the seeds:
+The Configuration section of the Doxygen block of each module, in the `run` section of a job:
 
-| File | Type | Section of the job |
-|---|---|---|
-| `spill_slicer.json` | `sand::tracker::spill_slicer` | `run` |
-| `seed_builder.json` | `sand::tracker::seeding::seed_builder` | `globals` |
-| `seed_finder.json` | `sand::tracker::seed_finder` (no key) | `run` |
-| `tracker_track_finder.json` | `sand::tracker::tracker_track_finder` | `run` |
-| `tracker_ideal_tracks.json` | `sand::tracker::tracker_ideal_tracks` | `run` |
-| `tracker_validation.json` | `sand::tracker::tracker_validation` | `run` |
-| `seed_validation.json` | `sand::tracker::seed_validation` | `run` |
+- `sand::tracker::spill_slicer`: `src/processes/tracker/spill_slicer/spill_slicer.cpp`;
+- `sand::tracker::seed_finder`, which has no key:
+  `src/processes/tracker/seed_finder/seed_finder.cpp`;
+- `sand::tracker::tracker_track_finder`:
+  `src/processes/tracker/track_finder/tracker_track_finder.cpp`;
+- `sand::tracker::tracker_ideal_tracks`:
+  `src/processes/tracker/ideal_tracks/tracker_ideal_tracks.cpp`;
+- `sand::tracker::tracker_validation`:
+  `src/processes/tracker/validation/tracker_validation.cpp`;
+- `sand::tracker::seed_validation`:
+  `src/processes/tracker/validation/seeds/seed_validation.cpp`.
+
+The global of the seeds, `sand::tracker::seeding::seed_builder`, in the `globals` section of a job:
+`src/data/tracker/seeding/seed_builder.hpp`.
 
 One reference value changes how a key is written in a job rather than what it does: `hypotheses` of
 `tracker_ideal_tracks` is `[]`, which means "fit with the hypothesis of the true particle". Before issue 193 this was
 the meaning of the absent key; the key is now required.
 
-A reference is JSON, so that the tests and the tools read it with the JSON library that every part of sandreco
-already uses. JSON has no comments, so the justification is a member of each key, next to its value:
+The reference values are the former defaults of the code, unchanged. With them, the chain gives the same seeds, tracks
+and validation summaries, bit for bit, as before the defaults were removed (issue 193).
 
-```json
-{
-  "type" : "sand::tracker::spill_slicer",
-  "section" : "run",
-  "keys" : {
-    "margin" : {
-      "value" : 10.0,
-      "unit" : "ns",
-      "justification" : [
-        "Measured, issue 188: the largest gap between the hits of a reconstructable particle is at most 3.1 ns over",
-        "..."
-      ]
-    },
-    "min_hits" : { "value" : 1, "unit" : "hits", "justification" : [ "..." ] }
-  }
-}
-```
-
-- `type`: the type of the module or of the global, as written in a job.
-- `section`: `run` for a module, `globals` for a global.
-- `keys`: the keys. An object with a member `value` is a key, any other object a group of keys. A key has exactly
-  `value`, `unit` (`""` for a number without unit, a boolean or a name) and `justification`. The justification is an
-  array of lines, so that the files stay within 120 columns (JSON has no line continuation).
-
-The justification is written only here. The Doxygen block of each module gives the type and the range of each key
-and points to its reference. The tables of the documentation pages are generated from the references (below).
-
-The values of the references are the former defaults of the code, unchanged. With them, the chain gives the same
-seeds, tracks and validation summaries, bit for bit, as before the defaults were removed (issue 193).
-
-### The tool
-
-`tools/config/reference_config.py` reads the references:
-
-```
-tools/config/reference_config.py check config/tracker/*.json     # the form and the canonical layout
-tools/config/reference_config.py format config/tracker/*.json    # rewrite in the canonical layout
-tools/config/reference_config.py values config/tracker/seed_builder.json   # the block of a job
-tools/config/reference_config.py table config/tracker/seed_builder.json    # a Markdown table
-tools/config/reference_config.py docs docs/tracker/*.md docs/kalman/usage.md   # rewrite the generated tables
-```
-
-A generated table of a page sits between the lines `<!-- reference table: <name> -->` and
-`<!-- end of reference table -->`. After a change of a reference, run `format` on it and `docs` on the pages. The
-pages with tables are those of `docs/tracker` and `docs/kalman/usage.md` (the table of `tracker_ideal_tracks`).
-
-## How a job uses them
+## How a job sets them
 
 ufw cannot include or extend a configuration file. A job is one JSON file, and its top-level keys are `ufw`
 (`ufw-loglevel`, `ufw-basepath`, `ufw-ldpath`, `ufw-ignore-errors`, `ufw-env`), `globals`, `contexts` and `run`:
-nothing merges another file into it. A job therefore carries complete blocks. Take the block of a module with
-`reference_config.py values`, and change in it only what the job needs (a label, the output files, a study value):
+nothing merges another file into it. A job therefore carries the complete block of each module: every key of the
+table of the module, with the reference value or the value of its own scenario. For example, the block of the spill
+slicer in the framework test 410:
 
 ```json
 "run" : [
@@ -111,9 +80,9 @@ nothing merges another file into it. A job therefore carries complete blocks. Ta
 ]
 ```
 
-The framework tests of the chain (406, 409 to 414) carry complete blocks, with the reference values except where a
-test needs its own (the labels and the output files of the validations, `min_hits` 5 of `tracker_ideal_tracks` in 406
-and 409, the `reconstructable` cut of the validations of 409 and 414).
+The framework tests of the chain (406, 409 to 414) carry complete blocks; some of their values are those of their
+scenario (the labels and the output files of the validations, `min_hits` 5 of `tracker_ideal_tracks` in 406 and 409,
+the `reconstructable` cut of the validations of 409 and 414).
 
 ## The global of the seeds
 
@@ -133,20 +102,18 @@ returns the seeds and the counters of that call. It has no mutable state, so sev
 
 Two modules use it:
 
-- `sand::tracker::seed_finder` builds the seeds of every window. It has no settings of its own (its reference has no
-  key).
+- `sand::tracker::seed_finder` builds the seeds of every window. It has no settings of its own.
 - `sand::tracker::tracker_track_finder` builds new seeds on the free hits of a window when it reseeds, with the same
   settings: the reseeding builds the seeds that the seed finder would build on the same hits.
 
 Both get the global in their `configure()`, so that an error in its configuration stops the job at configuration,
 like the errors of the modules, rather than in the first event.
 
-**A job with the seed finder or the track finder must list `"sand::tracker::seeding::seed_builder"` in `globals`**,
-with every key of its reference, `config/tracker/seed_builder.json` (`reference_config.py values` prints the block;
-the values, units and justifications are in the table of
-[Pattern recognition](pattern_recognition.md), section "Seeds"). ufw builds a global from its block in `globals` and
-has no defaults for it: without the block, the `configure()` of the first of the two modules fails, and ufw prints
-the message of its JSON library, with the name of the task and of the missing key, then the job aborts:
+**A job with the seed finder or the track finder must list `"sand::tracker::seeding::seed_builder"` in `globals`**, with
+every key of the table of its Doxygen block (`src/data/tracker/seeding/seed_builder.hpp`). ufw
+builds a global from its block in `globals` and has no defaults for it: without the block, the `configure()` of the
+first of the two modules fails, and ufw prints the message of its JSON library, with the name of the task and of the
+missing key, then the job aborts:
 
 ```
 [error] [runner.cpp:136] Caught exception during configuration of task sand::tracker::seed_finder:
@@ -187,16 +154,11 @@ The messages of the modules and of the global therefore always start with their 
 
 ## Tests
 
-- `tracker_reference_configurations` (standalone, `tests/standalone/reference_config`): for every reference, its
-  form; its values configure the module (or build the global); without any one of its keys the module stops with a
-  message that names it and the key; a value of the wrong type for any key, and out-of-range values of the keys that
-  have a range, are rejected naming the key. Each reference has therefore exactly the keys its module reads.
-- `reference_configurations_form` and `reference_configurations_docs` (`tests/code_rules`): `reference_config.py
-  check` on every reference, and `reference_config.py docs --check` on the pages of `docs/tracker` and on
-  `docs/kalman/usage.md`.
-- The configuration tests of each module (`tracker_spill_slicer_config`, `tracker_seed_builder_config`,
-  `tracker_track_finder_config`, `tracker_validation`): the values read from the reference, other values, missing
-  keys and the limits of the ranges.
+The configuration tests of each module (`tracker_spill_slicer_config`, `tracker_seed_builder_config`,
+`tracker_track_finder_config`, `tracker_ideal_tracks_config`, `tracker_seed_validation_config`, `tracker_validation`)
+configure it with the values of their own scenario and check the values read, a missing key, and the limits of the
+ranges and the consistency checks of the module (for example `min_wires` 6 rejected). No test checks that every key
+is required, nor that the tests use the reference values.
 
 ## Modules outside the chain
 

@@ -72,36 +72,100 @@ namespace sand::tracker {
    * field of the finder: the iteration and the seed of a track are not stored.
    *
    * \subsection Configuration
-   * Every key is required and there are no defaults in the code: the reference configuration
-   * config/tracker/tracker_track_finder.json has every key with its value, unit and justification, and
-   * docs/tracker/configuration.md the convention. A missing key, a value of the wrong type or out of its range throws
-   * std::invalid_argument with a message that names the module and the key.
+   * Every key is required and there is no default in the code: a missing key, a value of the wrong type or out of its
+   * range throws std::invalid_argument with a message that names the module and the key. The reference values are those
+   * of the studies, with their justification; a job or a test may set other values for its scenario
+   * (docs/tracker/configuration.md).
    *
-   * | Name                   | Type    | Range                              | Description                           |
-   * |------------------------|---------|------------------------------------|---------------------------------------|
-   * | `algorithm`            | string  | "road_daf"                         | Algorithm-specific step               |
-   * | `direction`            | string  | "along", "against"                 | Direction of the fits, to the motion  |
-   * | `road_sigmas`          | double  | > 0                                | Distance gate, standard deviations    |
-   * | `road_time_tolerance`  | double  | >= 0                               | Tolerance of the time gate [ns]       |
-   * | `max_missing_stations` | integer | >= 0                               | Stations without a gated hit, to stop |
-   * | `road_passes`          | integer | >= 1                               | Roads and fits per seed               |
-   * | `road_first_stations`  | integer | >= 0; > 0 needs `road_passes` >= 2 | First road, stations per side; 0: all |
-   * | `used_weight`          | double  | [0, 1)                             | Least weight of an assigned hit       |
-   * | `min_wires`            | integer | >= 7 (ndf >= 1)                    | Least number of assigned wires        |
-   * | `max_chi2_ndf`         | double  | > 0                                | Largest chi2 / ndf of a track         |
-   * | `max_used_fraction`    | double  | [0, 1]                             | Largest used fraction of a seed tried |
-   * | `max_iterations`       | integer | >= 1                               | Passes over the seeds; 1: no reseeding |
-   * | `allow_shared_hits`    | bool    |                                    | A used hit stays available            |
+   * | Name                   | Type     | Unit     | Range              | Description                            |
+   * |------------------------|----------|----------|--------------------|----------------------------------------|
+   * | `algorithm`            | `string` |          | "road_daf"         | Algorithm-specific step                |
+   * | `direction`            | `string` |          | "along", "against" | Direction of the fits, to the motion   |
+   * | `road_sigmas`          | `double` |          | > 0                | Distance gate, standard deviations     |
+   * | `road_time_tolerance`  | `double` | ns       | >= 0               | Tolerance of the time gate             |
+   * | `max_missing_stations` | `int`    | stations | >= 0               | Stations without a gated hit, to stop  |
+   * | `road_passes`          | `int`    |          | >= 1               | Roads and fits per seed                |
+   * | `road_first_stations`  | `int`    | stations | >= 0 (*)           | First road, stations per side; 0: all  |
+   * | `used_weight`          | `double` |          | [0, 1)             | Least weight of an assigned hit        |
+   * | `min_wires`            | `int`    | wires    | >= 7 (ndf >= 1)    | Least number of assigned wires         |
+   * | `max_chi2_ndf`         | `double` |          | > 0                | Largest chi2 / ndf of a track          |
+   * | `max_used_fraction`    | `double` |          | [0, 1]             | Largest used fraction of a seed tried  |
+   * | `max_iterations`       | `int`    |          | >= 1               | Passes over the seeds; 1: no reseeding |
+   * | `allow_shared_hits`    | `bool`   |          |                    | A used hit stays available             |
+   *
+   * (*) Above 0, `road_passes` must be at least 2: a limited first road needs a second one. Every number must be
+   * finite.
+   *
+   * Reference values:
+   *
+   * | Name                   | Reference  | Justification                           |
+   * |------------------------|------------|-----------------------------------------|
+   * | `algorithm`            | "road_daf" | The only algorithm until step 18b (1)   |
+   * | `direction`            | "along"    | Along the motion until step 20 (2)      |
+   * | `road_sigmas`          | 3.0        | 3 sigma; measured, issue 190 (3)        |
+   * | `road_time_tolerance`  | 10.0       | 3 sigma of the time resolution (4)      |
+   * | `max_missing_stations` | 2          | Hand-chosen; measured, issue 190 (5)    |
+   * | `road_passes`          | 2          | The least for road_first_stations (6)   |
+   * | `road_first_stations`  | 6          | Measured, issue 190 (7)                 |
+   * | `used_weight`          | 0.5        | More likely on the track than not (8)   |
+   * | `min_wires`            | 7          | 6 parameters + 1: ndf >= 1 (9)          |
+   * | `max_chi2_ndf`         | 5.0        | chi2 quantile; measured, issue 190 (10) |
+   * | `max_used_fraction`    | 0.2        | Measured, issue 190 (11)                |
+   * | `max_iterations`       | 2          | One reseeding; measured, issue 190 (12) |
+   * | `allow_shared_hits`    | false      | Measured, issue 190 (13)                |
+   *
+   * (1) The only algorithm-specific step until the combinatorial Kalman filter (step 18b).
+   *
+   * (2) The fit along the motion. Choosing the direction from the hits, for the tracks that stop in the tracker, is
+   * step 20.
+   *
+   * (3) The 99.73% quantile (3 sigma) of the position predicted across the wire, a Gaussian of one degree of freedom.
+   * Measured, issue 190: 2 changes the efficiency by 0.2 points.
+   *
+   * (4) About 3 sigma of the 3.5 ns time resolution: the margin of the spill slicer (issue 188) and the window
+   * tolerance of the seeds.
+   *
+   * (5) Hand-chosen: every station has three views, so a particle that crosses it leaves hits there unless a dead time
+   * hides them. Measured, issue 190: 3 changes the efficiency by 0.3 points.
+   *
+   * (6) One short road from the seed and one over the whole tracker from its fit, the least that road_first_stations
+   * allows. Measured, issue 190: 3 changes 1 primary of 1124.
+   *
+   * (7) The seed station and 5 on each side. Measured, issue 190, with the per-coordinate seed covariance: against 4 it
+   * loses no primary of the single interactions (849 of 1124 in both) and 1 of 565 in the spills, and lowers the clones
+   * by 6.6 points in the single interactions and 2.5 in the spills. 2 and 3 stations do not measure q/p well enough; 8
+   * and 10 lose the particles that scatter or curl in the first stations; 0, the whole tracker from the seed, loses 11
+   * points: the q/p of a seed is known to about 100% (docs/tracker/pattern_recognition.md, section "Track finding",
+   * "Choice of the defaults").
+   *
+   * (8) The weight of a hit (the sum of the DAF weights of its two sides) is the probability that it belongs to the
+   * track; above 0.5 it is more likely on the track than not.
+   *
+   * (9) 6 parameters + 1: the least number of wires for ndf >= 1, also the least value accepted, as for the seeds.
+   *
+   * (10) Above the 99.73% quantile of chi2 / ndf at the smallest ndf (3.0 at ndf = 7), with room for the pion
+   * hypothesis on other particles; the scale of the cut of the seeds (issue 189). Measured, issue 190: from 3 to 10 the
+   * efficiency and the clone rate change by at most 0.2 points.
+   *
+   * (11) Measured, issue 190: against 0.5, 3.5 points fewer clones in the single interactions and 3.0 in the spills,
+   * with the same efficiency (a seed with some hits of an accepted track mostly gave a clone of it); below 0.2 the
+   * clones change by less than 0.5 points and at 0 the efficiency falls by 0.4 points. A seed of an accepted track has
+   * all its hits used, a seed of a neighbour shares a group of adjacent wires (3 of its 9 wires).
+   *
+   * (12) One reseeding on the free hits: 3 points of efficiency in the single interactions. Measured, issue 190: a
+   * third pass finds 1 more primary of 1124.
+   *
+   * (13) A hit belongs to one track. Measured, issue 190: true gives more clones and fakes and no more efficiency.
    *
    * The reseeding has no settings here: it uses the global sand::tracker::seeding::seed_builder, as the seed finder,
    * so that it builds the seeds that the seed finder would build on the same hits. configure() asks for the builder,
    * so that an error of its configuration stops the job at configuration.
    *
-   * A job with this module must list "sand::tracker::seeding::seed_builder" in "globals", with every key of its
-   * reference configuration config/tracker/seed_builder.json, even without the seed finder. Without it, configure()
-   * fails and ufw prints `Caught exception during configuration of task sand::tracker::tracker_track_finder:
-   * [json.exception.out_of_range.403] key 'sand::tracker::seeding::seed_builder' not found`
-   * (docs/tracker/configuration.md, section "The global of the seeds").
+   * A job with this module must list "sand::tracker::seeding::seed_builder" in "globals", with every key of the
+   * Configuration section of sand::tracker::seeding::seed_builder, even without the seed finder. Without it,
+   * configure() fails and ufw prints `Caught exception during configuration of task
+   * sand::tracker::tracker_track_finder: [json.exception.out_of_range.403] key 'sand::tracker::seeding::seed_builder'
+   * not found` (docs/tracker/configuration.md, section "The global of the seeds").
    *
    * \subsection Dependencies
    * | Type                                   | Comment                                                       |
@@ -214,7 +278,7 @@ namespace sand::tracker {
   void tracker_track_finder::configure(const ufw::config& cfg) {
     namespace kf = sand::tracker::kalman;
     process::configure(cfg);
-    // Every key is required: no defaults in the code (config/tracker/tracker_track_finder.json)
+    // Every key is required: no defaults in the code
     settings s;
     s.algorithm           = static_cast<algorithm_kind>(choice(cfg, "algorithm", {"road_daf"}));
     s.direction           = choice(cfg, "direction", {"along", "against"}) == 0 ? kf::fit_direction::along_motion

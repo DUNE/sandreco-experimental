@@ -68,12 +68,11 @@ namespace sand::tracker {
    * section "Seeds", for the studies behind the settings.
    *
    * \subsection Configuration
-   * None: the settings of the seeds are those of the global sand::tracker::seeding::seed_builder, in "globals"; the
-   * reference configuration config/tracker/seed_finder.json has no key. configure() asks for the builder, so that an
-   * error of its configuration stops the job at configuration.
+   * None: the settings of the seeds are those of the global sand::tracker::seeding::seed_builder, in "globals".
+   * configure() asks for the builder, so that an error of its configuration stops the job at configuration.
    *
-   * A job with this module must list "sand::tracker::seeding::seed_builder" in "globals", with every key of its
-   * reference configuration config/tracker/seed_builder.json. Without it, configure() fails and ufw prints
+   * A job with this module must list "sand::tracker::seeding::seed_builder" in "globals", with every key of the
+   * Configuration section of sand::tracker::seeding::seed_builder. Without it, configure() fails and ufw prints
    * `Caught exception during configuration of task sand::tracker::seed_finder: [json.exception.out_of_range.403] key
    * 'sand::tracker::seeding::seed_builder' not found` (docs/tracker/configuration.md, section "The global of the
    * seeds").

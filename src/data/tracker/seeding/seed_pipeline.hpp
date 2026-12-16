@@ -31,8 +31,8 @@ namespace sand::tracker::seeding {
   /**
    * @brief Settings of the seed building: the configuration of the global sand::tracker::seeding::seed_builder.
    *
-   * No defaults: every member comes from a key of the configuration, read by the builder. The value of each key in
-   * the reference configuration, its unit and its justification are in config/tracker/seed_builder.json.
+   * No defaults: every member comes from a key of the configuration, read by the builder. The reference value of each
+   * key, its unit and its justification are in the Configuration section of sand::tracker::seeding::seed_builder.
    */
   struct pipeline_settings {
     point_config points;     ///< Keys points.max_chi2 and points.min_crossing

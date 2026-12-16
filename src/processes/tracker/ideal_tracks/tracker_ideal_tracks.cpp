@@ -78,20 +78,52 @@ namespace sand::tracker {
    * gives it back.
    *
    * \subsection Configuration
-   * Every key is required and there are no defaults in the code: the reference configuration
-   * config/tracker/tracker_ideal_tracks.json has every key with its value, unit and justification, and
-   * docs/tracker/configuration.md the convention. A missing key, a value of the wrong type or out of its range throws
-   * std::invalid_argument with a message that names the module and the key.
+   * Every key is required and there is no default in the code: a missing key, a value of the wrong type or out of its
+   * range throws std::invalid_argument with a message that names the module and the key. The reference values are those
+   * of the studies, with their justification; a job or a test may set other values for its scenario
+   * (docs/tracker/configuration.md).
    *
-   * | Name                         | Type     | Range                            | Description                        |
-   * |------------------------------|----------|----------------------------------|------------------------------------|
-   * | `min_hits`                   | `int`    | >= 1                             | Least digits owned by a particle   |
-   * | `seed_smearing.position`     | `double` | > 0                              | Seed smearing of x and y [mm]      |
-   * | `seed_smearing.slope`        | `double` | > 0                              | Seed smearing of tx and ty         |
-   * | `seed_smearing.qop_relative` | `double` | > 0                              | Seed smearing of q/p, / \|q/p\|    |
-   * | `seed_smearing.time`         | `double` | > 0                              | Seed smearing of t [ns]            |
-   * | `hypotheses`                 | `int[]`  | distinct PDG codes, not 11       | Hypotheses; []: the true particle  |
-   * | `direction`                  | `string` | "along", "against", "truth_rule" | Direction of the fits              |
+   * | Name                         | Type     | Unit   | Range                            | Description               |
+   * |------------------------------|----------|--------|----------------------------------|---------------------------|
+   * | `min_hits`                   | `int`    | digits | >= 1                             | Least owned digits        |
+   * | `seed_smearing.position`     | `double` | mm     | > 0                              | Smearing of x and y       |
+   * | `seed_smearing.slope`        | `double` |        | > 0                              | Smearing of tx and ty     |
+   * | `seed_smearing.qop_relative` | `double` |        | > 0                              | Smearing of q/p / \|q/p\| |
+   * | `seed_smearing.time`         | `double` | ns     | > 0                              | Smearing of t             |
+   * | `hypotheses`                 | `int[]`  |        | distinct PDG codes, not 11       | Fit hypotheses (*)        |
+   * | `direction`                  | `string` |        | "along", "against", "truth_rule" | Direction of the fits     |
+   *
+   * (*) Empty (`[]`): the hypothesis of the true particle of each track, see note (4) below. Every number must be
+   * finite.
+   *
+   * Reference values:
+   *
+   * | Name                         | Reference    | Justification                             |
+   * |------------------------------|--------------|-------------------------------------------|
+   * | `min_hits`                   | 10           | Hand-chosen, issue 180 (1)                |
+   * | `seed_smearing.position`     | 1.0          | Hand-chosen, issue 180 (2)                |
+   * | `seed_smearing.slope`        | 0.01         | Hand-chosen, issue 180 (2)                |
+   * | `seed_smearing.qop_relative` | 0.1          | Hand-chosen, issue 180 (3)                |
+   * | `seed_smearing.time`         | 2.0          | Hand-chosen, issue 180 (2)                |
+   * | `hypotheses`                 | []           | The true particle (issue 180) (4)         |
+   * | `direction`                  | "truth_rule" | The rule of the library, on the truth (5) |
+   *
+   * (1) Hand-chosen, issue 180: the value of the studies of the ideal tracks (docs/kalman/validation.md, section "Fits
+   * of truth-assigned tracks"), equal to the cut of a reconstructable particle of the validation
+   * (reconstructable.min_hits of tracker_validation).
+   *
+   * (2) Hand-chosen, issue 180: the smearing of the studies of the Kalman fit (docs/kalman/validation.md, sections "Fit
+   * direction" and "Fits of truth-assigned tracks").
+   *
+   * (3) Hand-chosen, issue 180: the smearing of the studies of the Kalman fit (docs/kalman/validation.md, sections "Fit
+   * direction" and "Fits of truth-assigned tracks"), 10% of \|q/p\|.
+   *
+   * (4) Empty: fit with the hypothesis of the true particle, its PDG code without sign (issue 180): the ideal tracks
+   * measure the fit, not the particle identification. Before issue 193 this was the meaning of the absent key; the key
+   * is now required, and [] asks for the true particle.
+   *
+   * (5) The rule of docs/kalman/usage.md, section "Engine and session", with the truth in place of a reconstructed
+   * test: against the motion if the true particle stops in the tracker, along it otherwise.
    *
    * The configured hypotheses must be charged particles of the particle table
    * (sand::tracker::kalman::hypothesis_from_pdg(), checked at the first event); electrons and positrons are rejected at
@@ -179,7 +211,7 @@ namespace sand::tracker {
 
   void tracker_ideal_tracks::configure(const ufw::config& cfg) {
     process::configure(cfg);
-    // Every key is required: no defaults in the code (config/tracker/tracker_ideal_tracks.json)
+    // Every key is required: no defaults in the code
     auto const& mh = required(cfg, "min_hits");
     if (!mh.is_number_integer() || mh.get<long long>() < 1) {
       UFW_EXCEPT(std::invalid_argument,

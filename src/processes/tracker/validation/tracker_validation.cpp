@@ -101,30 +101,81 @@ namespace sand::tracker {
    * files are written at the end of the job.
    *
    * \subsection Configuration
-   * Every key is required and there are no defaults in the code: the reference configuration
-   * config/tracker/tracker_validation.json has every key with its value, unit and justification, and
-   * docs/tracker/configuration.md the convention. A missing key, a value of the wrong type or out of its range throws
-   * std::invalid_argument with a message that names the module and the key.
+   * Every key is required and there is no default in the code: a missing key, a value of the wrong type or out of its
+   * range throws std::invalid_argument with a message that names the module and the key. The reference values are those
+   * of the studies, with their justification; a job or a test may set other values for its scenario
+   * (docs/tracker/configuration.md).
    *
-   * | Name                                       | Type            | Range             | Description                |
-   * |--------------------------------------------|-----------------|-------------------|----------------------------|
-   * | `min_purity`                               | `double`        | (0, 1]            | Least purity of a match    |
-   * | `reconstructable.min_hits`                 | `int`           | >= 1              | Least owned digits         |
-   * | `reconstructable.min_stations_with_digits` | `int`           | >= 1              | Least stations with digits |
-   * | `electrons.photon_threshold`               | `double`        | >= 0              | Least photon [MeV]         |
-   * | `genie`                                    | `bool`          |                   | Vertex from genie_reader   |
-   * | `label`                                    | `string`        |                   | Name of the sample         |
-   * | `output.root`                              | `string`        |                   | ROOT file, recreated       |
-   * | `output.summary`                           | `string`        |                   | JSON summary, recreated    |
-   * | `binning.momentum`                         | `[n, min, max]` | n >= 1, max > min | Momentum [MeV]             |
-   * | `binning.theta`                            | `[n, min, max]` | n >= 1, max > min | Polar angle [rad]          |
-   * | `binning.dp_over_p`                        | `[n, min, max]` | n >= 1, max > min | dp/p                       |
-   * | `binning.pull`                             | `[n, min, max]` | n >= 1, max > min | Pulls                      |
-   * | `binning.chi2_ndf`                         | `[n, min, max]` | n >= 1, max > min | chi2/ndf                   |
-   * | `binning.purity`                           | `[n, min, max]` | n >= 1, max > min | Purity                     |
-   * | `binning.radiated_fraction`                | `[n, min, max]` | n >= 1, max > min | Radiated fraction (1)      |
+   * | Name                                       | Type            | Unit     | Range     | Description              |
+   * |--------------------------------------------|-----------------|----------|-----------|--------------------------|
+   * | `min_purity`                               | `double`        |          | (0, 1]    | Least purity of a match  |
+   * | `reconstructable.min_hits`                 | `int`           | digits   | >= 1      | Least owned digits       |
+   * | `reconstructable.min_stations_with_digits` | `int`           | stations | >= 1      | Least stations hit       |
+   * | `electrons.photon_threshold`               | `double`        | MeV      | >= 0      | Least photon energy      |
+   * | `genie`                                    | `bool`          |          |           | Vertex from genie_reader |
+   * | `label`                                    | `string`        |          |           | Name of the sample       |
+   * | `output.root`                              | `string`        |          |           | ROOT file, recreated     |
+   * | `output.summary`                           | `string`        |          |           | JSON summary, recreated  |
+   * | `binning.momentum`                         | `[n, min, max]` | MeV      | max > min | Momentum                 |
+   * | `binning.theta`                            | `[n, min, max]` | rad      | max > min | Polar angle              |
+   * | `binning.dp_over_p`                        | `[n, min, max]` |          | max > min | dp/p                     |
+   * | `binning.pull`                             | `[n, min, max]` |          | max > min | Pulls                    |
+   * | `binning.chi2_ndf`                         | `[n, min, max]` |          | max > min | chi2/ndf                 |
+   * | `binning.purity`                           | `[n, min, max]` |          | max > min | Purity                   |
+   * | `binning.radiated_fraction`                | `[n, min, max]` |          | max > min | Radiated fraction (*)    |
    *
-   * (1) Also the bins of the electron summary. The `binning` keys are the axes of the histograms.
+   * (*) Also the bins of the electron summary. The `binning` keys are the axes of the histograms, with n >= 1 bins.
+   * Every number must be finite.
+   *
+   * Reference values:
+   *
+   * | Name                                       | Reference                    | Justification                       |
+   * |--------------------------------------------|------------------------------|-------------------------------------|
+   * | `min_purity`                               | 0.5                          | Majority of the hits (1)            |
+   * | `reconstructable.min_hits`                 | 10                           | Hand-chosen, issue 181 (2)          |
+   * | `reconstructable.min_stations_with_digits` | 2                            | Hand-chosen, issue 181 (2)          |
+   * | `electrons.photon_threshold`               | 10.0                         | Gamma threshold of edep-sim (3)     |
+   * | `genie`                                    | false                        | Not every sample has GENIE (4)      |
+   * | `label`                                    | ""                           | Each job sets its own (5)           |
+   * | `output.root`                              | "tracker_validation.root"    | A file name; each job sets its own. |
+   * | `output.summary`                           | "tracker_validation.json"    | A file name; each job sets its own. |
+   * | `binning.momentum`                         | [40, 0.0, 4000.0]            | Presentation only (6)               |
+   * | `binning.theta`                            | [36, 0.0, 3.141592653589793] | Presentation only (7)               |
+   * | `binning.dp_over_p`                        | [200, -0.5, 0.5]             | Presentation only (8)               |
+   * | `binning.pull`                             | [100, -10.0, 10.0]           | Presentation only (9)               |
+   * | `binning.chi2_ndf`                         | [100, 0.0, 10.0]             | Presentation only (10)              |
+   * | `binning.purity`                           | [20, 0.0, 1.0001]            | Presentation only (11)              |
+   * | `binning.radiated_fraction`                | [10, 0.0, 1.0]               | Presentation only (12)              |
+   *
+   * (1) The particle owns the majority of the hits of the track: the usual definition of a match (issue 181,
+   * docs/tracker/validation.md).
+   *
+   * (2) Hand-chosen definition of a reconstructable particle, issue 181 (docs/tracker/validation.md); the same in the
+   * studies of issues 188, 189 and 190.
+   *
+   * (3) The gamma threshold of edep-sim: photons are recorded only above about 10 MeV, so the radiated fraction is
+   * complete above it (docs/tracker/validation.md).
+   *
+   * (4) Without GENIE the vertex is the first point of the primary ancestor, which every sample has; the particle guns
+   * have no GENIE record. A job on neutrino interactions with their GENIE record may set true.
+   *
+   * (5) A name of the sample in the summary; each job sets its own.
+   *
+   * (6) Presentation only, no selection depends on it: 40 bins of 100 MeV up to 4 GeV, the highest momentum of the
+   * particle guns.
+   *
+   * (7) Presentation only, no selection depends on it: 36 bins of 5 deg over [0, pi].
+   *
+   * (8) Presentation only, no selection depends on it: 200 bins of 0.005 over [-0.5, 0.5].
+   *
+   * (9) Presentation only, no selection depends on it: 100 bins of 0.2 over [-10, 10].
+   *
+   * (10) Presentation only, no selection depends on it: 100 bins of 0.1 over [0, 10].
+   *
+   * (11) Presentation only, no selection depends on it: 20 bins of 0.05; the upper edge is above 1, so that a purity of
+   * 1 is in the last bin.
+   *
+   * (12) Presentation only, no selection depends on it: 10 bins of 0.1; also the bins of the electron summary.
    *
    * The output files are opened at configuration: a path that cannot be written stops the job there, and so does a
    * path already written by another instance of this module in the same program (two entries of the module in one job
@@ -315,7 +366,7 @@ namespace sand::tracker {
 
   void tracker_validation::configure(const ufw::config& cfg) {
     process::configure(cfg);
-    // Every key is required: no defaults in the code (config/tracker/tracker_validation.json)
+    // Every key is required: no defaults in the code
     auto const& purity = required(cfg, "min_purity");
     if (!purity.is_number() || !(purity.get<double>() > 0.) || !(purity.get<double>() <= 1.)) {
       UFW_EXCEPT(std::invalid_argument,

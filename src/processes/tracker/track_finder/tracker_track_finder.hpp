@@ -32,8 +32,8 @@ namespace sand::tracker {
     /**
      * @brief Settings of the track finder, from the configuration (see the .cpp for the keys).
      *
-     * No defaults: every member comes from a key of the configuration. The value of each key in the reference
-     * configuration, its unit and its justification are in config/tracker/tracker_track_finder.json.
+     * No defaults: every member comes from a key of the configuration. The reference value of each key, its unit and
+     * its justification are in the Configuration section of the module (the .cpp).
      */
     struct settings {
       algorithm_kind algorithm;                       ///< Key algorithm: the algorithm-specific step

@@ -37,15 +37,33 @@ namespace sand::tracker {
    * samples.
    *
    * \subsection Configuration
-   * Every key is required and there are no defaults in the code: the reference configuration
-   * config/tracker/spill_slicer.json has every key with its value, unit and justification, and
-   * docs/tracker/configuration.md the convention. A missing key, a value of the wrong type or out of its range throws
-   * std::invalid_argument with a message that names the module and the key.
+   * Every key is required and there is no default in the code: a missing key, a value of the wrong type or out of its
+   * range throws std::invalid_argument with a message that names the module and the key. The reference values are those
+   * of the studies, with their justification; a job or a test may set other values for its scenario
+   * (docs/tracker/configuration.md).
    *
-   * | Name       | Type    | Unit | Range | Description                                                             |
-   * |------------|---------|------|-------|-------------------------------------------------------------------------|
-   * | `margin`   | double  | ns   | >= 0  | Largest gap from the end of a window to the start of a hit that joins it |
-   * | `min_hits` | integer |      | >= 1  | Smallest number of hits of a window that is kept                        |
+   * | Name       | Type     | Unit | Range | Description                                                              |
+   * |------------|----------|------|-------|--------------------------------------------------------------------------|
+   * | `margin`   | `double` | ns   | >= 0  | Largest gap from the end of a window to the start of a hit that joins it |
+   * | `min_hits` | `int`    | hits | >= 1  | Smallest number of hits of a window that is kept                         |
+   *
+   * Every number must be finite.
+   *
+   * Reference values:
+   *
+   * | Name       | Reference | Justification                                |
+   * |------------|-----------|----------------------------------------------|
+   * | `margin`   | 10.0      | Measured, issue 188: 3 x the largest gap (1) |
+   * | `min_hits` | 1         | Hand-chosen: no window is dropped (2)        |
+   *
+   * (1) Measured, issue 188: the largest gap between the hits of a reconstructable particle is at most 3.1 ns over the
+   * 56,572 reconstructable particles of the guns, single interactions and spills; 10 ns covers it three times over,
+   * about 3 sigma of the 3.5 ns TDC resolution, and merges 2 of the 343 pairs of consecutive windows of different
+   * interactions of the spills (docs/tracker/pattern_recognition.md, sections "Time windows" and "Choice of the
+   * margin").
+   *
+   * (2) Hand-chosen: no window is dropped; the seed building has its own cut on the wires of a seed (min_wires of
+   * sand::tracker::seeding::seed_builder).
    *
    * \subsection Dependencies
    * None.
@@ -92,7 +110,7 @@ namespace sand::tracker {
 
   void spill_slicer::configure(const ufw::config& cfg) {
     process::configure(cfg);
-    // Every key is required: no defaults in the code (config/tracker/spill_slicer.json)
+    // Every key is required: no defaults in the code
     auto const& margin = required(cfg, "margin");
     // A NaN or infinite number is written as null by dump(): the check is on the value
     if (!margin.is_number() || !std::isfinite(margin.get<double>()) || !(margin.get<double>() >= 0.)) {

@@ -15,9 +15,10 @@ hits compatible in time: the time windows.
 `sand::tracker::spill_slicer` (`src/processes/tracker/spill_slicer/`) reads the store of tracker hits, `tracker_hits`
 (made by `sand::tracker::tracker_hit_builder`), and produces only the windows, as `sand::reco::timeranges`. The hits are
 not copied, split or changed. It follows the pattern of the ECAL and GRAIN slicers (`sand::ecal::spill_slicer`,
-`sand::grain::spill_slicer`). The requirements and products are in the Doxygen block of the module. Every key is
-required; the values, units and justifications are in the reference configuration `config/tracker/spill_slicer.json`
-(convention in [Configuration of the chain](configuration.md)):
+`sand::grain::spill_slicer`). The requirements and products are in the Doxygen block of the module
+(`src/processes/tracker/spill_slicer/spill_slicer.cpp`), and so are its keys: every key is
+required, and the Configuration section gives the type, unit, range, reference value and justification of each one
+([Configuration of the chain](configuration.md)). The block of the framework test 410:
 
 ```json
 {
@@ -51,7 +52,7 @@ width of the intervals.
 
 The windows are ordered and disjoint by construction (a window starts more than `margin` after the end of the previous
 one), and each hit belongs, by the start of its interval, to exactly one window; its whole interval is inside it. A
-window with fewer than `min_hits` hits (1 in the reference) is dropped, and its hits are in no window. A hit whose
+window with fewer than `min_hits` hits is dropped, and its hits are in no window. A hit whose
 interval is not finite is an error (`UFW_ERROR`); the hit builder never makes one.
 
 **Choice of `best`.** The median of the best times of the hits is insensitive to the few hits far from the bulk of the
@@ -160,7 +161,7 @@ for (std::size_t w = 0; w < windows.size(); ++w) {
 - `tracker_time_windows` (standalone, `tests/standalone/spill_slicer`): the algorithm and the adapter on constructed
   hits: overlapping and separate intervals, a gap below, at and above the margin, identical start times (order by
   key), a single hit, an empty store, `min_hits`, invalid intervals, windows and parameters.
-- `tracker_spill_slicer_config` (standalone, same folder): the configuration of the module; the reference is accepted;
+- `tracker_spill_slicer_config` (standalone, same folder): the configuration of the module; valid values are accepted;
   a configuration that is not an object, a missing `margin` or `min_hits`, and invalid values of `margin` (negative,
   NaN, infinite, not a number) and `min_hits` (below 1, not an integer) are rejected with `std::invalid_argument`.
 - `410_tracker_spill_slicer` and `411_tracker_spill_slicer_rerun` (framework): digitization, `tracker_hit_builder`
@@ -240,14 +241,15 @@ the propagations, the calibration and `seed_quality()` use a session of `sand::t
 seed finder owns and passes to `seed_builder::build()`.
 
 A job with the seed finder must therefore list `"sand::tracker::seeding::seed_builder"` in `globals`, with every key of
-its reference below. Without it the seed finder fails at configuration with the message of ufw
+the global. Without it the seed finder fails at configuration with the message of ufw
 `Caught exception during configuration of task sand::tracker::seed_finder: [json.exception.out_of_range.403] key
 'sand::tracker::seeding::seed_builder' not found` ([Configuration of the chain](configuration.md), section "The global
 of the seeds").
 
 Every key of the global is required; a missing key, a wrong type or a value out of range stops the job at configuration
-with `std::invalid_argument`. The values, units and justifications are in the reference configuration
-`config/tracker/seed_builder.json`:
+with `std::invalid_argument`. The keys, with their type, unit, range, reference value and justification, are in the
+Configuration section of the Doxygen block of the global
+(`src/data/tracker/seeding/seed_builder.hpp`).
 
 The literals left in the code are mathematics (the standard deviation of a uniform distribution, sqrt(12); midpoints;
 the three points of a triplet) and two rounding tolerances: the collinearity test of the circle (relative 1e-12) and
@@ -290,8 +292,7 @@ The finder takes everything from `sand::geoinfo`; with the drift geometry of the
    views and the views cross at |sin| >= `points.min_crossing`. The covariance of a point is the least-squares one:
    with ±5° stereo, x is known 16 times worse than y.
 2. **Triplets.** From the most downstream station, each point not yet used is the last of a triplet with points of two
-   stations upstream, at most `triplets.max_gap` stations skipped (1 in the reference, the design choice; values
-   above 1 are accepted but have not been studied). The non-bending coordinate must follow a line
+   stations upstream, at most `triplets.max_gap` stations skipped. The non-bending coordinate must follow a line
    (`triplets.max_line_chi2`), the bending one a slope below `triplets.max_slope` between points. A circle through
    the three points in the bending plane gives the slopes at the last point and q/p: p_T = 0.3 B R, the charge from
    the side of the centre (motion downstream).
@@ -425,8 +426,8 @@ study material is outside the repository (issue 189).
   circle, p_T and sign of q/p on constructed triplets (mirror, reversed field, dip, straight); the time of a constructed
   track from exact TDCs (exact to 1e-6 ns) and on smeared toys; the window cut; the order of the output for shuffled
   inputs.
-- `tracker_seed_builder_config` (same folder): the global built in a context with `sand::geoinfo`; the values of the
-  reference read into its settings, other values, every key required, invalid values (`std::invalid_argument`),
+- `tracker_seed_builder_config` (same folder): the global built in a context with `sand::geoinfo`; the values of a
+  configuration read into its settings, other values, missing keys, invalid values (`std::invalid_argument`),
   `min_wires` 6 refused and 7 accepted.
 - `seed_quality` (standalone, `tests/standalone/kalman_engine`): `kalman::seed_quality()` alone on a constructed track
   of nine wires: exact TDC give chi2 = 0 and ndf = 3; TDC shifted by known amounts give their chi2 (1, 4 + 9,
@@ -475,26 +476,10 @@ finder has no copy of them).
 ```
 
 Every key is required; a missing key, a wrong type or a value out of range stops the job at configuration with
-`std::invalid_argument`. The ranges:
-
-| key | range | meaning |
-|---|---|---|
-| `algorithm` | "road_daf" | the algorithm-specific step |
-| `direction` | "along", "against" | direction of the fits with respect to the motion |
-| `road_sigmas` | > 0 | distance gate, in standard deviations of the prediction |
-| `road_time_tolerance` | >= 0 | tolerance of the time gate |
-| `max_missing_stations` | >= 0 | consecutive stations without a gated hit that stop a road |
-| `road_passes` | >= 1 | roads and fits per seed |
-| `road_first_stations` | >= 0 (> 0: `road_passes` >= 2) | stations of the first road per side; 0: all |
-| `used_weight` | [0, 1) | least weight of an assigned hit |
-| `min_wires` | >= 7 | least number of assigned wires |
-| `max_chi2_ndf` | > 0 | largest chi2 / ndf of an accepted track |
-| `max_used_fraction` | [0, 1] | largest fraction of used hits of a seed that is tried |
-| `max_iterations` | >= 1 | passes over the seeds (1: no reseeding) |
-| `allow_shared_hits` | bool | whether a used hit stays available to later candidates |
-
-The values, units and justifications are in the reference configuration `config/tracker/tracker_track_finder.json`
-(the measurements are in "Validation" and "Choice of the defaults"):
+`std::invalid_argument`. The keys, with their type, unit, range, reference value and justification, are in the
+Configuration section of the Doxygen block of the module
+(`src/processes/tracker/track_finder/tracker_track_finder.cpp`); the measurements behind
+the values are in "Validation" and "Choice of the defaults" below.
 
 The only numeric literals of the finder that are not keys are the fit hypothesis, the pion (211,
 `tracker_track_finder::s_fit_hypothesis`: not a key, because choosing the hypothesis of a track is the particle
@@ -505,11 +490,10 @@ under which two wires are parallel (1e-6 rad).
 one of the seed finder: the same settings and the same station layout, configured once in `globals`. It builds the
 seeds that the seed finder would build on the same hits. The finder has no seed settings of its own, and gets the
 global in its `configure()`. A job with the track finder must therefore list `"sand::tracker::seeding::seed_builder"`
-in `globals`, with every key of its reference `config/tracker/seed_builder.json` (table in "Seeds", "Module"), even
-without the seed finder. Without it the track finder fails at configuration with the message of ufw
-`Caught exception during configuration of task sand::tracker::tracker_track_finder: [json.exception.out_of_range.403]
-key 'sand::tracker::seeding::seed_builder' not found` ([Configuration of the chain](configuration.md), section "The
-global of the seeds").
+in `globals`, with every key of the global ("Seeds", "Module"), even without the seed finder. Without it the track
+finder fails at configuration with the message of ufw `Caught exception during configuration of task
+sand::tracker::tracker_track_finder: [json.exception.out_of_range.403] key 'sand::tracker::seeding::seed_builder' not
+found` ([Configuration of the chain](configuration.md), section "The global of the seeds").
 
 ### Common part
 
@@ -569,7 +553,7 @@ acceptance, iterations, output) is common.
    engine (`session::fit()`), with the seed as prior moved with its covariance to the first site of the fit order:
    far from the first site, the covariance that the final pass of the DAF inflates (`final_prior_scale`) would be
    transported over that distance in every pass, and the smoother loses positive definiteness there.
-3. **Next roads.** With `road_passes` 2 (the reference) the road is made again from the smoothed states of the fit (each
+3. **Next roads.** With `road_passes` 2 the road is made again from the smoothed states of the fit (each
    becomes the current state when the walk reaches it, with the narrow covariance of the fit), over the whole tracker,
    and fitted again with, as prior, the smoothed state of the previous fit closest to the new first site. A road with
    the same hits as the previous one ends the passes (the fit would be the same); a failed fit ends them, keeping the
@@ -617,9 +601,9 @@ reconstructable primaries) and 250 spills (565 reconstructable primaries). The r
 `tracker_ideal_tracks` (issue 181: the DAF on the true hits of each particle, with its true hypothesis) on the same
 events.
 
-Every number of this section is measured with the defaults, now the values of the reference configurations: the seed
-covariance per coordinate, `road_first_stations` 6 and `max_used_fraction` 0.2. The exceptions are the scans of "Choice
-of the defaults", which compare configurations, and the profile of the reseeding, both marked.
+Every number of this section is measured with the defaults, now the reference values of the modules: the seed covariance
+per coordinate, `road_first_stations` 6 and `max_used_fraction` 0.2. The exceptions are the scans of "Choice of the
+defaults", which compare configurations, and the profile of the reseeding, both marked.
 
 **Efficiency and rates.** Efficiency of the primaries (a primary match with hit purity at least 0.5), clone and fake
 rates over the tracks, mean hit purity; ranges over the guns of each species; the last column is the efficiency and
@@ -837,12 +821,11 @@ of the seeding left to a later issue.
 
 ### Choice of the defaults
 
-The defaults, now the values of the reference configurations (`config/tracker`), were chosen on scans of
-configurations. Three configurations appear: **A**, the earlier defaults (seed
-covariance 5 mm for x and y and 0.1 for tx and ty, `road_first_stations` 4, `max_used_fraction` 0.5); **B**, A with
-the seed covariance 1 mm and 0.02, closer to the true errors of the seeds (see "Why the first road is short"); **PC**,
-A with the seed covariance per coordinate (2 mm, 0.2 mm, 0.03, 0.01), now the default. The numbers of the defaults
-are those of "Validation".
+The defaults, now the reference values of the modules (their Doxygen blocks), were chosen on scans of configurations.
+Three configurations appear: **A**, the earlier defaults (seed covariance 5 mm for x and y and 0.1 for tx and ty,
+`road_first_stations` 4, `max_used_fraction` 0.5); **B**, A with the seed covariance 1 mm and 0.02, closer to the true
+errors of the seeds (see "Why the first road is short"); **PC**, A with the seed covariance per coordinate (2 mm, 0.2
+mm, 0.03, 0.01), now the default. The numbers of the defaults are those of "Validation".
 
 **Scans** (configuration B, one key changed; single interactions: primary efficiency, clone rate, fake rate; spills:
 primary efficiency, clone rate):
@@ -1000,8 +983,8 @@ The efficiencies of the guns change by at most 0.5 points (µ 100% in all; π 95
   bookkeeping of used hits (sum of the side weights); the acceptance (fit failed, too few wires, chi2 cut); the
   iterations on two tracks where the second gets a seed only after the first frees its hits (one iteration finds one
   track, three find both); shared hits.
-- `tracker_track_finder_config` (same folder): the values of the reference read into the settings, other values, every
-  key required, invalid values, `min_wires` 6 refused and 7 accepted, `road_first_stations` above 0 with `road_passes`
+- `tracker_track_finder_config` (same folder): the values of a configuration read into the settings, other values, a
+  missing key, invalid values, `min_wires` 6 refused and 7 accepted, `road_first_stations` above 0 with `road_passes`
   1 refused; `configure()` gets the global of the seeds, so the test runs in a context with it.
 - `414_tracker_track_finder` (framework): digitization, hit builder, slicer, seed finder and track finder on four
   events of the test sample of the image, checked by an independent module (`tests/framework/414_modules`): every

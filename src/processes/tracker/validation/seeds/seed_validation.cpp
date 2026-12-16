@@ -64,19 +64,38 @@ namespace sand::tracker {
    * For validation only: it reads the truth library sand_tracker_mc_truth (ctest mc_truth_boundary).
    *
    * \subsection Configuration
-   * Every key is required and there are no defaults in the code: the reference configuration
-   * config/tracker/seed_validation.json has every key with its value, unit and justification, and
-   * docs/tracker/configuration.md the convention. A missing key, a value of the wrong type or out of its range throws
-   * std::invalid_argument with a message that names the module and the key.
+   * Every key is required and there is no default in the code: a missing key, a value of the wrong type or out of its
+   * range throws std::invalid_argument with a message that names the module and the key. The reference values are those
+   * of the studies, with their justification; a job or a test may set other values for its scenario
+   * (docs/tracker/configuration.md).
    *
-   * | Name                                       | Type    | Range  | Description                  |
-   * |--------------------------------------------|---------|--------|------------------------------|
-   * | `label`                                    | string  |        | Label of the sample          |
-   * | `min_purity`                               | double  | (0, 1] | Purity of a match            |
-   * | `reconstructable.min_hits`                 | integer | >= 1   | Least owned digits           |
-   * | `reconstructable.min_stations_with_digits` | integer | >= 1   | Least stations with digits   |
-   * | `output.root`                              | string  |        | ROOT file                    |
-   * | `output.summary`                           | string  |        | JSON summary                 |
+   * | Name                                       | Type     | Unit     | Range  | Description             |
+   * |--------------------------------------------|----------|----------|--------|-------------------------|
+   * | `min_purity`                               | `double` |          | (0, 1] | Least purity of a match |
+   * | `reconstructable.min_hits`                 | `int`    | digits   | >= 1   | Least owned digits      |
+   * | `reconstructable.min_stations_with_digits` | `int`    | stations | >= 1   | Least stations hit      |
+   * | `label`                                    | `string` |          |        | Name of the sample      |
+   * | `output.root`                              | `string` |          |        | ROOT file, recreated    |
+   * | `output.summary`                           | `string` |          |        | JSON summary, recreated |
+   *
+   * Reference values:
+   *
+   * | Name                                       | Reference              | Justification                       |
+   * |--------------------------------------------|------------------------|-------------------------------------|
+   * | `min_purity`                               | 0.5                    | Majority of the hits (1)            |
+   * | `reconstructable.min_hits`                 | 10                     | Hand-chosen, issue 181 (2)          |
+   * | `reconstructable.min_stations_with_digits` | 2                      | Hand-chosen, issue 181 (2)          |
+   * | `label`                                    | ""                     | Each job sets its own (3)           |
+   * | `output.root`                              | "seed_validation.root" | A file name; each job sets its own. |
+   * | `output.summary`                           | "seed_validation.json" | A file name; each job sets its own. |
+   *
+   * (1) The particle owns the majority of the hits of the seed: the usual definition of a match (issue 181,
+   * docs/tracker/validation.md).
+   *
+   * (2) Hand-chosen definition of a reconstructable particle, issue 181 (docs/tracker/validation.md); the same in the
+   * studies of issues 188, 189 and 190.
+   *
+   * (3) A name of the sample in the summary; each job sets its own.
    *
    * Each instance needs its own output files: a path held by another living instance of the module stops the job at
    * configuration.
@@ -274,7 +293,7 @@ namespace sand::tracker {
 
   void seed_validation::configure(const ufw::config& cfg) {
     process::configure(cfg);
-    // Every key is required: no defaults in the code (config/tracker/seed_validation.json)
+    // Every key is required: no defaults in the code
     auto const& purity = required(cfg, "min_purity");
     if (!purity.is_number() || !(purity.get<double>() > 0.) || !(purity.get<double>() <= 1.)) {
       UFW_EXCEPT(std::invalid_argument,
