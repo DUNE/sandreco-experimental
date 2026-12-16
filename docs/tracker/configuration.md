@@ -41,6 +41,10 @@ The references live in `config/tracker/`, one file per module and one for the gl
 | `tracker_validation.json` | `sand::tracker::tracker_validation` | `run` |
 | `seed_validation.json` | `sand::tracker::seed_validation` | `run` |
 
+One reference value changes how a key is written in a job rather than what it does: `hypotheses` of
+`tracker_ideal_tracks` is `[]`, which means "fit with the hypothesis of the true particle". Before issue 193 this was
+the meaning of the absent key; the key is now required.
+
 A reference is JSON, so that the tests and the tools read it with the JSON library that every part of sandreco
 already uses. JSON has no comments, so the justification is a member of each key, next to its value:
 
@@ -83,11 +87,12 @@ tools/config/reference_config.py check config/tracker/*.json     # the form and 
 tools/config/reference_config.py format config/tracker/*.json    # rewrite in the canonical layout
 tools/config/reference_config.py values config/tracker/seed_builder.json   # the block of a job
 tools/config/reference_config.py table config/tracker/seed_builder.json    # a Markdown table
-tools/config/reference_config.py docs docs/tracker/*.md          # rewrite the generated tables of the pages
+tools/config/reference_config.py docs docs/tracker/*.md docs/kalman/usage.md   # rewrite the generated tables
 ```
 
 A generated table of a page sits between the lines `<!-- reference table: <name> -->` and
-`<!-- end of reference table -->`. After a change of a reference, run `format` on it and `docs` on the pages.
+`<!-- end of reference table -->`. After a change of a reference, run `format` on it and `docs` on the pages. The
+pages with tables are those of `docs/tracker` and `docs/kalman/usage.md` (the table of `tracker_ideal_tracks`).
 
 ## How a job uses them
 
@@ -134,7 +139,24 @@ Two modules use it:
   settings: the reseeding builds the seeds that the seed finder would build on the same hits.
 
 Both get the global in their `configure()`, so that an error in its configuration stops the job at configuration,
-like the errors of the modules, rather than in the first event. The validation of the seeds
+like the errors of the modules, rather than in the first event.
+
+**A job with the seed finder or the track finder must list `"sand::tracker::seeding::seed_builder"` in `globals`**,
+with every key of its reference, `config/tracker/seed_builder.json` (`reference_config.py values` prints the block;
+the values, units and justifications are in the table of
+[Pattern recognition](pattern_recognition.md), section "Seeds"). ufw builds a global from its block in `globals` and
+has no defaults for it: without the block, the `configure()` of the first of the two modules fails, and ufw prints
+the message of its JSON library, with the name of the task and of the missing key, then the job aborts:
+
+```
+[error] [runner.cpp:136] Caught exception during configuration of task sand::tracker::seed_finder:
+  [json.exception.out_of_range.403] key 'sand::tracker::seeding::seed_builder' not found
+terminate called after throwing an instance of 'ufw::exception'
+```
+
+(one line in the log, cut here; with the track finder the task is `sand::tracker::tracker_track_finder`). This message
+comes from ufw, not from the global, so it does not follow the form of the messages above. An empty block (`{}`)
+reaches the global and fails on its first missing key, `points.max_chi2`. The validation of the seeds
 (`sand::tracker::seed_validation`) reads no setting of the seed building: it shares with it only the tolerance under
 which two wires are parallel (`seeding::station_layout::s_same_direction`).
 
@@ -170,7 +192,8 @@ The messages of the modules and of the global therefore always start with their 
   message that names it and the key; a value of the wrong type for any key, and out-of-range values of the keys that
   have a range, are rejected naming the key. Each reference has therefore exactly the keys its module reads.
 - `reference_configurations_form` and `reference_configurations_docs` (`tests/code_rules`): `reference_config.py
-  check` on every reference, and `reference_config.py docs --check` on the pages of `docs/tracker`.
+  check` on every reference, and `reference_config.py docs --check` on the pages of `docs/tracker` and on
+  `docs/kalman/usage.md`.
 - The configuration tests of each module (`tracker_spill_slicer_config`, `tracker_seed_builder_config`,
   `tracker_track_finder_config`, `tracker_validation`): the values read from the reference, other values, missing
   keys and the limits of the ranges.

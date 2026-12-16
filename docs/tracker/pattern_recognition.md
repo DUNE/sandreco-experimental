@@ -246,6 +246,12 @@ equal, bit for bit, to `seed_quality()` recomputed with a session of the engine.
 the propagations, the calibration and `seed_quality()` use a session of `sand::tracker::kalman::engine`, which the
 seed finder owns and passes to `seed_builder::build()`.
 
+A job with the seed finder must therefore list `"sand::tracker::seeding::seed_builder"` in `globals`, with every key of
+its reference below. Without it the seed finder fails at configuration with the message of ufw
+`Caught exception during configuration of task sand::tracker::seed_finder: [json.exception.out_of_range.403] key
+'sand::tracker::seeding::seed_builder' not found` ([Configuration of the chain](configuration.md), section "The global
+of the seeds").
+
 Every key of the global is required; a missing key, a wrong type or a value out of range stops the job at configuration
 with `std::invalid_argument`. The values, units and justifications are in the reference configuration
 `config/tracker/seed_builder.json`:
@@ -552,7 +558,12 @@ under which two wires are parallel (1e-6 rad).
 **Seeds of the reseeding.** The reseeding builds its seeds with the global `sand::tracker::seeding::seed_builder`, the
 one of the seed finder: the same settings and the same station layout, configured once in `globals`. It builds the
 seeds that the seed finder would build on the same hits. The finder has no seed settings of its own, and gets the
-global in its `configure()`, so that a job without it stops at configuration.
+global in its `configure()`. A job with the track finder must therefore list `"sand::tracker::seeding::seed_builder"`
+in `globals`, with every key of its reference `config/tracker/seed_builder.json` (table in "Seeds", "Module"), even
+without the seed finder. Without it the track finder fails at configuration with the message of ufw
+`Caught exception during configuration of task sand::tracker::tracker_track_finder: [json.exception.out_of_range.403]
+key 'sand::tracker::seeding::seed_builder' not found` ([Configuration of the chain](configuration.md), section "The
+global of the seeds").
 
 ### Common part
 

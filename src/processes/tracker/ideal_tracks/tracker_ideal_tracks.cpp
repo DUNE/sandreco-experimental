@@ -62,12 +62,13 @@ namespace sand::tracker {
    *   tracks for the same digits and the same state of the engine. With sand::drift::drift_fast_digi, which orders the
    *   wires by DAQ channel, the whole job is reproducible bit for bit with a fixed seed (docs/kalman/validation.md,
    *   section "Fits of truth-assigned tracks").
-   * - **Hypotheses.** Key `hypotheses`; an empty list means the true particle's PDG code without sign. The track
-   *   holds the full fit with the first hypothesis; the fits with the others, on the same sites with the same seed and
-   *   direction, are its hypothesis summaries (sand::tracker::kalman::add_hypothesis_fit()).
+   * - **Hypotheses.** Key `hypotheses`; an empty list (`[]`, the reference) means: fit with the hypothesis of the
+   *   true particle, its PDG code without sign. Before issue 193 this was the meaning of the absent key; the key is
+   *   now required. The track holds the full fit with the first hypothesis; the fits with the others, on the same
+   *   sites with the same seed and direction, are its hypothesis summaries
+   *   (sand::tracker::kalman::add_hypothesis_fit()).
    * - **Not fitted.** A track whose first hypothesis is an electron or a positron (the true particle's, with an empty
-   *   `hypotheses`) is
-   *   not fitted, since the Kalman library rejects them until issue 174: status not_fitted, reason
+   *   `hypotheses`) is not fitted, since the Kalman library rejects them until issue 174: status not_fitted, reason
    *   s_electron_reason. A track without a true state on the seed site (its deposit is parallel to the wire plane,
    *   or the particle is at rest there) is not fitted either, with reason s_no_seed_reason. Both are counted in the
    *   log.

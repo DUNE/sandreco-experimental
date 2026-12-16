@@ -49,8 +49,9 @@
       "value" : [],
       "unit" : "",
       "justification" : [
-        "Empty: the hypothesis of the true particle, its PDG code without sign (issue 180): the ideal tracks measure",
-        "the fit, not the particle identification."
+        "Empty: fit with the hypothesis of the true particle, its PDG code without sign (issue 180): the ideal tracks",
+        "measure the fit, not the particle identification. Before issue 193 this was the meaning of the absent key;",
+        "the key is now required, and [] asks for the true particle."
       ]
     },
     "direction" : {
