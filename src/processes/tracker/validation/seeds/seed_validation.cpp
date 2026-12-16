@@ -69,14 +69,14 @@ namespace sand::tracker {
    * of the studies, with their justification; a job or a test may set other values for its scenario
    * (docs/tracker/configuration.md).
    *
-   * | Name                                       | Type     | Unit     | Range  | Description             |
-   * |--------------------------------------------|----------|----------|--------|-------------------------|
-   * | `min_purity`                               | `double` |          | (0, 1] | Least purity of a match |
-   * | `reconstructable.min_hits`                 | `int`    | digits   | >= 1   | Least owned digits      |
-   * | `reconstructable.min_stations_with_digits` | `int`    | stations | >= 1   | Least stations hit      |
-   * | `label`                                    | `string` |          |        | Name of the sample      |
-   * | `output.root`                              | `string` |          |        | ROOT file, recreated    |
-   * | `output.summary`                           | `string` |          |        | JSON summary, recreated |
+   * | Name                                       | Type     | Unit     | Range    | Description             |
+   * |--------------------------------------------|----------|----------|----------|-------------------------|
+   * | `min_purity`                               | `double` |          | (0, 1]   | Least purity of a match |
+   * | `reconstructable.min_hits`                 | `int`    | digits   | >= 1     | Least owned digits      |
+   * | `reconstructable.min_stations_with_digits` | `int`    | stations | >= 1     | Least stations hit      |
+   * | `label`                                    | `string` |          |          | Name of the sample      |
+   * | `output.root`                              | `string` |          | nonempty | ROOT file, recreated    |
+   * | `output.summary`                           | `string` |          | nonempty | JSON summary, recreated |
    *
    * Reference values:
    *
@@ -196,6 +196,15 @@ namespace sand::tracker {
       return v.get<std::string>();
     }
 
+    /// The output path of the key: a nonempty string (empty is the value of a path not set).
+    std::string path(const ufw::json& cfg, std::string_view key) {
+      auto const s = text(cfg, key);
+      if (s.empty()) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a nonempty path, got \"\".", s_name, key));
+      }
+      return s;
+    }
+
     /// Statistics of a sample: core, median, half width 16-84%
     ufw::json sample_summary(const std::vector<double>& v) {
       auto const c       = val::core(v);
@@ -303,8 +312,8 @@ namespace sand::tracker {
     m_cut.min_hits                 = count(cfg, "reconstructable.min_hits");
     m_cut.min_stations_with_digits = count(cfg, "reconstructable.min_stations_with_digits");
     m_label                        = text(cfg, "label");
-    m_root_path                    = text(cfg, "output.root");
-    m_summary_path                 = text(cfg, "output.summary");
+    m_root_path                    = path(cfg, "output.root");
+    m_summary_path                 = path(cfg, "output.summary");
 
     claim_output(m_root_path);
     claim_output(m_summary_path);

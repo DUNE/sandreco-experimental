@@ -41,23 +41,17 @@ namespace sand::tracker::seeding {
       }
     }
 
-    /// The finite number at path, above lower (at least lower if inclusive) and at most upper.
-    double number(const ufw::json& cfg, std::string_view path, double lower, bool inclusive,
-                  double upper = std::numeric_limits<double>::infinity()) {
+    /// The number at path; its range is checked by check(const pipeline_settings&).
+    double number(const ufw::json& cfg, std::string_view path) {
       auto const& j = required(cfg, path);
-      double const v =
-          j.is_number() ? j.get<double>() : std::numeric_limits<double>::quiet_NaN(); // NaN: fails the check below
-      if (!std::isfinite(v) || (inclusive ? !(v >= lower) : !(v > lower)) || !(v <= upper)) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: '{}' must be a finite number {} {}{}, got {}.", s_name, path,
-                               inclusive ? ">=" : ">", lower,
-                               std::isfinite(upper) ? fmt::format(" and <= {}", upper) : std::string{}, j.dump()));
+      if (!j.is_number()) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a number, got {}.", s_name, path, j.dump()));
       }
-      return v;
+      return j.get<double>();
     }
 
-    /// The integer at path, at least lower, that fits in an int.
-    int integer(const ufw::json& cfg, std::string_view path, int lower) {
+    /// The integer at path, in [lower, INT_MAX]; the range of the setting is checked by check(pipeline_settings).
+    int integer(const ufw::json& cfg, std::string_view path, int lower = std::numeric_limits<int>::min()) {
       auto const& j      = required(cfg, path);
       constexpr auto top = std::numeric_limits<int>::max();
       if (!j.is_number_integer() || j.get<long long>() < lower || j.get<long long>() > top) {
@@ -77,45 +71,48 @@ namespace sand::tracker::seeding {
       return j.get<bool>();
     }
 
-    /// The settings of the seed building from the configuration of the builder: every key is required.
+    /// The settings of the seed building from the configuration of the builder: every key is required. The types are
+    /// checked here, the ranges by check(const pipeline_settings&).
     pipeline_settings read_settings(const ufw::json& cfg) {
-      namespace kf = sand::tracker::kalman;
       pipeline_settings s;
-      s.points.max_chi2        = number(cfg, "points.max_chi2", 0., false);
-      s.points.min_crossing    = number(cfg, "points.min_crossing", 0., false, 1.);
-      s.triplets.max_gap       = integer(cfg, "triplets.max_gap", 0);
-      s.triplets.max_slope     = number(cfg, "triplets.max_slope", 0., false);
-      s.triplets.max_line_chi2 = number(cfg, "triplets.max_line_chi2", 0., false);
-      s.bending_min_sin        = number(cfg, "bending_frame.min_sin", 0., false, 1.);
-      s.fit.max_iterations     = integer(cfg, "fit.max_iterations", 1);
-      s.fit.convergence        = number(cfg, "fit.convergence", 0., false);
-      s.fit.prior_position     = number(cfg, "fit.prior_position", 0., false);
-      s.fit.prior_slope        = number(cfg, "fit.prior_slope", 0., false);
-      s.fit.prior_qop          = number(cfg, "fit.prior_qop", 0., false);
+      s.points.max_chi2        = number(cfg, "points.max_chi2");
+      s.points.min_crossing    = number(cfg, "points.min_crossing");
+      s.triplets.max_gap       = integer(cfg, "triplets.max_gap");
+      s.triplets.max_slope     = number(cfg, "triplets.max_slope");
+      s.triplets.max_line_chi2 = number(cfg, "triplets.max_line_chi2");
+      s.bending_min_sin        = number(cfg, "bending_frame.min_sin");
+      s.fit.max_iterations     = integer(cfg, "fit.max_iterations");
+      s.fit.convergence        = number(cfg, "fit.convergence");
+      s.fit.prior_position     = number(cfg, "fit.prior_position");
+      s.fit.prior_slope        = number(cfg, "fit.prior_slope");
+      s.fit.prior_qop          = number(cfg, "fit.prior_qop");
       auto const& offsets      = required(cfg, "fit.start_offsets");
-      bool valid               = offsets.is_array() && !offsets.empty();
+      bool valid               = offsets.is_array();
       for (auto const& x : offsets) {
-        valid = valid && x.is_number() && std::isfinite(x.get<double>());
+        valid = valid && x.is_number();
       }
       if (!valid) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: 'fit.start_offsets' must be a nonempty array of finite numbers [mm], got {}.",
-                               s_name, offsets.dump()));
+        UFW_EXCEPT(
+            std::invalid_argument,
+            fmt::format("{}: 'fit.start_offsets' must be an array of numbers [mm], got {}.", s_name, offsets.dump()));
       }
       s.fit.start_offsets  = offsets.get<std::vector<double>>();
-      s.fit.ambiguity_chi2 = number(cfg, "fit.ambiguity_chi2", 0., true);
-      // At least one degree of freedom for kalman::seed_quality(): 6 parameters + 1
-      s.min_wires          = static_cast<std::size_t>(integer(cfg, "min_wires", static_cast<int>(kf::s_dim) + 1));
-      s.max_chi2_ndf       = number(cfg, "max_chi2_ndf", 0., false);
-      s.min_momentum       = number(cfg, "min_momentum", 0., false);
-      s.window_tolerance   = number(cfg, "window_tolerance", 0., true);
+      s.fit.ambiguity_chi2 = number(cfg, "fit.ambiguity_chi2");
+      // Non-negative, so that the conversion keeps the value
+      s.min_wires          = static_cast<std::size_t>(integer(cfg, "min_wires", 0));
+      s.max_chi2_ndf       = number(cfg, "max_chi2_ndf");
+      s.min_momentum       = number(cfg, "min_momentum");
+      s.window_tolerance   = number(cfg, "window_tolerance");
       s.unique_points      = boolean(cfg, "unique_points");
-      s.sigma_x            = number(cfg, "covariance.sigma_x", 0., false);
-      s.sigma_y            = number(cfg, "covariance.sigma_y", 0., false);
-      s.sigma_tx           = number(cfg, "covariance.sigma_tx", 0., false);
-      s.sigma_ty           = number(cfg, "covariance.sigma_ty", 0., false);
-      s.sigma_qop_relative = number(cfg, "covariance.sigma_qop_relative", 0., false);
-      s.sigma_qop_min      = number(cfg, "covariance.sigma_qop_min", 0., false);
+      s.sigma_x            = number(cfg, "covariance.sigma_x");
+      s.sigma_y            = number(cfg, "covariance.sigma_y");
+      s.sigma_tx           = number(cfg, "covariance.sigma_tx");
+      s.sigma_ty           = number(cfg, "covariance.sigma_ty");
+      s.sigma_qop_relative = number(cfg, "covariance.sigma_qop_relative");
+      s.sigma_qop_min      = number(cfg, "covariance.sigma_qop_min");
+      if (auto const problem = check(s)) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: {}", s_name, *problem));
+      }
       return s;
     }
 

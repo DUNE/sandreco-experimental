@@ -147,4 +147,13 @@ BOOST_AUTO_TEST_CASE(invalid_values_are_rejected) {
   BOOST_TEST(rejected("allow_shared_hits", 1));
 }
 
+BOOST_AUTO_TEST_CASE(settings_not_set_fail_the_check) {
+  // Settings built in code start not set: the checks of the module and of the library reject them
+  using finder = sand::tracker::tracker_track_finder;
+  BOOST_TEST(finder::check(finder::settings{}).has_value());
+  BOOST_TEST(sand::tracker::finding::check(sand::tracker::finding::finder_config{}).has_value());
+  BOOST_TEST(sand::tracker::finding::check(sand::tracker::finding::road_config{}).has_value());
+  BOOST_TEST(!finder::check(configure(scenario())).has_value());
+}
+
 FIX_TEST_EXIT

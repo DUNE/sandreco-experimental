@@ -114,8 +114,8 @@ namespace sand::tracker {
    * | `electrons.photon_threshold`               | `double`        | MeV      | >= 0      | Least photon energy      |
    * | `genie`                                    | `bool`          |          |           | Vertex from genie_reader |
    * | `label`                                    | `string`        |          |           | Name of the sample       |
-   * | `output.root`                              | `string`        |          |           | ROOT file, recreated     |
-   * | `output.summary`                           | `string`        |          |           | JSON summary, recreated  |
+   * | `output.root`                              | `string`        |          | nonempty  | ROOT file, recreated     |
+   * | `output.summary`                           | `string`        |          | nonempty  | JSON summary, recreated  |
    * | `binning.momentum`                         | `[n, min, max]` | MeV      | max > min | Momentum                 |
    * | `binning.theta`                            | `[n, min, max]` | rad      | max > min | Polar angle              |
    * | `binning.dp_over_p`                        | `[n, min, max]` |          | max > min | dp/p                     |
@@ -282,6 +282,15 @@ namespace sand::tracker {
       return v.get<std::string>();
     }
 
+    /// The output path of the key: a nonempty string (empty is the value of a path not set).
+    std::string path(const ufw::json& cfg, std::string_view key) {
+      auto const s = text(cfg, key);
+      if (s.empty()) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a nonempty path, got \"\".", s_name, key));
+      }
+      return s;
+    }
+
     /// Polar angle from +z of a direction of slopes tx, ty and sign of p_z direction [rad].
     double polar_angle(double tx, double ty, int direction) {
       double const a = std::atan(std::hypot(tx, ty));
@@ -393,8 +402,8 @@ namespace sand::tracker {
     m_genie = genie.get<bool>();
 
     m_label        = text(cfg, "label");
-    m_root_path    = text(cfg, "output.root");
-    m_summary_path = text(cfg, "output.summary");
+    m_root_path    = path(cfg, "output.root");
+    m_summary_path = path(cfg, "output.summary");
 
     m_axes.clear();
     for (auto const* name : {"momentum", "theta", "dp_over_p", "pull", "chi2_ndf", "purity", "radiated_fraction"}) {

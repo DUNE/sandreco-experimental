@@ -198,6 +198,9 @@ BOOST_AUTO_TEST_CASE(reconstructable_cut) {
   BOOST_TEST(!val::reconstructable(-1., 9, 2, cut));
   BOOST_TEST(!val::reconstructable(-1., 10, 1, cut));
   BOOST_TEST(!val::reconstructable(0., 30, 5, cut));
+  // Cuts built in code and not set fail the check
+  BOOST_TEST(val::check(val::reconstructable_cut{}).has_value());
+  BOOST_CHECK_THROW(val::reconstructable(-1., 10, 2, val::reconstructable_cut{}), std::invalid_argument);
 }
 
 BOOST_AUTO_TEST_CASE(dp_over_p_and_pulls_on_a_known_state) {

@@ -71,6 +71,9 @@ namespace sand::tracker::seeding {
                                 const sand::geoinfo::tracker_info& tracker, const station_layout& layout,
                                 sand::field_probe& probe, kf::session& kfs, const pipeline_settings& s,
                                 build_counters& counters) {
+    if (auto const problem = check(s)) {
+      UFW_EXCEPT(std::invalid_argument, fmt::format("sand::tracker::seeding::build_seeds: {}", *problem));
+    }
     std::vector<seed> output;
     // The hits, with their wires
     std::vector<seed_hit> in;

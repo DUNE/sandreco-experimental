@@ -13,7 +13,7 @@ are written once, in the Configuration section of the Doxygen block of the modul
 
   ```
   sand::tracker::spill_slicer: missing required key 'min_hits'.
-  sand::tracker::seeding::seed_builder: 'covariance.sigma_x' must be a finite number > 0, got 0.0.
+  sand::tracker::seeding::seed_builder: 'covariance.sigma_x' must be a finite number > 0, got 0.
   ```
 
 - **The Doxygen table is the only place of the reference values.** The Configuration section of each module (and of
@@ -30,8 +30,18 @@ are written once, in the Configuration section of the Doxygen block of the modul
   (sqrt(12), midpoints, the three points of a triplet), rounding tolerances with their reason next to them (such as
   `seeding::station_layout::s_same_direction`, the angle under which two wires are parallel) and choices that belong
   to a later step (the pion hypothesis of the track finder, `tracker_track_finder::s_fit_hypothesis`).
-- **Checks by hand.** Each module reads its keys itself and writes its range checks with `UFW_EXCEPT`. There is no
-  common configuration-reading layer. The rule is checked in review, not by a test.
+- **Settings start not set.** The members of the settings structs and of the modules have no default value either:
+  a floating member starts at quiet NaN, an integer member at a named sentinel below its range (`s_unset_int`, -1,
+  or `s_unset_count`, 0), an enumeration at a named value outside its enumerators (such as
+  `tracker_track_finder::s_unset_algorithm`), an output path empty. A boolean has no initializer. A list that is
+  valid when empty (`hypotheses` of `tracker_ideal_tracks`: the true particle) has no sentinel; its key is required.
+- **Checks that NaN fails.** A range check is written so that NaN fails it: `!(x > 0.)` rather than `x <= 0.`, or
+  `std::isfinite(x)` first. A library whose functions take a settings struct (`seeding::check()`,
+  `finding::check()`, `validation::check()`) checks it at its entry points, so that a struct built in code and left
+  not set is rejected with `std::invalid_argument`, as a job configuration would be. The seed builder and the track
+  finder read the types of their keys and call the same checks; the other modules check the ranges as they read.
+- **Checks by hand.** Each module reads its keys itself and writes its checks with `UFW_EXCEPT`. There is no common
+  configuration-reading layer. The rule is checked in review, not by a test.
 
 The same convention holds for the Kalman engine, `sand::tracker::kalman::engine` (`daf_config` and the other blocks
 of `docs/kalman/usage.md`). The engine keeps its own unknown-key check.
@@ -157,8 +167,10 @@ The messages of the modules and of the global therefore always start with their 
 The configuration tests of each module (`tracker_spill_slicer_config`, `tracker_seed_builder_config`,
 `tracker_track_finder_config`, `tracker_ideal_tracks_config`, `tracker_seed_validation_config`, `tracker_validation`)
 configure it with the values of their own scenario and check the values read, a missing key, and the limits of the
-ranges and the consistency checks of the module (for example `min_wires` 6 rejected). No test checks that every key
-is required, nor that the tests use the reference values.
+ranges and the consistency checks of the module (for example `min_wires` 6 rejected). The configuration tests of the
+seed builder and of the track finder, and `tracker_validation` for the cuts of a reconstructable particle, also check
+that settings built in code and not set fail the check of their library. No test checks that every key is required,
+nor that the tests use the reference values.
 
 ## Modules outside the chain
 

@@ -10,6 +10,7 @@
 #include <ufw/process.hpp>
 
 #include <cstddef>
+#include <limits>
 #include <vector>
 
 namespace sand::tracker {
@@ -23,6 +24,12 @@ namespace sand::tracker {
       against,    ///< Against the motion, seed on the last site
       truth_rule, ///< Against the motion if the true particle stops in the tracker, along it otherwise
     };
+
+    /// The value of the direction that is not set: no rule
+    static constexpr direction_rule s_unset_direction = static_cast<direction_rule>(-1);
+
+    /// The value of a floating setting that is not set: quiet NaN
+    static constexpr double s_nan = std::numeric_limits<double>::quiet_NaN();
 
     /// Reason stored in a track of an electron or positron, which is not fitted
     static constexpr const char* s_electron_reason =
@@ -38,13 +45,16 @@ namespace sand::tracker {
     void run() override;
 
    private:
-    std::size_t m_min_hits{};      ///< Minimum number of digits owned by a particle for a track
-    double m_sigma_position{};     ///< Seed smearing of x and y [mm]
-    double m_sigma_slope{};        ///< Seed smearing of tx and ty
-    double m_sigma_qop_relative{}; ///< Seed smearing of q/p, relative to |q/p|
-    double m_sigma_time{};         ///< Seed smearing of t [ns]
-    std::vector<int> m_hypotheses; ///< Configured hypotheses (positive PDG codes); empty: the true particle's
-    direction_rule m_direction{};  ///< Direction of the fits
+    // No defaults: the settings start not set (0 for the count, below its range >= 1; NaN; s_unset_direction) and
+    // come from the keys. An empty m_hypotheses is a valid value (the hypothesis of the true particle): the key is
+    // required, so it is never left empty for lack of a setting
+    std::size_t m_min_hits{0};          ///< Minimum number of digits owned by a particle for a track, >= 1
+    double m_sigma_position{s_nan};     ///< Seed smearing of x and y [mm]
+    double m_sigma_slope{s_nan};        ///< Seed smearing of tx and ty
+    double m_sigma_qop_relative{s_nan}; ///< Seed smearing of q/p, relative to |q/p|
+    double m_sigma_time{s_nan};         ///< Seed smearing of t [ns]
+    std::vector<int> m_hypotheses;      ///< Configured hypotheses (positive PDG codes); empty: the true particle's
+    direction_rule m_direction{s_unset_direction}; ///< Direction of the fits
 
     sand::tracker::kalman::session m_kf; ///< Session of the fits, made at the first event
 

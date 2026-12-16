@@ -27,11 +27,14 @@ namespace sand::tracker {
   /// Validation of a collection of tracks against the Monte Carlo truth. See the .cpp.
   class tracker_validation : public ufw::process {
    public:
-    /// Binning of a histogram axis: number of bins and range
+    /// The value of axis::bins that is not set: -1, below the range (>= 1)
+    static constexpr int s_unset_bins = -1;
+
+    /// Binning of a histogram axis: number of bins and range; the members start not set (s_unset_bins, NaN)
     struct axis {
-      int bins;   ///< Number of bins, >= 1
-      double min; ///< Lower edge
-      double max; ///< Upper edge, > min
+      int bins{s_unset_bins};        ///< Number of bins, >= 1
+      double min{validation::s_nan}; ///< Lower edge
+      double max{validation::s_nan}; ///< Upper edge, > min
     };
 
     /// Kind of target of a vertex, from the name of its volume
@@ -126,10 +129,11 @@ namespace sand::tracker {
     void book();
     void write_summary();
 
-    double m_min_purity{};                    ///< Purity threshold of a matched track
-    validation::reconstructable_cut m_cut{};  ///< Cuts of a reconstructable particle
-    double m_photon_threshold{};              ///< Least photon energy of the radiated fraction [MeV]
-    bool m_genie{};                           ///< Use sand::genie_reader for the vertex
+    // No defaults: the settings start not set (NaN, s_unset_count; m_genie has no initializer) and come from the keys
+    double m_min_purity{validation::s_nan};       ///< Purity threshold of a matched track
+    validation::reconstructable_cut m_cut;        ///< Cuts of a reconstructable particle
+    double m_photon_threshold{validation::s_nan}; ///< Least photon energy of the radiated fraction [MeV]
+    bool m_genie;                                 ///< Use sand::genie_reader for the vertex
     std::string m_label;                      ///< Label of the sample in the summary
     std::string m_input;                      ///< Public id of the tracks, for the summary
     std::string m_root_path;                  ///< Path of the ROOT file

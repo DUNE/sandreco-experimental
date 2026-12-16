@@ -8,6 +8,8 @@
 #include <array>
 #include <cstddef>
 #include <limits>
+#include <optional>
+#include <string>
 #include <vector>
 
 /**
@@ -80,11 +82,27 @@ namespace sand::tracker::validation {
    */
   std::vector<track_class> classify(const std::vector<association>& assoc);
 
-  /// Cuts of a reconstructable true particle: the denominator of the efficiency.
+  /// The value of a count setting that is not set: 0, below the range of each (>= 1)
+  inline constexpr std::size_t s_unset_count = 0;
+
+  /**
+   * @brief Cuts of a reconstructable true particle: the denominator of the efficiency.
+   *
+   * No defaults: the members start not set (s_unset_count), which fails check(), and come from the keys
+   * reconstructable.min_hits and reconstructable.min_stations_with_digits of the validation modules.
+   */
   struct reconstructable_cut {
-    std::size_t min_hits;                 ///< Least number of digits owned by the particle
-    std::size_t min_stations_with_digits; ///< Least number of tracker stations with a digit owned by the particle
+    std::size_t min_hits{s_unset_count}; ///< Least number of digits owned by the particle, >= 1
+    /// Least number of tracker stations with a digit owned by the particle, >= 1
+    std::size_t min_stations_with_digits{s_unset_count};
   };
+
+  /**
+   * @brief The first problem of the cuts: a value below 1 (s_unset_count included). The message names the keys of
+   *        the validation modules.
+   * @return Nothing if the cuts are valid
+   */
+  std::optional<std::string> check(const reconstructable_cut& cut);
 
   /**
    * @brief Whether a true particle is reconstructable: charged, with at least cut.min_hits owned digits in at least
@@ -93,6 +111,7 @@ namespace sand::tracker::validation {
    * @param hits     Digits owned by the particle
    * @param stations_with_digits Stations with a digit owned by the particle
    * @param cut      The cuts
+   * @throws std::invalid_argument if cut does not pass check()
    */
   bool reconstructable(double charge, std::size_t hits, std::size_t stations_with_digits,
                        const reconstructable_cut& cut);

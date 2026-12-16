@@ -5,9 +5,10 @@
 #  - seed_pipeline.hpp: the settings, the stations of the geometry in z order and build_seeds(), the chaining of the
 #    steps on the hits of one time window;
 #  - seed_builder.hpp: the global, configured once in "globals", with the settings and the station layout.
+# settings_check.cpp holds the check() of the settings structures of seeding.hpp and seed_pipeline.hpp.
 
 sandreco_add_complex_data(sand_tracker_seeding EXPORT_HEADERS seeding.hpp seed_pipeline.hpp seed_builder.hpp)
 
-target_sources(sand_tracker_seeding PRIVATE seeding.cpp seed_pipeline.cpp seed_builder.cpp)
+target_sources(sand_tracker_seeding PRIVATE seeding.cpp seed_pipeline.cpp seed_builder.cpp settings_check.cpp)
 
 target_link_libraries(sand_tracker_seeding PUBLIC sand_tracker_kalman sand_tracker_kalman_engine sand_geoinfo)

@@ -30,8 +30,12 @@
 
 namespace sand::tracker::seeding {
 
-  /// A quiet NaN
+  /// A quiet NaN; also the value of a floating-point setting that is not set, which fails every range check
   inline constexpr double s_nan = std::numeric_limits<double>::quiet_NaN();
+
+  /// Value of an integer setting that is not set: below the range of every integer setting (all are >= 0), so that a
+  /// settings structure built in code without it fails its check()
+  inline constexpr int s_unset_int = -1;
 
   /**
    * @brief One hit of a time window, as the seed finder sees it: its wire, its station and view, its TDC.
@@ -84,11 +88,18 @@ namespace sand::tracker::seeding {
   std::vector<wire_group> make_groups(const std::vector<seed_hit>& hits,
                                       const std::function<bool(std::size_t, std::size_t)>& adjacent);
 
-  /// Settings of the station points.
+  /// Settings of the station points (keys `points.*` of sand::tracker::seeding::seed_builder); NaN until set.
   struct point_config {
-    double max_chi2;     ///< Largest chi2 (1 degree of freedom) of the three views of a point
-    double min_crossing; ///< Least |sin| of the angle between the wires of two views that cross, > 0
+    double max_chi2{s_nan};     ///< Largest chi2 (1 degree of freedom) of the three views of a point, > 0
+    double min_crossing{s_nan}; ///< Least |sin| of the angle between the wires of two views that cross, in (0, 1]
   };
+
+  /**
+   * @brief Check the settings of the station points.
+   * @return The first problem, naming the key of sand::tracker::seeding::seed_builder, or nothing if they are valid;
+   *         NaN (not set) and infinite values are problems
+   */
+  std::optional<std::string> check(const point_config& cfg);
 
   /**
    * @brief A point of a station: where the groups of two or three views cross, with its uncertainty.
@@ -124,7 +135,7 @@ namespace sand::tracker::seeding {
    *
    * @param groups The groups of one station (make_groups())
    * @param cfg    Settings
-   * @throws std::invalid_argument if the groups are not all of one station, or if the settings are not positive
+   * @throws std::invalid_argument if the groups are not all of one station, or if cfg does not pass check()
    */
   std::vector<station_point> make_station_points(const std::vector<wire_group>& groups, const point_config& cfg);
 
@@ -154,12 +165,19 @@ namespace sand::tracker::seeding {
    */
   bending_frame make_bending_frame(const std::array<double, 3>& field, double min_sin);
 
-  /// Settings of the triplets.
+  /// Settings of the triplets (keys `triplets.*` of sand::tracker::seeding::seed_builder); NaN or s_unset_int: not set.
   struct triplet_config {
-    double max_slope;     ///< Largest |dv/dw| between two points of a triplet, in the bending plane
-    double max_line_chi2; ///< Largest chi2 of the line through the three points in the non-bending plane
-    int max_gap;          ///< Stations skipped at most between the first and last station, >= 0 (above 1: not studied)
+    double max_slope{s_nan};     ///< Largest |dv/dw| between two points of a triplet, in the bending plane, > 0
+    double max_line_chi2{s_nan}; ///< Largest chi2 of the line through the three points in the non-bending plane, > 0
+    /// Stations skipped at most between the first and last station, >= 0 (above 1: not studied)
+    int max_gap{s_unset_int};
   };
+
+  /**
+   * @brief Check the settings of the triplets.
+   * @return The first problem, naming the key of sand::tracker::seeding::seed_builder, or nothing if they are valid
+   */
+  std::optional<std::string> check(const triplet_config& cfg);
 
   /**
    * @brief Three station points, upstream to downstream, the circle through them and the state it gives.
@@ -204,6 +222,7 @@ namespace sand::tracker::seeding {
    *               last, given by the caller as a function of the three points
    * @param cfg    Settings
    * @return The triplets, ordered by the stations of the first and second point (nearest first), then by points
+   * @throws std::invalid_argument if cfg does not pass check()
    */
   std::vector<triplet> make_triplets(const std::vector<station_point>& points, std::size_t last,
                                      const std::vector<bool>& used, const bending_frame& frame,
@@ -225,20 +244,28 @@ namespace sand::tracker::seeding {
    */
   bool time_in_window(double t, double earliest, double latest, double tolerance);
 
-  /// Settings of the fit of the TDC of the wires of a seed.
+  /// Settings of the fit of the TDC of the wires of a seed (keys `fit.*` of sand::tracker::seeding::seed_builder); NaN,
+  /// s_unset_int or empty until set.
   struct fit_config {
-    int max_iterations;    ///< Largest number of Gauss-Newton iterations, >= 1
-    double convergence;    ///< The fit stops when the time changes by less [ns], > 0
-    double prior_position; ///< Standard deviation of the prior on x and y of the initial state [mm], > 0
-    double prior_slope;    ///< Standard deviation of the prior on tx and ty [1], > 0
-    double prior_qop;      ///< Standard deviation of the prior on q/p [1/MeV], > 0
+    int max_iterations{s_unset_int}; ///< Largest number of Gauss-Newton iterations, >= 1
+    double convergence{s_nan};       ///< The fit stops when the time changes by less [ns], > 0
+    double prior_position{s_nan};    ///< Standard deviation of the prior on x and y of the initial state [mm], > 0
+    double prior_slope{s_nan};       ///< Standard deviation of the prior on tx and ty [1], > 0
+    double prior_qop{s_nan};         ///< Standard deviation of the prior on q/p [1/MeV], > 0
     /// Offsets of the starting points of the fit along the bending coordinate [mm], the first usually 0: each start
-    /// gives the fit other sides of the wires to begin with; the fit of smallest chi2 is kept
+    /// gives the fit other sides of the wires to begin with; the fit of smallest chi2 is kept. Not empty: an empty
+    /// list is the value of the setting not set
     std::vector<double> start_offsets;
     /// A fit from another start whose chi2 exceeds the smallest by at most this is an ambiguity: its time difference
-    /// is reported in fit_result::ambiguity
-    double ambiguity_chi2;
+    /// is reported in fit_result::ambiguity, >= 0
+    double ambiguity_chi2{s_nan};
   };
+
+  /**
+   * @brief Check the settings of the fit of a seed.
+   * @return The first problem, naming the key of sand::tracker::seeding::seed_builder, or nothing if they are valid
+   */
+  std::optional<std::string> check(const fit_config& cfg);
 
   /// Result of fit_seed().
   struct fit_result {
@@ -286,7 +313,7 @@ namespace sand::tracker::seeding {
    * @return The fit, with the covariance of the parameters, the inverse of the normal matrix at the fitted state; not
    *         ok if the fits from all the starts failed (a propagation fails, the normal matrix cannot be inverted, no
    *         convergence in cfg.max_iterations), with the reason of the first
-   * @throws std::invalid_argument if cfg.start_offsets is empty
+   * @throws std::invalid_argument if cfg does not pass check()
    */
   fit_result fit_seed(const sand::tracker::kalman::state& initial, const std::vector<seed_hit>& wires,
                       sand::tracker::kalman::session& kfs, const fit_config& cfg, const std::array<double, 2>& shift);

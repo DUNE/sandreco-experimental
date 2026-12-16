@@ -128,6 +128,9 @@ namespace sand::tracker::finding {
     if (anchors.empty()) {
       UFW_EXCEPT(std::invalid_argument, "sand::tracker::finding::build_road: no state to start from.");
     }
+    if (auto const problem = check(cfg)) {
+      UFW_EXCEPT(std::invalid_argument, fmt::format("sand::tracker::finding::build_road: {}", *problem));
+    }
     auto sorted = anchors;
     std::stable_sort(sorted.begin(), sorted.end(), [](const kf::state& a, const kf::state& b) { return a.z < b.z; });
     auto const by_plane = hits_by_plane(hits, available, planes.size());
@@ -173,6 +176,15 @@ namespace sand::tracker::finding {
   std::optional<candidate> road_daf(const seed& sd, const std::vector<plane>& planes, const window_hits& hits,
                                     const std::vector<bool>& available, kf::session& kfs,
                                     const kf::particle_hypothesis& hyp, kf::fit_direction dir, const road_config& cfg) {
+    if (auto const problem = check(cfg)) {
+      UFW_EXCEPT(std::invalid_argument, fmt::format("sand::tracker::finding::road_daf: {}", *problem));
+    }
+    if (dir != kf::fit_direction::along_motion && dir != kf::fit_direction::against_motion) {
+      UFW_EXCEPT(std::invalid_argument,
+                 fmt::format("sand::tracker::finding::road_daf: the fit direction ({}) is neither along nor against "
+                             "the motion.",
+                             static_cast<int>(dir)));
+    }
     auto const seed_state = kf::to_kalman_state(sd);
     std::vector<kf::state> anchors{seed_state};
     std::optional<candidate> best;

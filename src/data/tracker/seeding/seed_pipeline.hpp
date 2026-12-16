@@ -10,6 +10,8 @@
 #include <tracker/seed.h>
 
 #include <cstddef>
+#include <optional>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -28,31 +30,44 @@
 
 namespace sand::tracker::seeding {
 
+  /// Value of a count setting (std::size_t) that is not set: 0, below the range of every count setting (all are >= 1)
+  inline constexpr std::size_t s_unset_count = 0;
+
   /**
    * @brief Settings of the seed building: the configuration of the global sand::tracker::seeding::seed_builder.
    *
    * No defaults: every member comes from a key of the configuration, read by the builder. The reference value of each
    * key, its unit and its justification are in the Configuration section of sand::tracker::seeding::seed_builder.
+   * Until set, a floating-point member is NaN, an integer one s_unset_int or s_unset_count and fit.start_offsets
+   * empty, so that settings built in code without a member fail check(); unique_points, a boolean, has no such value.
    */
   struct pipeline_settings {
     point_config points;     ///< Keys points.max_chi2 and points.min_crossing
     triplet_config triplets; ///< Keys triplets.max_slope, triplets.max_line_chi2 and triplets.max_gap
-    double bending_min_sin;  ///< Key bending_frame.min_sin: least sine of the angle of the field with z, in (0, 1]
+    /// Key bending_frame.min_sin: least sine of the angle of the field with z, in (0, 1]
+    double bending_min_sin{s_nan};
     /// Keys fit.max_iterations, fit.convergence, fit.prior_position, fit.prior_slope, fit.prior_qop,
     /// fit.start_offsets and fit.ambiguity_chi2
     fit_config fit;
-    std::size_t min_wires;     ///< Key min_wires: least number of wires of a seed, >= 7 (ndf >= 1)
-    double max_chi2_ndf;       ///< Key max_chi2_ndf: largest chi2 / ndf of kalman::seed_quality(), > 0
-    double min_momentum;       ///< Key min_momentum: least momentum of a seed [MeV], > 0
-    double window_tolerance;   ///< Key window_tolerance: largest time outside the window [ns], >= 0
-    bool unique_points;        ///< Key unique_points: a station point is in at most one seed
-    double sigma_x;            ///< Key covariance.sigma_x: standard deviation of x [mm], > 0
-    double sigma_y;            ///< Key covariance.sigma_y: standard deviation of y [mm], > 0
-    double sigma_tx;           ///< Key covariance.sigma_tx: standard deviation of tx, > 0
-    double sigma_ty;           ///< Key covariance.sigma_ty: standard deviation of ty, > 0
-    double sigma_qop_relative; ///< Key covariance.sigma_qop_relative: scattering term of q/p, relative to |q/p|, > 0
-    double sigma_qop_min;      ///< Key covariance.sigma_qop_min: least standard deviation of q/p [1/MeV], > 0
+    std::size_t min_wires{s_unset_count}; ///< Key min_wires: least number of wires of a seed, >= 7 (ndf >= 1)
+    double max_chi2_ndf{s_nan};           ///< Key max_chi2_ndf: largest chi2 / ndf of kalman::seed_quality(), > 0
+    double min_momentum{s_nan};           ///< Key min_momentum: least momentum of a seed [MeV], > 0
+    double window_tolerance{s_nan};       ///< Key window_tolerance: largest time outside the window [ns], >= 0
+    bool unique_points;                   ///< Key unique_points: a station point is in at most one seed
+    double sigma_x{s_nan};                ///< Key covariance.sigma_x: standard deviation of x [mm], > 0
+    double sigma_y{s_nan};                ///< Key covariance.sigma_y: standard deviation of y [mm], > 0
+    double sigma_tx{s_nan};               ///< Key covariance.sigma_tx: standard deviation of tx, > 0
+    double sigma_ty{s_nan};               ///< Key covariance.sigma_ty: standard deviation of ty, > 0
+    double sigma_qop_relative{s_nan};     ///< Key covariance.sigma_qop_relative: scattering term of q/p, / |q/p|, > 0
+    double sigma_qop_min{s_nan}; ///< Key covariance.sigma_qop_min: least standard deviation of q/p [1/MeV], > 0
   };
+
+  /**
+   * @brief Check the settings of the seed building: every member set, finite and in its range (the ranges of the
+   *        Configuration section of sand::tracker::seeding::seed_builder).
+   * @return The first problem, naming the key of the builder, or nothing if the settings are valid
+   */
+  std::optional<std::string> check(const pipeline_settings& s);
 
   /// Where a wire is: its station in z order, its view, its identifier
   struct wire_place {
@@ -126,6 +141,7 @@ namespace sand::tracker::seeding {
    * @param counters Incremented for each fitted triplet dropped because kalman::seed_quality() failed (logged with
    *                 UFW_DEBUG and its reason)
    * @return The seeds, with their chi2 and ndf from kalman::seed_quality(), whose status is ok for every seed
+   * @throws std::invalid_argument if settings does not pass check()
    * @throws ufw::exception if the wire of a hit is not in the stations of the layout
    */
   std::vector<seed> build_seeds(const tracker_hits& hits, const std::vector<tracker_hits_index>& keys,

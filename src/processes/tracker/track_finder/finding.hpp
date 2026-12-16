@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -88,19 +89,34 @@ namespace sand::tracker::finding {
    */
   using reseeder = std::function<std::vector<sand::tracker::seed>(const std::vector<std::size_t>& free_hits)>;
 
+  /// The value of a floating setting that is not set: quiet NaN, which fails every check of a range
+  inline constexpr double s_nan = std::numeric_limits<double>::quiet_NaN();
+  /// The value of an int setting that is not set: -1, below the range of each (>= 0 or >= 1)
+  inline constexpr int s_unset_int = -1;
+  /// The value of a count setting that is not set: 0, below the range of each (>= 7)
+  inline constexpr std::size_t s_unset_count = 0;
+
   /**
    * @brief Settings of the common part of the track finder (keys of sand::tracker::tracker_track_finder).
    *
-   * No defaults here: the module holds them, with their justifications (tracker_track_finder::settings).
+   * No defaults: every member starts not set (NaN, s_unset_int or s_unset_count; allow_shared_hits has no initializer),
+   * which fails check(), and comes from a key of the configuration of the module.
    */
   struct finder_config {
-    double used_weight;       ///< A hit is assigned to a track if its weight (assigned_hits()) is above it, in [0, 1)
-    std::size_t min_wires;    ///< Least number of assigned wires of an accepted track, >= 7
-    double max_chi2_ndf;      ///< Largest chi2 / ndf of the fit of an accepted track, > 0
-    double max_used_fraction; ///< A seed with more than this fraction of its hits used is skipped, in [0, 1]
-    int max_iterations;       ///< Passes over the seeds, the first with the input seeds, >= 1 (1: no reseeding)
-    bool allow_shared_hits;   ///< Whether the used hits stay available to later candidates
+    double used_weight{s_nan}; ///< A hit is assigned to a track if its weight (assigned_hits()) is above it, in [0, 1)
+    std::size_t min_wires{s_unset_count}; ///< Least number of assigned wires of an accepted track, >= 7
+    double max_chi2_ndf{s_nan};           ///< Largest chi2 / ndf of the fit of an accepted track, > 0
+    double max_used_fraction{s_nan}; ///< A seed with more than this fraction of its hits used is skipped, in [0, 1]
+    int max_iterations{s_unset_int}; ///< Passes over the seeds, the first with the input seeds, >= 1 (1: no reseeding)
+    bool allow_shared_hits;          ///< Whether the used hits stay available to later candidates
   };
+
+  /**
+   * @brief The first problem of a finder configuration: a value out of its range, NaN and the values of the settings
+   *        not set included. The message names the keys of sand::tracker::tracker_track_finder.
+   * @return Nothing if the configuration is valid
+   */
+  std::optional<std::string> check(const finder_config& cfg);
 
   /**
    * @brief The order in which the seeds of a window are tried: the best first.
@@ -214,7 +230,7 @@ namespace sand::tracker::finding {
    * @param cfg   Settings
    * @param counters Counters, incremented
    * @return The accepted tracks, in the order of acceptance
-   * @throws std::invalid_argument if a hit of a seed is not in the window
+   * @throws std::invalid_argument if a hit of a seed is not in the window, or if cfg does not pass check()
    */
   std::vector<accepted_track> find_tracks(const std::vector<sand::tracker::seed>& seeds, const window_hits& hits,
                                           const algorithm_step& step, const reseeder& reseed,

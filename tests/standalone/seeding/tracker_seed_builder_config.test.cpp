@@ -162,4 +162,10 @@ BOOST_AUTO_TEST_CASE(invalid_values_are_rejected) {
   BOOST_TEST(rejected("covariance.sigma_qop_min", nan));
 }
 
+BOOST_AUTO_TEST_CASE(settings_not_set_fail_the_check) {
+  // Settings built in code start not set: the check of the library rejects them, as the builder its configuration
+  BOOST_TEST(sand::tracker::seeding::check(sand::tracker::seeding::pipeline_settings{}).has_value());
+  BOOST_TEST(!sand::tracker::seeding::check(configure(scenario())).has_value());
+}
+
 FIX_TEST_EXIT
