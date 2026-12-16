@@ -171,9 +171,6 @@ namespace sand::tracker::finding {
   std::vector<accepted_track> find_tracks(const std::vector<seed>& seeds, const window_hits& hits,
                                           const algorithm_step& step, const reseeder& reseed, kf::session& kfs,
                                           const finder_config& cfg, finder_counters& counters) {
-    if (auto const problem = check(cfg)) {
-      UFW_EXCEPT(std::invalid_argument, fmt::format("sand::tracker::finding::find_tracks: {}", *problem));
-    }
     std::vector<accepted_track> out;
     std::vector<bool> used(hits.hits.size(), false);
     std::vector<seed> current = seeds;

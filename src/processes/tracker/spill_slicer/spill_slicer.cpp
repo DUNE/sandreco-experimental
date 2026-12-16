@@ -110,22 +110,32 @@ namespace sand::tracker {
 
   void spill_slicer::configure(const ufw::config& cfg) {
     process::configure(cfg);
-    // Every key is required: no defaults in the code
+    // Every key is required: no defaults in the code. The types are checked as the keys are read, the ranges once
+    // all the keys are read, so that a key left out of the reading fails them with its value not set
     auto const& margin = required(cfg, "margin");
-    // A NaN or infinite number is written as null by dump(): the check is on the value
-    if (!margin.is_number() || !std::isfinite(margin.get<double>()) || !(margin.get<double>() >= 0.)) {
+    if (!margin.is_number()) {
       UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: 'margin' must be a finite number >= 0 [ns], got {}.", s_name,
-                             margin.is_number() ? fmt::format("{}", margin.get<double>()) : margin.dump()));
+                 fmt::format("{}: 'margin' must be a number [ns], got {}.", s_name, margin.dump()));
     }
     m_margin = margin.get<double>();
 
     auto const& min_hits = required(cfg, "min_hits");
-    if (!min_hits.is_number_integer() || min_hits.get<long long>() < 1) {
+    // Non-negative, so that the conversion keeps the value
+    if (!min_hits.is_number_integer() || min_hits.get<long long>() < 0) {
       UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: 'min_hits' must be an integer of at least 1, got {}.", s_name, min_hits.dump()));
+                 fmt::format("{}: 'min_hits' must be a non-negative integer, got {}.", s_name, min_hits.dump()));
     }
     m_min_hits = min_hits.get<std::size_t>();
+
+    // The ranges: NaN (not set) fails the first, 0 (not set) the second
+    if (!std::isfinite(m_margin) || !(m_margin >= 0.)) {
+      UFW_EXCEPT(std::invalid_argument,
+                 fmt::format("{}: 'margin' must be a finite number >= 0 [ns], got {}.", s_name, m_margin));
+    }
+    if (m_min_hits < 1) {
+      UFW_EXCEPT(std::invalid_argument,
+                 fmt::format("{}: 'min_hits' must be an integer of at least 1, got {}.", s_name, m_min_hits));
+    }
   }
 
   /// \brief Fills the windows of the hits of the current context.

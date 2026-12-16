@@ -35,11 +35,16 @@ are written once, in the Configuration section of the Doxygen block of the modul
   or `s_unset_count`, 0), an enumeration at a named value outside its enumerators (such as
   `tracker_track_finder::s_unset_algorithm`), an output path empty. A boolean has no initializer. A list that is
   valid when empty (`hypotheses` of `tracker_ideal_tracks`: the true particle) has no sentinel; its key is required.
+- **Checks once, at configuration.** Each settings struct has one owner that fills it from the job configuration:
+  the seed builder in its constructor, the modules in `configure()`. The owner checks the type of each key as it reads
+  it, then the ranges and the consistency of the settings once, after reading all the keys. A key forgotten in the
+  reading code leaves its member not set, and these checks reject it. The functions of the libraries
+  (`build_seeds()`, `find_tracks()`, `road_daf()` and the others) do not check their settings again: they require
+  settings that pass the checks of their owner. Where the checks of a struct are written in a `check()` function
+  (`seeding::check()`, `finding::check()`, `validation::check()`, `tracker_track_finder::check()`), only its owner
+  calls it.
 - **Checks that NaN fails.** A range check is written so that NaN fails it: `!(x > 0.)` rather than `x <= 0.`, or
-  `std::isfinite(x)` first. A library whose functions take a settings struct (`seeding::check()`,
-  `finding::check()`, `validation::check()`) checks it at its entry points, so that a struct built in code and left
-  not set is rejected with `std::invalid_argument`, as a job configuration would be. The seed builder and the track
-  finder read the types of their keys and call the same checks; the other modules check the ranges as they read.
+  `std::isfinite(x)` first.
 - **Checks by hand.** Each module reads its keys itself and writes its checks with `UFW_EXCEPT`. There is no common
   configuration-reading layer. The rule is checked in review, not by a test.
 
@@ -169,8 +174,8 @@ The configuration tests of each module (`tracker_spill_slicer_config`, `tracker_
 configure it with the values of their own scenario and check the values read, a missing key, and the limits of the
 ranges and the consistency checks of the module (for example `min_wires` 6 rejected). The configuration tests of the
 seed builder and of the track finder, and `tracker_validation` for the cuts of a reconstructable particle, also check
-that settings built in code and not set fail the check of their library. No test checks that every key is required,
-nor that the tests use the reference values.
+that settings not set fail the `check()` that their owner calls. No test checks that every key is required, nor that
+the tests use the reference values.
 
 ## Modules outside the chain
 

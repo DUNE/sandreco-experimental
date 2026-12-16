@@ -34,7 +34,7 @@ namespace sand::tracker::seeding {
   inline constexpr double s_nan = std::numeric_limits<double>::quiet_NaN();
 
   /// Value of an integer setting that is not set: below the range of every integer setting (all are >= 0), so that a
-  /// settings structure built in code without it fails its check()
+  /// key forgotten in the reading code fails the check() of the settings
   inline constexpr int s_unset_int = -1;
 
   /**
@@ -135,7 +135,8 @@ namespace sand::tracker::seeding {
    *
    * @param groups The groups of one station (make_groups())
    * @param cfg    Settings
-   * @throws std::invalid_argument if the groups are not all of one station, or if cfg does not pass check()
+   * @pre cfg passes check(): its owner, the module or the global that reads the configuration, checks it there
+   * @throws std::invalid_argument if the groups are not all of one station
    */
   std::vector<station_point> make_station_points(const std::vector<wire_group>& groups, const point_config& cfg);
 
@@ -222,7 +223,7 @@ namespace sand::tracker::seeding {
    *               last, given by the caller as a function of the three points
    * @param cfg    Settings
    * @return The triplets, ordered by the stations of the first and second point (nearest first), then by points
-   * @throws std::invalid_argument if cfg does not pass check()
+   * @pre cfg passes check(): its owner, the module or the global that reads the configuration, checks it there
    */
   std::vector<triplet> make_triplets(const std::vector<station_point>& points, std::size_t last,
                                      const std::vector<bool>& used, const bending_frame& frame,
@@ -313,7 +314,7 @@ namespace sand::tracker::seeding {
    * @return The fit, with the covariance of the parameters, the inverse of the normal matrix at the fitted state; not
    *         ok if the fits from all the starts failed (a propagation fails, the normal matrix cannot be inverted, no
    *         convergence in cfg.max_iterations), with the reason of the first
-   * @throws std::invalid_argument if cfg does not pass check()
+   * @pre cfg passes check(): its owner, the module or the global that reads the configuration, checks it there
    */
   fit_result fit_seed(const sand::tracker::kalman::state& initial, const std::vector<seed_hit>& wires,
                       sand::tracker::kalman::session& kfs, const fit_config& cfg, const std::array<double, 2>& shift);

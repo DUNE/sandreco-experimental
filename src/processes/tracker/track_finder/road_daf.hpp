@@ -116,8 +116,9 @@ namespace sand::tracker::finding {
    * @param hyp       Particle hypothesis of the propagation
    * @param cfg       Settings (gates and max_missing_stations)
    * @param max_stations Stations walked at most in each direction, the start station included; 0: no limit
-   * @throws std::invalid_argument if there is no anchor, max_stations is negative, cfg does not pass check(), or a
-   *         hit is on a plane that is not in planes
+   * @pre cfg passes check(): its owner, the module or the global that reads the configuration, checks it there
+   * @throws std::invalid_argument if there is no anchor, max_stations is negative, or a hit is on a plane that is not
+   *         in planes
    */
   road build_road(const std::vector<sand::tracker::kalman::state>& anchors, const std::vector<plane>& planes,
                   const window_hits& hits, const std::vector<bool>& available, sand::tracker::kalman::session& kfs,
@@ -148,8 +149,9 @@ namespace sand::tracker::finding {
    * @return The candidate of the last successful fit, or of the first fit if it failed (also when the seed cannot be
    *         moved to the first site: outcome propagation_failed); nothing if the first road has
    *         fewer than 7 sites (6 parameters: no degree of freedom)
-   * @throws std::invalid_argument as kalman::to_kalman_state() for a seed with a direction other than +1 or -1, if
-   *         dir is neither along_motion nor against_motion, and as build_road()
+   * @pre cfg passes check(): its owner, the module or the global that reads the configuration, checks it there
+   * @throws std::invalid_argument as kalman::to_kalman_state() for a seed with a direction other than +1 or -1, and
+   *         as build_road()
    */
   std::optional<candidate> road_daf(const sand::tracker::seed& seed, const std::vector<plane>& planes,
                                     const window_hits& hits, const std::vector<bool>& available,

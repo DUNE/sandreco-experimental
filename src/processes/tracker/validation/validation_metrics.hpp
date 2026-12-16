@@ -111,7 +111,7 @@ namespace sand::tracker::validation {
    * @param hits     Digits owned by the particle
    * @param stations_with_digits Stations with a digit owned by the particle
    * @param cut      The cuts
-   * @throws std::invalid_argument if cut does not pass check()
+   * @pre cut passes check(): its owner, the module or the global that reads the configuration, checks it there
    */
   bool reconstructable(double charge, std::size_t hits, std::size_t stations_with_digits,
                        const reconstructable_cut& cut);

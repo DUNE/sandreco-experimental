@@ -39,7 +39,7 @@ namespace sand::tracker::seeding {
    * No defaults: every member comes from a key of the configuration, read by the builder. The reference value of each
    * key, its unit and its justification are in the Configuration section of sand::tracker::seeding::seed_builder.
    * Until set, a floating-point member is NaN, an integer one s_unset_int or s_unset_count and fit.start_offsets
-   * empty, so that settings built in code without a member fail check(); unique_points, a boolean, has no such value.
+   * empty, so that a key forgotten in the reading code fails check(); unique_points, a boolean, has no such value.
    */
   struct pipeline_settings {
     point_config points;     ///< Keys points.max_chi2 and points.min_crossing
@@ -141,7 +141,7 @@ namespace sand::tracker::seeding {
    * @param counters Incremented for each fitted triplet dropped because kalman::seed_quality() failed (logged with
    *                 UFW_DEBUG and its reason)
    * @return The seeds, with their chi2 and ndf from kalman::seed_quality(), whose status is ok for every seed
-   * @throws std::invalid_argument if settings does not pass check()
+   * @pre settings passes check(): its owner, the module or the global that reads the configuration, checks it there
    * @throws ufw::exception if the wire of a hit is not in the stations of the layout
    */
   std::vector<seed> build_seeds(const tracker_hits& hits, const std::vector<tracker_hits_index>& keys,

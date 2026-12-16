@@ -90,9 +90,6 @@ namespace sand::tracker::validation {
 
   bool reconstructable(double charge, std::size_t hits, std::size_t stations_with_digits,
                        const reconstructable_cut& cut) {
-    if (auto const problem = check(cut)) {
-      UFW_EXCEPT(std::invalid_argument, fmt::format("sand::tracker::validation::reconstructable: {}", *problem));
-    }
     return charge != 0. && hits >= cut.min_hits && stations_with_digits >= cut.min_stations_with_digits;
   }
 

@@ -18,10 +18,12 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <random>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace sand::tracker {
 
@@ -197,12 +199,11 @@ namespace sand::tracker {
       return group.at(key);
     }
 
-    /// The positive finite number at path.
-    double positive(const ufw::json& cfg, std::string_view path) {
+    /// The number at path; its range is checked once all the keys are read.
+    double number(const ufw::json& cfg, std::string_view path) {
       auto const& v = required(cfg, path);
-      if (!v.is_number() || !std::isfinite(v.get<double>()) || !(v.get<double>() > 0.)) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: '{}' must be a positive finite number, got {}.", s_name, path, v.dump()));
+      if (!v.is_number()) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a number, got {}.", s_name, path, v.dump()));
       }
       return v.get<double>();
     }
@@ -211,18 +212,20 @@ namespace sand::tracker {
 
   void tracker_ideal_tracks::configure(const ufw::config& cfg) {
     process::configure(cfg);
-    // Every key is required: no defaults in the code
+    // Every key is required: no defaults in the code. The types are checked as the keys are read, the ranges once
+    // all the keys are read, so that a key left out of the reading fails them with its value not set
     auto const& mh = required(cfg, "min_hits");
-    if (!mh.is_number_integer() || mh.get<long long>() < 1) {
+    // Non-negative, so that the conversion keeps the value
+    if (!mh.is_number_integer() || mh.get<long long>() < 0) {
       UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: 'min_hits' must be an integer of at least 1, got {}.", s_name, mh.dump()));
+                 fmt::format("{}: 'min_hits' must be a non-negative integer, got {}.", s_name, mh.dump()));
     }
     m_min_hits = mh.get<std::size_t>();
 
-    m_sigma_position     = positive(cfg, "seed_smearing.position");
-    m_sigma_slope        = positive(cfg, "seed_smearing.slope");
-    m_sigma_qop_relative = positive(cfg, "seed_smearing.qop_relative");
-    m_sigma_time         = positive(cfg, "seed_smearing.time");
+    m_sigma_position     = number(cfg, "seed_smearing.position");
+    m_sigma_slope        = number(cfg, "seed_smearing.slope");
+    m_sigma_qop_relative = number(cfg, "seed_smearing.qop_relative");
+    m_sigma_time         = number(cfg, "seed_smearing.time");
 
     // An empty list: the hypothesis of the true particle of each track
     m_hypotheses.clear();
@@ -233,22 +236,12 @@ namespace sand::tracker {
                              s_name, h.dump()));
     }
     for (auto const& x : h) {
-      if (!x.is_number_integer() || x.get<long long>() == 0) {
+      if (!x.is_number_integer() || x.get<long long>() < std::numeric_limits<int>::min()
+          || x.get<long long>() > std::numeric_limits<int>::max()) {
         UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: 'hypotheses' must hold non-zero integer PDG codes, got {}.", s_name, x.dump()));
+                   fmt::format("{}: 'hypotheses' must hold integer PDG codes, got {}.", s_name, x.dump()));
       }
-      int const code = std::abs(x.get<int>());
-      if (code == 11) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: 'hypotheses' holds {}: electron and positron hypotheses are not supported until "
-                               "the electron energy-loss model exists (issue 174).",
-                               s_name, x.dump()));
-      }
-      if (std::find(m_hypotheses.begin(), m_hypotheses.end(), code) != m_hypotheses.end()) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: 'hypotheses' holds the hypothesis {} more than once.", s_name, code));
-      }
-      m_hypotheses.push_back(code);
+      m_hypotheses.push_back(x.get<int>());
     }
 
     auto const& d = required(cfg, "direction");
@@ -262,6 +255,45 @@ namespace sand::tracker {
       UFW_EXCEPT(
           std::invalid_argument,
           fmt::format("{}: 'direction' must be \"along\", \"against\" or \"truth_rule\", got {}.", s_name, d.dump()));
+    }
+
+    // The ranges and the consistency of the hypotheses: NaN, 0 and s_unset_direction (not set) fail them
+    if (m_min_hits < 1) {
+      UFW_EXCEPT(std::invalid_argument,
+                 fmt::format("{}: 'min_hits' must be an integer of at least 1, got {}.", s_name, m_min_hits));
+    }
+    for (auto const& [key, v] :
+         {std::pair{"seed_smearing.position", m_sigma_position}, std::pair{"seed_smearing.slope", m_sigma_slope},
+          std::pair{"seed_smearing.qop_relative", m_sigma_qop_relative},
+          std::pair{"seed_smearing.time", m_sigma_time}}) {
+      if (!std::isfinite(v) || !(v > 0.)) {
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("{}: '{}' must be a positive finite number, got {}.", s_name, key, v));
+      }
+    }
+    // Stored as positive codes (m_hypotheses)
+    for (auto& code : m_hypotheses) {
+      if (code == 0) {
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("{}: 'hypotheses' must hold non-zero integer PDG codes, got 0.", s_name));
+      }
+      code = std::abs(code);
+      if (code == 11) {
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("{}: 'hypotheses' holds {}: electron and positron hypotheses are not supported until "
+                               "the electron energy-loss model exists (issue 174).",
+                               s_name, code));
+      }
+    }
+    for (std::size_t i = 0; i < m_hypotheses.size(); ++i) {
+      if (std::find(m_hypotheses.begin(), m_hypotheses.begin() + i, m_hypotheses[i]) != m_hypotheses.begin() + i) {
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("{}: 'hypotheses' holds the hypothesis {} more than once.", s_name, m_hypotheses[i]));
+      }
+    }
+    if (m_direction != direction_rule::along && m_direction != direction_rule::against
+        && m_direction != direction_rule::truth_rule) {
+      UFW_EXCEPT(std::invalid_argument, fmt::format("{}: 'direction' is not set.", s_name));
     }
   }
 

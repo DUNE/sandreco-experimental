@@ -33,6 +33,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace sand::tracker {
@@ -177,32 +178,48 @@ namespace sand::tracker {
       return group.at(key);
     }
 
-    /// The integer at path, at least 1.
-    std::size_t count(const ufw::json& cfg, std::string_view path) {
-      auto const& v = required(cfg, path);
-      if (!v.is_number_integer() || v.get<long long>() < 1) {
+    /// The number v of the key; its range is checked once all the keys are read.
+    double number(const ufw::json& v, std::string_view key) {
+      if (!v.is_number()) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a number, got {}.", s_name, key, v.dump()));
+      }
+      return v.get<double>();
+    }
+
+    /// The non-negative integer v of the key; its range is checked once all the keys are read.
+    std::size_t count(const ufw::json& v, std::string_view key) {
+      if (!v.is_number_integer() || v.get<long long>() < 0) {
         UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: '{}' must be an integer of at least 1, got {}.", s_name, path, v.dump()));
+                   fmt::format("{}: '{}' must be a non-negative integer, got {}.", s_name, key, v.dump()));
       }
       return v.get<std::size_t>();
     }
 
-    /// The string at path.
-    std::string text(const ufw::json& cfg, std::string_view path) {
-      auto const& v = required(cfg, path);
+    /// The string v of the key.
+    std::string text(const ufw::json& v, std::string_view key) {
       if (!v.is_string()) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a string, got {}.", s_name, path, v.dump()));
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a string, got {}.", s_name, key, v.dump()));
       }
       return v.get<std::string>();
     }
 
-    /// The output path of the key: a nonempty string (empty is the value of a path not set).
-    std::string path(const ufw::json& cfg, std::string_view key) {
-      auto const s = text(cfg, key);
-      if (s.empty()) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a nonempty path, got \"\".", s_name, key));
+    /// The checks of the settings shared by the validations, once all the keys are read: NaN, s_unset_count and an
+    /// empty path (not set) fail them.
+    void check_common(double min_purity, const val::reconstructable_cut& cut, const std::string& root_path,
+                      const std::string& summary_path) {
+      if (!(min_purity > 0.) || !(min_purity <= 1.)) {
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("{}: 'min_purity' must be a number in (0, 1], got {}.", s_name, min_purity));
       }
-      return s;
+      if (auto const problem = val::check(cut)) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: {}", s_name, *problem));
+      }
+      for (auto const& [key, p] : {std::pair<const char*, const std::string&>{"output.root", root_path},
+                                   std::pair<const char*, const std::string&>{"output.summary", summary_path}}) {
+        if (p.empty()) {
+          UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a nonempty path, got \"\".", s_name, key));
+        }
+      }
     }
 
     /// Statistics of a sample: core, median, half width 16-84%
@@ -302,18 +319,16 @@ namespace sand::tracker {
 
   void seed_validation::configure(const ufw::config& cfg) {
     process::configure(cfg);
-    // Every key is required: no defaults in the code
-    auto const& purity = required(cfg, "min_purity");
-    if (!purity.is_number() || !(purity.get<double>() > 0.) || !(purity.get<double>() <= 1.)) {
-      UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: 'min_purity' must be a number in (0, 1], got {}.", s_name, purity.dump()));
-    }
-    m_min_purity                   = purity.get<double>();
-    m_cut.min_hits                 = count(cfg, "reconstructable.min_hits");
-    m_cut.min_stations_with_digits = count(cfg, "reconstructable.min_stations_with_digits");
-    m_label                        = text(cfg, "label");
-    m_root_path                    = path(cfg, "output.root");
-    m_summary_path                 = path(cfg, "output.summary");
+    // Every key is required: no defaults in the code. The types are checked as the keys are read, the ranges once
+    // all the keys are read, so that a key left out of the reading fails them with its value not set
+    m_min_purity   = number(required(cfg, "min_purity"), "min_purity");
+    m_cut.min_hits = count(required(cfg, "reconstructable.min_hits"), "reconstructable.min_hits");
+    m_cut.min_stations_with_digits =
+        count(required(cfg, "reconstructable.min_stations_with_digits"), "reconstructable.min_stations_with_digits");
+    m_label        = text(required(cfg, "label"), "label");
+    m_root_path    = text(required(cfg, "output.root"), "output.root");
+    m_summary_path = text(required(cfg, "output.summary"), "output.summary");
+    check_common(m_min_purity, m_cut, m_root_path, m_summary_path);
 
     claim_output(m_root_path);
     claim_output(m_summary_path);

@@ -33,6 +33,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace sand::tracker {
 
@@ -233,6 +234,11 @@ namespace sand::tracker {
   namespace {
 
     constexpr std::string_view s_name = "sand::tracker::tracker_validation";
+
+    /// The histograms with a binning key, binning.<name>
+    constexpr const char* s_axis_names[] = {"momentum", "theta",  "dp_over_p",        "pull",
+                                            "chi2_ndf", "purity", "radiated_fraction"};
+
     namespace val                     = sand::tracker::validation;
     namespace mc                      = sand::tracker::mc_truth;
     using tt                          = sand::tracker::track;
@@ -263,32 +269,48 @@ namespace sand::tracker {
       return group.at(key);
     }
 
-    /// The integer at path, at least 1.
-    std::size_t count(const ufw::json& cfg, std::string_view path) {
-      auto const& v = required(cfg, path);
-      if (!v.is_number_integer() || v.get<long long>() < 1) {
+    /// The number v of the key; its range is checked once all the keys are read.
+    double number(const ufw::json& v, std::string_view key) {
+      if (!v.is_number()) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a number, got {}.", s_name, key, v.dump()));
+      }
+      return v.get<double>();
+    }
+
+    /// The non-negative integer v of the key; its range is checked once all the keys are read.
+    std::size_t count(const ufw::json& v, std::string_view key) {
+      if (!v.is_number_integer() || v.get<long long>() < 0) {
         UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: '{}' must be an integer of at least 1, got {}.", s_name, path, v.dump()));
+                   fmt::format("{}: '{}' must be a non-negative integer, got {}.", s_name, key, v.dump()));
       }
       return v.get<std::size_t>();
     }
 
-    /// The string at path.
-    std::string text(const ufw::json& cfg, std::string_view path) {
-      auto const& v = required(cfg, path);
+    /// The string v of the key.
+    std::string text(const ufw::json& v, std::string_view key) {
       if (!v.is_string()) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a string, got {}.", s_name, path, v.dump()));
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a string, got {}.", s_name, key, v.dump()));
       }
       return v.get<std::string>();
     }
 
-    /// The output path of the key: a nonempty string (empty is the value of a path not set).
-    std::string path(const ufw::json& cfg, std::string_view key) {
-      auto const s = text(cfg, key);
-      if (s.empty()) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a nonempty path, got \"\".", s_name, key));
+    /// The checks of the settings shared by the validations, once all the keys are read: NaN, s_unset_count and an
+    /// empty path (not set) fail them.
+    void check_common(double min_purity, const val::reconstructable_cut& cut, const std::string& root_path,
+                      const std::string& summary_path) {
+      if (!(min_purity > 0.) || !(min_purity <= 1.)) {
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("{}: 'min_purity' must be a number in (0, 1], got {}.", s_name, min_purity));
       }
-      return s;
+      if (auto const problem = val::check(cut)) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: {}", s_name, *problem));
+      }
+      for (auto const& [key, p] : {std::pair<const char*, const std::string&>{"output.root", root_path},
+                                   std::pair<const char*, const std::string&>{"output.summary", summary_path}}) {
+        if (p.empty()) {
+          UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a nonempty path, got \"\".", s_name, key));
+        }
+      }
     }
 
     /// Polar angle from +z of a direction of slopes tx, ty and sign of p_z direction [rad].
@@ -375,24 +397,13 @@ namespace sand::tracker {
 
   void tracker_validation::configure(const ufw::config& cfg) {
     process::configure(cfg);
-    // Every key is required: no defaults in the code
-    auto const& purity = required(cfg, "min_purity");
-    if (!purity.is_number() || !(purity.get<double>() > 0.) || !(purity.get<double>() <= 1.)) {
-      UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: 'min_purity' must be a number in (0, 1], got {}.", s_name, purity.dump()));
-    }
-    m_min_purity = purity.get<double>();
-
-    m_cut.min_hits                 = count(cfg, "reconstructable.min_hits");
-    m_cut.min_stations_with_digits = count(cfg, "reconstructable.min_stations_with_digits");
-
-    auto const& photon = required(cfg, "electrons.photon_threshold");
-    if (!photon.is_number() || !std::isfinite(photon.get<double>()) || !(photon.get<double>() >= 0.)) {
-      UFW_EXCEPT(
-          std::invalid_argument,
-          fmt::format("{}: 'electrons.photon_threshold' must be a finite number >= 0, got {}.", s_name, photon.dump()));
-    }
-    m_photon_threshold = photon.get<double>();
+    // Every key is required: no defaults in the code. The types are checked as the keys are read, the ranges once
+    // all the keys are read, so that a key left out of the reading fails them with its value not set
+    m_min_purity   = number(required(cfg, "min_purity"), "min_purity");
+    m_cut.min_hits = count(required(cfg, "reconstructable.min_hits"), "reconstructable.min_hits");
+    m_cut.min_stations_with_digits =
+        count(required(cfg, "reconstructable.min_stations_with_digits"), "reconstructable.min_stations_with_digits");
+    m_photon_threshold = number(required(cfg, "electrons.photon_threshold"), "electrons.photon_threshold");
 
     auto const& genie = required(cfg, "genie");
     if (!genie.is_boolean()) {
@@ -401,22 +412,37 @@ namespace sand::tracker {
     }
     m_genie = genie.get<bool>();
 
-    m_label        = text(cfg, "label");
-    m_root_path    = path(cfg, "output.root");
-    m_summary_path = path(cfg, "output.summary");
+    m_label        = text(required(cfg, "label"), "label");
+    m_root_path    = text(required(cfg, "output.root"), "output.root");
+    m_summary_path = text(required(cfg, "output.summary"), "output.summary");
 
     m_axes.clear();
-    for (auto const* name : {"momentum", "theta", "dp_over_p", "pull", "chi2_ndf", "purity", "radiated_fraction"}) {
-      std::string const path = std::string("binning.") + name;
-      auto const& v          = required(cfg, path);
-      if (!v.is_array() || v.size() != 3 || !v[0].is_number_integer() || v[0].get<long long>() < 1
-          || v[0].get<long long>() > std::numeric_limits<int>::max() || !v[1].is_number() || !v[2].is_number()
-          || !std::isfinite(v[1].get<double>()) || !std::isfinite(v[2].get<double>())
-          || !(v[2].get<double>() > v[1].get<double>())) {
+    for (auto const* name : s_axis_names) {
+      std::string const key = std::string("binning.") + name;
+      auto const& v         = required(cfg, key);
+      if (!v.is_array() || v.size() != 3 || !v[0].is_number_integer() || v[0].get<long long>() < 0
+          || v[0].get<long long>() > std::numeric_limits<int>::max() || !v[1].is_number() || !v[2].is_number()) {
         UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: '{}' must be [bins >= 1, min, max > min], got {}.", s_name, path, v.dump()));
+                   fmt::format("{}: '{}' must be [bins, min, max], got {}.", s_name, key, v.dump()));
       }
       m_axes[name] = {v[0].get<int>(), v[1].get<double>(), v[2].get<double>()};
+    }
+
+    // The ranges, once all the keys are read: NaN, the sentinels and an empty path (not set) fail them
+    check_common(m_min_purity, m_cut, m_root_path, m_summary_path);
+    if (!std::isfinite(m_photon_threshold) || !(m_photon_threshold >= 0.)) {
+      UFW_EXCEPT(std::invalid_argument,
+                 fmt::format("{}: 'electrons.photon_threshold' must be a finite number >= 0, got {}.", s_name,
+                             m_photon_threshold));
+    }
+    for (auto const* name : s_axis_names) {
+      auto const it = m_axes.find(name);
+      axis const a  = it == m_axes.end() ? axis{} : it->second;
+      if (a.bins < 1 || !std::isfinite(a.min) || !std::isfinite(a.max) || !(a.max > a.min)) {
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("{}: 'binning.{}' must be [bins >= 1, min, max > min], got [{}, {}, {}].", s_name, name,
+                               a.bins, a.min, a.max));
+      }
     }
 
     claim_output(m_root_path);

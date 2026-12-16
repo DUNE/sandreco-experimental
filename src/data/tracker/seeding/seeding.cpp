@@ -165,9 +165,6 @@ namespace sand::tracker::seeding {
   }
 
   std::vector<station_point> make_station_points(const std::vector<wire_group>& groups, const point_config& cfg) {
-    if (auto const problem = check(cfg)) {
-      UFW_EXCEPT(std::invalid_argument, fmt::format("sand::tracker::seeding::make_station_points: {}", *problem));
-    }
     std::vector<station_point> points;
     if (groups.empty()) {
       return points;
@@ -375,9 +372,6 @@ namespace sand::tracker::seeding {
                                      const std::vector<bool>& used, const bending_frame& frame,
                                      const std::function<double(const std::array<std::size_t, 3>&)>& z_seed,
                                      const triplet_config& cfg) {
-    if (auto const problem = check(cfg)) {
-      UFW_EXCEPT(std::invalid_argument, fmt::format("sand::tracker::seeding::make_triplets: {}", *problem));
-    }
     std::vector<triplet> result;
     auto const& p3       = points[last];
     std::size_t const s3 = p3.station;
@@ -568,9 +562,6 @@ namespace sand::tracker::seeding {
 
   fit_result fit_seed(const kf::state& initial, const std::vector<seed_hit>& wires, kf::session& kfs,
                       const fit_config& cfg, const std::array<double, 2>& shift) {
-    if (auto const problem = check(cfg)) {
-      UFW_EXCEPT(std::invalid_argument, fmt::format("sand::tracker::seeding::fit_seed: {}", *problem));
-    }
     std::vector<fit_result> fits;
     std::string reason;
     for (double off : cfg.start_offsets) {

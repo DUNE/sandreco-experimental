@@ -230,7 +230,8 @@ namespace sand::tracker::finding {
    * @param cfg   Settings
    * @param counters Counters, incremented
    * @return The accepted tracks, in the order of acceptance
-   * @throws std::invalid_argument if a hit of a seed is not in the window, or if cfg does not pass check()
+   * @pre cfg passes check(): its owner, the module or the global that reads the configuration, checks it there
+   * @throws std::invalid_argument if a hit of a seed is not in the window
    */
   std::vector<accepted_track> find_tracks(const std::vector<sand::tracker::seed>& seeds, const window_hits& hits,
                                           const algorithm_step& step, const reseeder& reseed,
