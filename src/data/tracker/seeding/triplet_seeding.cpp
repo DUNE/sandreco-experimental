@@ -3,6 +3,9 @@
 #include <kalman/state.hpp>
 #include <kalman/track_conversion.hpp>
 
+#include <Geant4/CLHEP/Units/PhysicalConstants.h>
+#include <Geant4/CLHEP/Units/SystemOfUnits.h>
+
 #include <ufw/utils.hpp>
 
 #include <algorithm>
@@ -11,66 +14,198 @@
 #include <cstdint>
 #include <map>
 #include <optional>
-#include <stdexcept>
+#include <unordered_map>
 #include <utility>
 
-namespace sand::tracker::seeding {
+namespace sand::tracker::seeding::triplets {
 
   namespace kf = sand::tracker::kalman;
 
-  station_layout::station_layout(const sand::geoinfo::tracker_info& tracker) {
-    auto const& stations = tracker.stations();
-    // Stations by the mean z of their wires, equal z by index
-    std::vector<std::pair<double, std::size_t>> by_z;
-    for (std::size_t s = 0; s < stations.size(); ++s) {
-      double z = 0.;
-      for (auto const& w : stations[s]->wires) {
-        z += 0.5 * (w->head.z() + w->tail.z());
-      }
-      by_z.emplace_back(stations[s]->wires.empty() ? HUGE_VAL : z / static_cast<double>(stations[s]->wires.size()), s);
+  namespace {
+
+    double dot(const std::array<double, 3>& a, const std::array<double, 3>& b) {
+      return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     }
-    std::sort(by_z.begin(), by_z.end());
-    std::size_t id = 0;
-    for (std::size_t k = 0; k < by_z.size(); ++k) {
-      auto const& st = *stations[by_z[k].second];
-      // Views: the distinct directions of the wires, ordered by angle
-      std::vector<double> angles;
-      auto const angle = [](const sand::geoinfo::tracker_info::wire& w) {
-        auto const d = w.direction();
-        return std::atan2(d.y(), d.x());
-      };
-      for (auto const& w : st.wires) {
-        double const a = angle(*w);
-        if (std::none_of(angles.begin(), angles.end(), [&](double b) { return std::abs(a - b) < s_same_direction; })) {
-          angles.push_back(a);
+
+    std::array<double, 3> cross(const std::array<double, 3>& a, const std::array<double, 3>& b) {
+      return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+    }
+
+  } // namespace
+
+  std::optional<kf::state> circle_state(const station_point& p1, const station_point& p2, const station_point& p3,
+                                        const bending_frame& frame, double z_seed, double& line_chi2) {
+    line_chi2 = s_nan;
+    std::array<const station_point*, 3> p{&p1, &p2, &p3};
+    std::array<double, 3> u{}, w{}, v{}, su2{};
+    for (std::size_t k = 0; k < 3; ++k) {
+      std::array<double, 3> const P{p[k]->x, p[k]->y, p[k]->z};
+      u[k]   = dot(frame.b, P);
+      w[k]   = dot(frame.w, P);
+      v[k]   = dot(frame.v, P);
+      su2[k] = frame.b[0] * frame.b[0] * p[k]->cov[0] + 2. * frame.b[0] * frame.b[1] * p[k]->cov[1]
+             + frame.b[1] * frame.b[1] * p[k]->cov[2];
+    }
+    // Circle in (w, v)
+    double const ax = w[1] - w[0], ay = v[1] - v[0], bx = w[2] - w[0], by = v[2] - v[0];
+    double const cr = ax * by - ay * bx;
+    double const la = std::hypot(ax, ay), lb = std::hypot(bx, by), lc = std::hypot(w[2] - w[1], v[2] - v[1]);
+    if (!(la > 0.) || !(lb > 0.) || !(lc > 0.)) {
+      return std::nullopt;
+    }
+    // Collinear up to rounding: |a x b| below a relative 1e-12, far above the double epsilon (2e-16) amplified by the
+    // subtractions of coordinates of a few metres, far below any measurable curvature (sagitta 1e-9 mm over 1 m)
+    bool const straight = std::abs(cr) <= 1e-12 * la * lb;
+    double R = HUGE_VAL, cw = s_nan, cv = s_nan, tw, tv;
+    std::array<double, 3> s{0., 0., 0.}; // arc lengths
+    if (straight) {
+      tw   = bx / lb;
+      tv   = by / lb;
+      s[1] = la;
+      s[2] = lb;
+    } else {
+      double const d  = 2. * cr;
+      double const a2 = ax * ax + ay * ay, b2 = bx * bx + by * by;
+      double const ox = (by * a2 - ay * b2) / d, oy = (ax * b2 - bx * a2) / d;
+      cw              = w[0] + ox;
+      cv              = v[0] + oy;
+      R               = std::hypot(ox, oy);
+      double const rw = w[2] - cw, rv = v[2] - cv;
+      // Tangent at the last point along the motion: counterclockwise if cr > 0
+      if (cr > 0.) {
+        tw = -rv / R;
+        tv = rw / R;
+      } else {
+        tw = rv / R;
+        tv = -rw / R;
+      }
+      auto const arc = [R](double chord) { return 2. * R * std::asin(std::min(1., chord / (2. * R))); };
+      s[1]           = arc(la);
+      s[2]           = s[1] + arc(lc);
+    }
+    if (!(tw > 0.)) {
+      return std::nullopt; // not moving downstream at the last point
+    }
+    // Line u(s), weighted
+    double sw = 0., sws = 0., swu = 0., swss = 0., swsu = 0.;
+    for (std::size_t k = 0; k < 3; ++k) {
+      if (!(su2[k] > 0.)) {
+        return std::nullopt;
+      }
+      double const wt = 1. / su2[k];
+      sw += wt;
+      sws += wt * s[k];
+      swu += wt * u[k];
+      swss += wt * s[k] * s[k];
+      swsu += wt * s[k] * u[k];
+    }
+    double const den = sw * swss - sws * sws;
+    if (!(den > 0.)) {
+      return std::nullopt;
+    }
+    double const slope = (sw * swsu - sws * swu) / den;
+    double const icept = (swu - slope * sws) / sw;
+    line_chi2          = 0.;
+    for (std::size_t k = 0; k < 3; ++k) {
+      double const r = u[k] - icept - slope * s[k];
+      line_chi2 += r * r / su2[k];
+    }
+    // Direction of motion and position at the last point
+    double const norm = std::sqrt(1. + slope * slope);
+    std::array<double, 3> d{};
+    for (std::size_t i = 0; i < 3; ++i) {
+      d[i] = (tw * frame.w[i] + tv * frame.v[i] + slope * frame.b[i]) / norm;
+    }
+    if (!(d[2] > 0.)) {
+      return std::nullopt;
+    }
+    double const du = icept + slope * s[2] - u[2];
+    std::array<double, 3> P3{p3.x + du * frame.b[0], p3.y + du * frame.b[1], p3.z + du * frame.b[2]};
+    kf::state st;
+    st.z            = z_seed;
+    st.direction    = +1;
+    st.par[kf::TX]  = d[0] / d[2];
+    st.par[kf::TY]  = d[1] / d[2];
+    st.par[kf::X]   = P3[0] + st.par[kf::TX] * (z_seed - P3[2]);
+    st.par[kf::Y]   = P3[1] + st.par[kf::TY] * (z_seed - P3[2]);
+    st.par[kf::T]   = 0.;
+    st.par[kf::QOP] = 0.;
+    if (!straight) {
+      double const p_t = CLHEP::c_light * CLHEP::tesla * frame.field * R;
+      double const p   = p_t * norm;
+      // The centre is on the side of v x B for a positive charge
+      std::array<double, 3> const toc{(cw - w[2]) * frame.w[0] + (cv - v[2]) * frame.v[0],
+                                      (cw - w[2]) * frame.w[1] + (cv - v[2]) * frame.v[1],
+                                      (cw - w[2]) * frame.w[2] + (cv - v[2]) * frame.v[2]};
+      double const side = dot(toc, cross(d, frame.b));
+      st.par[kf::QOP]   = (side > 0. ? 1. : -1.) / p;
+    }
+    return st;
+  }
+
+  std::vector<triplet> make_triplets(const std::vector<station_point>& points, std::size_t last,
+                                     const std::vector<bool>& used, const bending_frame& frame,
+                                     const std::function<double(const std::array<std::size_t, 3>&)>& z_seed,
+                                     const triplet_config& cfg) {
+    std::vector<triplet> result;
+    auto const& p3       = points[last];
+    std::size_t const s3 = p3.station;
+    auto const vw        = [&](const station_point& p, double& w, double& v) {
+      std::array<double, 3> const P{p.x, p.y, p.z};
+      w = dot(frame.w, P);
+      v = dot(frame.v, P);
+    };
+    auto const slope_ok = [&](const station_point& a, const station_point& b) {
+      double wa, va, wb, vb;
+      vw(a, wa, va);
+      vw(b, wb, vb);
+      return wb > wa && std::abs((vb - va) / (wb - wa)) <= cfg.max_slope;
+    };
+    // Station pairs (s2, s1), nearest first, at most max_gap stations skipped
+    std::vector<std::pair<std::size_t, std::size_t>> pairs;
+    // A step between two points of the triplet is 1 + the stations it skips
+    std::size_t const max_step = 1 + static_cast<std::size_t>(cfg.max_gap);
+    for (std::size_t g2 = 1; g2 <= max_step; ++g2) {
+      for (std::size_t g1 = 1; g1 <= max_step; ++g1) {
+        if (g2 + g1 - 2 > static_cast<std::size_t>(cfg.max_gap) || s3 < g2 + g1) {
+          continue;
+        }
+        pairs.emplace_back(s3 - g2, s3 - g2 - g1);
+      }
+    }
+    std::sort(pairs.begin(), pairs.end(), [&](const auto& a, const auto& b) {
+      return std::make_pair(s3 - a.second, s3 - a.first) < std::make_pair(s3 - b.second, s3 - b.first);
+    });
+    for (auto const& [s2, s1] : pairs) {
+      for (std::size_t j = 0; j < points.size(); ++j) {
+        if (points[j].station != s2 || used[j] || !slope_ok(points[j], p3)) {
+          continue;
+        }
+        for (std::size_t i = 0; i < points.size(); ++i) {
+          if (points[i].station != s1 || used[i] || !slope_ok(points[i], points[j])) {
+            continue;
+          }
+          triplet t;
+          t.points = {i, j, last};
+          double chi2;
+          auto const st = circle_state(points[i], points[j], p3, frame, z_seed(t.points), chi2);
+          if (!st || !(chi2 <= cfg.max_line_chi2)) {
+            continue;
+          }
+          t.line_chi2 = chi2;
+          t.state     = *st;
+          result.push_back(std::move(t));
         }
       }
-      std::sort(angles.begin(), angles.end());
-      for (auto const& w : st.wires) {
-        double const a = angle(*w);
-        auto const v =
-            std::find_if(angles.begin(), angles.end(), [&](double b) { return std::abs(a - b) < s_same_direction; })
-            - angles.begin();
-        m_places[w.get()] = wire_place{k, static_cast<std::size_t>(v), id++};
-      }
     }
-    m_stations = by_z.size();
+    return result;
   }
 
-  const wire_place& station_layout::place(const sand::geoinfo::tracker_info::wire& w) const {
-    auto const it = m_places.find(&w);
-    if (it == m_places.end()) {
-      UFW_ERROR("sand::tracker::seeding::station_layout: the wire {} is not in the stations of the tracker.",
-                static_cast<const void*>(&w));
-    }
-    return it->second;
-  }
-
-  std::vector<seed> build_seeds(const tracker_hits& hits, const std::vector<tracker_hits_index>& keys,
-                                std::size_t window, const reco::timerange& range,
-                                const sand::geoinfo::tracker_info& tracker, const station_layout& layout,
-                                sand::field_probe& probe, kf::session& kfs, const pipeline_settings& s,
-                                build_counters& counters) {
+  std::vector<seed> build_triplet_seeds(const tracker_hits& hits, const std::vector<tracker_hits_index>& keys,
+                                        std::size_t window, const reco::timerange& range,
+                                        const sand::geoinfo::tracker_info& tracker, const station_layout& layout,
+                                        sand::field_probe& probe, kf::session& kfs, const triplet_settings& s,
+                                        build_counters& counters) {
     std::vector<seed> output;
     // The hits, with their wires
     std::vector<seed_hit> in;
@@ -240,9 +375,10 @@ namespace sand::tracker::seeding {
       }
       ip = first;
     }
-    UFW_DEBUG("sand::tracker::seeding::build_seeds: window {}: {} hits, {} groups, {} points, {} seeds.", window,
-              in.size(), groups.size(), points.size(), output.size());
+    UFW_DEBUG(
+        "sand::tracker::seeding::triplets::build_triplet_seeds: window {}: {} hits, {} groups, {} points, {} seeds.",
+        window, in.size(), groups.size(), points.size(), output.size());
     return output;
   }
 
-} // namespace sand::tracker::seeding
+} // namespace sand::tracker::seeding::triplets

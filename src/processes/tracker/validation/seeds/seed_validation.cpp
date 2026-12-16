@@ -8,7 +8,7 @@
 #include <mc_truth/mc_truth.hpp>
 #include <particle_table/particle_table.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
-#include <seeding/triplet_seeding.hpp>
+#include <seeding/seeding_utilities.hpp>
 #include <tracker/digi.h>
 #include <tracker/hit.h>
 #include <tracker/seed.h>

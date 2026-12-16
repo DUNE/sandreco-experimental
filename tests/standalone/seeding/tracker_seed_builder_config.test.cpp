@@ -131,7 +131,7 @@ BOOST_AUTO_TEST_CASE(invalid_values_are_rejected) {
 
 BOOST_AUTO_TEST_CASE(settings_not_set_fail_the_check) {
   // Settings start not set: the check that the builder runs on its configuration rejects them
-  BOOST_TEST(sand::tracker::seeding::check(sand::tracker::seeding::pipeline_settings{}).has_value());
+  BOOST_TEST(sand::tracker::seeding::triplets::check(sand::tracker::seeding::triplets::triplet_settings{}).has_value());
 }
 
 FIX_TEST_EXIT

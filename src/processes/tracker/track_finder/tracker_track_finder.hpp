@@ -90,8 +90,9 @@ namespace sand::tracker {
     sand::tracker::kalman::session m_session;           ///< Propagations, fits and reseeding of the engine
     sand::tracker::kalman::particle_hypothesis m_hyp{}; ///< The hypothesis of the fits, s_fit_hypothesis
     finding::finder_counters m_counters;                ///< Totals of the job, logged at each event
-    seeding::build_counters m_reseed_counters;          ///< Counters of the reseeding in the job, summed over the calls
-    std::size_t m_tracks{0};                            ///< Tracks of the job
+    /// Counters of the reseeding in the job, summed over the calls
+    seeding::triplets::build_counters m_reseed_counters;
+    std::size_t m_tracks{0}; ///< Tracks of the job
   };
 
 } // namespace sand::tracker

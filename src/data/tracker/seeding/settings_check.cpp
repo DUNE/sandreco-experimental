@@ -1,5 +1,5 @@
-#include "triplet_seeding.hpp"
 #include "seeding_utilities.hpp"
+#include "triplet_seeding.hpp"
 
 #include <kalman/state.hpp>
 
@@ -58,11 +58,6 @@ namespace sand::tracker::seeding {
                   number("points.min_crossing", cfg.min_crossing, 0., false, 1.)});
   }
 
-  std::optional<std::string> check(const triplet_config& cfg) {
-    return first({integer("triplets.max_gap", cfg.max_gap, 0), number("triplets.max_slope", cfg.max_slope, 0., false),
-                  number("triplets.max_line_chi2", cfg.max_line_chi2, 0., false)});
-  }
-
   std::optional<std::string> check(const fit_config& cfg) {
     if (auto p = first({integer("fit.max_iterations", cfg.max_iterations, 1),
                         number("fit.convergence", cfg.convergence, 0., false),
@@ -83,23 +78,32 @@ namespace sand::tracker::seeding {
     return number("fit.ambiguity_chi2", cfg.ambiguity_chi2, 0., true);
   }
 
-  std::optional<std::string> check(const pipeline_settings& s) {
-    namespace kf = sand::tracker::kalman;
-    // min_wires: at least one degree of freedom for kalman::seed_quality(), 6 parameters + 1; s_unset_count (0) fails
-    return first(
-        {check(s.points), check(s.triplets), number("bending_frame.min_sin", s.bending_min_sin, 0., false, 1.),
-         check(s.fit),
-         integer("min_wires",
-                 s.min_wires > static_cast<std::size_t>(std::numeric_limits<int>::max())
-                     ? std::numeric_limits<long long>::max()
-                     : static_cast<long long>(s.min_wires),
-                 static_cast<long long>(kf::s_dim) + 1),
-         number("max_chi2_ndf", s.max_chi2_ndf, 0., false), number("min_momentum", s.min_momentum, 0., false),
-         number("window_tolerance", s.window_tolerance, 0., true), number("covariance.sigma_x", s.sigma_x, 0., false),
-         number("covariance.sigma_y", s.sigma_y, 0., false), number("covariance.sigma_tx", s.sigma_tx, 0., false),
-         number("covariance.sigma_ty", s.sigma_ty, 0., false),
-         number("covariance.sigma_qop_relative", s.sigma_qop_relative, 0., false),
-         number("covariance.sigma_qop_min", s.sigma_qop_min, 0., false)});
-  }
+  namespace triplets {
+
+    std::optional<std::string> check(const triplet_config& cfg) {
+      return first({integer("triplets.max_gap", cfg.max_gap, 0), number("triplets.max_slope", cfg.max_slope, 0., false),
+                    number("triplets.max_line_chi2", cfg.max_line_chi2, 0., false)});
+    }
+
+    std::optional<std::string> check(const triplet_settings& s) {
+      namespace kf = sand::tracker::kalman;
+      // min_wires: at least one degree of freedom for kalman::seed_quality(), 6 parameters + 1; s_unset_count (0) fails
+      return first(
+          {seeding::check(s.points), check(s.triplets),
+           number("bending_frame.min_sin", s.bending_min_sin, 0., false, 1.), seeding::check(s.fit),
+           integer("min_wires",
+                   s.min_wires > static_cast<std::size_t>(std::numeric_limits<int>::max())
+                       ? std::numeric_limits<long long>::max()
+                       : static_cast<long long>(s.min_wires),
+                   static_cast<long long>(kf::s_dim) + 1),
+           number("max_chi2_ndf", s.max_chi2_ndf, 0., false), number("min_momentum", s.min_momentum, 0., false),
+           number("window_tolerance", s.window_tolerance, 0., true), number("covariance.sigma_x", s.sigma_x, 0., false),
+           number("covariance.sigma_y", s.sigma_y, 0., false), number("covariance.sigma_tx", s.sigma_tx, 0., false),
+           number("covariance.sigma_ty", s.sigma_ty, 0., false),
+           number("covariance.sigma_qop_relative", s.sigma_qop_relative, 0., false),
+           number("covariance.sigma_qop_min", s.sigma_qop_min, 0., false)});
+    }
+
+  } // namespace triplets
 
 } // namespace sand::tracker::seeding

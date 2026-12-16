@@ -41,7 +41,7 @@ namespace sand::tracker::seeding {
       }
     }
 
-    /// The number at path; its range is checked by check(const pipeline_settings&).
+    /// The number at path; its range is checked by triplets::check(const triplets::triplet_settings&).
     double number(const ufw::json& cfg, std::string_view path) {
       auto const& j = required(cfg, path);
       if (!j.is_number()) {
@@ -50,7 +50,7 @@ namespace sand::tracker::seeding {
       return j.get<double>();
     }
 
-    /// The integer at path, in [lower, INT_MAX]; the range of the setting is checked by check(pipeline_settings).
+    /// The integer at path, in [lower, INT_MAX]; the range of the setting is checked by triplets::check().
     int integer(const ufw::json& cfg, std::string_view path, int lower = std::numeric_limits<int>::min()) {
       auto const& j      = required(cfg, path);
       constexpr auto top = std::numeric_limits<int>::max();
@@ -72,9 +72,9 @@ namespace sand::tracker::seeding {
     }
 
     /// The settings of the seed building from the configuration of the builder: every key is required. The types are
-    /// checked here, the ranges by check(const pipeline_settings&).
-    pipeline_settings read_settings(const ufw::json& cfg) {
-      pipeline_settings s;
+    /// checked here, the ranges by triplets::check().
+    triplets::triplet_settings read_settings(const ufw::json& cfg) {
+      triplets::triplet_settings s;
       s.points.max_chi2        = number(cfg, "points.max_chi2");
       s.points.min_crossing    = number(cfg, "points.min_crossing");
       s.triplets.max_gap       = integer(cfg, "triplets.max_gap");
@@ -110,7 +110,7 @@ namespace sand::tracker::seeding {
       s.sigma_ty           = number(cfg, "covariance.sigma_ty");
       s.sigma_qop_relative = number(cfg, "covariance.sigma_qop_relative");
       s.sigma_qop_min      = number(cfg, "covariance.sigma_qop_min");
-      if (auto const problem = check(s)) {
+      if (auto const problem = triplets::check(s)) {
         UFW_EXCEPT(std::invalid_argument, fmt::format("{}: {}", s_name, *problem));
       }
       return s;
@@ -136,7 +136,8 @@ namespace sand::tracker::seeding {
     build_result r;
     // A probe for this call only: the builder keeps no lookup state
     auto probe = m_geo->make_field_probe();
-    r.seeds    = build_seeds(hits, keys, window, range, m_geo->tracker(), m_layout, probe, kfs, m_settings, r.counters);
+    r.seeds    = triplets::build_triplet_seeds(hits, keys, window, range, m_geo->tracker(), m_layout, probe, kfs,
+                                               m_settings, r.counters);
     return r;
   }
 
