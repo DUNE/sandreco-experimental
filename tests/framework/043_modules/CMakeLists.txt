@@ -1,0 +1,5 @@
+sandreco_add_test_process(sand_test_material_table)
+
+target_sources(sand_test_material_table PRIVATE material_table.cpp)
+
+target_link_libraries(sand_test_material_table PRIVATE sand_material_table)

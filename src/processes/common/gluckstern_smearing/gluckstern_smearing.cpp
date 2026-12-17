@@ -3,6 +3,7 @@
 #include <caf/caf_wrapper.hpp>
 
 #include <edep_reader/edep_reader.hpp>
+#include <particle_table/particle_table.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
 #include <spill_maps/spill_maps.hpp>
 
@@ -16,14 +17,14 @@
 
 #include <edep_reader/EDEPHit.h>
 
-#include <TDatabasePDG.h>
-#include <TParticlePDG.h>
+#include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <numeric>
 #include <random>
+#include <vector>
 
 namespace sand::common {
 
@@ -65,15 +66,26 @@ namespace sand::common {
     /// of every entry in step order, so the first entry is the front. The code must not rely on single tracker geometry,
     /// therefore it loops through tracker_volumes, an array which contains all possible tracker geometries.
     EDEPTrajectoryPoint const* tracker_entry_point(EDEPTrajectory const& trj) {
-      EDEPTrajectoryPoint const* entry{};
+      // The candidates are the fronts of the lists; the earliest one is the first met along the trajectory points,
+      // which are in step order. Times cannot be compared: ~1e12 ns after the spill building, so points a few um
+      // apart can have exactly the same time.
+      std::vector<EDEPTrajectoryPoint const*> candidates;
       for (auto const volume : tracker_volumes) {
-        auto const& first_points = trj.GetFirstPointsInDetector(volume);
-        if (!first_points.empty()
-            && (entry == nullptr || first_points.front().GetPosition().T() < entry->GetPosition().T())) {
-          entry = &first_points.front();
+        if (auto const& first_points = trj.GetFirstPointsInDetector(volume); !first_points.empty()) {
+          candidates.push_back(&first_points.front());
         }
       }
-      return entry;
+      if (candidates.size() < 2) {
+        return candidates.empty() ? nullptr : candidates.front();
+      }
+      for (auto const& point : trj.GetTrajectoryPointsVect()) {
+        for (auto const* candidate : candidates) {
+          if (*candidate == point) {
+            return candidate;
+          }
+        }
+      }
+      return candidates.front();
     }
 
     double walk_segment(sand::root_tgeomanager::navigator_ptr const& nav, sand::root_tgeomanager& tgm,
@@ -241,6 +253,7 @@ namespace sand::common {
     out_nd.sand = in_nd.sand;
 
     auto const& track_ids = instance<sand::spill_maps>();
+    auto const& table     = instance<sand::particle_table>();
 
     int n_smeared{};
     int n_out_of_range{};
@@ -284,8 +297,9 @@ namespace sand::common {
         continue;
       }
 
-      auto const* pdg_info = TDatabasePDG::Instance()->GetParticle(true_part.pdg);
-      float const mass     = pdg_info != nullptr ? static_cast<float>(pdg_info->Mass()) : 0.f;
+      // GeV, 0 for codes not in the table
+      float const mass =
+          table.contains(true_part.pdg) ? static_cast<float>(table.mass(true_part.pdg) / CLHEP::GeV) : 0.f;
 
       track.dir = normalize_to_direction(smeared_p->x, smeared_p->y, smeared_p->z);
       // smeared_p and mass are in GeV, SRTrack::E is in MeV
