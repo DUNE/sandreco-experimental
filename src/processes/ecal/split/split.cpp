@@ -4,7 +4,7 @@
 #include <utility>
 #include <vector>
 
-#include <ecal/clustering_utilities.hpp>
+#include <clustering_utilities/clustering_utilities.hpp>
 #include <ecal/hit.h>
 
 #include <ufw/factory.hpp>
@@ -16,46 +16,46 @@ namespace sand::ecal {
   namespace {
 
     struct timing_summary {
-      long double mean;
-      long double spread_squared;
+      double mean;
+      double spread_squared;
     };
 
     timing_summary summarize_times(const std::vector<reco_cell>& cells, bool begin) {
-      long double charge_sum         = 0.0L;
-      long double charge_squared_sum = 0.0L;
-      long double weighted_time      = 0.0L;
-      const long double origin       = cells.front().time.best();
+      double charge_sum         = 0.0;
+      double charge_squared_sum = 0.0;
+      double weighted_time      = 0.0;
+      const double origin       = cells.front().time.best();
       for (const auto& cell : cells) {
         const double charge = begin ? cell.begin.adc() : cell.end.adc();
         if (!std::isfinite(charge) || charge < 0.0 || !std::isfinite(cell.time.best())) {
           UFW_ERROR("ECAL split: charges must be finite and nonnegative, and cell times must be finite");
         }
         charge_sum += charge;
-        charge_squared_sum += static_cast<long double>(charge) * charge;
+        charge_squared_sum += charge * charge;
         // Subtract a common origin to keep large absolute event times out of the sums.
         weighted_time += charge * (cell.time.best() - origin);
       }
-      if (charge_sum == 0.0L) {
+      if (charge_sum == 0.0) {
         UFW_ERROR("ECAL split: each readout end must have positive total charge");
       }
-      const long double mean = origin + weighted_time / charge_sum;
-      long double variance   = 0.0L;
+      const double mean = origin + weighted_time / charge_sum;
+      double variance   = 0.0;
       for (const auto& cell : cells) {
-        const long double charge = begin ? cell.begin.adc() : cell.end.adc();
-        const long double delta  = cell.time.best() - mean;
+        const double charge = begin ? cell.begin.adc() : cell.end.adc();
+        const double delta  = cell.time.best() - mean;
         variance += charge * delta * delta;
       }
       variance /= charge_sum;
 
       // Preserve the legacy normalization: spread^2 = variance * (Neff - 1),
       // where Neff = (sum ADC)^2 / sum ADC^2. This is not the usual unbiased variance.
-      const long double factor = std::max(0.0L, charge_sum * charge_sum / charge_squared_sum - 1.0L);
+      const double factor = std::max(0.0, charge_sum * charge_sum / charge_squared_sum - 1.0);
       return {mean, variance * factor};
     }
 
   } // namespace
 
-  split::split() : process({{"hits", "sand::ecal::ecal_hits"}}, {}) {}
+  split::split() : process({{"hits", "sand::ecal::ecal_hits"}}, {{"hits", "sand::ecal::ecal_hits"}}) {}
 
   void split::configure(const ufw::config& cfg) {
     process::configure(cfg);
@@ -68,10 +68,8 @@ namespace sand::ecal {
 
   void split::run() {
     const auto& input = get<ecal_hits>("hits");
-    auto& output      = ecal_hits_store();
-    UFW_ASSERT(&input == &output, "ECAL split: bind requirement 'hits' to ecal_hits_store");
+    auto& output      = set<ecal_hits>("hits");
 
-    // Work on a copy: the input and output are the same shared hit store.
     std::vector<hit> clusters(input.begin(), input.end());
     bool did_split;
     do {
@@ -86,9 +84,9 @@ namespace sand::ecal {
         // reco_cell_builder already removes fibre propagation time. For a complete
         // pair, both corrected end times equal cell.time.best(). The ADC weights
         // still differ between ends, so their cluster mean times can differ.
-        const auto begin         = summarize_times(cluster.cells, true);
-        const auto end           = summarize_times(cluster.cells, false);
-        const long double spread = std::sqrt(begin.spread_squared + end.spread_squared);
+        const auto begin    = summarize_times(cluster.cells, true);
+        const auto end      = summarize_times(cluster.cells, false);
+        const double spread = std::sqrt(begin.spread_squared + end.spread_squared);
         if (spread <= m_time_spread_threshold_ns) {
           next.push_back(std::move(cluster));
           continue;

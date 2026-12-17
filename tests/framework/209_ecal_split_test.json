@@ -13,7 +13,7 @@
     {
       "sand::test::ecal_split_input": {},
       "prods": {
-        "hits": "ecal_hits_store"
+        "hits": "ecal_preclusters"
       }
     },
     {
@@ -21,14 +21,17 @@
         "time_spread_threshold_ns": 3.0
       },
       "reqs": {
-        "hits": "ecal_hits_store"
+        "hits": "ecal_preclusters"
       },
-      "prods": {}
+      "prods": {
+        "hits": "ecal_split_hits"
+      }
     },
     {
       "sand::test::ecal_split": {},
       "reqs": {
-        "hits": "ecal_hits_store"
+        "preclusters": "ecal_preclusters",
+        "hits": "ecal_split_hits"
       },
       "prods": {}
     }

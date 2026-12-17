@@ -1,7 +1,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include <ecal/clustering_utilities.hpp>
+#include <clustering_utilities/clustering_utilities.hpp>
 #include <ecal/hit.h>
 
 #include <ufw/context.hpp>
@@ -41,12 +41,22 @@ namespace sand::test {
 
   class ecal_split : public ufw::process {
    public:
-    ecal_split() : process({{"hits", "sand::ecal::ecal_hits"}}, {}) {}
+    ecal_split() : process({{"preclusters", "sand::ecal::ecal_hits"}, {"hits", "sand::ecal::ecal_hits"}}, {}) {}
 
     void run() override {
-      const auto& hits = get<ecal::ecal_hits>("hits");
+      const auto& preclusters = get<ecal::ecal_hits>("preclusters");
+      const auto& hits        = get<ecal::ecal_hits>("hits");
+      UFW_ASSERT(&preclusters != &hits, "Split input and output must use separate collections");
+      for (const auto& precluster : preclusters) {
+        UFW_ASSERT(precluster.e == 12.0 && precluster.time_span == 7.0
+                       && precluster.fit == ecal::hit::fit_status::success,
+                   "Split modified the input precluster properties");
+      }
       switch (ufw::context::current()->id()) {
       case 0:
+        UFW_ASSERT(preclusters.size() == 4 && preclusters[0].cells.size() == 1 && preclusters[1].cells.size() == 2
+                       && preclusters[2].cells.size() == 2 && preclusters[3].cells.size() == 2,
+                   "Split modified the input precluster membership");
         UFW_ASSERT(hits.size() == 4 && hits[0].cells.size() == 1, "A cluster at or below threshold was split");
         for (const auto& hit : hits) {
           UFW_ASSERT(hit.e == 12.0 && hit.time_span == 7.0 && hit.fit == ecal::hit::fit_status::success,
@@ -55,6 +65,8 @@ namespace sand::test {
         check_recalculation(hits[2]);
         break;
       case 1:
+        UFW_ASSERT(preclusters.size() == 2 && preclusters[0].cells.size() == 4 && preclusters[1].cells.size() == 3,
+                   "Split modified the input precluster membership");
         UFW_ASSERT(hits.size() == 5 && hits[0].cells.size() == 2 && hits[1].cells.size() == 2,
                    "Expected two time groups and three singletons after repeated splitting");
         UFW_ASSERT(close(hits[0].e, 4.0) && close(hits[1].e, 8.0) && close(hits[1].centre().x(), 0.75)
@@ -84,6 +96,8 @@ namespace sand::test {
                    "Incorrect ordering after repeated splitting");
         break;
       case 2:
+        UFW_ASSERT(preclusters.size() == 2 && preclusters[0].cells.size() == 3 && preclusters[1].cells.size() == 2,
+                   "Split modified the input precluster membership");
         UFW_ASSERT(hits.size() == 5 && hits[0].t().best() == 10.0 && hits[1].t().best() == 4.0
                        && hits[2].t().best() == 0.0,
                    "Incorrect ADC weighting or group order");

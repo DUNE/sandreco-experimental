@@ -7,11 +7,10 @@
 namespace sand::ecal {
 
   /// Split preclusters with the legacy charge-weighted timing criterion.
-  /// Output clusters keep the same sand::ecal::hit type and ecal_hits collection as preclustering.
-  /// Bind requirement `hits` to `ecal_hits_store`; its contents are updated in place.
-  /// No product is declared because ufw allows only one producer per variable.
-  /// Run after preclustering and before any process creates keys referring to hits:
-  /// splitting replaces the store contents and therefore invalidates earlier keys.
+  /// Requirement and product `hits` both have type sand::ecal::ecal_hits.
+  /// Bind the requirement to `ecal_preclusters` and the product to `ecal_split_hits`.
+  /// The pipeline configuration supplies both public collection names.
+  /// Merge and fit consume successive stage outputs before final hit keys are created.
   /// Each child keeps its parent's digit window and has its observables recomputed.
   ///
   /// | Parameter | Default | Description |

@@ -5,8 +5,8 @@
 #include <utility>
 #include <vector>
 
+#include <clustering_utilities/clustering_utilities.hpp>
 #include <common/timeslicer.h>
-#include <ecal/clustering_utilities.hpp>
 #include <ecal/hit.h>
 #include <geoinfo/ecal_info.hpp>
 #include <geoinfo/geoinfo.hpp>
@@ -66,9 +66,6 @@ namespace sand::ecal {
     const auto& input   = get<reco_cells>("reco_cells");
     const auto& windows = get<reco::timeranges>("timeranges");
     auto& output        = set<ecal_hits>("hits");
-    UFW_ASSERT(&output == &ecal_hits_store(),
-               "The product 'hits' of ECAL preclustering must have the public id ecal_hits_store, "
-               "so that ECAL hit keys resolve against it.");
     output.clear();
 
     reco::timeslicer::validate_disjoint_windows(windows);

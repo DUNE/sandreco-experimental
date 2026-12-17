@@ -16,7 +16,7 @@
         "tree": "ecal_preclustering"
       },
       "read": [
-        "ecal_hits_store"
+        "ecal_preclusters"
       ]
     },
     {
@@ -25,7 +25,10 @@
         "print_output": true
       },
       "reqs": {
-        "hits": "ecal_hits_store"
+        "hits": "ecal_preclusters"
+      },
+      "prods": {
+        "hits": "ecal_split_hits"
       }
     },
     {
@@ -34,7 +37,7 @@
         "tree": "ecal_split"
       },
       "write": [
-        "ecal_hits_store"
+        "ecal_split_hits"
       ]
     }
   ]

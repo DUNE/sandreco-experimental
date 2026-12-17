@@ -30,14 +30,14 @@
         "timeranges": "preclustering_test_windows"
       },
       "prods": {
-        "hits": "ecal_hits_store"
+        "hits": "ecal_preclusters"
       }
     },
     {
       "sand::test::ecal_preclustering": {},
       "reqs": {
         "reco_cells": "preclustering_test_cells",
-        "hits": "ecal_hits_store"
+        "hits": "ecal_preclusters"
       },
       "prods": {}
     }
