@@ -7,7 +7,7 @@
 #include <vector>
 
 #include <common/timeslicer.h>
-#include <ecal/cluster.h>
+#include <ecal/hit.h>
 #include <geoinfo/ecal_info.hpp>
 #include <geoinfo/geoinfo.hpp>
 
@@ -29,21 +29,6 @@ namespace sand::ecal {
       // Use the begin-digit TDC for membership; fibre-corrected cell.time may lie outside the digit window.
       double t() const { return cell->begin.tdc(); }
     };
-
-    // Require ordered, nonempty, disjoint [earliest, latest) windows.
-    // Bounds may be infinite; best must be finite with earliest <= best <= latest.
-    void validate_windows(const reco::timeranges& windows) {
-      for (std::size_t i = 0; i < windows.size(); ++i) {
-        const auto& window = windows[i];
-        if (std::isnan(window.earliest()) || std::isnan(window.latest()) || !std::isfinite(window.best())
-            || window.earliest() >= window.latest() || window.earliest() > window.best()
-            || window.best() > window.latest() || (i != 0 && windows[i - 1].latest() > window.earliest())) {
-          UFW_ERROR("ECAL preclustering: digit windows must be ordered, disjoint, nonempty intervals with a valid "
-                    "representative time (window {})",
-                    i);
-        }
-      }
-    }
 
     cell_id validate_cell(const reco_cell& cell, const geoinfo::ecal_info& ecal) {
       using face       = geoinfo::ecal_info::face_location;
@@ -73,11 +58,11 @@ namespace sand::ecal {
     //   S_q = sum_i E_i (q_i - q_cl)^2, q in {x, y, z}
     //   sigma_q^2 = S_q E / (E^2 - sum_i E_i^2); singleton sigma_q = 0.
     // The variance includes the Neff/(Neff-1) correction, Neff = E^2 / sum_i E_i^2.
-    cluster calculate_precluster_quantities(std::vector<reco_cell>&& member_cells, geo_id::region_t region,
-                                            const reco::timerange& digit_window) {
-      cluster result;
+    hit calculate_precluster_quantities(std::vector<reco_cell>&& member_cells, geo_id::region_t region,
+                                        const reco::timerange& digit_window) {
+      hit result;
       result.cells = std::move(member_cells);
-      result.type  = region == geo_id::BARREL ? cluster::topology::barrel : cluster::topology::endcap;
+      result.type  = region == geo_id::BARREL ? hit::topology::barrel : hit::topology::endcap;
       // Preserve digit-window provenance independently of fibre-corrected cluster time.
       result.digit_window = digit_window;
 
@@ -148,7 +133,7 @@ namespace sand::ecal {
 
   preclustering::preclustering()
     : process({{"reco_cells", "sand::ecal::reco_cells"}, {"timeranges", "sand::reco::timeranges"}},
-              {{"clusters", "sand::ecal::clusters"}}) {}
+              {{"hits", "sand::ecal::ecal_hits"}}) {}
 
   void preclustering::configure(const ufw::config& cfg) {
     process::configure(cfg);
@@ -159,11 +144,14 @@ namespace sand::ecal {
     const auto& ecal    = instance<geoinfo>().ecal();
     const auto& input   = get<reco_cells>("reco_cells");
     const auto& windows = get<reco::timeranges>("timeranges");
-    auto& output        = set<clusters>("clusters");
+    auto& output        = set<ecal_hits>("hits");
+    UFW_ASSERT(&output == &ecal_hits_store(),
+               "The product 'hits' of ECAL preclustering must have the public id ecal_hits_store, "
+               "so that ECAL hit keys resolve against it.");
     output.clear();
 
+    reco::timeslicer::validate_disjoint_windows(windows);
     // Select complete, unambiguous reco_cells with E > 0; exclude originally incomplete pairs.
-    validate_windows(windows);
     std::vector<cell_ref> ordered;
     ordered.reserve(input.size());
     for (const auto& cell : input) {

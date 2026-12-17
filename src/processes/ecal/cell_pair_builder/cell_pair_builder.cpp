@@ -31,6 +31,8 @@ namespace sand::ecal {
     struct digit_ref {
       const digit* ptr  = nullptr;
       std::size_t index = 0;
+
+      double t() const { return ptr->t(); }
     };
 
     struct grouped_cell_digits {
@@ -111,13 +113,16 @@ namespace sand::ecal {
     auto& pairs = set<cell_pairs>("cell_pairs");
     pairs.clear();
 
-    // The iterator views refer to this local copy; preserve the original digit order.
-    std::vector<digit> ordered(digi.begin(), digi.end());
+    std::vector<digit_ref> ordered;
+    ordered.reserve(digi.size());
+    for (const auto& d : digi) {
+      ordered.push_back({&d});
+    }
     std::stable_sort(ordered.begin(), ordered.end(),
                      [](const auto& lhs, const auto& rhs) { return lhs.t() < rhs.t(); });
 
     reco::timeslicer slicer(windows);
-    const auto views = slicer.slice(ordered.cbegin(), ordered.cend());
+    const auto views = slicer.slice_disjoint(ordered.cbegin(), ordered.cend());
 
     if (m_print_output) {
       UFW_INFO("ECAL cell_pair_builder spill {}: {} digits, {} windows, {} nonempty views",
@@ -139,7 +144,7 @@ namespace sand::ecal {
 
       std::size_t idig = 0;
       for (auto it = view.begin(); it != view.end(); ++it, ++idig) {
-        const auto& d = *it;
+        const auto& d = *it->ptr;
 
         const auto pmt = ecal.pmt(d.channel());
 

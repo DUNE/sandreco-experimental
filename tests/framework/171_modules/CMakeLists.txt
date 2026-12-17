@@ -1,0 +1,5 @@
+sandreco_add_test_process(sand_test_test_grain_prior_check)
+
+target_sources(sand_test_test_grain_prior_check PRIVATE test_grain_prior_check.cpp)
+
+target_link_libraries(sand_test_test_grain_prior_check PRIVATE ROOT::MathCore sand_geoinfo)
