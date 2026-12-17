@@ -169,6 +169,7 @@ namespace sand {
       stat->set_wire_adjacency();
       add_station(station_ptr(std::move(stat)));
     });
+    index_stations();
   }
 
   /// @brief Default destructor.

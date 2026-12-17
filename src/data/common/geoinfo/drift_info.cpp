@@ -114,6 +114,7 @@ namespace sand {
         add_station(station_ptr(std::move(stat)));
       });
     });
+    index_stations();
   }
 
   /// @brief Default destructor.

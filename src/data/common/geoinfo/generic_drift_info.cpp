@@ -137,6 +137,7 @@ namespace sand {
       // UFW_DEBUG("Adding station {} ", stname);
       add_station(station_ptr(std::move(stat)));
     });
+    index_stations();
   }
 
   geoinfo::generic_drift_info::~generic_drift_info() = default;
