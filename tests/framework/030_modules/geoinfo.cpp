@@ -17,6 +17,8 @@
 #include <cmath>
 #include <map>
 #include <optional>
+#include <set>
+#include <stdexcept>
 #include <string>
 
 namespace sand::test {
@@ -34,6 +36,7 @@ namespace sand::test {
                               const std::vector<sand::geoinfo::ecal_info::cell_id>& cell_ids);
     void test_tracker();
     void test_tracker_materials(const sand::geoinfo::tracker_info& tracker);
+    void test_tracker_stations(const sand::geoinfo::tracker_info& tracker);
 
    private:
     std::vector<std::string> m_init;
@@ -46,6 +49,9 @@ namespace sand::test {
     std::optional<double> m_c3h6_thickness;
     std::optional<std::array<double, 2>> m_carbon_budget;
     std::optional<std::array<double, 2>> m_non_target_budget;
+    /// Optional expectations on the stations, from the "tracker_stations" configuration object, see
+    /// test_tracker_stations().
+    std::optional<ufw::json> m_tracker_stations;
   };
 
   geoinfo::geoinfo() : process({}, {}) {}
@@ -68,6 +74,9 @@ namespace sand::test {
       if (tm.contains("non_target_budget")) {
         m_non_target_budget = tm.at("non_target_budget").get<std::array<double, 2>>();
       }
+    }
+    if (cfg.contains("tracker_stations")) {
+      m_tracker_stations = cfg.at("tracker_stations");
     }
   }
 
@@ -338,6 +347,183 @@ namespace sand::test {
       UFW_ASSERT(tgt == sand::geoinfo::tracker_info::TRKONLY || mass > 0, "Target mass {} kg is not positive", mass);
     }
     test_tracker_materials(tracker);
+    test_tracker_stations(tracker);
+  }
+
+  /**
+   * @brief Checks the station ID convention, the stations along z, the views and the place of the wires.
+   *
+   * Always: the index of each station in stations() is its daq_link and the link of the channels of its wires, and
+   * get_station_by_ID() gives it; stations_along_z() has every station once, at index_along_z(); the z of the
+   * stations, their material layers and their wires are strictly ordered along z; the views of each station are
+   * sorted by angle in [-pi/2, pi/2), distinct beyond the rounding tolerance, and hold every wire of the station
+   * once, each within the tolerance of the view angle (modulo pi); place() gives the station along z, the view and a
+   * running identifier counting the wires of the stations along z; the lookups throw std::out_of_range for a station
+   * or a wire of no tracker.
+   *
+   * With the "tracker_stations" configuration object: "stations_by_id", for each station ID the exact z, the target
+   * and the number of wires of the station that get_station_by_ID() returns (references of main before issue 203);
+   * "wires", wire_count(); "view_angles" [deg], the view angles of every station, with exceptions in
+   * "view_angles_by_id"; "wire_places", the place of wires given by DAQ link and channel.
+   */
+  void geoinfo::test_tracker_stations(const sand::geoinfo::tracker_info& tracker) {
+    using tracker_info   = sand::geoinfo::tracker_info;
+    constexpr double tol = tracker_info::s_view_angle_tolerance;
+    const auto& stations = tracker.stations();
+
+    // The station ID convention: the index in stations() is the supermodule, the link of the DAQ channels.
+    for (std::size_t i = 0; i != stations.size(); ++i) {
+      const tracker_info::station& stat = *stations[i];
+      UFW_ASSERT(stat.daq_link == i, "Station {} of stations() has daq_link {}", i, stat.daq_link);
+      UFW_ASSERT(tracker.get_station_by_ID(i) == &stat, "get_station_by_ID({}) is not stations()[{}]", i, i);
+      for (const auto& w : stat.wires) {
+        UFW_ASSERT(w->daq_channel.link == i, "A wire of station {} has DAQ link {}", i, w->daq_channel.link);
+      }
+    }
+
+    // Stations along z.
+    const auto& along_z = tracker.stations_along_z();
+    UFW_ASSERT(along_z.size() == stations.size(), "{} stations along z, {} stations", along_z.size(), stations.size());
+    std::set<const tracker_info::station*> seen;
+    std::size_t next_wire = 0;
+    for (std::size_t k = 0; k != along_z.size(); ++k) {
+      const tracker_info::station& stat = *along_z[k];
+      UFW_ASSERT(seen.insert(&stat).second, "Station {} along z appears twice", k);
+      UFW_ASSERT(tracker.index_along_z(stat) == k, "index_along_z() of station {} along z is {}", k,
+                 tracker.index_along_z(stat));
+      UFW_ASSERT(stat.z() == stat.top_north.z(), "station::z() is not the z of the corners");
+      if (k > 0) {
+        const tracker_info::station& prev = *along_z[k - 1];
+        UFW_ASSERT(prev.z() < stat.z(), "Stations {} and {} along z: z {} mm, then {} mm", k - 1, k, prev.z(),
+                   stat.z());
+        UFW_ASSERT(prev.layers.back().z_max <= stat.layers.front().z_min,
+                   "Stations {} and {} along z: layers up to z {} mm, then from {} mm", k - 1, k,
+                   prev.layers.back().z_max, stat.layers.front().z_min);
+        double prev_max = -INFINITY, min = INFINITY;
+        for (const auto& w : prev.wires) {
+          prev_max = std::max(prev_max, (w->head + 0.5 * w->direction()).z());
+        }
+        for (const auto& w : stat.wires) {
+          min = std::min(min, (w->head + 0.5 * w->direction()).z());
+        }
+        UFW_ASSERT(prev_max < min, "Stations {} and {} along z: wires up to z {} mm, then from {} mm", k - 1, k,
+                   prev_max, min);
+      }
+
+      // Views of the station.
+      const auto& views = tracker.views(stat);
+      UFW_ASSERT(!views.empty(), "Station {} along z has no views", k);
+      std::size_t n_view_wires = 0;
+      for (std::size_t v = 0; v != views.size(); ++v) {
+        const auto& view = views[v];
+        UFW_ASSERT(view.angle >= -M_PI_2 && view.angle < M_PI_2, "View {} of station {}: angle {} rad", v, k,
+                   view.angle);
+        UFW_ASSERT(v == 0 || views[v - 1].angle + tol <= view.angle, "Views {} and {} of station {}: angles {} and {}",
+                   v - 1, v, k, views[v - 1].angle, view.angle);
+        UFW_ASSERT(!view.wires.empty(), "View {} of station {} has no wires", v, k);
+        for (const auto* w : view.wires) {
+          UFW_ASSERT(w->parent == &stat, "A wire of view {} of station {} is not of that station", v, k);
+          UFW_ASSERT(std::abs(std::remainder(w->angle() - view.angle, M_PI)) < tol,
+                     "A wire of view {} of station {} has angle {}, the view {}", v, k, w->angle(), view.angle);
+          UFW_ASSERT(tracker.place(*w).view_index == v, "A wire of view {} of station {} has view index {}", v, k,
+                     tracker.place(*w).view_index);
+        }
+        n_view_wires += view.wires.size();
+      }
+      UFW_ASSERT(views.size() == 1 || std::abs(std::remainder(views.back().angle - views.front().angle, M_PI)) >= tol,
+                 "The first and last views of station {} have the same direction modulo pi", k);
+      UFW_ASSERT(n_view_wires == stat.wires.size(), "Station {} along z: {} wires, {} in its views", k,
+                 stat.wires.size(), n_view_wires);
+
+      // Places of the wires.
+      for (const auto& w : stat.wires) {
+        const auto& p = tracker.place(*w);
+        UFW_ASSERT(p.station_index == k, "A wire of station {} along z has station index {}", k, p.station_index);
+        UFW_ASSERT(p.wire_index == next_wire, "Wire {} has identifier {}", next_wire, p.wire_index);
+        ++next_wire;
+      }
+    }
+    UFW_ASSERT(tracker.wire_count() == next_wire, "wire_count() {}, {} wires in the stations", tracker.wire_count(),
+               next_wire);
+
+    // The lookups reject a station and a wire of no tracker.
+    const tracker_info::station foreign_station{};
+    const tracker_info::wire foreign_wire{};
+    const auto throws_out_of_range = [](const auto& f) {
+      try {
+        f();
+      } catch (const std::out_of_range&) {
+        return true;
+      }
+      return false;
+    };
+    UFW_ASSERT(throws_out_of_range([&] { tracker.index_along_z(foreign_station); }),
+               "index_along_z() of a foreign station does not throw std::out_of_range");
+    UFW_ASSERT(throws_out_of_range([&] { tracker.views(foreign_station); }),
+               "views() of a foreign station does not throw std::out_of_range");
+    UFW_ASSERT(throws_out_of_range([&] { tracker.place(foreign_wire); }),
+               "place() of a foreign wire does not throw std::out_of_range");
+    UFW_ASSERT(throws_out_of_range([&] { tracker.get_station_by_ID(stations.size()); }),
+               "get_station_by_ID({}) does not throw std::out_of_range", stations.size());
+
+    std::size_t n_views = 0;
+    for (const auto* s : along_z) {
+      n_views += tracker.views(*s).size();
+    }
+    UFW_INFO("[TRACKER STATIONS] {} stations along z from z = {} mm to {} mm, {} views, {} wires", along_z.size(),
+             along_z.empty() ? NAN : along_z.front()->z(), along_z.empty() ? NAN : along_z.back()->z(), n_views,
+             tracker.wire_count());
+
+    if (!m_tracker_stations) {
+      return;
+    }
+    const ufw::json& ref = *m_tracker_stations;
+
+    // The station of each ID is the station of main before issue 203: exact z, target and number of wires.
+    const auto& by_id = ref.at("stations_by_id");
+    UFW_ASSERT(by_id.size() == stations.size(), "{} stations, expected {}", stations.size(), by_id.size());
+    for (std::size_t i = 0; i != by_id.size(); ++i) {
+      const tracker_info::station& stat = *tracker.get_station_by_ID(i);
+      const double z                    = by_id[i].at(0).get<double>();
+      const int target                  = by_id[i].at(1).get<int>();
+      const std::size_t n_wires         = by_id[i].at(2).get<std::size_t>();
+      UFW_ASSERT(stat.z() == z && stat.target == target && stat.wires.size() == n_wires,
+                 "get_station_by_ID({}): z {} mm, target {}, {} wires; expected z {} mm, target {}, {} wires", i,
+                 stat.z(), stat.target, stat.wires.size(), z, target, n_wires);
+    }
+    if (ref.contains("wires")) {
+      UFW_ASSERT(tracker.wire_count() == ref.at("wires").get<std::size_t>(), "wire_count() {}, expected {}",
+                 tracker.wire_count(), ref.at("wires").get<std::size_t>());
+    }
+
+    // The view angles of each station [deg in the configuration].
+    const auto default_angles = ref.at("view_angles").get<std::vector<double>>();
+    const auto angles_by_id   = ref.value("view_angles_by_id", ufw::json::object());
+    for (std::size_t i = 0; i != stations.size(); ++i) {
+      const auto id       = std::to_string(i);
+      const auto expected = angles_by_id.contains(id) ? angles_by_id.at(id).get<std::vector<double>>() : default_angles;
+      const auto& views   = tracker.views(*stations[i]);
+      UFW_ASSERT(views.size() == expected.size(), "Station ID {} has {} views, expected {}", i, views.size(),
+                 expected.size());
+      for (std::size_t v = 0; v != views.size(); ++v) {
+        UFW_ASSERT(std::abs(views[v].angle - expected[v] * M_PI / 180.0) < tol,
+                   "View {} of station ID {} has angle {} rad, expected {} deg", v, i, views[v].angle, expected[v]);
+      }
+    }
+
+    // The place of known wires: [link, channel, station index along z, view index, identifier].
+    for (const auto& entry : ref.at("wire_places")) {
+      const auto e = entry.get<std::vector<std::size_t>>();
+      UFW_ASSERT(e.size() == 5, "A wire_places entry has {} numbers, expected 5", e.size());
+      sand::channel_id ch = stations.at(e[0])->wires.front()->daq_channel;
+      ch.channel          = static_cast<sand::channel_id::channel_t>(e[1]);
+      const auto& p       = tracker.place(tracker.wire_at(ch));
+      UFW_ASSERT(p.station_index == e[2] && p.view_index == e[3] && p.wire_index == e[4],
+                 "Wire {}/{:#x} is at ({}, {}, {}), expected ({}, {}, {})", e[0], e[1], p.station_index, p.view_index,
+                 p.wire_index, e[2], e[3], e[4]);
+    }
+    UFW_INFO("[TRACKER STATIONS] {} stations by ID, the views and {} wire places as expected", by_id.size(),
+             ref.at("wire_places").size());
   }
 
   /**
