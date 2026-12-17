@@ -137,6 +137,7 @@ namespace sand {
       // UFW_DEBUG("Adding station {} ", stname);
       add_station(station_ptr(std::move(stat)));
     });
+    index_stations();
   }
 
   geoinfo::generic_drift_info::~generic_drift_info() = default;
@@ -186,7 +187,7 @@ namespace sand {
   geo_path geoinfo::generic_drift_info::path(geo_id gi) const {
     UFW_ASSERT(gi.subdetector == DRIFT, "Subdetector must be DRIFT");
     geo_path gp           = path();
-    auto stat             = at(gi.drift.supermodule);
+    auto stat             = get_station_by_ID(gi.drift.supermodule);
     std::string placement = "_PV";
 
     int st_ct             = gi.drift.supermodule;

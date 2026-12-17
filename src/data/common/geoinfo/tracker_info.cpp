@@ -16,8 +16,10 @@
 #include <TGeoNode.h>
 #include <TGeoVolume.h>
 
+#include <algorithm>
 #include <cmath>
 #include <map>
+#include <stdexcept>
 
 namespace sand {
 
@@ -29,6 +31,22 @@ namespace sand {
      * src/data/common/material/README.md for the 9.2e-8 relative difference this leaves.
      */
     constexpr double geant4_g_per_cm3 = CLHEP::g / CLHEP::cm3;
+
+    /// Direction of a wire, see geoinfo::tracker_info::view: wire::angle() folded into [-pi/2, pi/2) [rad].
+    double folded_angle(const geoinfo::tracker_info::wire& w) {
+      double a = w.angle();
+      if (a >= M_PI_2) {
+        a -= M_PI;
+      } else if (a < -M_PI_2) {
+        a += M_PI;
+      }
+      return a;
+    }
+
+    /// Whether two directions [rad] are the same within the rounding tolerance, modulo pi.
+    bool same_direction(double a, double b) {
+      return std::abs(std::remainder(a - b, M_PI)) < geoinfo::tracker_info::s_view_angle_tolerance;
+    }
 
   } // namespace
 
@@ -83,7 +101,113 @@ namespace sand {
    * @brief Appends a station to the tracker, taking ownership of it.
    * @param p The station to move in.
    */
-  void geoinfo::tracker_info::add_station(station_ptr&& p) { m_stations.emplace_back(std::move(p)); }
+  void geoinfo::tracker_info::add_station(station_ptr&& p) {
+    UFW_ASSERT(m_places.empty() && m_stations_along_z.empty(),
+               "sand::geoinfo::tracker_info::add_station: a station added after index_stations().");
+    m_stations.emplace_back(std::move(p));
+  }
+
+  /**
+   * @brief Builds the table of the stations by ID, the stations along z, the views of each station and the place of
+   * each wire.
+   *
+   * The ID of a station is its station::daq_link; two stations with the same ID are a geometry error. The stations
+   * are sorted by station::z() with a stable sort, so that equal z keep the order of stations(). The wires of each
+   * station are grouped by direction (see @ref view): a wire joins the first view whose angle is the
+   * same as its direction within @ref s_view_angle_tolerance, modulo pi, or starts a new view with its direction as
+   * the angle. The views are then sorted by angle. The wire identifiers count the wires of the stations along z,
+   * each station in the order of station::wires.
+   */
+  void geoinfo::tracker_info::index_stations() {
+    UFW_ASSERT(m_places.empty() && m_stations_along_z.empty() && m_station_by_id.empty(),
+               "sand::geoinfo::tracker_info::index_stations: called more than once.");
+    for (std::size_t i = 0; i != m_stations.size(); ++i) {
+      const station* s          = m_stations[i].get();
+      const auto [it, inserted] = m_station_by_id.emplace(s->daq_link, s);
+      if (!inserted) {
+        std::size_t first = 0;
+        while (m_stations[first].get() != it->second) {
+          ++first;
+        }
+        UFW_EXCEPT(std::runtime_error,
+                   fmt::format("sand::geoinfo::tracker_info: stations {} (z = {} mm) and {} (z = {} mm) of the "
+                               "geometry have the same station ID {}.",
+                               first, it->second->z(), i, s->z(), s->daq_link));
+      }
+    }
+    m_stations_along_z.reserve(m_stations.size());
+    for (const auto& s : m_stations) {
+      m_stations_along_z.push_back(s.get());
+    }
+    std::stable_sort(m_stations_along_z.begin(), m_stations_along_z.end(),
+                     [](const station* a, const station* b) { return a->z() < b->z(); });
+
+    m_views.resize(m_stations_along_z.size());
+    std::size_t next_wire = 0;
+    for (std::size_t k = 0; k != m_stations_along_z.size(); ++k) {
+      const station& stat = *m_stations_along_z[k];
+      m_index_along_z.emplace(&stat, k);
+      auto& views = m_views[k];
+      for (const auto& w : stat.wires) {
+        const double a = folded_angle(*w);
+        auto it = std::find_if(views.begin(), views.end(), [a](const view& v) { return same_direction(a, v.angle); });
+        if (it == views.end()) {
+          it = views.insert(views.end(), view{a, {}});
+        }
+        it->wires.push_back(w.get());
+      }
+      std::sort(views.begin(), views.end(), [](const view& a, const view& b) { return a.angle < b.angle; });
+      for (std::size_t v = 0; v != views.size(); ++v) {
+        for (const wire* w : views[v].wires) {
+          m_places[w].view_index = v;
+        }
+      }
+      for (const auto& w : stat.wires) {
+        auto& p         = m_places[w.get()];
+        p.station_index = k;
+        p.wire_index    = next_wire++;
+      }
+    }
+  }
+
+  const std::vector<const geoinfo::tracker_info::station*>& geoinfo::tracker_info::stations_along_z() const {
+    UFW_ASSERT(m_stations_along_z.size() == m_stations.size(),
+               "sand::geoinfo::tracker_info: the tracker did not call index_stations() after its last station.");
+    return m_stations_along_z;
+  }
+
+  const geoinfo::tracker_info::station* geoinfo::tracker_info::get_station_by_ID(std::size_t id) const {
+    const auto it = m_station_by_id.find(id);
+    if (it == m_station_by_id.end()) {
+      UFW_EXCEPT(std::out_of_range,
+                 fmt::format("sand::geoinfo::tracker_info::get_station_by_ID: no station has the ID {}.", id));
+    }
+    return it->second;
+  }
+
+  std::size_t geoinfo::tracker_info::index_along_z(const station& s) const {
+    const auto it = m_index_along_z.find(&s);
+    if (it == m_index_along_z.end()) {
+      UFW_EXCEPT(std::out_of_range, "sand::geoinfo::tracker_info::index_along_z: not a station of this tracker.");
+    }
+    return it->second;
+  }
+
+  const std::vector<geoinfo::tracker_info::view>& geoinfo::tracker_info::views(const station& s) const {
+    const auto it = m_index_along_z.find(&s);
+    if (it == m_index_along_z.end()) {
+      UFW_EXCEPT(std::out_of_range, "sand::geoinfo::tracker_info::views: not a station of this tracker.");
+    }
+    return m_views[it->second];
+  }
+
+  const geoinfo::tracker_info::wire_place& geoinfo::tracker_info::place(const wire& w) const {
+    const auto it = m_places.find(&w);
+    if (it == m_places.end()) {
+      UFW_EXCEPT(std::out_of_range, "sand::geoinfo::tracker_info::place: not a wire of this tracker.");
+    }
+    return it->second;
+  }
 
   /**
    * @brief Sum of x/X0 over the material layers of the station.
