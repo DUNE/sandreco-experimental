@@ -4,6 +4,7 @@
 #include <utility>
 #include <vector>
 
+#include <ecal/clustering_utilities.hpp>
 #include <ecal/hit.h>
 
 #include <ufw/factory.hpp>
@@ -113,7 +114,7 @@ namespace sand::ecal {
             child.cells        = std::move(group);
             child.type         = cluster.type;
             child.digit_window = cluster.digit_window;
-            child.calculate_quantities();
+            clustering_utilities::calculate_quantities(child);
             next.push_back(std::move(child));
           }
         }

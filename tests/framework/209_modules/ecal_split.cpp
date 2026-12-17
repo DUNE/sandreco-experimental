@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include <ecal/clustering_utilities.hpp>
 #include <ecal/hit.h>
 
 #include <ufw/context.hpp>
@@ -16,7 +17,7 @@ namespace sand::test {
     }
 
     void check_recalculation(ecal::hit reused) {
-      reused.calculate_quantities();
+      ecal::clustering_utilities::calculate_quantities(reused);
       reused.cells.resize(1);
       auto& cell    = reused.cells.front();
       cell.e        = 3.0;
@@ -26,7 +27,7 @@ namespace sand::test {
           reco::hit(pos_3d(1.0, 2.0, 3.0), dir_3d(1.0, 0.0, 0.0), reco::timerange(2.0), 7.0);
       reused.apex = pos_3d(1.0, 2.0, 3.0);
       reused.fit  = ecal::hit::fit_status::success;
-      reused.calculate_quantities();
+      ecal::clustering_utilities::calculate_quantities(reused);
       UFW_ASSERT(reused.e == 3.0 && reused.centre().x() == 4.0 && reused.t().best() == 4.0 && reused.time_span == 0.0
                      && reused.sigma[0] == 0.0 && reused.sigma[1] == 0.0 && reused.sigma[2] == 0.0
                      && std::isnan(reused.axis().x()) && std::isnan(reused.width()) && std::isnan(reused.apex.x())

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <common/timeslicer.h>
+#include <ecal/clustering_utilities.hpp>
 #include <ecal/hit.h>
 #include <geoinfo/ecal_info.hpp>
 #include <geoinfo/geoinfo.hpp>
@@ -141,7 +142,7 @@ namespace sand::ecal {
         cluster.cells        = std::move(members);
         cluster.type         = seed.region == geo_id::BARREL ? hit::topology::barrel : hit::topology::endcap;
         cluster.digit_window = view;
-        cluster.calculate_quantities();
+        clustering_utilities::calculate_quantities(cluster);
         output.push_back(std::move(cluster));
       }
     }

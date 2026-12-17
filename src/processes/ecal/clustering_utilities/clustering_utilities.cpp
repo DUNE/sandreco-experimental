@@ -2,13 +2,14 @@
 #include <array>
 #include <cmath>
 
-#include <ecal/hit.h>
+#include <ecal/clustering_utilities.hpp>
 
 #include <ufw/utils.hpp>
 
-namespace sand::ecal {
+namespace sand::ecal::clustering_utilities {
 
-  void hit::calculate_quantities() {
+  void calculate_quantities(hit& h) {
+    const auto& cells = h.cells;
     if (cells.empty()) {
       UFW_ERROR("ECAL clustering: cannot calculate quantities for an empty cluster");
     }
@@ -41,9 +42,9 @@ namespace sand::ecal {
       latest_time_ns += cell_energy_fraction * (cell.time.latest() - latest_time_ns);
     }
 
-    e         = total_energy;
-    time_span = maximum_time_ns - minimum_time_ns;
-    if (!std::isfinite(e) || !std::isfinite(best_time_ns) || !std::isfinite(time_span)
+    h.e         = total_energy;
+    h.time_span = maximum_time_ns - minimum_time_ns;
+    if (!std::isfinite(h.e) || !std::isfinite(best_time_ns) || !std::isfinite(h.time_span)
         || !std::isfinite(earliest_time_ns) || !std::isfinite(latest_time_ns)) {
       UFW_ERROR("ECAL clustering: cluster properties exceed the finite numeric range");
     }
@@ -54,17 +55,17 @@ namespace sand::ecal {
       const double position_variance = variance_denominator > 0.0 ? std::max(0.0, weighted_squared_deviations[axis])
                                                                         * total_energy / variance_denominator
                                                                   : 0.0;
-      sigma[axis]                    = std::sqrt(position_variance);
-      if (!std::isfinite(mean_position[axis]) || !std::isfinite(sigma[axis])) {
+      h.sigma[axis]                  = std::sqrt(position_variance);
+      if (!std::isfinite(mean_position[axis]) || !std::isfinite(h.sigma[axis])) {
         UFW_ERROR("ECAL clustering: cluster properties exceed the finite numeric range");
       }
     }
 
-    static_cast<reco::hit&>(*this) =
+    static_cast<reco::hit&>(h) =
         reco::hit(pos_3d(mean_position[0], mean_position[1], mean_position[2]), dir_3d(NAN, NAN, NAN),
                   reco::timerange(best_time_ns, earliest_time_ns, latest_time_ns), NAN);
-    apex = pos_3d(NAN, NAN, NAN);
-    fit  = fit_status::not_run;
+    h.apex = pos_3d(NAN, NAN, NAN);
+    h.fit  = hit::fit_status::not_run;
   }
 
-} // namespace sand::ecal
+} // namespace sand::ecal::clustering_utilities

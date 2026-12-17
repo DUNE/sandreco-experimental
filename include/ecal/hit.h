@@ -21,10 +21,6 @@ namespace sand::ecal {
 
     hit() : reco::hit(pos_3d(NAN, NAN, NAN), dir_3d(NAN, NAN, NAN), reco::timerange(), NAN) {}
 
-    /// Recomputes the cluster observables from the current cells and clears any previous fit.
-    /// Call after modifying the cluster and before fitting. Link against `sand_ecal_clustering`.
-    void calculate_quantities();
-
     /// reconstructed cells composing the hit (and corresponding digit pairs)
     std::vector<reco_cell> cells;
 
