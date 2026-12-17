@@ -13,7 +13,6 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
-#include <iostream>
 #include <map>
 #include <sstream>
 #include <string>
@@ -165,11 +164,6 @@ namespace sand::test {
     auto check_store = [&](const std::string& name, const auto& store, const auto& keys, auto check_dummy) {
       const std::size_t n = store.size();
       UFW_ASSERT(keys.size() == n, "The track must reference all {} {} hits, was {}.", n, name, keys.size());
-      std::cout << "track " << name << " key order: ";
-      for (const auto& k : keys) {
-        std::cout << k.get() << ' ';
-      }
-      std::cout << "\n";
       std::vector<bool> seen(n, false);
       for (const auto& k : keys) {
         UFW_ASSERT(static_cast<bool>(k), "The track's {} key must be valid after read-back.", name);
@@ -216,9 +210,7 @@ namespace sand::test {
       same(errs, pattern(h.tdc()), next(), "tracker.tdc");
     });
     check_store("ecal", eh, tr.ecal_hits(), [](const auto& h, const expected_hit& e, field_errors& errs) {
-      if (h.test_string() != e.dummy) {
-        errs.add("ecal.test_string");
-      }
+      same(errs, pattern(h.e), std::stoull(e.dummy), "ecal.energy");
     });
 
     // Guard against a vacuous pass: the read-back stores must not be empty.

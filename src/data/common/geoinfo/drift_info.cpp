@@ -114,6 +114,7 @@ namespace sand {
         add_station(station_ptr(std::move(stat)));
       });
     });
+    index_stations();
   }
 
   /// @brief Default destructor.
@@ -213,7 +214,7 @@ namespace sand {
   geo_path geoinfo::drift_info::path(geo_id gi) const {
     UFW_ASSERT(gi.subdetector == DRIFT, "Subdetector must be DRIFT");
     geo_path gp           = path();
-    auto stat             = at(gi.drift.supermodule);
+    auto stat             = get_station_by_ID(gi.drift.supermodule);
     std::string placement = "_PV";
 
     int val     = gi.drift.supermodule;

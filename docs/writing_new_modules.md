@@ -67,14 +67,19 @@ For particle properties (mass, charge, class by PDG code) use `instance<sand::pa
 
 ### Logging and exceptions
 
-Log and throw only through the ufw macros of `ufw/utils.hpp`: no raw `throw`, no `std::cout`, `std::cerr` or `printf`,
-no direct `spdlog` calls, no `abort` or `exit`. The framework then reports file, line and severity in the same way for
-every module.
+All printing and error reporting goes through the ufw macros of `ufw/utils.hpp` — nothing else may print or report
+errors: no `std::cout`/`std::cerr`/`std::clog`, no `printf` family, no `fmt::print`/`std::print`, no Geant4
+`G4cout`/`G4cerr`, no direct `spdlog` calls, no ROOT `Printf`, no raw `throw`, no `abort`/`exit`. The framework then
+reports file, line and severity in the same way for every module. Classify every message: trivial or diagnostic
+information to `UFW_DEBUG`, useful information about what the job is doing to `UFW_INFO`, unexpected situations that
+are ignored and the run continues to `UFW_WARN`, unrecoverable errors to `UFW_ERROR` or `UFW_EXCEPT`; `UFW_FATAL`
+and `UFW_ASSERT` terminate the job.
 
-Logging, with fmt format strings: `UFW_DEBUG`, `UFW_INFO`, `UFW_WARN`.
+Logging, with fmt format strings:
 
 ```cpp
 UFW_INFO("Magnetic field: {}.", m_field->description());
+UFW_WARN("Skipping camera sensitive volume");
 ```
 
 Errors: `UFW_ERROR` logs the message and throws `ufw::exception`.
@@ -113,8 +118,7 @@ if (!outcome.ok()) {
 }
 ```
 
-The ctest `framework_logging` checks the tracker components for raw throws, direct printing and direct spdlog calls
-(scope and allow-list in `tests/code_rules/check_framework_logging.py`).
+The rule applies to the whole repository.
 
 The Monte Carlo truth of the tracker (`sand_tracker_mc_truth`) is for validation only: a reconstruction module, or a
 library it uses, must not link it or include its headers, directly or through another library. The ctest

@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iostream>
 #include <numeric>
 
 #include <ufw/utils.hpp>
@@ -28,22 +27,14 @@ namespace {
     }
     for (int i = 0; i < current_depth; i++) {
       const char* pad = (i != current_depth - 1) ? "    " : "|-- ";
-      std::cout << pad;
       full_out += pad;
-    }
-    std::cout << GetDepth() << " " << GetId() << " " << GetInteractionNumber() << " " << this << " " << GetPDGCode()
-              << std::endl;
-    if (GetDepth() == 0) {
-      std::cout << GetReaction() << std::endl;
     }
     full_out += std::to_string(GetDepth()) + " " + std::to_string(GetId()) + " " + std::to_string(GetPDGCode()) + "\n";
 
     for (const auto& el : hit_map_) {
       for (int i = 0; i < current_depth; i++) {
-        std::cout << "    ";
         full_out += "    ";
       }
-      std::cout << sand::component_to_string.at(el.first) << " " << el.second.size() << "; " << std::endl;
       full_out += sand::component_to_string.at(el.first) + " " + std::to_string(el.second.size()) + "; \n";
     }
     for (const auto* child : children_) {

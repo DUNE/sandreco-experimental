@@ -9,11 +9,13 @@ namespace sand::ecal {
   /// Builds ECAL preclusters using geometry neighbours within each digit window.
   ///
   /// Requirements: `reco_cells` (sand::ecal::reco_cells), `timeranges` (sand::reco::timeranges).
-  /// Product: `clusters` (sand::ecal::clusters).
+  /// Product: `hits` (sand::ecal::ecal_hits).
+  /// Bind `hits` to the public id `ecal_hits_store`, so ECAL hit keys resolve against that store.
   ///
   /// Use the ordered, disjoint windows from cell_pair_builder. Both digit TDCs must
   /// belong to the same window; reconstructed times determine cluster observables.
-  /// Output is a flat collection; each cluster retains its source digit_window.
+  /// Output hits are stored once in the shared ECAL store.
+  /// Each hit retains its source digit_window. Preclustering initializes the store before downstream records use it.
   ///
   /// Accept complete, unambiguous reco_cells with E > 0; exclude originally incomplete
   /// pairs. Geometry neighbours define connectivity, including diagonals and links
