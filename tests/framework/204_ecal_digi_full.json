@@ -13,7 +13,8 @@
     "sand::geoinfo": {}
     },
   "contexts": {
-    "keys": 100,
+    "keys": 2,
+    "keys": [7, 8],
     "locals": {
       "sand::edep_reader": {
         "uri": "test/SAND_opt3_DRIFT1.sand-events-in-sand_inner_volume.2.edep.root"
@@ -42,7 +43,7 @@
 	"pmt_tau": 4.0,
         "time_offset": 5.0,
 	"scale_factor": 1.5,
-        "saturation_level": 3200.0,
+        "saturation_level": 2000.0,
 	"p1Sat": 0.04,
 	"p2Sat": 1.22e-3
       },

@@ -51,27 +51,21 @@ namespace sand::ecal {
 
     // Process photo-electrons for each PMT channel
     for (auto [pmt, pe_collection] : pes.collection) {
-      // UFW_DEBUG("Pmt sid: {}", pmt.channel >> 24);
-      //UFW_DEBUG("Pmt mod: {}", pmt.channel >> 16 & 0xFF);
-      //UFW_DEBUG("Pmt row: {}", pmt.channel >> 8 & 0xFF);
-      //UFW_DEBUG("Pmt col: {}", pmt.channel & 0xFF);
-      //UFW_DEBUG("Pmt det: {}", pmt.link);
       UFW_DEBUG("Pmt : {}, {}, {}, {}, {}", pmt.link, (pmt.channel >> 16) & 0xFF, (pmt.channel >> 8) & 0xFF, pmt.channel & 0xFF, pmt.channel >> 24);
       // Sort photo-electrons by arrival time for temporal processing
       std::sort(pe_collection.begin(), pe_collection.end(),
                 [](const auto& a, const auto& b) { return a.arrival_time < b.arrival_time; });
 
-      // TODO: implement full digitization
-            // Initialize sliding window starting with first photo-electron
+      // Initialize sliding window starting with first photo-electron
       auto start_pe         = pe_collection.begin();
       auto start_int_window = start_pe->arrival_time;
       auto this_pe          = start_pe;
-      
+     
       // Sliding window loop: collect PEs within integration window
       while (true) {
+	int Primary = -1;
         // Find all photo-electrons within the integration time window
         while (this_pe->arrival_time < start_int_window + m_int_time_window && this_pe != pe_collection.end()) {
-	  UFW_DEBUG("Pe time: {}", this_pe->arrival_time);
           this_pe++;
         }
 	// Count photo-electrons in current window
@@ -109,11 +103,7 @@ namespace sand::ecal {
 	    // Check PMT saturation (at ~ 3.2 V)
 	    
 	  if(maxwf > m_saturation_level) {
-	    UFW_DEBUG("#################################");
-	    UFW_DEBUG("#################################");
 	    UFW_DEBUG("--------->Saturated-------->: {}, {}", maxwf, pe_count);
-	    UFW_DEBUG("#################################");
-	    UFW_DEBUG("#################################");
 	    auto nAboveSat = std::count_if(waveform.begin(), waveform.end(), [this](double value) {
 	      return value > m_saturation_level;});
 	    
@@ -133,23 +123,19 @@ namespace sand::ecal {
 	  
 	  auto istep = std::find_if(waveform.begin(), waveform.end(), [this](double value) {
 	    return value > m_discri_threshold;});
-	  //UFW_DEBUG("Above thr: {}", *istep);
+
 	  int tBin = std::distance(waveform.begin(), istep);
-	  //UFW_DEBUG("Bin above thr: {}", tBin);
 	  double tdc = tBin * timeStep + t_start;
-	  //UFW_DEBUG("Tdc: {}", tdc);
+
+	  // ADC is the area of the wf normalized to be approximately the number of p.e.'s
 	  double adc = areawf * m_adc_conversion;
-	  //UFW_DEBUG("Adc: {}", adc);
 	  
 	  auto deltaT = std::count_if(waveform.begin(), waveform.end(), [this](double value) {
 	    return value > m_discri_threshold;});
 	  double tot = deltaT * timeStep;
-	  //UFW_DEBUG("ToT: {}", tot);
 	  
 	  // Create digitized signal with PMT channel, timing window, and measurements
 	  digits_container::digit signal(pmt, tdc, adc, tot);
-	  // ADC simulated with a conversion factor 
-	  //	 static_cast<double>(pe_count), tot);
 	  
 	  // Collect all truth hits from photo-electrons in this pulse
 	  auto it = start_pe;
@@ -167,10 +153,7 @@ namespace sand::ecal {
 	  digi.digits.push_back(signal);
 	  // Store the waveform in output collection
 	  
-	  
-	  //	    UFW_INFO("waveform sum: {}", std::accumulate(waveform.begin(), waveform.end(), 0.));
 	  waveforms.emplace_back(std::move(waveform));
-	  
 	  
 	  // Skip photo-electrons in the dead time window after signal detection
 	  while (this_pe->arrival_time < start_int_window + m_int_time_window + m_dead_time_window
