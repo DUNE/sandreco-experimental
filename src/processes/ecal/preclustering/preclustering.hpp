@@ -10,12 +10,11 @@ namespace sand::ecal {
   ///
   /// Requirements: `reco_cells` (sand::ecal::reco_cells), `timeranges` (sand::reco::timeranges).
   /// Product: `hits` (sand::ecal::ecal_hits).
-  /// Bind `hits` to the public id `ecal_hits_store`, so ECAL hit keys resolve against that store.
+  /// Bind product `hits` to `ecal_preclusters` in the pipeline configuration.
   ///
   /// Use the ordered, disjoint windows from cell_pair_builder. Both digit TDCs must
   /// belong to the same window; reconstructed times determine cluster observables.
-  /// Output hits are stored once in the shared ECAL store.
-  /// Each hit retains its source digit_window. Preclustering initializes the store before downstream records use it.
+  /// Each output hit retains its source digit_window for the following reconstruction stages.
   ///
   /// Accept complete, unambiguous reco_cells with E > 0; exclude originally incomplete
   /// pairs. Geometry neighbours define connectivity, including diagonals and links
