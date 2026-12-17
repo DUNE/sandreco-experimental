@@ -1,5 +1,4 @@
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdint>
 #include <map>
@@ -50,85 +49,6 @@ namespace sand::ecal {
       }
       return begin.cell_;
     }
-
-    // Energy-weighted precluster observables, with E_i > 0 and E = sum_i E_i:
-    //   r_cl = sum_i E_i r_i / E
-    //   t_cl,k = sum_i E_i t_i,k / E, k in {best, earliest, latest}
-    //   time_span = max_i t_i,best - min_i t_i,best
-    //   S_q = sum_i E_i (q_i - q_cl)^2, q in {x, y, z}
-    //   sigma_q^2 = S_q E / (E^2 - sum_i E_i^2); singleton sigma_q = 0.
-    // The variance includes the Neff/(Neff-1) correction, Neff = E^2 / sum_i E_i^2.
-    hit calculate_precluster_quantities(std::vector<reco_cell>&& member_cells, geo_id::region_t region,
-                                        const reco::timerange& digit_window) {
-      hit result;
-      result.cells = std::move(member_cells);
-      result.type  = region == geo_id::BARREL ? hit::topology::barrel : hit::topology::endcap;
-      // Preserve digit-window provenance independently of fibre-corrected cluster time.
-      result.digit_window = digit_window;
-
-      long double total_energy                = 0.0L;
-      long double sum_of_cell_energy_products = 0.0L;
-      long double best_time_ns                = 0.0L;
-      long double earliest_time_ns            = 0.0L;
-      long double latest_time_ns              = 0.0L;
-      long double minimum_time_ns             = result.cells.front().time.best();
-      long double maximum_time_ns             = minimum_time_ns;
-      // Axis order: x, y, z. Weighted Welford updates avoid cancellation in S_q.
-      std::array<long double, 3> mean_position               = {};
-      std::array<long double, 3> weighted_squared_deviations = {};
-      for (const auto& cell : result.cells) {
-        const long double cell_energy           = cell.e;
-        const long double previous_total_energy = total_energy;
-        // Accumulate sum_{i<j} E_i E_j using the preceding total energy.
-        sum_of_cell_energy_products += previous_total_energy * cell_energy;
-        total_energy += cell_energy;
-        // Running weight E_i / E_running, including the current cell.
-        const long double cell_energy_fraction         = cell_energy / total_energy;
-        const std::array<long double, 3> cell_position = {cell.position.x(), cell.position.y(), cell.position.z()};
-        for (std::size_t axis = 0; axis < mean_position.size(); ++axis) {
-          // Use the previous centroid's displacement in both Welford recurrences.
-          const long double position_difference = cell_position[axis] - mean_position[axis];
-          mean_position[axis] += cell_energy_fraction * position_difference;
-          weighted_squared_deviations[axis] +=
-              previous_total_energy * cell_energy_fraction * position_difference * position_difference;
-        }
-        minimum_time_ns = std::min(minimum_time_ns, static_cast<long double>(cell.time.best()));
-        maximum_time_ns = std::max(maximum_time_ns, static_cast<long double>(cell.time.best()));
-        // Average best, earliest and latest times independently with the same energy weights.
-        best_time_ns += cell_energy_fraction * (cell.time.best() - best_time_ns);
-        earliest_time_ns += cell_energy_fraction * (cell.time.earliest() - earliest_time_ns);
-        latest_time_ns += cell_energy_fraction * (cell.time.latest() - latest_time_ns);
-      }
-
-      result.e         = static_cast<double>(total_energy);
-      result.time_span = static_cast<double>(maximum_time_ns - minimum_time_ns);
-      if (!std::isfinite(result.e) || !std::isfinite(static_cast<double>(best_time_ns))
-          || !std::isfinite(result.time_span) || !std::isfinite(static_cast<double>(earliest_time_ns))
-          || !std::isfinite(static_cast<double>(latest_time_ns))) {
-        UFW_ERROR("ECAL preclustering: cluster properties exceed the finite numeric range");
-      }
-
-      // D = 2 * sum_{i<j} E_i E_j = E^2 - sum_i E_i^2, evaluated without subtraction.
-      // Normalize as sigma_q^2 = S_q E / D; use zero variance when D = 0 (singleton).
-      const long double variance_denominator = 2.0L * sum_of_cell_energy_products;
-      for (std::size_t axis = 0; axis < mean_position.size(); ++axis) {
-        const long double position_variance =
-            variance_denominator > 0.0L
-                ? std::max(0.0L, weighted_squared_deviations[axis]) * total_energy / variance_denominator
-                : 0.0L;
-        result.sigma[axis] = static_cast<double>(std::sqrt(position_variance));
-        if (!std::isfinite(static_cast<double>(mean_position[axis])) || !std::isfinite(result.sigma[axis])) {
-          UFW_ERROR("ECAL preclustering: cluster properties exceed the finite numeric range");
-        }
-      }
-      // Set centroid and time in the cluster's reco::hit base. Direction, width and apex
-      // remain NaN, with fit_status::not_run until fitting.
-      static_cast<reco::hit&>(result) =
-          reco::hit(pos_3d(mean_position[0], mean_position[1], mean_position[2]), dir_3d(NAN, NAN, NAN),
-                    reco::timerange(best_time_ns, earliest_time_ns, latest_time_ns), NAN);
-      return result;
-    }
-
   } // namespace
 
   preclustering::preclustering()
@@ -216,8 +136,13 @@ namespace sand::ecal {
             }
           }
         }
-        // Compute precluster observables and retain the source digit window after traversal.
-        output.push_back(calculate_precluster_quantities(std::move(members), seed.region, view));
+        // Build the precluster from its cells and calculate its properties.
+        hit cluster;
+        cluster.cells        = std::move(members);
+        cluster.type         = seed.region == geo_id::BARREL ? hit::topology::barrel : hit::topology::endcap;
+        cluster.digit_window = view;
+        cluster.calculate_quantities();
+        output.push_back(std::move(cluster));
       }
     }
 
