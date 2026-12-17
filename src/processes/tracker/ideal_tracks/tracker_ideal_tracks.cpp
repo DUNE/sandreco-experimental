@@ -18,10 +18,12 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <random>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace sand::tracker {
 
@@ -78,20 +80,52 @@ namespace sand::tracker {
    * gives it back.
    *
    * \subsection Configuration
-   * Every key is required and there are no defaults in the code: the reference configuration
-   * config/tracker/tracker_ideal_tracks.json has every key with its value, unit and justification, and
-   * docs/tracker/configuration.md the convention. A missing key, a value of the wrong type or out of its range throws
-   * std::invalid_argument with a message that names the module and the key.
+   * Every key is required and there is no default in the code. A missing key throws the exception of ufw::json::at(),
+   * to which ufw adds the name of the task; a value of the wrong type or out of its range throws std::invalid_argument
+   * with a message that names the module and the key. The reference values are those of the studies, with their
+   * justification; a job or a test may set other values for its scenario (docs/tracker/configuration.md).
    *
-   * | Name                         | Type     | Range                            | Description                        |
-   * |------------------------------|----------|----------------------------------|------------------------------------|
-   * | `min_hits`                   | `int`    | >= 1                             | Least digits owned by a particle   |
-   * | `seed_smearing.position`     | `double` | > 0                              | Seed smearing of x and y [mm]      |
-   * | `seed_smearing.slope`        | `double` | > 0                              | Seed smearing of tx and ty         |
-   * | `seed_smearing.qop_relative` | `double` | > 0                              | Seed smearing of q/p, / \|q/p\|    |
-   * | `seed_smearing.time`         | `double` | > 0                              | Seed smearing of t [ns]            |
-   * | `hypotheses`                 | `int[]`  | distinct PDG codes, not 11       | Hypotheses; []: the true particle  |
-   * | `direction`                  | `string` | "along", "against", "truth_rule" | Direction of the fits              |
+   * | Name                         | Type     | Unit   | Range                            | Description               |
+   * |------------------------------|----------|--------|----------------------------------|---------------------------|
+   * | `min_hits`                   | `int`    | digits | >= 1                             | Least owned digits        |
+   * | `seed_smearing.position`     | `double` | mm     | > 0                              | Smearing of x and y       |
+   * | `seed_smearing.slope`        | `double` |        | > 0                              | Smearing of tx and ty     |
+   * | `seed_smearing.qop_relative` | `double` |        | > 0                              | Smearing of q/p / \|q/p\| |
+   * | `seed_smearing.time`         | `double` | ns     | > 0                              | Smearing of t             |
+   * | `hypotheses`                 | `int[]`  |        | distinct PDG codes, not 11       | Fit hypotheses (*)        |
+   * | `direction`                  | `string` |        | "along", "against", "truth_rule" | Direction of the fits     |
+   *
+   * (*) Empty (`[]`): the hypothesis of the true particle of each track, see note (4) below. Every number must be
+   * finite.
+   *
+   * Reference values:
+   *
+   * | Name                         | Reference    | Justification                             |
+   * |------------------------------|--------------|-------------------------------------------|
+   * | `min_hits`                   | 10           | Hand-chosen, issue 180 (1)                |
+   * | `seed_smearing.position`     | 1.0          | Hand-chosen, issue 180 (2)                |
+   * | `seed_smearing.slope`        | 0.01         | Hand-chosen, issue 180 (2)                |
+   * | `seed_smearing.qop_relative` | 0.1          | Hand-chosen, issue 180 (3)                |
+   * | `seed_smearing.time`         | 2.0          | Hand-chosen, issue 180 (2)                |
+   * | `hypotheses`                 | []           | The true particle (issue 180) (4)         |
+   * | `direction`                  | "truth_rule" | The rule of the library, on the truth (5) |
+   *
+   * (1) Hand-chosen, issue 180: the value of the studies of the ideal tracks (docs/kalman/validation.md, section "Fits
+   * of truth-assigned tracks"), equal to the cut of a reconstructable particle of the validation
+   * (reconstructable.min_hits of tracker_validation).
+   *
+   * (2) Hand-chosen, issue 180: the smearing of the studies of the Kalman fit (docs/kalman/validation.md, sections "Fit
+   * direction" and "Fits of truth-assigned tracks").
+   *
+   * (3) Hand-chosen, issue 180: the smearing of the studies of the Kalman fit (docs/kalman/validation.md, sections "Fit
+   * direction" and "Fits of truth-assigned tracks"), 10% of \|q/p\|.
+   *
+   * (4) Empty: fit with the hypothesis of the true particle, its PDG code without sign (issue 180): the ideal tracks
+   * measure the fit, not the particle identification. Before issue 193 this was the meaning of the absent key; the key
+   * is now required, and [] asks for the true particle.
+   *
+   * (5) The rule of docs/kalman/usage.md, section "Engine and session", with the truth in place of a reconstructed
+   * test: against the motion if the true particle stops in the tracker, along it otherwise.
    *
    * The configured hypotheses must be charged particles of the particle table
    * (sand::tracker::kalman::hypothesis_from_pdg(), checked at the first event); electrons and positrons are rejected at
@@ -139,38 +173,10 @@ namespace sand::tracker {
 
     constexpr std::string_view s_name = "sand::tracker::tracker_ideal_tracks";
 
-    /// The value at the dotted path of cfg (e.g. "seed_smearing.time"); the group on the way must be an object.
-    const ufw::json& required(const ufw::json& cfg, std::string_view path) {
-      auto const dot = path.find('.');
-      if (!cfg.is_object()) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: the configuration must be an object of keys, got {}.", s_name, cfg.dump()));
-      }
-      std::string const head(path.substr(0, dot));
-      if (!cfg.contains(head)) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: missing required key '{}'.", s_name, path));
-      }
-      if (dot == std::string_view::npos) {
-        return cfg.at(head);
-      }
-      auto const& group = cfg.at(head);
-      if (!group.is_object()) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: '{}' must be an object of keys, got {}.", s_name, head, group.dump()));
-      }
-      std::string const key(path.substr(dot + 1));
-      if (!group.contains(key)) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: missing required key '{}'.", s_name, path));
-      }
-      return group.at(key);
-    }
-
-    /// The positive finite number at path.
-    double positive(const ufw::json& cfg, std::string_view path) {
-      auto const& v = required(cfg, path);
-      if (!v.is_number() || !std::isfinite(v.get<double>()) || !(v.get<double>() > 0.)) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: '{}' must be a positive finite number, got {}.", s_name, path, v.dump()));
+    /// The number v of the key; its range is checked once all the keys are read.
+    double number(const ufw::json& v, std::string_view key) {
+      if (!v.is_number()) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a number, got {}.", s_name, key, v.dump()));
       }
       return v.get<double>();
     }
@@ -179,47 +185,40 @@ namespace sand::tracker {
 
   void tracker_ideal_tracks::configure(const ufw::config& cfg) {
     process::configure(cfg);
-    // Every key is required: no defaults in the code (config/tracker/tracker_ideal_tracks.json)
-    auto const& mh = required(cfg, "min_hits");
-    if (!mh.is_number_integer() || mh.get<long long>() < 1) {
+    // Every key is required: no defaults in the code. The types are checked as the keys are read, the ranges once
+    // all the keys are read, so that a key left out of the reading fails them with its value not set
+    auto const& mh = cfg.at("min_hits");
+    // Non-negative, so that the conversion keeps the value
+    if (!mh.is_number_integer() || mh.get<long long>() < 0) {
       UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: 'min_hits' must be an integer of at least 1, got {}.", s_name, mh.dump()));
+                 fmt::format("{}: 'min_hits' must be a non-negative integer, got {}.", s_name, mh.dump()));
     }
     m_min_hits = mh.get<std::size_t>();
 
-    m_sigma_position     = positive(cfg, "seed_smearing.position");
-    m_sigma_slope        = positive(cfg, "seed_smearing.slope");
-    m_sigma_qop_relative = positive(cfg, "seed_smearing.qop_relative");
-    m_sigma_time         = positive(cfg, "seed_smearing.time");
+    auto const& smearing = cfg.at("seed_smearing");
+    m_sigma_position     = number(smearing.at("position"), "seed_smearing.position");
+    m_sigma_slope        = number(smearing.at("slope"), "seed_smearing.slope");
+    m_sigma_qop_relative = number(smearing.at("qop_relative"), "seed_smearing.qop_relative");
+    m_sigma_time         = number(smearing.at("time"), "seed_smearing.time");
 
     // An empty list: the hypothesis of the true particle of each track
     m_hypotheses.clear();
-    auto const& h = required(cfg, "hypotheses");
+    auto const& h = cfg.at("hypotheses");
     if (!h.is_array()) {
       UFW_EXCEPT(std::invalid_argument,
                  fmt::format("{}: 'hypotheses' must be an array of PDG codes (empty: the true particle's), got {}.",
                              s_name, h.dump()));
     }
     for (auto const& x : h) {
-      if (!x.is_number_integer() || x.get<long long>() == 0) {
+      if (!x.is_number_integer() || x.get<long long>() < std::numeric_limits<int>::min()
+          || x.get<long long>() > std::numeric_limits<int>::max()) {
         UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: 'hypotheses' must hold non-zero integer PDG codes, got {}.", s_name, x.dump()));
+                   fmt::format("{}: 'hypotheses' must hold integer PDG codes, got {}.", s_name, x.dump()));
       }
-      int const code = std::abs(x.get<int>());
-      if (code == 11) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: 'hypotheses' holds {}: electron and positron hypotheses are not supported until "
-                               "the electron energy-loss model exists (issue 174).",
-                               s_name, x.dump()));
-      }
-      if (std::find(m_hypotheses.begin(), m_hypotheses.end(), code) != m_hypotheses.end()) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: 'hypotheses' holds the hypothesis {} more than once.", s_name, code));
-      }
-      m_hypotheses.push_back(code);
+      m_hypotheses.push_back(x.get<int>());
     }
 
-    auto const& d = required(cfg, "direction");
+    auto const& d = cfg.at("direction");
     if (d == "along") {
       m_direction = direction_rule::along;
     } else if (d == "against") {
@@ -230,6 +229,45 @@ namespace sand::tracker {
       UFW_EXCEPT(
           std::invalid_argument,
           fmt::format("{}: 'direction' must be \"along\", \"against\" or \"truth_rule\", got {}.", s_name, d.dump()));
+    }
+
+    // The ranges and the consistency of the hypotheses: NaN, 0 and s_unset_direction (not set) fail them
+    if (m_min_hits < 1) {
+      UFW_EXCEPT(std::invalid_argument,
+                 fmt::format("{}: 'min_hits' must be an integer of at least 1, got {}.", s_name, m_min_hits));
+    }
+    for (auto const& [key, v] :
+         {std::pair{"seed_smearing.position", m_sigma_position}, std::pair{"seed_smearing.slope", m_sigma_slope},
+          std::pair{"seed_smearing.qop_relative", m_sigma_qop_relative},
+          std::pair{"seed_smearing.time", m_sigma_time}}) {
+      if (!std::isfinite(v) || !(v > 0.)) {
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("{}: '{}' must be a positive finite number, got {}.", s_name, key, v));
+      }
+    }
+    // Stored as positive codes (m_hypotheses)
+    for (auto& code : m_hypotheses) {
+      if (code == 0) {
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("{}: 'hypotheses' must hold non-zero integer PDG codes, got 0.", s_name));
+      }
+      code = std::abs(code);
+      if (code == 11) {
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("{}: 'hypotheses' holds {}: electron and positron hypotheses are not supported until "
+                               "the electron energy-loss model exists (issue 174).",
+                               s_name, code));
+      }
+    }
+    for (std::size_t i = 0; i < m_hypotheses.size(); ++i) {
+      if (std::find(m_hypotheses.begin(), m_hypotheses.begin() + i, m_hypotheses[i]) != m_hypotheses.begin() + i) {
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("{}: 'hypotheses' holds the hypothesis {} more than once.", s_name, m_hypotheses[i]));
+      }
+    }
+    if (m_direction != direction_rule::along && m_direction != direction_rule::against
+        && m_direction != direction_rule::truth_rule) {
+      UFW_EXCEPT(std::invalid_argument, fmt::format("{}: 'direction' is not set.", s_name));
     }
   }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <geoinfo/tracker_info.hpp>
 #include <kalman/measurement.hpp>
 #include <kalman/propagator.hpp>
 #include <kalman/session.hpp>
@@ -9,29 +10,89 @@
 #include <array>
 #include <cstddef>
 #include <functional>
+#include <initializer_list>
 #include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
 
 /**
- * @file seeding.hpp
- * @brief The algorithm of the seed finder of the tracker on plain inputs: groups of adjacent wires, station points,
- *        triplets of stations with a circle in the bending plane, and the fit of the TDC of the wires that refines the
- *        state and gives the time of the seed.
+ * @file seeding_utilities.hpp
+ * @brief The parts of the seed finder of the tracker that do not depend on how the seeds are found: the stations of
+ *        the geometry in z order, the hits as the seeders see them, the groups of adjacent wires, the station points,
+ *        the bending frame of the field, the time window, and the fit of the TDC of the wires of a seed that refines
+ *        its state and gives its time.
  *
- * Used through the global sand::tracker::seeding::seed_builder (seed_builder.hpp), which chains these steps on the
- * hits of a time window (build_seeds(), seed_pipeline.hpp) with the stations of sand::geoinfo: by the module
- * sand::tracker::seed_finder on all the hits of each window, and by the reseeding of
- * sand::tracker::tracker_track_finder on the hits that no accepted track uses. The steps are checked on their own by
- * the standalone test tracker_seed_finder on constructed wires. Nothing here reads sand::geoinfo or the Monte Carlo
- * truth. See docs/tracker/pattern_recognition.md, section "Seeds".
+ * A seeder starts from these: the triplets of stations of sand::tracker::seeding::triplets (triplet_seeding.hpp) are
+ * the seeder of the job, through the global sand::tracker::seeding::seed_builder (seed_builder.hpp). Nothing here
+ * depends on triplets of stations: the fit of a seed starts from any state on the seed plane. The steps are checked
+ * on their own by the standalone test tracker_seeding_utilities on constructed wires. Only station_layout reads
+ * sand::geoinfo; nothing reads the Monte Carlo truth. See docs/tracker/pattern_recognition.md, section "Seeds".
+ */
+
+/**
+ * @namespace sand::tracker::seeding
+ * @brief The seed building of the tracker (library sand_tracker_seeding): the parts common to the seeders
+ *        (seeding_utilities.hpp), one namespace per seeder (sand::tracker::seeding::triplets, triplet_seeding.hpp),
+ *        and the global sand::tracker::seeding::seed_builder (seed_builder.hpp) that runs the seeder of the job.
  */
 
 namespace sand::tracker::seeding {
 
-  /// A quiet NaN
+  /// A quiet NaN; also the value of a floating-point setting that is not set, which fails every range check
   inline constexpr double s_nan = std::numeric_limits<double>::quiet_NaN();
+
+  /// Value of an integer setting that is not set: below the range of every integer setting (all are >= 0), so that a
+  /// key forgotten in the reading code fails the check() of the settings
+  inline constexpr int s_unset_int = -1;
+
+  /// Value of a count setting (std::size_t) that is not set: 0, below the range of every count setting (all are >= 1)
+  inline constexpr std::size_t s_unset_count = 0;
+
+  /// Where a wire is: its station in z order, its view, its identifier
+  struct wire_place {
+    std::size_t station; ///< Position of its station in the stations ordered by z
+    std::size_t view;    ///< View of the wire in its station
+    std::size_t id;      ///< Identifier of the wire, in the order of the stations by z then of the geometry
+  };
+
+  /**
+   * @brief The stations of the tracker ordered by z, the views of each station, and the place of each wire.
+   *
+   * The stations are ordered by the mean z of their wires (sand::geoinfo::tracker_info::stations() is not ordered by
+   * z), equal z by index; the views of a station are the distinct directions of its wires, ordered by angle (two wires
+   * are in the same view if their directions differ by less than s_same_direction).
+   */
+  class station_layout {
+   public:
+    /// Largest difference of the angles of two wires of the same view [rad]: wires of one view are parallel up to
+    /// rounding (a tolerance, not a setting)
+    static constexpr double s_same_direction = 1e-6;
+
+    /// Empty layout
+    station_layout() = default;
+
+    /**
+     * @brief The layout of a tracker.
+     * @param tracker The tracker of sand::geoinfo; the layout keeps pointers to its wires, so it must not outlive it
+     */
+    explicit station_layout(const sand::geoinfo::tracker_info& tracker);
+
+    /// Number of stations
+    std::size_t stations() const { return m_stations; }
+
+    /**
+     * @brief The place of a wire.
+     * @throws ufw::exception if the wire is not in a station of the tracker of the layout
+     */
+    const wire_place& place(const sand::geoinfo::tracker_info::wire& w) const;
+
+   private:
+    std::size_t m_stations{0};                                                         ///< Number of stations
+    std::unordered_map<const sand::geoinfo::tracker_info::wire*, wire_place> m_places; ///< Place of each wire
+  };
 
   /**
    * @brief One hit of a time window, as the seed finder sees it: its wire, its station and view, its TDC.
@@ -84,11 +145,18 @@ namespace sand::tracker::seeding {
   std::vector<wire_group> make_groups(const std::vector<seed_hit>& hits,
                                       const std::function<bool(std::size_t, std::size_t)>& adjacent);
 
-  /// Settings of the station points.
+  /// Settings of the station points (keys `points.*` of sand::tracker::seeding::seed_builder); NaN until set.
   struct point_config {
-    double max_chi2;     ///< Largest chi2 (1 degree of freedom) of the three views of a point
-    double min_crossing; ///< Least |sin| of the angle between the wires of two views that cross, > 0
+    double max_chi2{s_nan};     ///< Largest chi2 (1 degree of freedom) of the three views of a point, > 0
+    double min_crossing{s_nan}; ///< Least |sin| of the angle between the wires of two views that cross, in (0, 1]
   };
+
+  /**
+   * @brief Check the settings of the station points.
+   * @return The first problem, naming the key of sand::tracker::seeding::seed_builder, or nothing if they are valid;
+   *         NaN (not set) and infinite values are problems
+   */
+  std::optional<std::string> check(const point_config& cfg);
 
   /**
    * @brief A point of a station: where the groups of two or three views cross, with its uncertainty.
@@ -124,7 +192,8 @@ namespace sand::tracker::seeding {
    *
    * @param groups The groups of one station (make_groups())
    * @param cfg    Settings
-   * @throws std::invalid_argument if the groups are not all of one station, or if the settings are not positive
+   * @pre cfg passes check(): its owner, the module or the global that reads the configuration, checks it there
+   * @throws std::invalid_argument if the groups are not all of one station
    */
   std::vector<station_point> make_station_points(const std::vector<wire_group>& groups, const point_config& cfg);
 
@@ -154,62 +223,6 @@ namespace sand::tracker::seeding {
    */
   bending_frame make_bending_frame(const std::array<double, 3>& field, double min_sin);
 
-  /// Settings of the triplets.
-  struct triplet_config {
-    double max_slope;     ///< Largest |dv/dw| between two points of a triplet, in the bending plane
-    double max_line_chi2; ///< Largest chi2 of the line through the three points in the non-bending plane
-    int max_gap;          ///< Stations skipped at most between the first and last station, >= 0 (above 1: not studied)
-  };
-
-  /**
-   * @brief Three station points, upstream to downstream, the circle through them and the state it gives.
-   */
-  struct triplet {
-    std::array<std::size_t, 3> points{}; ///< The points, by position in their input, upstream to downstream
-    double line_chi2{s_nan};             ///< chi2 of the line in the non-bending plane
-    sand::tracker::kalman::state state;  ///< State on the plane z_seed from the circle and the line; T not set (0)
-  };
-
-  /**
-   * @brief The state of three points: circle in the bending plane, straight line in the non-bending coordinate
-   *        versus the arc length.
-   *
-   * The circle through the three points projected on the plane (w, v) gives the direction at the last point and the
-   * radius R; the momentum transverse to B is kappa |q| |B| R with kappa = CLHEP::c_light * CLHEP::tesla, and the line
-   * u(s) = b . P versus the arc length s gives the slope of the motion along B, so that p = p_T sqrt(1 + (du/ds)^2).
-   * The sign of the charge is the one for which the centre of the circle is on the side of v x B, v the direction of
-   * motion, assumed towards +w (downstream). Collinear points give q/p = 0. The position is the last point moved in a
-   * straight line to z_seed, the slopes those of the direction there.
-   *
-   * @param p1, p2, p3 Points, upstream to downstream (increasing z)
-   * @param frame      Bending frame
-   * @param z_seed     Plane of the state [mm]
-   * @param line_chi2  Output: chi2 of the line u(s), from the variances of b . P of the points
-   * @return The state, direction +1, T = 0 and a zero covariance; std::nullopt if two points coincide in the bending
-   *         plane, if the motion at the last point is not towards +w and +z, or if a point has no variance along B
-   */
-  std::optional<sand::tracker::kalman::state> circle_state(const station_point& p1, const station_point& p2,
-                                                           const station_point& p3, const bending_frame& frame,
-                                                           double z_seed, double& line_chi2);
-
-  /**
-   * @brief The triplets of a set of points ending on one point: the stations upstream of it within 2 + max_gap, at
-   *        most max_gap stations skipped, with the cuts of cfg.
-   *
-   * @param points The points of the window, ordered by station
-   * @param last   The downstream point of the triplets
-   * @param used   Whether each point is already in a seed: those are skipped
-   * @param frame  Bending frame
-   * @param z_seed Plane of the state of the triplets: called with the most downstream wire plane of the groups of
-   *               last, given by the caller as a function of the three points
-   * @param cfg    Settings
-   * @return The triplets, ordered by the stations of the first and second point (nearest first), then by points
-   */
-  std::vector<triplet> make_triplets(const std::vector<station_point>& points, std::size_t last,
-                                     const std::vector<bool>& used, const bending_frame& frame,
-                                     const std::function<double(const std::array<std::size_t, 3>&)>& z_seed,
-                                     const triplet_config& cfg);
-
   /**
    * @brief Whether the time of a seed is compatible with its time window [earliest, latest): t >= earliest - tolerance
    *        and t < latest + tolerance, the window half-open as those of sand::tracker::spill_slicer.
@@ -225,20 +238,28 @@ namespace sand::tracker::seeding {
    */
   bool time_in_window(double t, double earliest, double latest, double tolerance);
 
-  /// Settings of the fit of the TDC of the wires of a seed.
+  /// Settings of the fit of the TDC of the wires of a seed (keys `fit.*` of sand::tracker::seeding::seed_builder); NaN,
+  /// s_unset_int or empty until set.
   struct fit_config {
-    int max_iterations;    ///< Largest number of Gauss-Newton iterations, >= 1
-    double convergence;    ///< The fit stops when the time changes by less [ns], > 0
-    double prior_position; ///< Standard deviation of the prior on x and y of the initial state [mm], > 0
-    double prior_slope;    ///< Standard deviation of the prior on tx and ty [1], > 0
-    double prior_qop;      ///< Standard deviation of the prior on q/p [1/MeV], > 0
+    int max_iterations{s_unset_int}; ///< Largest number of Gauss-Newton iterations, >= 1
+    double convergence{s_nan};       ///< The fit stops when the time changes by less [ns], > 0
+    double prior_position{s_nan};    ///< Standard deviation of the prior on x and y of the initial state [mm], > 0
+    double prior_slope{s_nan};       ///< Standard deviation of the prior on tx and ty [1], > 0
+    double prior_qop{s_nan};         ///< Standard deviation of the prior on q/p [1/MeV], > 0
     /// Offsets of the starting points of the fit along the bending coordinate [mm], the first usually 0: each start
-    /// gives the fit other sides of the wires to begin with; the fit of smallest chi2 is kept
+    /// gives the fit other sides of the wires to begin with; the fit of smallest chi2 is kept. Not empty: an empty
+    /// list is the value of the setting not set
     std::vector<double> start_offsets;
     /// A fit from another start whose chi2 exceeds the smallest by at most this is an ambiguity: its time difference
-    /// is reported in fit_result::ambiguity
-    double ambiguity_chi2;
+    /// is reported in fit_result::ambiguity, >= 0
+    double ambiguity_chi2{s_nan};
   };
+
+  /**
+   * @brief Check the settings of the fit of a seed.
+   * @return The first problem, naming the key of sand::tracker::seeding::seed_builder, or nothing if they are valid
+   */
+  std::optional<std::string> check(const fit_config& cfg);
 
   /// Result of fit_seed().
   struct fit_result {
@@ -276,7 +297,8 @@ namespace sand::tracker::seeding {
    * initial state moved by each of cfg.start_offsets along shift, and the fit of smallest chi2 is kept; the largest
    * time difference with a fit whose chi2 is at most cfg.ambiguity_chi2 larger is reported as its ambiguity.
    *
-   * @param initial The initial state on the seed plane (circle_state()); its T is not used
+   * @param initial The initial state on the seed plane, from the seeder (the circle of a triplet,
+   *                triplets::circle_state()); its T is not used
    * @param wires   The hits of the seed, one per wire
    * @param kfs     Session of the Kalman engine: field-only propagation (session::propagate_in_field(), hypothesis
    *                sand::tracker::kalman::s_seed_time_hypothesis) and the calibration (velocities, offset, and the time
@@ -286,9 +308,31 @@ namespace sand::tracker::seeding {
    * @return The fit, with the covariance of the parameters, the inverse of the normal matrix at the fitted state; not
    *         ok if the fits from all the starts failed (a propagation fails, the normal matrix cannot be inverted, no
    *         convergence in cfg.max_iterations), with the reason of the first
-   * @throws std::invalid_argument if cfg.start_offsets is empty
+   * @pre cfg passes check(): its owner, the module or the global that reads the configuration, checks it there
    */
   fit_result fit_seed(const sand::tracker::kalman::state& initial, const std::vector<seed_hit>& wires,
                       sand::tracker::kalman::session& kfs, const fit_config& cfg, const std::array<double, 2>& shift);
+
+  /**
+   * @brief Helpers of the check() functions of the settings of the seed library: internal to the library
+   *        sand_tracker_seeding, not for use by other components.
+   *
+   * Each returns the problem of a setting as a message naming its key of sand::tracker::seeding::seed_builder, or
+   * nothing. The comparisons are written so that NaN, the value of a setting that is not set, fails them.
+   */
+  namespace detail {
+
+    /// The problem of a number that must be finite, above lower (at least lower if inclusive) and at most upper
+    std::optional<std::string> number(std::string_view key, double v, double lower, bool inclusive,
+                                      double upper = std::numeric_limits<double>::infinity());
+
+    /// The problem of an integer that must be in [lower, upper]
+    std::optional<std::string> integer(std::string_view key, long long v, long long lower,
+                                       long long upper = std::numeric_limits<int>::max());
+
+    /// The first problem of a list of checks, nothing if there is none
+    std::optional<std::string> first(std::initializer_list<std::optional<std::string>> problems);
+
+  } // namespace detail
 
 } // namespace sand::tracker::seeding

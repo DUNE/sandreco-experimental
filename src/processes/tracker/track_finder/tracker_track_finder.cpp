@@ -72,36 +72,100 @@ namespace sand::tracker {
    * field of the finder: the iteration and the seed of a track are not stored.
    *
    * \subsection Configuration
-   * Every key is required and there are no defaults in the code: the reference configuration
-   * config/tracker/tracker_track_finder.json has every key with its value, unit and justification, and
-   * docs/tracker/configuration.md the convention. A missing key, a value of the wrong type or out of its range throws
-   * std::invalid_argument with a message that names the module and the key.
+   * Every key is required and there is no default in the code. A missing key throws the exception of ufw::json::at(),
+   * to which ufw adds the name of the task; a value of the wrong type or out of its range throws std::invalid_argument
+   * with a message that names the module and the key. The reference values are those of the studies, with their
+   * justification; a job or a test may set other values for its scenario (docs/tracker/configuration.md).
    *
-   * | Name                   | Type    | Range                              | Description                           |
-   * |------------------------|---------|------------------------------------|---------------------------------------|
-   * | `algorithm`            | string  | "road_daf"                         | Algorithm-specific step               |
-   * | `direction`            | string  | "along", "against"                 | Direction of the fits, to the motion  |
-   * | `road_sigmas`          | double  | > 0                                | Distance gate, standard deviations    |
-   * | `road_time_tolerance`  | double  | >= 0                               | Tolerance of the time gate [ns]       |
-   * | `max_missing_stations` | integer | >= 0                               | Stations without a gated hit, to stop |
-   * | `road_passes`          | integer | >= 1                               | Roads and fits per seed               |
-   * | `road_first_stations`  | integer | >= 0; > 0 needs `road_passes` >= 2 | First road, stations per side; 0: all |
-   * | `used_weight`          | double  | [0, 1)                             | Least weight of an assigned hit       |
-   * | `min_wires`            | integer | >= 7 (ndf >= 1)                    | Least number of assigned wires        |
-   * | `max_chi2_ndf`         | double  | > 0                                | Largest chi2 / ndf of a track         |
-   * | `max_used_fraction`    | double  | [0, 1]                             | Largest used fraction of a seed tried |
-   * | `max_iterations`       | integer | >= 1                               | Passes over the seeds; 1: no reseeding |
-   * | `allow_shared_hits`    | bool    |                                    | A used hit stays available            |
+   * | Name                   | Type     | Unit     | Range              | Description                            |
+   * |------------------------|----------|----------|--------------------|----------------------------------------|
+   * | `algorithm`            | `string` |          | "road_daf"         | Algorithm-specific step                |
+   * | `direction`            | `string` |          | "along", "against" | Direction of the fits, to the motion   |
+   * | `road_sigmas`          | `double` |          | > 0                | Distance gate, standard deviations     |
+   * | `road_time_tolerance`  | `double` | ns       | >= 0               | Tolerance of the time gate             |
+   * | `max_missing_stations` | `int`    | stations | >= 0               | Stations without a gated hit, to stop  |
+   * | `road_passes`          | `int`    |          | >= 1               | Roads and fits per seed                |
+   * | `road_first_stations`  | `int`    | stations | >= 0 (*)           | First road, stations per side; 0: all  |
+   * | `used_weight`          | `double` |          | [0, 1)             | Least weight of an assigned hit        |
+   * | `min_wires`            | `int`    | wires    | >= 7 (ndf >= 1)    | Least number of assigned wires         |
+   * | `max_chi2_ndf`         | `double` |          | > 0                | Largest chi2 / ndf of a track          |
+   * | `max_used_fraction`    | `double` |          | [0, 1]             | Largest used fraction of a seed tried  |
+   * | `max_iterations`       | `int`    |          | >= 1               | Passes over the seeds; 1: no reseeding |
+   * | `allow_shared_hits`    | `bool`   |          |                    | A used hit stays available             |
+   *
+   * (*) Above 0, `road_passes` must be at least 2: a limited first road needs a second one. Every number must be
+   * finite.
+   *
+   * Reference values:
+   *
+   * | Name                   | Reference  | Justification                           |
+   * |------------------------|------------|-----------------------------------------|
+   * | `algorithm`            | "road_daf" | The only algorithm until step 18b (1)   |
+   * | `direction`            | "along"    | Along the motion until step 20 (2)      |
+   * | `road_sigmas`          | 3.0        | 3 sigma; measured, issue 190 (3)        |
+   * | `road_time_tolerance`  | 10.0       | 3 sigma of the time resolution (4)      |
+   * | `max_missing_stations` | 2          | Hand-chosen; measured, issue 190 (5)    |
+   * | `road_passes`          | 2          | The least for road_first_stations (6)   |
+   * | `road_first_stations`  | 6          | Measured, issue 190 (7)                 |
+   * | `used_weight`          | 0.5        | More likely on the track than not (8)   |
+   * | `min_wires`            | 7          | 6 parameters + 1: ndf >= 1 (9)          |
+   * | `max_chi2_ndf`         | 5.0        | chi2 quantile; measured, issue 190 (10) |
+   * | `max_used_fraction`    | 0.2        | Measured, issue 190 (11)                |
+   * | `max_iterations`       | 2          | One reseeding; measured, issue 190 (12) |
+   * | `allow_shared_hits`    | false      | Measured, issue 190 (13)                |
+   *
+   * (1) The only algorithm-specific step until the combinatorial Kalman filter (step 18b).
+   *
+   * (2) The fit along the motion. Choosing the direction from the hits, for the tracks that stop in the tracker, is
+   * step 20.
+   *
+   * (3) The 99.73% quantile (3 sigma) of the position predicted across the wire, a Gaussian of one degree of freedom.
+   * Measured, issue 190: 2 changes the efficiency by 0.2 points.
+   *
+   * (4) About 3 sigma of the 3.5 ns time resolution: the margin of the spill slicer (issue 188) and the window
+   * tolerance of the seeds.
+   *
+   * (5) Hand-chosen: every station has three views, so a particle that crosses it leaves hits there unless a dead time
+   * hides them. Measured, issue 190: 3 changes the efficiency by 0.3 points.
+   *
+   * (6) One short road from the seed and one over the whole tracker from its fit, the least that road_first_stations
+   * allows. Measured, issue 190: 3 changes 1 primary of 1124.
+   *
+   * (7) The seed station and 5 on each side. Measured, issue 190, with the per-coordinate seed covariance: against 4 it
+   * loses no primary of the single interactions (849 of 1124 in both) and 1 of 565 in the spills, and lowers the clones
+   * by 6.6 points in the single interactions and 2.5 in the spills. 2 and 3 stations do not measure q/p well enough; 8
+   * and 10 lose the particles that scatter or curl in the first stations; 0, the whole tracker from the seed, loses 11
+   * points: the q/p of a seed is known to about 100% (docs/tracker/pattern_recognition.md, section "Track finding",
+   * "Choice of the defaults").
+   *
+   * (8) The weight of a hit (the sum of the DAF weights of its two sides) is the probability that it belongs to the
+   * track; above 0.5 it is more likely on the track than not.
+   *
+   * (9) 6 parameters + 1: the least number of wires for ndf >= 1, also the least value accepted, as for the seeds.
+   *
+   * (10) Above the 99.73% quantile of chi2 / ndf at the smallest ndf (3.0 at ndf = 7), with room for the pion
+   * hypothesis on other particles; the scale of the cut of the seeds (issue 189). Measured, issue 190: from 3 to 10 the
+   * efficiency and the clone rate change by at most 0.2 points.
+   *
+   * (11) Measured, issue 190: against 0.5, 3.5 points fewer clones in the single interactions and 3.0 in the spills,
+   * with the same efficiency (a seed with some hits of an accepted track mostly gave a clone of it); below 0.2 the
+   * clones change by less than 0.5 points and at 0 the efficiency falls by 0.4 points. A seed of an accepted track has
+   * all its hits used, a seed of a neighbour shares a group of adjacent wires (3 of its 9 wires).
+   *
+   * (12) One reseeding on the free hits: 3 points of efficiency in the single interactions. Measured, issue 190: a
+   * third pass finds 1 more primary of 1124.
+   *
+   * (13) A hit belongs to one track. Measured, issue 190: true gives more clones and fakes and no more efficiency.
    *
    * The reseeding has no settings here: it uses the global sand::tracker::seeding::seed_builder, as the seed finder,
    * so that it builds the seeds that the seed finder would build on the same hits. configure() asks for the builder,
    * so that an error of its configuration stops the job at configuration.
    *
-   * A job with this module must list "sand::tracker::seeding::seed_builder" in "globals", with every key of its
-   * reference configuration config/tracker/seed_builder.json, even without the seed finder. Without it, configure()
-   * fails and ufw prints `Caught exception during configuration of task sand::tracker::tracker_track_finder:
-   * [json.exception.out_of_range.403] key 'sand::tracker::seeding::seed_builder' not found`
-   * (docs/tracker/configuration.md, section "The global of the seeds").
+   * A job with this module must list "sand::tracker::seeding::seed_builder" in "globals", with every key of the
+   * Configuration section of sand::tracker::seeding::seed_builder, even without the seed finder. Without it,
+   * configure() fails and ufw prints `Caught exception during configuration of task
+   * sand::tracker::tracker_track_finder: [json.exception.out_of_range.403] key 'sand::tracker::seeding::seed_builder'
+   * not found` (docs/tracker/configuration.md, section "The global of the seeds").
    *
    * \subsection Dependencies
    * | Type                                   | Comment                                                       |
@@ -145,36 +209,19 @@ namespace sand::tracker {
 
     constexpr std::string_view s_name = "sand::tracker::tracker_track_finder";
 
-    /// The value of the key of cfg, which must be present.
-    const ufw::json& required(const ufw::json& cfg, const char* key) {
-      if (!cfg.is_object()) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: the configuration must be an object of keys, got {}.", s_name, cfg.dump()));
+
+    /// The number of the key; its range is checked by tracker_track_finder::check().
+    double number(const ufw::json& cfg, const char* key) {
+      auto const& j = cfg.at(key);
+      if (!j.is_number()) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a number, got {}.", s_name, key, j.dump()));
       }
-      if (!cfg.contains(key)) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: missing required key '{}'.", s_name, key));
-      }
-      return cfg.at(key);
+      return j.get<double>();
     }
 
-    /// The finite number of the key, above lower (at least lower if inclusive) and at most upper.
-    double number(const ufw::json& cfg, const char* key, double lower, bool inclusive,
-                  double upper = std::numeric_limits<double>::infinity()) {
-      auto const& j = required(cfg, key);
-      double const v =
-          j.is_number() ? j.get<double>() : std::numeric_limits<double>::quiet_NaN(); // NaN: fails the check below
-      if (!std::isfinite(v) || (inclusive ? !(v >= lower) : !(v > lower)) || !(v <= upper)) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: '{}' must be a finite number {} {}{}, got {}.", s_name, key, inclusive ? ">=" : ">",
-                               lower, std::isfinite(upper) ? fmt::format(" and <= {}", upper) : std::string{},
-                               j.dump()));
-      }
-      return v;
-    }
-
-    /// The integer of the key, at least lower, that fits in an int.
-    int integer(const ufw::json& cfg, const char* key, int lower) {
-      auto const& j      = required(cfg, key);
+    /// The integer of the key, in [lower, INT_MAX]; the range of the setting is checked by tracker_track_finder::check
+    int integer(const ufw::json& cfg, const char* key, int lower = std::numeric_limits<int>::min()) {
+      auto const& j      = cfg.at(key);
       constexpr auto top = std::numeric_limits<int>::max();
       if (!j.is_number_integer() || j.get<long long>() < lower || j.get<long long>() > top) {
         UFW_EXCEPT(std::invalid_argument,
@@ -185,7 +232,7 @@ namespace sand::tracker {
 
     /// The boolean of the key.
     bool boolean(const ufw::json& cfg, const char* key) {
-      auto const& j = required(cfg, key);
+      auto const& j = cfg.at(key);
       if (!j.is_boolean()) {
         UFW_EXCEPT(std::invalid_argument,
                    fmt::format("{}: '{}' must be true or false, got {}.", s_name, key, j.dump()));
@@ -195,7 +242,7 @@ namespace sand::tracker {
 
     /// The position of the string of the key in names.
     std::size_t choice(const ufw::json& cfg, const char* key, std::initializer_list<const char*> names) {
-      auto const& j = required(cfg, key);
+      auto const& j = cfg.at(key);
       std::size_t k = 0;
       std::string list;
       for (auto const* n : names) {
@@ -211,39 +258,55 @@ namespace sand::tracker {
 
   } // namespace
 
+  finding::finder_config tracker_track_finder::finder(const settings& s) {
+    finding::finder_config c;
+    c.used_weight       = s.used_weight;
+    c.min_wires         = s.min_wires;
+    c.max_chi2_ndf      = s.max_chi2_ndf;
+    c.max_used_fraction = s.max_used_fraction;
+    c.max_iterations    = s.max_iterations;
+    c.allow_shared_hits = s.allow_shared_hits;
+    return c;
+  }
+
+  std::optional<std::string> tracker_track_finder::check(const settings& s) {
+    namespace kf = sand::tracker::kalman;
+    if (s.algorithm != algorithm_kind::road_daf) {
+      return fmt::format("'algorithm' must be \"road_daf\", got {}.", static_cast<int>(s.algorithm));
+    }
+    if (s.direction != kf::fit_direction::along_motion && s.direction != kf::fit_direction::against_motion) {
+      return fmt::format("'direction' must be \"along\" or \"against\", got {}.", static_cast<int>(s.direction));
+    }
+    if (auto p = finding::check(s.road)) {
+      return p;
+    }
+    return finding::check(finder(s));
+  }
+
   void tracker_track_finder::configure(const ufw::config& cfg) {
     namespace kf = sand::tracker::kalman;
     process::configure(cfg);
-    // Every key is required: no defaults in the code (config/tracker/tracker_track_finder.json)
+    // Every key is required: no defaults in the code. The types are checked here, the ranges by check()
     settings s;
     s.algorithm           = static_cast<algorithm_kind>(choice(cfg, "algorithm", {"road_daf"}));
     s.direction           = choice(cfg, "direction", {"along", "against"}) == 0 ? kf::fit_direction::along_motion
                                                                                 : kf::fit_direction::against_motion;
-    s.road.sigmas         = number(cfg, "road_sigmas", 0., false);
-    s.road.time_tolerance = number(cfg, "road_time_tolerance", 0., true);
-    s.road.max_missing_stations = integer(cfg, "max_missing_stations", 0);
-    s.road.passes               = integer(cfg, "road_passes", 1);
-    s.road.first_stations       = integer(cfg, "road_first_stations", 0);
-    // A limited first road needs a second one to reach the whole tracker
-    if (s.road.first_stations > 0 && s.road.passes < 2) {
-      UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: 'road_first_stations' {} limits the first road, 'road_passes' must then be at least "
-                             "2 (or 'road_first_stations' 0), got {}.",
-                             s_name, s.road.first_stations, s.road.passes));
-    }
-    // The DAF weights are in [0, 1]: a threshold of 1 or more would assign no hit
-    s.used_weight = number(cfg, "used_weight", 0., true);
-    if (!(s.used_weight < 1.)) {
-      UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: 'used_weight' must be below 1, got {}.", s_name, s.used_weight));
-    }
-    // At least one degree of freedom: 6 parameters + 1
-    s.min_wires         = static_cast<std::size_t>(integer(cfg, "min_wires", static_cast<int>(kf::s_dim) + 1));
-    s.max_chi2_ndf      = number(cfg, "max_chi2_ndf", 0., false);
-    s.max_used_fraction = number(cfg, "max_used_fraction", 0., true, 1.);
-    s.max_iterations    = integer(cfg, "max_iterations", 1);
+    s.road.sigmas               = number(cfg, "road_sigmas");
+    s.road.time_tolerance       = number(cfg, "road_time_tolerance");
+    s.road.max_missing_stations = integer(cfg, "max_missing_stations");
+    s.road.passes               = integer(cfg, "road_passes");
+    s.road.first_stations       = integer(cfg, "road_first_stations");
+    s.used_weight               = number(cfg, "used_weight");
+    // Non-negative, so that the conversion keeps the value
+    s.min_wires         = static_cast<std::size_t>(integer(cfg, "min_wires", 0));
+    s.max_chi2_ndf      = number(cfg, "max_chi2_ndf");
+    s.max_used_fraction = number(cfg, "max_used_fraction");
+    s.max_iterations    = integer(cfg, "max_iterations");
     s.allow_shared_hits = boolean(cfg, "allow_shared_hits");
-    m_settings          = s;
+    if (auto const problem = check(s)) {
+      UFW_EXCEPT(std::invalid_argument, fmt::format("{}: {}", s_name, *problem));
+    }
+    m_settings = s;
     // The global is built at its first instance<>(): here, so that its configuration is checked before any event
     instance<seeding::seed_builder>();
   }
@@ -307,8 +370,7 @@ namespace sand::tracker {
       }
       seeds_of[sd.window].push_back(sd);
     }
-    finding::finder_config const cfg{s.used_weight,       s.min_wires,      s.max_chi2_ndf,
-                                     s.max_used_fraction, s.max_iterations, s.allow_shared_hits};
+    finding::finder_config const cfg   = finder(s);
     finding::algorithm_step const step = [&](const seed& sd, const finding::window_hits& wh,
                                              const std::vector<bool>& available, kf::session& kfs) {
       return finding::road_daf(sd, m_planes, wh, available, kfs, m_hyp, s.direction, s.road);

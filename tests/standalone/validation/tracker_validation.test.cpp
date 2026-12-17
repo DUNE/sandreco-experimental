@@ -6,8 +6,6 @@
 #include <tracker_validation.hpp>
 #include <validation_metrics.hpp>
 
-#include <reference_config.hpp>
-
 #include <kalman/measurement.hpp>
 #include <kalman/state.hpp>
 
@@ -39,7 +37,7 @@
 // below the threshold, shared digits, digits without owner), matched, clone and fake tracks, the reconstructable cut,
 // dp/p and the pulls on a known state, the residuals and pulls of a seed, the left-right side against the Kalman
 // library, the core statistics and quantiles, the radiated fractions, and the configuration of the module (rejected
-// values and missing keys, from its reference configuration; the files of a job without events). The module itself,
+// values and missing keys; the files of a job without events). The module itself,
 // with the truth of a real sample, is exercised by the framework test 409_tracker_validation.
 
 namespace val = sand::tracker::validation;
@@ -76,10 +74,20 @@ namespace {
     return a;
   }
 
-  /// The reference configuration of the module (config/tracker/tracker_validation.json) with patch applied as a JSON
-  /// merge patch: a value replaces the reference one, null removes the key
-  ufw::json reference_with(const ufw::json& patch) {
-    auto cfg = sand::test::reference_values("tracker_validation");
+  /// The configuration of the test (the cuts of the studies of issues 181 to 190) with patch applied as a JSON merge
+  /// patch: a value replaces the one of the test, null removes the key
+  ufw::json scenario_with(const ufw::json& patch) {
+    auto cfg = ufw::json::parse(R"({
+      "min_purity" : 0.5,
+      "reconstructable" : { "min_hits" : 10, "min_stations_with_digits" : 2 },
+      "electrons" : { "photon_threshold" : 10.0 },
+      "genie" : false,
+      "label" : "",
+      "output" : { "root" : "tracker_validation.root", "summary" : "tracker_validation.json" },
+      "binning" : { "momentum" : [40, 0.0, 4000.0], "theta" : [36, 0.0, 3.141592653589793],
+                    "dp_over_p" : [200, -0.5, 0.5], "pull" : [100, -10.0, 10.0], "chi2_ndf" : [100, 0.0, 10.0],
+                    "purity" : [20, 0.0, 1.0001], "radiated_fraction" : [10, 0.0, 1.0] }
+    })");
     cfg.merge_patch(patch);
     return cfg;
   }
@@ -190,6 +198,8 @@ BOOST_AUTO_TEST_CASE(reconstructable_cut) {
   BOOST_TEST(!val::reconstructable(-1., 9, 2, cut));
   BOOST_TEST(!val::reconstructable(-1., 10, 1, cut));
   BOOST_TEST(!val::reconstructable(0., 30, 5, cut));
+  // Cuts not set fail the check that the validation modules run on their configuration
+  BOOST_TEST(val::check(val::reconstructable_cut{}).has_value());
 }
 
 BOOST_AUTO_TEST_CASE(dp_over_p_and_pulls_on_a_known_state) {
@@ -374,18 +384,26 @@ BOOST_AUTO_TEST_CASE(radiated_and_lost_fractions) {
 }
 
 BOOST_AUTO_TEST_CASE(configuration_errors) {
-  // Every invalid configuration stops at configure, before any file is opened: a value out of range or of the wrong
-  // type, a group that is not an object, a missing key (here the reference with one value changed or removed)
+  // Every invalid configuration stops at configure, before any file is opened (the configuration of the test with
+  // one value changed or removed). A value out of range or of the wrong type: std::invalid_argument
   for (auto const* text :
-       {R"({"min_purity": 0})", R"({"min_purity": 1.5})", R"({"min_purity": "high"})", R"({"min_purity": null})",
+       {R"({"min_purity": 0})", R"({"min_purity": 1.5})", R"({"min_purity": "high"})",
         R"({"reconstructable": {"min_hits": 0}})", R"({"reconstructable": {"min_stations_with_digits": 1.5}})",
-        R"({"reconstructable": {"min_hits": null}})", R"({"electrons": {"photon_threshold": -1}})", R"({"genie": 1})",
-        R"({"label": 3})", R"({"output": {"root": 1}})", R"({"output": {"summary": null}})",
-        R"({"binning": {"momentum": [0, 0, 1]}})", R"({"binning": {"momentum": [10, 1, 1]}})",
-        R"({"binning": {"pull": [10, -5]}})", R"({"binning": {"theta": null}})", R"({"binning": []})"}) {
+        R"({"electrons": {"photon_threshold": -1}})", R"({"genie": 1})", R"({"label": 3})",
+        R"({"output": {"root": 1}})", R"({"output": {"root": ""}})", R"({"binning": {"momentum": [0, 0, 1]}})",
+        R"({"binning": {"momentum": [10, 1, 1]}})", R"({"binning": {"pull": [10, -5]}})"}) {
     BOOST_TEST_INFO(text);
     sand::tracker::tracker_validation p;
-    BOOST_CHECK_THROW(p.configure(ufw::config(reference_with(ufw::json::parse(text)))), std::invalid_argument);
+    BOOST_CHECK_THROW(p.configure(ufw::config(scenario_with(ufw::json::parse(text)))), std::invalid_argument);
+  }
+  // A missing key (null removes it from the configuration) or a group that is not an object: the exception of
+  // ufw::json::at(), to which ufw adds the name of the task in a job
+  for (auto const* text :
+       {R"({"min_purity": null})", R"({"reconstructable": {"min_hits": null}})", R"({"output": {"summary": null}})",
+        R"({"binning": {"theta": null}})", R"({"binning": []})"}) {
+    BOOST_TEST_INFO(text);
+    sand::tracker::tracker_validation p;
+    BOOST_CHECK_THROW(p.configure(ufw::config(scenario_with(ufw::json::parse(text)))), ufw::json::exception);
   }
 }
 
@@ -396,9 +414,9 @@ BOOST_AUTO_TEST_CASE(files_of_a_job_without_events) {
   auto const summary = (dir / "empty.json").string();
   {
     sand::tracker::tracker_validation p;
-    p.configure(ufw::config(reference_with({{"label", "empty"},
-                                            {"output", {{"root", root}, {"summary", summary}}},
-                                            {"binning", {{"radiated_fraction", {4, 0., 1.}}}}})));
+    p.configure(ufw::config(scenario_with({{"label", "empty"},
+                                           {"output", {{"root", root}, {"summary", summary}}},
+                                           {"binning", {{"radiated_fraction", {4, 0., 1.}}}}})));
   } // the files are written by the destructor
   std::ifstream in(summary);
   BOOST_REQUIRE(in.good());
@@ -421,7 +439,7 @@ BOOST_AUTO_TEST_CASE(one_output_file_per_instance) {
   auto const dir = std::filesystem::temp_directory_path() / "sandreco_tracker_validation_paths";
   std::filesystem::create_directories(dir);
   auto const config = [](const std::string& root, const std::string& summary) {
-    return ufw::config(reference_with({{"output", {{"root", root}, {"summary", summary}}}}));
+    return ufw::config(scenario_with({{"output", {{"root", root}, {"summary", summary}}}}));
   };
   auto const root    = (dir / "a.root").string();
   auto const summary = (dir / "a.json").string();
@@ -461,7 +479,7 @@ BOOST_AUTO_TEST_CASE(write_failure_at_the_end_is_logged_not_thrown) {
   {
     auto p        = std::make_unique<sand::tracker::tracker_validation>();
     p->configure(
-        ufw::config(reference_with({{"output", {{"root", (dir / "full.root").string()}, {"summary", "/dev/full"}}}})));
+        ufw::config(scenario_with({{"output", {{"root", (dir / "full.root").string()}, {"summary", "/dev/full"}}}})));
     BOOST_CHECK_NO_THROW(p.reset());
   }
   spdlog::default_logger()->flush();

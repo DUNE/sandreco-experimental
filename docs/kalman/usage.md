@@ -458,19 +458,18 @@ table; the Kalman library does not depend on it, nor it on the Kalman library.
   backscatter): the digits after the turn are not on the track;
 - the direction of the fit follows the rule of [Engine and session](#engine-and-session), with the truth: against the
   motion if the particle stops in the tracker (it ends at rest, not in an inelastic interaction nor in a decay in
-  flight, anywhere inside the tracker envelope, targets and frames included), along it otherwise (key `direction`,
-  `"truth_rule"` in the reference); `"along"` or `"against"` force a direction;
+  flight, anywhere inside the tracker envelope, targets and frames included), along it otherwise (key `direction`
+  `"truth_rule"`); `"along"` or `"against"` force a direction;
 - the seed is on the first site of the fit order: the true state on its plane, smeared with independent Gaussian
-  deviates (key `seed_smearing`: 1 mm, 0.01, 10% of \|q/p\| and 2 ns in the reference configuration, as in the studies),
-  with the squares of the same standard deviations on the diagonal of its covariance. The deviates come from the random
-  engine of the framework, `ufw::process::random_engine()` (one `std::mt19937_64` for the job, seeded once by the
-  `"seed"` key of `"contexts"` and shared by the modules), six per track in the order of the tracks: for the same digits
-  the module gives the same tracks. With `drift_fast_digi`, which orders the wires by DAQ channel, the whole job is
-  reproducible bit for bit with a fixed seed
+  deviates (key `seed_smearing`), with the squares of the same standard deviations on the diagonal of its covariance.
+  The deviates come from the random engine of the framework, `ufw::process::random_engine()` (one `std::mt19937_64` for
+  the job, seeded once by the `"seed"` key of `"contexts"` and shared by the modules), six per track in the order of the
+  tracks: for the same digits the module gives the same tracks. With `drift_fast_digi`, which orders the wires by DAQ
+  channel, the whole job is reproducible bit for bit with a fixed seed
   ([Fits of truth-assigned tracks](validation.md#fits-of-truth-assigned-tracks));
-- the hypotheses are the key `hypotheses`, or, when it is empty (`[]`, the reference), the hypothesis of the true
-  particle, its PDG code without sign. Before issue 193 this was the meaning of the absent key; the key is now
-  required. The first hypothesis is fitted in full, the others become hypothesis summaries (`add_hypothesis_fit()`);
+- the hypotheses are the key `hypotheses`, or, when it is empty (`[]`), the hypothesis of the true particle, its PDG
+  code without sign. Before issue 193 this was the meaning of the absent key; the key is now required. The first
+  hypothesis is fitted in full, the others become hypothesis summaries (`add_hypothesis_fit()`);
 - the tracks of electrons and positrons are not fitted, since the library rejects them until issue
   [174](https://baltig.infn.it/dune/sandreco/-/issues/174): status `not_fitted` and a reason that says so, counted in
   the log. A hypothesis 11 in `hypotheses` is a configuration error.
@@ -478,20 +477,10 @@ table; the Kalman library does not depend on it, nor it on the Kalman library.
 The output has one track per particle that passes the cut, fitted or not, in increasing track id. A track does not
 record its particle: the owner of its hits gives it back, and the module `tracker_validation` compares the tracks with
 the truth ([Tracker: validation against the Monte Carlo truth](../tracker/validation.md)). The requirements are in the
-Doxygen block of the module and every key is required: the values, units and justifications are in the reference
-configuration `config/tracker/tracker_ideal_tracks.json` ([Configuration of the chain](../tracker/configuration.md)):
-
-<!-- reference table: tracker_ideal_tracks -->
-| Key | Value | Unit | Justification |
-|---|---|---|---|
-| `min_hits` | 10 | digits | Hand-chosen, issue 180: the value of the studies of the ideal tracks (docs/kalman/validation.md, section Fits of truth-assigned tracks), equal to the cut of a reconstructable particle of the validation (reconstructable.min_hits of tracker_validation). |
-| `seed_smearing.position` | 1.0 | mm | Hand-chosen, issue 180: the smearing of the studies of the Kalman fit (docs/kalman/validation.md, sections Fit direction and Fits of truth-assigned tracks). |
-| `seed_smearing.slope` | 0.01 | - | Hand-chosen, issue 180: the smearing of the studies of the Kalman fit (docs/kalman/validation.md, sections Fit direction and Fits of truth-assigned tracks). |
-| `seed_smearing.qop_relative` | 0.1 | - | Hand-chosen, issue 180: the smearing of the studies of the Kalman fit (docs/kalman/validation.md, sections Fit direction and Fits of truth-assigned tracks), 10% of \|q/p\|. |
-| `seed_smearing.time` | 2.0 | ns | Hand-chosen, issue 180: the smearing of the studies of the Kalman fit (docs/kalman/validation.md, sections Fit direction and Fits of truth-assigned tracks). |
-| `hypotheses` | [] | - | Empty: fit with the hypothesis of the true particle, its PDG code without sign (issue 180): the ideal tracks measure the fit, not the particle identification. Before issue 193 this was the meaning of the absent key; the key is now required, and [] asks for the true particle. |
-| `direction` | "truth_rule" | - | The rule of docs/kalman/usage.md, section Engine and session, with the truth in place of a reconstructed test: against the motion if the true particle stops in the tracker, along it otherwise. |
-<!-- end of reference table -->
+Doxygen block of the module
+(`src/processes/tracker/ideal_tracks/tracker_ideal_tracks.cpp`), and so are its keys:
+every key is required, and the Configuration section gives the type, unit, range, reference value and justification of
+each one ([Configuration of the chain](../tracker/configuration.md)).
 
 The framework test `406_tracker_ideal_tracks` runs it after the digitization and `tracker_hit_builder`.
 

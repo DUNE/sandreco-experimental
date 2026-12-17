@@ -8,7 +8,7 @@
 #include <mc_truth/mc_truth.hpp>
 #include <particle_table/particle_table.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
-#include <seeding/seed_pipeline.hpp>
+#include <seeding/seeding_utilities.hpp>
 #include <tracker/digi.h>
 #include <tracker/hit.h>
 #include <tracker/seed.h>
@@ -33,6 +33,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace sand::tracker {
@@ -64,19 +65,38 @@ namespace sand::tracker {
    * For validation only: it reads the truth library sand_tracker_mc_truth (ctest mc_truth_boundary).
    *
    * \subsection Configuration
-   * Every key is required and there are no defaults in the code: the reference configuration
-   * config/tracker/seed_validation.json has every key with its value, unit and justification, and
-   * docs/tracker/configuration.md the convention. A missing key, a value of the wrong type or out of its range throws
-   * std::invalid_argument with a message that names the module and the key.
+   * Every key is required and there is no default in the code. A missing key throws the exception of ufw::json::at(),
+   * to which ufw adds the name of the task; a value of the wrong type or out of its range throws std::invalid_argument
+   * with a message that names the module and the key. The reference values are those of the studies, with their
+   * justification; a job or a test may set other values for its scenario (docs/tracker/configuration.md).
    *
-   * | Name                                       | Type    | Range  | Description                  |
-   * |--------------------------------------------|---------|--------|------------------------------|
-   * | `label`                                    | string  |        | Label of the sample          |
-   * | `min_purity`                               | double  | (0, 1] | Purity of a match            |
-   * | `reconstructable.min_hits`                 | integer | >= 1   | Least owned digits           |
-   * | `reconstructable.min_stations_with_digits` | integer | >= 1   | Least stations with digits   |
-   * | `output.root`                              | string  |        | ROOT file                    |
-   * | `output.summary`                           | string  |        | JSON summary                 |
+   * | Name                                       | Type     | Unit     | Range    | Description             |
+   * |--------------------------------------------|----------|----------|----------|-------------------------|
+   * | `min_purity`                               | `double` |          | (0, 1]   | Least purity of a match |
+   * | `reconstructable.min_hits`                 | `int`    | digits   | >= 1     | Least owned digits      |
+   * | `reconstructable.min_stations_with_digits` | `int`    | stations | >= 1     | Least stations hit      |
+   * | `label`                                    | `string` |          |          | Name of the sample      |
+   * | `output.root`                              | `string` |          | nonempty | ROOT file, recreated    |
+   * | `output.summary`                           | `string` |          | nonempty | JSON summary, recreated |
+   *
+   * Reference values:
+   *
+   * | Name                                       | Reference              | Justification                       |
+   * |--------------------------------------------|------------------------|-------------------------------------|
+   * | `min_purity`                               | 0.5                    | Majority of the hits (1)            |
+   * | `reconstructable.min_hits`                 | 10                     | Hand-chosen, issue 181 (2)          |
+   * | `reconstructable.min_stations_with_digits` | 2                      | Hand-chosen, issue 181 (2)          |
+   * | `label`                                    | ""                     | Each job sets its own (3)           |
+   * | `output.root`                              | "seed_validation.root" | A file name; each job sets its own. |
+   * | `output.summary`                           | "seed_validation.json" | A file name; each job sets its own. |
+   *
+   * (1) The particle owns the majority of the hits of the seed: the usual definition of a match (issue 181,
+   * docs/tracker/validation.md).
+   *
+   * (2) Hand-chosen definition of a reconstructable particle, issue 181 (docs/tracker/validation.md); the same in the
+   * studies of issues 188, 189 and 190.
+   *
+   * (3) A name of the sample in the summary; each job sets its own.
    *
    * Each instance needs its own output files: a path held by another living instance of the module stops the job at
    * configuration.
@@ -132,49 +152,49 @@ namespace sand::tracker {
     const std::vector<double> s_p_edges{0., 100., 200., 300., 500., 750., 1000., 1500., 2000., 3000., 5000.};
     const std::vector<double> s_theta_edges{0., 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 2.0, 3.2};
 
-    /// The value at the dotted path of cfg (e.g. "output.root"); the group on the way must be an object.
-    const ufw::json& required(const ufw::json& cfg, std::string_view path) {
-      auto const dot = path.find('.');
-      if (!cfg.is_object()) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: the configuration must be an object of keys, got {}.", s_name, cfg.dump()));
+
+    /// The number v of the key; its range is checked once all the keys are read.
+    double number(const ufw::json& v, std::string_view key) {
+      if (!v.is_number()) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a number, got {}.", s_name, key, v.dump()));
       }
-      std::string const head(path.substr(0, dot));
-      if (!cfg.contains(head)) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: missing required key '{}'.", s_name, path));
-      }
-      if (dot == std::string_view::npos) {
-        return cfg.at(head);
-      }
-      auto const& group = cfg.at(head);
-      if (!group.is_object()) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: '{}' must be an object of keys, got {}.", s_name, head, group.dump()));
-      }
-      std::string const key(path.substr(dot + 1));
-      if (!group.contains(key)) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: missing required key '{}'.", s_name, path));
-      }
-      return group.at(key);
+      return v.get<double>();
     }
 
-    /// The integer at path, at least 1.
-    std::size_t count(const ufw::json& cfg, std::string_view path) {
-      auto const& v = required(cfg, path);
-      if (!v.is_number_integer() || v.get<long long>() < 1) {
+    /// The non-negative integer v of the key; its range is checked once all the keys are read.
+    std::size_t count(const ufw::json& v, std::string_view key) {
+      if (!v.is_number_integer() || v.get<long long>() < 0) {
         UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: '{}' must be an integer of at least 1, got {}.", s_name, path, v.dump()));
+                   fmt::format("{}: '{}' must be a non-negative integer, got {}.", s_name, key, v.dump()));
       }
       return v.get<std::size_t>();
     }
 
-    /// The string at path.
-    std::string text(const ufw::json& cfg, std::string_view path) {
-      auto const& v = required(cfg, path);
+    /// The string v of the key.
+    std::string text(const ufw::json& v, std::string_view key) {
       if (!v.is_string()) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a string, got {}.", s_name, path, v.dump()));
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a string, got {}.", s_name, key, v.dump()));
       }
       return v.get<std::string>();
+    }
+
+    /// The checks of the settings shared by the validations, once all the keys are read: NaN, s_unset_count and an
+    /// empty path (not set) fail them.
+    void check_common(double min_purity, const val::reconstructable_cut& cut, const std::string& root_path,
+                      const std::string& summary_path) {
+      if (!(min_purity > 0.) || !(min_purity <= 1.)) {
+        UFW_EXCEPT(std::invalid_argument,
+                   fmt::format("{}: 'min_purity' must be a number in (0, 1], got {}.", s_name, min_purity));
+      }
+      if (auto const problem = val::check(cut)) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: {}", s_name, *problem));
+      }
+      for (auto const& [key, p] : {std::pair<const char*, const std::string&>{"output.root", root_path},
+                                   std::pair<const char*, const std::string&>{"output.summary", summary_path}}) {
+        if (p.empty()) {
+          UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a nonempty path, got \"\".", s_name, key));
+        }
+      }
     }
 
     /// Statistics of a sample: core, median, half width 16-84%
@@ -274,18 +294,16 @@ namespace sand::tracker {
 
   void seed_validation::configure(const ufw::config& cfg) {
     process::configure(cfg);
-    // Every key is required: no defaults in the code (config/tracker/seed_validation.json)
-    auto const& purity = required(cfg, "min_purity");
-    if (!purity.is_number() || !(purity.get<double>() > 0.) || !(purity.get<double>() <= 1.)) {
-      UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: 'min_purity' must be a number in (0, 1], got {}.", s_name, purity.dump()));
-    }
-    m_min_purity                   = purity.get<double>();
-    m_cut.min_hits                 = count(cfg, "reconstructable.min_hits");
-    m_cut.min_stations_with_digits = count(cfg, "reconstructable.min_stations_with_digits");
-    m_label                        = text(cfg, "label");
-    m_root_path                    = text(cfg, "output.root");
-    m_summary_path                 = text(cfg, "output.summary");
+    // Every key is required: no defaults in the code. The types are checked as the keys are read, the ranges once
+    // all the keys are read, so that a key left out of the reading fails them with its value not set
+    m_min_purity   = number(cfg.at("min_purity"), "min_purity");
+    m_cut.min_hits = count(cfg.at("reconstructable").at("min_hits"), "reconstructable.min_hits");
+    m_cut.min_stations_with_digits =
+        count(cfg.at("reconstructable").at("min_stations_with_digits"), "reconstructable.min_stations_with_digits");
+    m_label        = text(cfg.at("label"), "label");
+    m_root_path    = text(cfg.at("output").at("root"), "output.root");
+    m_summary_path = text(cfg.at("output").at("summary"), "output.summary");
+    check_common(m_min_purity, m_cut, m_root_path, m_summary_path);
 
     claim_output(m_root_path);
     claim_output(m_summary_path);

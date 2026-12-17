@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <string>
 #include <vector>
 
 /**
@@ -22,16 +23,29 @@
 
 namespace sand::tracker::finding {
 
-  /// Settings of the road (keys of sand::tracker::tracker_track_finder; no defaults here)
+  /**
+   * @brief Settings of the road (keys of sand::tracker::tracker_track_finder).
+   *
+   * No defaults: every member starts not set (NaN, or s_unset_int), which fails check(), and comes from a key of the
+   * configuration of the module.
+   */
   struct road_config {
-    double sigmas;            ///< Width of the distance gate in standard deviations of the prediction, > 0
-    double time_tolerance;    ///< Tolerance of the time gate [ns], >= 0
-    int max_missing_stations; ///< A direction stops after more consecutive stations without a gated hit, >= 0
-    int passes;               ///< Roads and fits in all: 1 = one road from the seed, 2 = again from the fit, >= 1
+    double sigmas{s_nan};         ///< Width of the distance gate in standard deviations of the prediction, > 0
+    double time_tolerance{s_nan}; ///< Tolerance of the time gate [ns], >= 0
+    /// A direction stops after more consecutive stations without a gated hit, >= 0
+    int max_missing_stations{s_unset_int};
+    int passes{s_unset_int}; ///< Roads and fits in all: 1 = one road from the seed, 2 = again from the fit, >= 1
     /// Stations walked on each side of the seed by the first road, the seed station included; 0: no limit. With a
     /// limit, passes must be at least 2, so that the second road extends the track over the whole tracker
-    int first_stations;
+    int first_stations{s_unset_int};
   };
+
+  /**
+   * @brief The first problem of a road configuration: a value out of its range (NaN or s_unset_int included) or
+   *        first_stations > 0 with passes < 2. The message names the keys of sand::tracker::tracker_track_finder.
+   * @return Nothing if the configuration is valid
+   */
+  std::optional<std::string> check(const road_config& cfg);
 
   /**
    * @brief Distance gate: whether a wire is close enough to the predicted crossing of its plane.
@@ -102,8 +116,9 @@ namespace sand::tracker::finding {
    * @param hyp       Particle hypothesis of the propagation
    * @param cfg       Settings (gates and max_missing_stations)
    * @param max_stations Stations walked at most in each direction, the start station included; 0: no limit
-   * @throws std::invalid_argument if there is no anchor, max_stations is negative, or a hit is on a plane that is
-   *         not in planes
+   * @pre cfg passes check(): its owner, the module or the global that reads the configuration, checks it there
+   * @throws std::invalid_argument if there is no anchor, max_stations is negative, or a hit is on a plane that is not
+   *         in planes
    */
   road build_road(const std::vector<sand::tracker::kalman::state>& anchors, const std::vector<plane>& planes,
                   const window_hits& hits, const std::vector<bool>& available, sand::tracker::kalman::session& kfs,
@@ -134,6 +149,7 @@ namespace sand::tracker::finding {
    * @return The candidate of the last successful fit, or of the first fit if it failed (also when the seed cannot be
    *         moved to the first site: outcome propagation_failed); nothing if the first road has
    *         fewer than 7 sites (6 parameters: no degree of freedom)
+   * @pre cfg passes check(): its owner, the module or the global that reads the configuration, checks it there
    * @throws std::invalid_argument as kalman::to_kalman_state() for a seed with a direction other than +1 or -1, and
    *         as build_road()
    */

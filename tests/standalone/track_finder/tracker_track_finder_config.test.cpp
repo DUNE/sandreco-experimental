@@ -1,7 +1,6 @@
 #define BOOST_TEST_MODULE tracker_track_finder_config
 #include <boost/test/included/unit_test.hpp>
 
-#include <reference_config.hpp>
 #include <test_helpers.hpp>
 #include <tracker_test_context.hpp>
 
@@ -14,19 +13,29 @@
 #include <stdexcept>
 #include <string>
 
-// The configuration of sand::tracker::tracker_track_finder: the values of its reference configuration
-// (config/tracker/tracker_track_finder.json) are read into its settings, every key is required, and invalid values
-// (min_wires 6 among them) are rejected with std::invalid_argument. configure() gets the global
-// sand::tracker::seeding::seed_builder, so that its configuration errors stop the job at configuration: it needs the
-// context of tracker_test_context.hpp.
+// The configuration of sand::tracker::tracker_track_finder: the values of a configuration are read into its settings,
+// a missing key is rejected by ufw::json::at(), and invalid values (min_wires 6 among them) with std::invalid_argument.
+// configure() gets the global sand::tracker::seeding::seed_builder, so that its configuration errors stop the job at
+// configuration: it needs the context of tracker_test_context.hpp.
 
 namespace {
 
   namespace kf = sand::tracker::kalman;
-  using sand::test::with;
+  /// The configuration of the test: the values of the framework test 414
+  ufw::json scenario() {
+    return ufw::json::parse(R"({
+      "algorithm" : "road_daf", "direction" : "along", "road_sigmas" : 3.0, "road_time_tolerance" : 10.0,
+      "max_missing_stations" : 2, "road_passes" : 2, "road_first_stations" : 6, "used_weight" : 0.5,
+      "min_wires" : 7, "max_chi2_ndf" : 5.0, "max_used_fraction" : 0.2, "max_iterations" : 2,
+      "allow_shared_hits" : false
+    })");
+  }
 
-  /// The values of the reference
-  ufw::json reference() { return sand::test::reference_values("tracker_track_finder"); }
+  /// cfg with the key set to value
+  ufw::json with(ufw::json cfg, const std::string& key, const ufw::json& value) {
+    cfg[key] = value;
+    return cfg;
+  }
 
   /// The settings of a new track finder configured with cfg
   sand::tracker::tracker_track_finder::settings configure(const ufw::json& cfg) {
@@ -36,7 +45,7 @@ namespace {
     return finder.configuration();
   }
 
-  /// The reference with the key set to value is rejected
+  /// The configuration is rejected
   bool rejected(const ufw::json& cfg) {
     try {
       configure(cfg);
@@ -46,12 +55,12 @@ namespace {
     }
     return false;
   }
-  bool rejected(const std::string& key, const ufw::json& value) { return rejected(with(reference(), key, value)); }
+  bool rejected(const std::string& key, const ufw::json& value) { return rejected(with(scenario(), key, value)); }
 
 } // namespace
 
-BOOST_AUTO_TEST_CASE(reference_values_are_read) {
-  auto const s = configure(reference());
+BOOST_AUTO_TEST_CASE(values_are_read) {
+  auto const s = configure(scenario());
   BOOST_TEST((s.algorithm == sand::tracker::tracker_track_finder::algorithm_kind::road_daf));
   BOOST_TEST((s.direction == kf::fit_direction::along_motion));
   BOOST_TEST(s.road.sigmas == 3.);
@@ -99,12 +108,12 @@ BOOST_AUTO_TEST_CASE(other_values_are_read) {
 }
 
 BOOST_AUTO_TEST_CASE(missing_keys_are_rejected) {
-  for (auto const& key : sand::test::reference_keys("tracker_track_finder")) {
-    BOOST_TEST_INFO(key);
-    BOOST_TEST(rejected(sand::test::without(reference(), key)));
-  }
-  BOOST_TEST(rejected(ufw::json::object()));
-  BOOST_TEST(rejected(ufw::json::array()));
+  auto cfg = scenario();
+  cfg.erase("min_wires");
+  // The exception of ufw::json::at(), to which ufw adds the name of the task in a job
+  BOOST_CHECK_THROW(configure(cfg), ufw::json::out_of_range);
+  BOOST_CHECK_THROW(configure(ufw::json::object()), ufw::json::out_of_range);
+  BOOST_CHECK_THROW(configure(ufw::json::array()), ufw::json::type_error);
 }
 
 BOOST_AUTO_TEST_CASE(invalid_values_are_rejected) {
@@ -123,8 +132,8 @@ BOOST_AUTO_TEST_CASE(invalid_values_are_rejected) {
   BOOST_TEST(rejected("road_first_stations", -1));
   // A limited first road needs a second one: one pass only with the whole tracker in the first road
   BOOST_TEST(rejected("road_passes", 1));
-  BOOST_TEST(rejected(with(with(reference(), "road_passes", 1), "road_first_stations", 1)));
-  BOOST_TEST(!rejected(with(with(reference(), "road_passes", 1), "road_first_stations", 0)));
+  BOOST_TEST(rejected(with(with(scenario(), "road_passes", 1), "road_first_stations", 1)));
+  BOOST_TEST(!rejected(with(with(scenario(), "road_passes", 1), "road_first_stations", 0)));
   BOOST_TEST(rejected("used_weight", -0.1));
   BOOST_TEST(rejected("used_weight", 1.));
   BOOST_TEST(!rejected("used_weight", std::nextafter(1., 0.)));
@@ -137,6 +146,15 @@ BOOST_AUTO_TEST_CASE(invalid_values_are_rejected) {
   BOOST_TEST(!rejected("max_used_fraction", 0.));
   BOOST_TEST(rejected("max_iterations", 0));
   BOOST_TEST(rejected("allow_shared_hits", 1));
+}
+
+BOOST_AUTO_TEST_CASE(settings_not_set_fail_the_check) {
+  // Settings start not set: the checks that the module runs on its configuration reject them
+  using finder = sand::tracker::tracker_track_finder;
+  BOOST_TEST(finder::check(finder::settings{}).has_value());
+  BOOST_TEST(sand::tracker::finding::check(sand::tracker::finding::finder_config{}).has_value());
+  BOOST_TEST(sand::tracker::finding::check(sand::tracker::finding::road_config{}).has_value());
+  BOOST_TEST(!finder::check(configure(scenario())).has_value());
 }
 
 FIX_TEST_EXIT

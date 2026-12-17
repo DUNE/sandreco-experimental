@@ -34,8 +34,8 @@ namespace sand::tracker {
    * 2. **Triplets.** From the most downstream station, each unused point with points of two stations upstream, at most
    *    `triplets.max_gap` stations skipped (default 1, the design choice; values above 1 have not been studied): a
    *    straight line in the non-bending coordinate (cut `max_line_chi2`), a circle in the bending plane, the plane
-   *    orthogonal to the field of sand::geoinfo at the last point, for the slopes and q/p (seeding::circle_state()).
-   *    The motion is assumed downstream (+z).
+   *    orthogonal to the field of sand::geoinfo at the last point, for the slopes and q/p
+   *    (seeding::triplets::circle_state()). The motion is assumed downstream (+z).
    * 3. **Time.** The state and the time are fitted to the TDC of the wires of the triplet, one hit per wire (the
    *    earliest), with the measurement model of the Kalman fit (sand::tracker::kalman::wire_time(), calibration of the
    *    engine) and the time of flight at beta = 1 (seeding::fit_seed()). For each wire the model gives the crossing
@@ -58,22 +58,21 @@ namespace sand::tracker {
    *    variance of the fit, scaled as q/p, plus the square of the largest time difference of the other starts within
    *    `fit.ambiguity_chi2` of the best chi2.
    *
-   * The steps of one window are those of the global sand::tracker::seeding::seed_builder (seeding::build_seeds(),
-   * seed_pipeline.hpp), which the reseeding of the track finder (sand::tracker::tracker_track_finder) calls too: one
-   * configuration of the seeds for the job, in "globals". The module only slices the hits by window, calls the
-   * builder on all the hits of each window and collects the seeds.
+   * The steps of one window are those of the global sand::tracker::seeding::seed_builder
+   * (seeding::triplets::build_triplet_seeds(), triplet_seeding.hpp), which the reseeding of the track finder
+   * (sand::tracker::tracker_track_finder) calls too: one configuration of the seeds for the job, in "globals". The
+   * module only slices the hits by window, calls the builder on all the hits of each window and collects the seeds.
    *
    * The seeds are ordered by window, then in the order they are accepted: by station from downstream, then by chi2 /
    * ndf, then by point. The order and the values depend on the hits only. See docs/tracker/pattern_recognition.md,
    * section "Seeds", for the studies behind the settings.
    *
    * \subsection Configuration
-   * None: the settings of the seeds are those of the global sand::tracker::seeding::seed_builder, in "globals"; the
-   * reference configuration config/tracker/seed_finder.json has no key. configure() asks for the builder, so that an
-   * error of its configuration stops the job at configuration.
+   * None: the settings of the seeds are those of the global sand::tracker::seeding::seed_builder, in "globals".
+   * configure() asks for the builder, so that an error of its configuration stops the job at configuration.
    *
-   * A job with this module must list "sand::tracker::seeding::seed_builder" in "globals", with every key of its
-   * reference configuration config/tracker/seed_builder.json. Without it, configure() fails and ufw prints
+   * A job with this module must list "sand::tracker::seeding::seed_builder" in "globals", with every key of the
+   * Configuration section of sand::tracker::seeding::seed_builder. Without it, configure() fails and ufw prints
    * `Caught exception during configuration of task sand::tracker::seed_finder: [json.exception.out_of_range.403] key
    * 'sand::tracker::seeding::seed_builder' not found` (docs/tracker/configuration.md, section "The global of the
    * seeds").

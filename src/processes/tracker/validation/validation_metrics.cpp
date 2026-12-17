@@ -77,6 +77,17 @@ namespace sand::tracker::validation {
     return out;
   }
 
+  std::optional<std::string> check(const reconstructable_cut& cut) {
+    if (cut.min_hits < 1) {
+      return fmt::format("'reconstructable.min_hits' must be an integer of at least 1, got {}.", cut.min_hits);
+    }
+    if (cut.min_stations_with_digits < 1) {
+      return fmt::format("'reconstructable.min_stations_with_digits' must be an integer of at least 1, got {}.",
+                         cut.min_stations_with_digits);
+    }
+    return std::nullopt;
+  }
+
   bool reconstructable(double charge, std::size_t hits, std::size_t stations_with_digits,
                        const reconstructable_cut& cut) {
     return charge != 0. && hits >= cut.min_hits && stations_with_digits >= cut.min_stations_with_digits;

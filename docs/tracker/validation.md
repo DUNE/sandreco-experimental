@@ -35,28 +35,10 @@ After the digitization, `tracker_hit_builder` and the step that makes the tracks
 ```
 
 Every key is required; a missing key, a wrong type or a value out of range stops the job at configuration with
-`std::invalid_argument` ([Configuration of the chain](configuration.md)). The values, units and justifications are in
-the reference configuration `config/tracker/tracker_validation.json`; a job changes the label and the output files:
-
-<!-- reference table: tracker_validation -->
-| Key | Value | Unit | Justification |
-|---|---|---|---|
-| `min_purity` | 0.5 | - | The particle owns the majority of the hits of the track: the usual definition of a match (issue 181, docs/tracker/validation.md). |
-| `reconstructable.min_hits` | 10 | digits | Hand-chosen definition of a reconstructable particle, issue 181 (docs/tracker/validation.md); the same in the studies of issues 188, 189 and 190. |
-| `reconstructable.min_stations_with_digits` | 2 | stations | Hand-chosen definition of a reconstructable particle, issue 181 (docs/tracker/validation.md); the same in the studies of issues 188, 189 and 190. |
-| `electrons.photon_threshold` | 10.0 | MeV | The gamma threshold of edep-sim: photons are recorded only above about 10 MeV, so the radiated fraction is complete above it (docs/tracker/validation.md). |
-| `genie` | false | - | Without GENIE the vertex is the first point of the primary ancestor, which every sample has; the particle guns have no GENIE record. A job on neutrino interactions with their GENIE record may set true. |
-| `label` | "" | - | A name of the sample in the summary; each job sets its own. |
-| `output.root` | "tracker_validation.root" | - | A file name; each job sets its own. |
-| `output.summary` | "tracker_validation.json" | - | A file name; each job sets its own. |
-| `binning.momentum` | [40, 0.0, 4000.0] | MeV | Presentation only, no selection depends on it: 40 bins of 100 MeV up to 4 GeV, the highest momentum of the particle guns. |
-| `binning.theta` | [36, 0.0, 3.141592653589793] | rad | Presentation only, no selection depends on it: 36 bins of 5 deg over [0, pi]. |
-| `binning.dp_over_p` | [200, -0.5, 0.5] | - | Presentation only, no selection depends on it: 200 bins of 0.005 over [-0.5, 0.5]. |
-| `binning.pull` | [100, -10.0, 10.0] | - | Presentation only, no selection depends on it: 100 bins of 0.2 over [-10, 10]. |
-| `binning.chi2_ndf` | [100, 0.0, 10.0] | - | Presentation only, no selection depends on it: 100 bins of 0.1 over [0, 10]. |
-| `binning.purity` | [20, 0.0, 1.0001] | - | Presentation only, no selection depends on it: 20 bins of 0.05; the upper edge is above 1, so that a purity of 1 is in the last bin. |
-| `binning.radiated_fraction` | [10, 0.0, 1.0] | - | Presentation only, no selection depends on it: 10 bins of 0.1; also the bins of the electron summary. |
-<!-- end of reference table -->
+`std::invalid_argument` ([Configuration of the chain](configuration.md)). The keys, with their type, unit, range,
+reference value and justification, are in the Configuration section of the Doxygen block of the module
+(`src/processes/tracker/validation/tracker_validation.cpp`); a job sets its own label and
+output files.
 
 The module writes a ROOT file with histograms and two ntuples, and a JSON summary of the main numbers of the job (one
 sample). Both are written at the end of the job. The script `validation_summary.py`, next to the module, compares two
@@ -79,7 +61,7 @@ The **hits** of a track are its distinct digits: a digit enters a site twice, on
   owner only; a digit without an owner counts in the hits only. Among particles with the same count, the lowest track
   id is taken.
 - **Hit purity**: the number of hits owned by that particle over the hits of the track.
-- **Matched**: purity at least `min_purity` (0.5 in the reference).
+- **Matched**: purity at least `min_purity`.
 - **Primary match** of a particle: among the matched tracks of that particle, the one with the highest purity, then
   the most owned hits, then the first in the collection.
 - **Clone**: a matched track that is not the primary match of its particle.
@@ -87,11 +69,11 @@ The **hits** of a track are its distinct digits: a digit enters a site twice, on
 
 ## Reconstructable particles and efficiency
 
-A true particle is **reconstructable** if it is charged and owns at least `reconstructable.min_hits` digits (10 in the
-reference) in at least `reconstructable.min_stations_with_digits` **stations with digits** (2 in the reference). The
-stations with digits of a particle are the tracker stations where it owns at least one digit (the parent station of the
-wire of the digit, by index in `sand::geoinfo::tracker_info::stations()`), not every station it crosses: a station
-crossed without an owned digit does not count.
+A true particle is **reconstructable** if it is charged and owns at least `reconstructable.min_hits` digits in at least
+`reconstructable.min_stations_with_digits` **stations with digits**. The stations with digits of a particle are the
+tracker stations where it owns at least one digit (the parent station of the wire of the digit, by index in
+`sand::geoinfo::tracker_info::stations()`), not every station it crosses: a station crossed without an owned digit does
+not count.
 
 The **efficiency** is the fraction of the reconstructable particles that have a primary match. It is given in total,
 per species (`mu+`, `pi-`, `proton`, ...: the names of the particle table), for the primary particles of edep-sim (no
@@ -156,11 +138,11 @@ identification.
 For e⁺ and e⁻: the efficiency, the fraction of their tracks (primary matches and clones) not fitted with the count of
 each reason (today all of them, with the reason of issue [174](https://baltig.infn.it/dune/sandreco/-/issues/174)), and,
 for the fitted primary matches, dp/p in bins of the true fraction of energy radiated in the tracker (key
-`binning.radiated_fraction`, 10 bins in [0, 1] in the reference). Two fractions are given, both between the first and
+`binning.radiated_fraction`). Two fractions are given, both between the first and
 the last digit of the particle along its motion:
 
 - **photon_fraction**: the energy of the photon daughters of the particle emitted in that time window, each of at least
-  `electrons.photon_threshold` (10 MeV in the reference), over the energy of the particle at its first digit;
+  `electrons.photon_threshold`, over the energy of the particle at its first digit;
 - **loss_fraction**: (E_first - E_last) / E_first, the energies from the true momentum on the planes of the first and
   last digit. It includes the ionisation.
 
@@ -256,22 +238,12 @@ the same functions of `validation_metrics.hpp`, and is bound by the same rule: v
 }
 ```
 
-Every key is required, as for `tracker_validation`; the reference configuration is
-`config/tracker/seed_validation.json`:
-
-<!-- reference table: seed_validation -->
-| Key | Value | Unit | Justification |
-|---|---|---|---|
-| `min_purity` | 0.5 | - | The particle owns the majority of the hits of the seed: the usual definition of a match (issue 181, docs/tracker/validation.md). |
-| `reconstructable.min_hits` | 10 | digits | Hand-chosen definition of a reconstructable particle, issue 181 (docs/tracker/validation.md); the same in the studies of issues 188, 189 and 190. |
-| `reconstructable.min_stations_with_digits` | 2 | stations | Hand-chosen definition of a reconstructable particle, issue 181 (docs/tracker/validation.md); the same in the studies of issues 188, 189 and 190. |
-| `label` | "" | - | A name of the sample in the summary; each job sets its own. |
-| `output.root` | "seed_validation.root" | - | A file name; each job sets its own. |
-| `output.summary` | "seed_validation.json" | - | A file name; each job sets its own. |
-<!-- end of reference table -->
+Every key is required, as for `tracker_validation`; the keys, with their type, unit, range, reference value and
+justification, are in the Configuration section of the Doxygen block of the module
+(`src/processes/tracker/validation/seeds/seed_validation.cpp`).
 
 - **Association.** The hits of a seed are its distinct digits; the seed belongs to the particle that owns most of them
-  ([Association](#association)); matched at purity >= `min_purity` (0.5). Among the matched seeds of a particle the one
+  ([Association](#association)); matched at purity >= `min_purity`. Among the matched seeds of a particle the one
   of highest purity is its primary match and the others are clones. Clones are expected: a particle that crosses many
   stations has several seeds, one per downstream station point not used by another seed.
 - **Efficiency.** The fraction of reconstructable particles ([Reconstructable particles and

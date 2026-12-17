@@ -1,7 +1,6 @@
 #define BOOST_TEST_MODULE tracker_spill_slicer_config
 #include <boost/test/included/unit_test.hpp>
 
-#include <reference_config.hpp>
 #include <test_helpers.hpp>
 
 #include <processes/tracker/spill_slicer/spill_slicer.hpp>
@@ -12,9 +11,8 @@
 #include <limits>
 #include <stdexcept>
 
-// The configuration of sand::tracker::spill_slicer: its reference configuration (config/tracker/spill_slicer.json) and
-// other valid values are accepted; a missing key and invalid values of margin and min_hits are rejected with
-// std::invalid_argument. configure() needs no context.
+// The configuration of sand::tracker::spill_slicer: valid values are accepted; a missing key is rejected by
+// ufw::json::at(), invalid values of margin and min_hits with std::invalid_argument. configure() needs no context.
 
 namespace {
 
@@ -27,7 +25,6 @@ namespace {
 } // namespace
 
 BOOST_AUTO_TEST_CASE(valid_configurations) {
-  BOOST_CHECK_NO_THROW(configure(sand::test::reference_values("spill_slicer")));
   BOOST_CHECK_NO_THROW(configure({{"margin", 10.0}, {"min_hits", 1}}));
   BOOST_CHECK_NO_THROW(configure({{"margin", 0.0}, {"min_hits", 1}}));
   BOOST_CHECK_NO_THROW(configure({{"margin", 25}, {"min_hits", 1}})); // an integer is a number
@@ -35,14 +32,15 @@ BOOST_AUTO_TEST_CASE(valid_configurations) {
 }
 
 BOOST_AUTO_TEST_CASE(configuration_must_be_an_object) {
-  BOOST_CHECK_THROW(configure(ufw::json::array({10.0})), std::invalid_argument);
-  BOOST_CHECK_THROW(configure(ufw::json(10.0)), std::invalid_argument);
+  // The exception of ufw::json::at(), to which ufw adds the name of the task in a job
+  BOOST_CHECK_THROW(configure(ufw::json::array({10.0})), ufw::json::type_error);
+  BOOST_CHECK_THROW(configure(ufw::json(10.0)), ufw::json::type_error);
 }
 
 BOOST_AUTO_TEST_CASE(missing_keys_are_rejected) {
-  BOOST_CHECK_THROW(configure(ufw::json::object()), std::invalid_argument);
-  BOOST_CHECK_THROW(configure({{"min_hits", 2}}), std::invalid_argument);
-  BOOST_CHECK_THROW(configure({{"margin", 10.0}}), std::invalid_argument);
+  BOOST_CHECK_THROW(configure(ufw::json::object()), ufw::json::out_of_range);
+  BOOST_CHECK_THROW(configure({{"min_hits", 2}}), ufw::json::out_of_range);
+  BOOST_CHECK_THROW(configure({{"margin", 10.0}}), ufw::json::out_of_range);
 }
 
 BOOST_AUTO_TEST_CASE(invalid_margin_is_rejected) {
