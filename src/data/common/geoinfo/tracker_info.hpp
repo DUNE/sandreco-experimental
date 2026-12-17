@@ -169,8 +169,20 @@ namespace sand {
 
     using subdetector_info::path;
 
+    /**
+     * @brief The stations, in the order of the geometry.
+     *
+     * The index of a station in this list is its station ID: the supermodule of the geo_id of its wires
+     * (geo_id::drift.supermodule, geo_id::stt.supermodule) and the link of their DAQ channels (station::daq_link).
+     * get_station_by_ID(), the drift digitizations and the path(geo_id) of the trackers rely on it. This is not the
+     * order along z.
+     */
     const std::vector<station_ptr>& stations() const { return m_stations; }
 
+    /**
+     * @brief The station with a station ID, the supermodule of a geo_id: stations()[i].
+     * @throws std::out_of_range if @p i is not less than stations().size().
+     */
     const station* get_station_by_ID(std::size_t i) const { return m_stations.at(i).get(); }
 
     virtual target_mass_t target_masses() const;
