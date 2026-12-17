@@ -33,7 +33,7 @@ namespace {
     return *f;
   }
 
-  /// Expected form of the "field" configuration, as given by the error messages
+  /// Expected form of the "field_model" configuration, as given by the error messages
   char const* const expected_form = R"({ "type" : "uniform", "value" : [Bx, By, Bz] } (T))";
 
   bool contains(const std::string& s, const char* what) { return s.find(what) != std::string::npos; }
@@ -65,9 +65,9 @@ BOOST_AUTO_TEST_CASE(uniform) {
   check_field(zero->at(pos_3d(0., cy, cz)), 0., 0., 0.);
 }
 
-// Invalid configurations are errors whose message gives the expected form, the offending value (the whole "field"
-// unless offending is given) and what is wrong (what, if given). The checks are done in order: form, type, keys of
-// the type, values, so that the message names the actual error.
+// Invalid configurations are errors whose message gives the expected form, the offending value (the whole
+// "field_model" unless offending is given) and what is wrong (what, if given). The checks are done in order: form,
+// type, keys of the type, values, so that the message names the actual error.
 BOOST_AUTO_TEST_CASE(invalid) {
   auto const bad = [](const char* text, const char* what = nullptr, const char* offending = nullptr) {
     BOOST_TEST_CONTEXT(text) {
@@ -99,23 +99,23 @@ BOOST_AUTO_TEST_CASE(invalid) {
   bad(R"({ "value" : [0.6, 0, 0] })", "missing key 'type'");
   bad(R"({ "value" : "not checked before the type" })", "missing key 'type'");
   bad(R"({ "source" : "gdml", "file" : "geometries/sand/SAND_opt3_DRIFT1.gdml" })", "missing key 'type'");
-  bad(R"({ "type" : 1, "value" : [0.6, 0, 0] })", "'field.type' must be a string", "1");
-  bad(R"({ "type" : ["uniform"], "value" : [0.6, 0, 0] })", "'field.type' must be a string", R"(["uniform"])");
-  bad(R"({ "type" : "map", "value" : [0.6, 0, 0] })", R"(unknown 'field.type' "map"; accepted types: "uniform")");
-  bad(R"({ "type" : "Uniform", "value" : [0.6, 0, 0] })", R"(unknown 'field.type' "Uniform")");
+  bad(R"({ "type" : 1, "value" : [0.6, 0, 0] })", "'field_model.type' must be a string", "1");
+  bad(R"({ "type" : ["uniform"], "value" : [0.6, 0, 0] })", "'field_model.type' must be a string", R"(["uniform"])");
+  bad(R"({ "type" : "map", "value" : [0.6, 0, 0] })", R"(unknown 'field_model.type' "map"; accepted types: "uniform")");
+  bad(R"({ "type" : "Uniform", "value" : [0.6, 0, 0] })", R"(unknown 'field_model.type' "Uniform")");
   // keys of "uniform"
   bad(R"({ "type" : "uniform" })", "missing key 'value'");
   bad(R"({ "type" : "uniform", "value" : [0.6, 0, 0], "unit" : "T" })", "unknown key 'unit'");
   bad(R"({ "type" : "uniform", "value" : "not checked before the keys", "unit" : "T" })", "unknown key 'unit'");
   bad(R"({ "type" : "uniform", "Value" : [0.6, 0, 0] })", "unknown key 'Value'");
   // value
-  bad(R"({ "type" : "uniform", "value" : [0.6, 0] })", "'field.value' must be an array", "[0.6, 0]");
-  bad(R"({ "type" : "uniform", "value" : [0.6, 0, 0, 0] })", "'field.value' must be an array", "[0.6, 0, 0, 0]");
-  bad(R"({ "type" : "uniform", "value" : [] })", "'field.value' must be an array", "[]");
-  bad(R"({ "type" : "uniform", "value" : [0.6, "0", 0] })", "'field.value' must be an array", R"([0.6, "0", 0])");
-  bad(R"({ "type" : "uniform", "value" : [0.6, null, 0] })", "'field.value' must be an array", "[0.6, null, 0]");
-  bad(R"({ "type" : "uniform", "value" : 0.6 })", "'field.value' must be an array", "0.6");
-  bad(R"({ "type" : "uniform", "value" : { "x" : 0.6 } })", "'field.value' must be an array", R"({ "x" : 0.6 })");
+  bad(R"({ "type" : "uniform", "value" : [0.6, 0] })", "'field_model.value' must be an array", "[0.6, 0]");
+  bad(R"({ "type" : "uniform", "value" : [0.6, 0, 0, 0] })", "'field_model.value' must be an array", "[0.6, 0, 0, 0]");
+  bad(R"({ "type" : "uniform", "value" : [] })", "'field_model.value' must be an array", "[]");
+  bad(R"({ "type" : "uniform", "value" : [0.6, "0", 0] })", "'field_model.value' must be an array", R"([0.6, "0", 0])");
+  bad(R"({ "type" : "uniform", "value" : [0.6, null, 0] })", "'field_model.value' must be an array", "[0.6, null, 0]");
+  bad(R"({ "type" : "uniform", "value" : 0.6 })", "'field_model.value' must be an array", "0.6");
+  bad(R"({ "type" : "uniform", "value" : { "x" : 0.6 } })", "'field_model.value' must be an array", R"({ "x" : 0.6 })");
 }
 
 BOOST_AUTO_TEST_SUITE_END()

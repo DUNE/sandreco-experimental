@@ -257,8 +257,8 @@ BOOST_AUTO_TEST_CASE(straight_track_time_independent_of_mass) {
   BOOST_CHECK_EQUAL(rmu->F(T, QOP), rpr->F(T, QOP));
 }
 
-// Relations of docs/kalman_filter.md, appendix A, between the state and the helix parameters (x, y, 1/R~,
-// tan lambda_dip, phi_h) in a uniform field along x, Bx > 0. The helix is
+// Relations of docs/kalman/conventions.md, section "Relation to the helix parametrisation", between the state and
+// the helix parameters (x, y, 1/R~, tan lambda_dip, phi_h) in a uniform field along x, Bx > 0. The helix is
 //   z = zc + R cos phi_h,  y = yc + R sin phi_h,  x = x0 + sign(q) R tan(lambda_dip) (phi_h - phi_h0),
 // travelled with phi_h increasing for a positive charge. The state built from the helix parameters is propagated with
 // the Runge-Kutta propagator to another point of the helix and compared with it; the inverse relations, |v| and the

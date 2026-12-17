@@ -2,6 +2,16 @@
 
 #include <geoinfo/subdetector_info.hpp>
 
+#include <cmath>
+#include <optional>
+#include <utility>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+class TGeoNavigator;
+class TGeoNode;
+
 namespace sand {
 
   /**
@@ -34,7 +44,7 @@ namespace sand {
     struct wire {
       struct catenary {
         pos_3d minimum;
-        double a;
+        double a = NAN; ///< Scale parameter of the catenary [mm]; NAN while the catenary is not set, see actual()
       };
 
       struct AABB {
@@ -53,9 +63,9 @@ namespace sand {
                                                                      ///< coordinate, starting from north.
       const station* parent;                                         ///< The parent station
       mutable wire_list adjacent_wires;                              ///< The list of adjacent wires.
-                                        ///< The mutable attribute makes the element of a const object modifiable.
-                                        ///< In this case needed because the adjacency can be attributed only once all
-                                        ///< wires are constructed.
+      ///< The mutable attribute makes the element of a const object modifiable.
+      ///< In this case needed because the adjacency can be attributed only once all
+      ///< wires are constructed.
       bool is_adjacent(const wire* w) const; ///< Check if the wire is adjecent
       channel_id daq_channel;                ///< The unique daq identifier
       pos_3d head;                           ///< The readout end of the wire
@@ -85,6 +95,33 @@ namespace sand {
       NONE    = 255,
     };
 
+    /**
+     * @brief A slab of uniform material crossed by a track going along z through a station: its geometry only.
+     *
+     * Layers are obtained by walking the geometry along z at one (x, y) point of the station: the centre for the
+     * drift chambers, halfway between two adjacent wires for the STT, see docs/geoinfo_tracker_materials.md.
+     * They describe the material along that line only: where each slab is, how thick it is and what it is made of.
+     *
+     * The physical properties of the material (density, <Z/A>, mean excitation energy, density effect) are not part
+     * of the layer: ask sand::material_table for them with the name in @ref material, which is the key of
+     * sand::material_table::at(), see src/data/common/material/README.md. geoinfo does not depend on the material
+     * table.
+     */
+    struct material_layer {
+      double z_min;         ///< Upstream face of the layer, global z [mm]
+      double z_max;         ///< Downstream face of the layer, global z [mm]
+      std::string material; ///< Name of the material in the ROOT geometry, the key of sand::material_table::at()
+      /// Radiation length X0 [mm], TGeoMaterial::GetRadLen() as it is. It is the same value that sand::material_table
+      /// gives for this material, because both read it from the same TGeoMaterial.
+      double radiation_length;
+
+      /// Thickness of the layer along z [mm].
+      double thickness() const { return z_max - z_min; }
+
+      /// Thickness of the layer in units of radiation length (dimensionless).
+      double x_over_x0() const { return thickness() / radiation_length; }
+    };
+
     struct station {
       pos_3d top_north; ///< Top right (looking towards FD) of the sensitive volume
       pos_3d top_south; ///< Top left (looking towards FD) of the sensitive volume
@@ -93,8 +130,9 @@ namespace sand {
       double thickness;
       std::vector<wire_ptr> wires; ///< all the wires in this station, sorted top down, north to south
       target_material target;
-      dir_3d target_box;
-      double target_density; ///< in kg/mm^3 !
+      dir_3d target_box;     ///< Full size of the target box along global x, y, z [mm], all components positive
+      double target_density; ///< Density of the target material [g/cm3]
+      std::vector<material_layer> layers; ///< Material crossed along z at the station centre, ordered by z
       tracker_info* parent;
       channel_id::link_t daq_link; ///< the daq link number for this station (not 1-1)
       template <typename Func>
@@ -108,9 +146,45 @@ namespace sand {
         return wl;
       }
       void set_wire_adjacency();
+
+      /// Thickness of the station material in radiation lengths: the sum of x/X0 over @ref layers (dimensionless).
+      double radiation_lengths() const;
+
+      /// Global z of the station [mm]: the z of its corners, which drift_info, generic_drift_info and stt_info set
+      /// to the centre of the station box. The key of stations_along_z().
+      double z() const { return top_north.z(); }
     };
 
-    using target_mass_t = std::map<target_material, double>;
+    /**
+     * @brief A view of a station: the wires of the station that have the same direction.
+     *
+     * The direction of a wire is the angle atan2(dy, dx) of wire::direction(), folded into [-pi/2, pi/2): a wire and
+     * a wire antiparallel to it have the same direction. Two wires are in the same view if their directions differ
+     * by less than @ref s_view_angle_tolerance, modulo pi. This is a geometric grouping, not the planes of the
+     * geometry: two planes with parallel wires (e.g. two X planes of a generic_drift_info station) are one view,
+     * and the index of a view is not the plane number of the geometry (drift_info planes are X = 0, U = 1, V = 2).
+     */
+    struct view {
+      double angle;    ///< Direction of the wires [rad], in [-pi/2, pi/2): that of the first wire of the view
+      wire_list wires; ///< The wires of the view, in the order of station::wires
+    };
+
+    /// The place of a wire in the tracker, see place().
+    struct wire_place {
+      std::size_t station_index; ///< Index of the station of the wire in stations_along_z()
+      std::size_t view_index;    ///< Index of the view of the wire in views() of its station
+      /// Identifier of the wire: its running index, 0 to wire_count() - 1, counting the wires of the stations along z
+      /// and, inside a station, in the order of station::wires. Stable: the same geometry and configuration give the
+      /// same identifier.
+      std::size_t wire_index;
+    };
+
+    /// Rounding tolerance on the direction of wires that are parallel in the geometry [rad]: two wires are in the
+    /// same view if their directions differ by less than this (see @ref view). It absorbs the rounding of the
+    /// coordinates of the wire ends; it is not a physical tolerance on the alignment of the wires.
+    static constexpr double s_view_angle_tolerance = 1e-6;
+
+    using target_mass_t = std::map<target_material, double>; ///< Target mass [kg] per target material
 
    protected:
     using station_ptr = std::unique_ptr<const station>;
@@ -129,9 +203,51 @@ namespace sand {
 
     using subdetector_info::path;
 
+    /**
+     * @brief The stations, in the order of the geometry.
+     *
+     * The position of a station in this list is not its ID: find a station by its ID with get_station_by_ID(). This
+     * is not the order along z either: see stations_along_z().
+     */
     const std::vector<station_ptr>& stations() const { return m_stations; }
 
-    const station* get_station_by_ID(std::size_t i) const { return m_stations.at(i).get(); }
+    /**
+     * @brief The station with a station ID: the supermodule of the geo_id of its wires (geo_id::drift.supermodule,
+     * geo_id::stt.supermodule), stored in station::daq_link, the link of their DAQ channels. A lookup in a table built
+     * with the tracker.
+     * @throws std::out_of_range if no station has the ID @p id.
+     */
+    const station* get_station_by_ID(std::size_t id) const;
+
+    /**
+     * @brief The stations ordered along z, upstream first.
+     *
+     * Ordered by station::z(); stations with the same z keep the order of stations() (their station ID). Same
+     * stations as stations(), built once with the tracker.
+     */
+    const std::vector<const station*>& stations_along_z() const;
+
+    /**
+     * @brief The index of a station in stations_along_z().
+     * @throws std::out_of_range if @p s is not a station of this tracker.
+     */
+    std::size_t index_along_z(const station& s) const;
+
+    /**
+     * @brief The views of a station, ordered by view::angle: each wire of the station is in exactly one.
+     * @throws std::out_of_range if @p s is not a station of this tracker.
+     */
+    const std::vector<view>& views(const station& s) const;
+
+    /**
+     * @brief The place of a wire: its station along z, its view and its identifier. A lookup in a table built with
+     * the tracker.
+     * @throws std::out_of_range if @p w is not a wire of this tracker.
+     */
+    const wire_place& place(const wire& w) const;
+
+    /// The number of wires of the tracker, over all stations: wire_place::wire_index is less than this.
+    std::size_t wire_count() const { return m_places.size(); }
 
     virtual target_mass_t target_masses() const;
 
@@ -142,9 +258,19 @@ namespace sand {
    protected:
     void add_station(station_ptr&&);
 
-    void add_volume(const geo_path&, const gas_volume&);
+    /**
+     * @brief Builds the table of the stations by ID, stations_along_z(), the views of each station and the place of
+     * each wire. Called once by the constructor of each tracker after its last add_station().
+     * @throws std::runtime_error if two stations have the same ID (station::daq_link): a geometry error.
+     */
+    void index_stations();
 
-    const station* at(std::size_t i) const { return m_stations.at(i).get(); }
+    static std::vector<material_layer> sample_material_layers(TGeoNavigator&, const geo_path&,
+                                                              std::optional<std::pair<double, double>> xy = {});
+
+    static void set_target(station&, TGeoNavigator&, const TGeoNode&);
+
+    void add_volume(const geo_path&, const gas_volume&);
 
     template <typename Func>
     void for_each_station(Func&& f) const {
@@ -156,6 +282,11 @@ namespace sand {
    private:
     std::vector<station_ptr> m_stations;
     std::map<geo_path, gas_volume> m_volumes;
+    std::unordered_map<std::size_t, const station*> m_station_by_id; ///< See get_station_by_ID()
+    std::vector<const station*> m_stations_along_z;                  ///< See stations_along_z()
+    std::unordered_map<const station*, std::size_t> m_index_along_z; ///< See index_along_z()
+    std::vector<std::vector<view>> m_views;                          ///< The views of each station, by index along z
+    std::unordered_map<const wire*, wire_place> m_places;            ///< See place()
   };
 
 } // namespace sand

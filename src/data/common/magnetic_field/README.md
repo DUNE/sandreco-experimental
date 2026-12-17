@@ -5,8 +5,9 @@ caller, `sand::field_probe`. The library `sand_magnetic_field` does not depend o
 `sand_root_tgeomanager`, `ROOT::Geom` or Geant4), so code that only needs a field, such as a track propagation, can
 use it without loading a geometry.
 
-The field of a job is owned by `sand::geoinfo`, which builds it from its `"field"` key and gives it through
-`field()`, `field_at()` and `make_field_probe()`: see [docs/geoinfo.md](../../../../docs/geoinfo.md#magnetic-field).
+The field of a job is owned by `sand::geoinfo`, which builds it from its `"field_model"` key and gives it
+through `field()`, `field_at()` and `make_field_probe()`: see
+[docs/geoinfo.md](../../../../docs/geoinfo.md#magnetic-field).
 
 Units and frame: positions in mm in the global frame of the geometry, fields in tesla, as `sand::pos_3d` and
 `sand::dir_3d`.
@@ -40,8 +41,8 @@ A position-dependent field, for example a measured map, can be added as another 
 
 ## Configuration: `create()`
 
-`magnetic_field::create()` takes the value of the `"field"` key of the `sand::geoinfo` configuration: an object
-whose `type` key names the kind of field; the other keys depend on the type.
+`magnetic_field::create()` takes the value of the `"field_model"` key of the `sand::geoinfo` configuration: an
+object whose `type` key names the kind of field; the other keys depend on the type.
 
 ```json
 { "type" : "uniform", "value" : [0.6, 0.0, 0.0] }

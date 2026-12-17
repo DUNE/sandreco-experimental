@@ -21,6 +21,8 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace sand::test {
@@ -35,7 +37,9 @@ namespace sand::test {
    * module keeps it. The checks are those of the standalone tests of the core with the same numbers and tolerances:
    * the session against the free functions with a probe of the same field, the analytic helix, the settings and the
    * calibration of the engine, and hypothesis_from_pdg(). The DAF settings of the engine reach the session, and a
-   * simple fit with session::fit() succeeds.
+   * simple fit with session::fit() succeeds. The engine has the "none" material model: no material in the engine nor
+   * in the session, and session::fit() without a material probe gives the same result, bit for bit, as with an empty
+   * sand::fixed_material_budget passed by hand.
    *
    * The expected values are those of tests/framework/042_kalman_engine.json.
    *
@@ -106,6 +110,9 @@ namespace sand::test {
       m_kf = kf.make_session();
     }
     UFW_ASSERT(static_cast<bool>(m_kf), "make_session() gave an unbound session");
+    UFW_ASSERT(kf.material() == nullptr, "the engine has a material with the \"none\" material model: {}",
+               kf.material() ? kf.material()->description() : "");
+    UFW_ASSERT(!m_kf.has_material(), "a session of an engine without material has a material");
     // A second session from the same engine is bound too, and independent of the first
     {
       session other = kf.make_session();
@@ -248,7 +255,8 @@ namespace sand::test {
   // A simple fit through the session: a 1 GeV/c muon crossing 12 planes of wires along x, 100 mm apart, without
   // material, with exact TDC times and both sides of each wire as candidates. The seed is the true state on the first
   // plane with a loose covariance. The fit must succeed, choose the true side where the track is not close to the
-  // wire, and find the momentum.
+  // wire, and find the momentum. The session has no material ("none"): the fit is the same, bit for bit, as with an
+  // empty material budget passed by hand.
   void kalman_engine::check_fit(const particle_hypothesis& mu) {
     state truth;
     truth.z                   = 100.;
@@ -286,10 +294,27 @@ namespace sand::test {
       trk.sites.push_back({z, {{w, tdc, +1, 2u * k + 1u}, {w, tdc, -1, 2u * k}}});
     }
 
+    track by_hand      = trk;
+    auto const outcome = m_kf.fit(trk, seed);
+    UFW_ASSERT(outcome.ok(), "fit through the session failed: {}", outcome.reason);
     sand::fixed_material_budget const no_material({});
     sand::material_probe no_material_probe(no_material);
-    auto const outcome = m_kf.fit(trk, seed, no_material_probe);
-    UFW_ASSERT(outcome.ok(), "fit through the session failed: {}", outcome.reason);
+    auto const outcome_by_hand = m_kf.fit(by_hand, seed, no_material_probe);
+    UFW_ASSERT(outcome_by_hand.ok(), "fit with an empty material budget failed: {}", outcome_by_hand.reason);
+    UFW_ASSERT(trk.fit.chi2 == by_hand.fit.chi2 && trk.fit.ndf == by_hand.fit.ndf
+                   && trk.fit.iterations == by_hand.fit.iterations && trk.fit.weights == by_hand.fit.weights,
+               "fit without material: chi2 {} ndf {}, with an empty budget: chi2 {} ndf {}", trk.fit.chi2, trk.fit.ndf,
+               by_hand.fit.chi2, by_hand.fit.ndf);
+    for (std::size_t k = 0; k < trk.fit.states.size(); ++k) {
+      for (unsigned int i = 0; i < s_dim; ++i) {
+        UFW_ASSERT(trk.fit.states[k].par[i] == by_hand.fit.states[k].par[i], "site {}, parameter {}: {} and {}", k, i,
+                   trk.fit.states[k].par[i], by_hand.fit.states[k].par[i]);
+        for (unsigned int j = 0; j < s_dim; ++j) {
+          UFW_ASSERT(trk.fit.states[k].cov(i, j) == by_hand.fit.states[k].cov(i, j),
+                     "site {}, covariance ({}, {}) differs", k, i, j);
+        }
+      }
+    }
     UFW_ASSERT(trk.fit.states.size() == trk.sites.size() && trk.fit.weights.size() == trk.sites.size(),
                "fit result with {} states and {} weights for {} sites", trk.fit.states.size(), trk.fit.weights.size(),
                trk.sites.size());
@@ -317,16 +342,36 @@ namespace sand::test {
     UFW_ASSERT(std::abs(h_mu.mass - 105.6584) < 1e-9, "muon mass {} MeV, expected ROOT's 105.6584 MeV", h_mu.mass);
     UFW_ASSERT(hypothesis_from_pdg(table, 2212).mass > hypothesis_from_pdg(table, 211).mass, "m_p > m_pi");
     UFW_ASSERT(hypothesis_from_pdg(table, 211).mass > hypothesis_from_pdg(table, 13).mass, "m_pi > m_mu");
-    UFW_ASSERT(hypothesis_from_pdg(table, 13).mass > hypothesis_from_pdg(table, 11).mass, "m_mu > m_e");
-    for (int pdg : {11, -11, 13, -13, 211, -211, 321, 2212, -2212}) {
+    for (int pdg : {13, -13, 211, -211, 321, -321, 2212, -2212}) {
       auto const h = hypothesis_from_pdg(table, pdg);
       UFW_ASSERT(h.abs_charge == 1., "|q| of {} is {}", pdg, h.abs_charge);
+      UFW_ASSERT(h.mass == table.mass(pdg), "mass of {}: {}, table {}", pdg, h.mass, table.mass(pdg));
+      UFW_ASSERT(h.mass >= s_min_heavy_particle_mass, "mass of {}: {} MeV, below the threshold of the material model",
+                 pdg, h.mass);
+    }
+    // The light nuclei of the extra table: unchanged, with their charge
+    for (auto const [pdg, charge] :
+         {std::pair{1000010020, 1.}, std::pair{1000010030, 1.}, std::pair{1000020030, 2.}, std::pair{1000020040, 2.}}) {
+      auto const h = hypothesis_from_pdg(table, pdg);
+      UFW_ASSERT(h.abs_charge == charge, "|q| of {} is {}", pdg, h.abs_charge);
       UFW_ASSERT(h.mass == table.mass(pdg), "mass of {}: {}, table {}", pdg, h.mass, table.mass(pdg));
     }
     // The alpha, from the extra table: CODATA 2022 alpha particle mass energy equivalent
     auto const alpha = hypothesis_from_pdg(table, 1000020040);
     UFW_ASSERT(alpha.abs_charge == 2., "|q| of the alpha is {}", alpha.abs_charge);
     UFW_ASSERT(close(alpha.mass, 3727.3794118, 1e-12), "alpha mass {} MeV", alpha.mass);
+    // Electrons and positrons are in the table but rejected until their energy-loss model exists (issue 174)
+    for (int pdg : {11, -11}) {
+      UFW_ASSERT(table.contains(pdg), "{} is not in the particle table", pdg);
+      std::string message;
+      try {
+        hypothesis_from_pdg(table, pdg);
+      } catch (const std::invalid_argument& e) {
+        message = e.what();
+      }
+      UFW_ASSERT(message.find("electron energy-loss model is not implemented yet (issue 174)") != std::string::npos,
+                 "PDG code {} not rejected with the message of issue 174: \"{}\"", pdg, message);
+    }
     // An unknown code, and neutral particles, which cannot be fitted
     UFW_ASSERT(throws_invalid_argument([&] { hypothesis_from_pdg(table, 999999); }), "no error for an unknown code");
     for (int pdg : {22, 2112, 111, 14}) {

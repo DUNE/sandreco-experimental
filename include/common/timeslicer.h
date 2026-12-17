@@ -6,6 +6,7 @@
 #include <common/timerange.h>
 
 #include <algorithm>
+#include <cmath>
 #include <type_traits>
 #include <vector>
 
@@ -27,7 +28,7 @@ namespace sand::reco {
       It begin() const { return m_begin; }
       It end() const { return m_end; }
       bool empty() const { return m_begin == m_end; }
-      std::size_t size() const { return std::distance(m_begin(), m_end()); }
+      std::size_t size() const { return std::distance(m_begin, m_end); }
       It m_begin;
       It m_end;
     };
@@ -40,6 +41,20 @@ namespace sand::reco {
     }
 
     const std::vector<timerange>& slices() const { return m_slices; }
+
+    // For callers that require disjoint [earliest, latest) windows. Bounds may be infinite.
+    static void validate_disjoint_windows(const std::vector<timerange>& windows) {
+      for (std::size_t i = 0; i < windows.size(); ++i) {
+        const auto& window = windows[i];
+        if (!(window.earliest() < window.latest()) || !std::isfinite(window.best())
+            || window.best() < window.earliest() || window.best() > window.latest()) {
+          UFW_ERROR("Window {} must have positive width and a finite representative time within its bounds", i);
+        }
+        if (i > 0 && windows[i - 1].latest() > window.earliest()) {
+          UFW_ERROR("Windows {} and {} must be ordered and disjoint", i - 1, i);
+        }
+      }
+    }
 
     template <typename It>
     std::enable_if_t<is_time_ordered<typename std::iterator_traits<It>::value_type>, std::vector<timeslice<It>>>

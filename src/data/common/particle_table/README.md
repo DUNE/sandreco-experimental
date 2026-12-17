@@ -97,7 +97,8 @@ its antiparticle: list both to change both.
 
 A missing or unknown key, a value of the wrong type, a negative mass, a non-integer charge, a code repeated in the
 file, a missing file or invalid JSON stop the job with `particle_table::invalid_table`, naming the file and the
-entry (index in `particles` and, when it can be read, the PDG code).
+entry (index in `particles` and, when it can be read, the PDG code). An `extra_table` that is not a string stops the
+job with `particle_table::invalid_table` too.
 
 ### Light nuclei
 

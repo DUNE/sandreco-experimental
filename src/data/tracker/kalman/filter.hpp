@@ -16,7 +16,7 @@
  * weight in (0, 1]. Weights above 1 are accepted and scale the variance down. A weight that is zero, negative or NaN
  * is rejected.
  *
- * The formulas are in docs/kalman_filter.md, sections "2.8 Gain K and update" and "2.9 Smoother".
+ * The formulas are in docs/kalman/measurement_update.md, sections "Gain K and update" and "Smoother".
  */
 
 namespace sand::tracker::kalman {
@@ -32,8 +32,8 @@ namespace sand::tracker::kalman {
   /**
    * @brief Kalman update of a state with one scalar measurement.
    *
-   * Gain K = C H^T / S with S = H C H^T + V / w, covariance in Joseph form. See docs/kalman_filter.md, section
-   * "2.8 Gain K and update".
+   * Gain K = C H^T / S with S = H C H^T + V / w, covariance in Joseph form. See docs/kalman/measurement_update.md,
+   * section "Gain K and update".
    *
    * Contract on the weight: weight > 0. The deterministic annealing filter uses weights in (0, 1]; a weight above 1 is
    * accepted too and scales the measurement variance down (V / w < V), as for a more precise measurement. A weight of
@@ -56,8 +56,8 @@ namespace sand::tracker::kalman {
    * @brief One step of a forward filter pass, kept for the smoother.
    *
    * The smoother needs, at each plane k + 1, the predicted state x_{k+1|k} with its covariance, the filtered state
-   * x_{k+1|k+1}, and the transport Jacobian F_{k+1} from plane k to plane k + 1. See docs/kalman_filter.md, section
-   * "2.9 Smoother".
+   * x_{k+1|k+1}, and the transport Jacobian F_{k+1} from plane k to plane k + 1. See docs/kalman/measurement_update.md,
+   * section "Smoother".
    */
   struct filter_step {
     state predicted; ///< Before the update at this plane
@@ -69,7 +69,7 @@ namespace sand::tracker::kalman {
    * @brief Rauch-Tung-Striebel smoother.
    *
    * Smoother gain G_k = C_{k|k} F_{k+1}^T (C_{k+1|k})^-1, then x_{k|N} and C_{k|N} backwards from the last plane N.
-   * See docs/kalman_filter.md, section "2.9 Smoother".
+   * See docs/kalman/measurement_update.md, section "Smoother".
    *
    * @param steps Forward filter steps in the order they were filtered; steps[0].F is not used.
    * @return Smoothed states, one per step, or nothing if a predicted covariance cannot be inverted.
@@ -87,7 +87,8 @@ namespace sand::tracker::kalman {
      * asymmetries that rounding leaves in a product such as A C A^T. For a matrix that is already exactly symmetric
      * the result is the same matrix, bit for bit.
      *
-     * See docs/kalman_filter.md, sections "2.8 Gain K and update" and "3.4 Public interface and namespace detail".
+     * See docs/kalman/measurement_update.md, section "Gain K and update", and docs/kalman/usage.md, section
+     * "Public interface and namespace detail".
      * @param C General matrix, symmetric up to rounding
      * @return Symmetric matrix with elements (C(i, j) + C(j, i)) / 2
      */

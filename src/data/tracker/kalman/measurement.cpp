@@ -4,6 +4,8 @@
 #include <sstream>
 #include <stdexcept>
 
+#include <ufw/utils.hpp>
+
 namespace sand::tracker::kalman {
 
   wire_geometry::wire_geometry(const point& head, const point& tail) : m_head(head), m_tail(tail) {
@@ -13,7 +15,7 @@ namespace sand::tracker::kalman {
       std::ostringstream msg;
       msg << "sand::tracker::kalman::wire_geometry: the wire ends are not at the same z (head z = " << head[2]
           << " mm, tail z = " << tail[2] << " mm, tolerance " << s_wire_plane_tolerance << " mm)";
-      throw std::invalid_argument(msg.str());
+      UFW_EXCEPT(std::invalid_argument, msg.str());
     }
     double const dx = tail[0] - head[0], dy = tail[1] - head[1];
     m_length = std::sqrt(dx * dx + dy * dy);
@@ -21,7 +23,7 @@ namespace sand::tracker::kalman {
       std::ostringstream msg;
       msg << "sand::tracker::kalman::wire_geometry: zero-length wire at (" << head[0] << ", " << head[1] << ", "
           << head[2] << ") mm";
-      throw std::invalid_argument(msg.str());
+      UFW_EXCEPT(std::invalid_argument, msg.str());
     }
     m_ux = dx / m_length;
     m_uy = dy / m_length;
@@ -41,7 +43,8 @@ namespace sand::tracker::kalman {
   namespace detail {
 
     void wire_distance(const vector_t& par, const wire_geometry& w, double& d, double& L) {
-      // Notation of the header and of docs/kalman_filter.md: Delta = P0 - W0, v = (tx, ty, 1), u = (ux, uy, 0)
+      // Notation of the header and of docs/kalman/measurement_update.md: Delta = P0 - W0, v = (tx, ty, 1),
+      // u = (ux, uy, 0)
       double ux, uy;
       w.along(ux, uy);
       double const nx = -uy, ny = ux;
@@ -65,8 +68,8 @@ namespace sand::tracker::kalman {
     p.value = s.par[T] + L / cal.wire_velocity + side * d / cal.drift_velocity + cal.t0_offset;
 
     // Analytic derivatives of the side-fixed model. In the frame of the wire, with a = Delta . u, b = Delta . n,
-    // t_u = u . (tx, ty), t_n = n . (tx, ty) and rho^2 = 1 + t_n^2 (see docs/kalman_filter.md, section
-    // "2.6 Projection matrix H"):
+    // t_u = u . (tx, ty), t_n = n . (tx, ty) and rho^2 = 1 + t_n^2 (see docs/kalman/measurement_update.md,
+    // section "Projection matrix H"):
     //   d = b / rho,   L = a - b t_n t_u / rho^2
     // (the second is the formula of wire_distance, using v . v = 1 + t_u^2 + t_n^2). x and y enter through a and b,
     // tx and ty through t_u and t_n; q/p does not enter.

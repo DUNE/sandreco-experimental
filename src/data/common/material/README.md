@@ -12,9 +12,10 @@ The directory has two libraries, both with headers included as `<material/...>`:
 | `sand_material` | the types: `material_properties`, `density_effect`, `material_layer`, `material_budget`, `material_probe`, `fixed_material_budget`, `layer_in_interval()` | ufw, `ROOT::GenVector` (for `sand::pos_3d`) |
 | `sand_material_table` | the global complex data `sand::material_table` | `sand_material`; privately `sand_root_tgeomanager`, `ROOT::Geom` and the Geant4 materials library (`Geant4::G4materials`, which brings `G4global`, `G4intercoms` and `G4clhep`) |
 
-The core of the tracker Kalman filter (`sand_tracker_kalman`, [docs/kalman_filter.md](../../../../docs/kalman_filter.md),
-section 2.10) links `sand_material` only, so it loads neither a geometry nor Geant4. The physics of the material
-effects (Highland, Bethe-Bloch, the material step) stays in the Kalman library.
+The core of the tracker Kalman filter (`sand_tracker_kalman`, [docs/kalman](../../../../docs/kalman/README.md),
+[Material effects](../../../../docs/kalman/propagation.md#material-effects)) links `sand_material` only, so it loads
+neither a geometry nor Geant4. The physics of the material effects (Highland, Bethe-Bloch, the material step) stays in
+the Kalman library.
 
 Units: those of sandreco (CLHEP: mm, MeV), positions in the global frame of the geometry, with two exceptions in
 `material_properties`: the density in g/cm3 and <Z/A> in mol/g, the units of the PDG tables, because their CLHEP
@@ -83,8 +84,22 @@ sand::material_probe probe(budget);               // one per caller, kept across
 auto const crossed = probe.crossed_layers(sand::pos_3d(x, y, z), tx, ty, direction, z_target);
 ```
 
-The Kalman library takes the probe: `propagate(state, z_target, hyp, field_probe, material_probe, config)`,
-`daf_fit(...)` and `session::propagate()`, `session::fit()`.
+The Kalman library takes the probe: `propagate(state, z_target, hyp, field_probe, material_probe,
+traversed_radiation_lengths, config)`, `daf_fit(...)` and `session::propagate()`, `session::fit()`.
+
+The radiation lengths (x / X0) crossed along a straight line from the plane of the position to `z_target`, the sum of
+L / X0 of the crossed layers with L = thickness * sqrt(1 + tx^2 + ty^2):
+
+```cpp
+double const t = probe.radiation_lengths(sand::pos_3d(x, y, z), tx, ty, direction, z_target);
+```
+
+As in `crossed_layers()`, the line starts at the position, on its plane z; the layers on the two planes follow the
+interval rule of `crossed_layers()`, which depends on the direction of motion only, so the result does not depend on
+which plane is the start. The base class implements it on top of `crossed_layers()`, so every model has it; a model
+that walks the geometry can override it. The Kalman library uses it for the logarithm of the Highland formula: the
+radiation lengths traversed by the track in a fit, approximated by the material along the straight line of the seed
+from the first to the last site, and those of a propagation outside a fit.
 
 ## `sand::material_table`
 
@@ -126,8 +141,9 @@ physical number is written in the code:
 | <Z/A> | sum over the components of the `TGeoMaterial` of w Z / A (mass fraction w, A in g/mol) |
 | I and Sternheimer parameters | `G4IonisParamMat` of a `G4Material` built from the composition of the `TGeoMaterial`, as below |
 
-Density, X0 and <Z/A> are those of the geometry, computed as in the material description of the tracker stations of
-`sand::geoinfo` (merge request 155). The components of the edep-sim `TGeoMixture`s are isotopes (Graphite has 2, Iron
+Density, X0 and <Z/A> are those of the geometry, obtained from the `TGeoMaterial` with the same conversions used by
+the geometric description of the tracker stations in `sand::geoinfo`: the density with `CLHEP::g / CLHEP::cm3`, X0
+from `GetRadLen()`, <Z/A> from the components. The components of the edep-sim `TGeoMixture`s are isotopes (Graphite has 2, Iron
 4, Air 8): they enter <Z/A> as they are.
 
 **The Geant4 material** of each geometry material, built as the GDML reader of Geant4
@@ -289,10 +305,15 @@ HP_ArCH4, NomexHoneycomb, PVF and KevlarPrepreg):
 | PVT | 1.023 | 429.18 | 0.541600 | 64.68 | 3.208 |
 | GAr | 0.001784 | 109579 | 0.450607 | 188 | 11.807 |
 
+## Implementations outside the component
+
+- `sand::tracker::kalman::station_material_budget` (`src/data/tracker/kalman/station_material.hpp`): the layers of the
+  stations of `tracker_info`, with the properties of `sand::material_table`, held by the Kalman engine
+  (`"material_model" : { "type" : "stations" }`), with its probe in each session. See
+  [Material models](../../../../docs/kalman/propagation.md#material-models).
+
 ## Plans
 
-- A `material_budget` from the layers of the stations of `tracker_info` (merge request 158), with the properties of
-  `sand::material_table`, held by the Kalman engine, with its probe in the session.
 - A `material_budget` that walks the ROOT geometry, with its navigator in the lookup state of the probe.
 - The table could take keys later; today it has none.
 
@@ -306,11 +327,16 @@ the types). The Kalman core links `sand_material` `PUBLIC`.
 - `tests/standalone/material/material_types.test.cpp` (links only `sand_material`): the interval of the layers along
   and against the motion and on the planes (the cases moved from the Kalman test), the fixed budget ignoring x, y and
   the slopes, unbound and moved probes, and a budget with lookup state (a counter) showing that two probes of the same
-  const budget have separate states and that a moved probe carries its state.
+  const budget have separate states and that a moved probe carries its state. The radiation lengths along a straight
+  line (suite `radiation_lengths`): the hand sum of thickness / X0 along z for both directions of motion, an inclined
+  line with the factor sqrt(1 + tx^2 + ty^2), zero for a range without layers, an empty range and an empty budget, the
+  same value from either plane (the interval depends on the direction of motion only), the position passed unchanged
+  to `crossed_layers()` as the start of the line (a layer upstream of it not counted), an override of
+  `radiation_lengths()` returned by the probe, and an unbound probe that throws. Sums of a few terms: 1e-14 relative.
 - `tests/standalone/material/material_table.test.cpp`: the table built in a ufw context with the geometry of the
   image. All the materials, in the order of `root_tgeomanager::materials()` and of the TGeoManager; density, X0 and
-  Z/A equal, bit for bit, to the computation of merge request 155 (and the Graphite density 2.23 g/cm3, within the
-  1e-7 of the unit difference above); I and the Sternheimer parameters equal to those of the Geant4 materials of the
+  Z/A equal, bit for bit, to a reference computation written in the test with the same conversions (and the Graphite
+  density 2.23 g/cm3, within the 1e-7 of the unit difference above); I and the Sternheimer parameters equal to those of the Geant4 materials of the
   table, except for Vac, with the NIST elements, the mass fractions, the state and the STP temperature and pressure;
   no name tabulated in Geant4, with or without the prefix, and no chemical formula; the comparison with the
   simulation: for every material a Geant4 material built as the GDML reader builds it (isotopes of the geometry

@@ -1,6 +1,5 @@
 #include <common/sand.h>
 #include <common/timerange.h>
-#include <grain/point_cloud.h>
 #include <grain/point_clusters.h>
 
 #include <ufw/config.hpp>
@@ -35,11 +34,6 @@ namespace sand::grain {
    * | `fit_step_size`           | double |       | Default: 0.01    | Step size for line fit.                                               |
    * | `use_weights`             | bool   |       | Default: true    | Flag to use points amplitude as weights in fit minimizer.             |
    *
-   * \subsection Dependencies
-   * | Type            | Comment  |
-   * |-----------------|----------|
-   * | `sand::geoinfo` | Geometry |
-   *
    * \subsection Requirements
    * |  Name               | Type                          | Comment                           |
    * |---------------------|-------------------------------|-----------------------------------|
@@ -56,7 +50,7 @@ namespace sand::grain {
     fit_cluster();
     void configure(const ufw::config& cfg) override;
     void run() override;
-    std::pair<pos_3d, dir_3d> weighted_linear_fit(const point_clusters::cluster& cluster);
+    std::pair<pos_3d, dir_3d> weighted_linear_fit(const point_cluster& cluster);
 
    private:
     ROOT::Fit::Fitter m_fitter{};
@@ -64,7 +58,7 @@ namespace sand::grain {
     bool m_use_weights;
   };
 
-  std::pair<pos_3d, dir_3d> fit_cluster::weighted_linear_fit(const point_clusters::cluster& cluster) {
+  std::pair<pos_3d, dir_3d> fit_cluster::weighted_linear_fit(const point_cluster& cluster) {
     const pos_3d starting_line_point = cluster.centre();
     const dir_3d starting_line_dir   = cluster.axis();
     UFW_DEBUG("Starting track: point {} direction {} n_points {}", starting_line_point, starting_line_dir,
@@ -115,18 +109,19 @@ namespace sand::grain {
 
   void fit_cluster::run() {
     UFW_DEBUG("Running a fit_cluster process at {}.", fmt::ptr(this));
-    const auto& point_clusters_in = get<point_clusters>("point_clusters_in").clusters;
-    auto& point_clusters_out      = set<point_clusters>("point_clusters_out").clusters;
+    const auto& point_clusters_in = get<point_clusters>("point_clusters_in");
+    auto& point_clusters_out      = set<point_clusters>("point_clusters_out");
     // Loop on events in a spill
-    for (const auto& ev_clusters_in : point_clusters_in) {
-      if (ev_clusters_in.size() == 0) {
+    for (const auto& ev_in : point_clusters_in) {
+      auto& ev_out = point_clusters_out.emplace_back();
+      ev_out.range = ev_in.range;
+      if (ev_in.clusters.empty()) {
         UFW_INFO("Skipping event with 0 clusters");
         continue;
       }
-      UFW_DEBUG("Processing {} clusters", ev_clusters_in.size());
-      std::vector<point_clusters::cluster> ev_clusters_out;
-      for (const auto& clust : ev_clusters_in) {
-        if (clust.points().size() == 0) {
+      UFW_DEBUG("Processing {} clusters", ev_in.clusters.size());
+      for (const auto& clust : ev_in.clusters) {
+        if (clust.points().empty()) {
           UFW_INFO("Skipping cluster with 0 points");
           continue;
         }
@@ -135,10 +130,8 @@ namespace sand::grain {
         UFW_DEBUG("Fitted track: point {} direction {}", fitted_line_point, fitted_line_dir);
 
         // Using placeholder time
-        ev_clusters_out.emplace_back(fitted_line_point, fitted_line_dir, reco::timerange(0.0, 0.0), 0.0,
-                                     clust.points());
+        ev_out.clusters.emplace_back(fitted_line_point, fitted_line_dir, clust.t(), clust.width(), clust.points());
       }
-      point_clusters_out.push_back(ev_clusters_out);
     }
   }
 

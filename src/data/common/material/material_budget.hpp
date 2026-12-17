@@ -94,6 +94,27 @@ namespace sand {
     virtual std::vector<material_layer> crossed_layers(lookup_state* st, const pos_3d& position, double tx, double ty,
                                                        int direction, double z_target) const = 0;
 
+    /**
+     * @brief Radiation lengths (x/X0) crossed along a straight line from the plane of position to z_target.
+     * @param st        Lookup state of the caller, as in crossed_layers()
+     * @param position  Start of the line [mm], global frame: the line starts on the plane z = position.z(), as in
+     *                  crossed_layers()
+     * @param tx, ty    Slopes dx/dz and dy/dz of the line
+     * @param direction Direction of motion along z: +1 or -1. It selects the half-open interval of crossed_layers(),
+     *                  so the result does not depend on which of the two planes is the start
+     * @param z_target  End plane [mm]
+     * @return Sum over the layers crossed between position.z() and z_target of L / X0, with L = thickness *
+     *         sqrt(1 + tx^2 + ty^2), the path length along the line [X0]; zero if no layer is crossed or if
+     *         z_target == position.z().
+     *
+     * The base implementation queries crossed_layers() once with the same arguments, so every model has it. A model
+     * that walks the geometry may override it, for example to sum the volumes along the line without making layers.
+     * The layers on the two planes are counted as in crossed_layers(): along the motion the one on the upstream plane
+     * is excluded and the one on the downstream plane included, whichever of the two planes is the start.
+     */
+    virtual double radiation_lengths(lookup_state* st, const pos_3d& position, double tx, double ty, int direction,
+                                     double z_target) const;
+
     /// One-line description of the budget, for the log
     virtual std::string description() const = 0;
 
@@ -154,6 +175,15 @@ namespace sand {
      */
     std::vector<material_layer> crossed_layers(const pos_3d& position, double tx, double ty, int direction,
                                                double z_target);
+
+    /**
+     * @brief Radiation lengths (x/X0) crossed along a straight line from the plane of position to z_target, with
+     * the lookup state of this probe.
+     *
+     * Arguments and result as sand::material_budget::radiation_lengths(). Not const: the lookup state may change.
+     * @throws ufw::exception if the probe is unbound
+     */
+    double radiation_lengths(const pos_3d& position, double tx, double ty, int direction, double z_target);
 
     /// Whether the probe is bound to a budget
     explicit operator bool() const { return m_budget != nullptr; }

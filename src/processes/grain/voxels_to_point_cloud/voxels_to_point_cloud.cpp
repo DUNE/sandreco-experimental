@@ -54,26 +54,28 @@ namespace sand::grain {
   }
 
   voxels_to_point_cloud::voxels_to_point_cloud()
-    : process({{"photon_amplitudes", "sand::grain::voxels"}}, {{"point_cloud", "sand::grain::point_cloud"}}) {
+    : process({{"photon_amplitudes", "sand::grain::voxels"}}, {{"point_cloud", "sand::grain::point_clouds"}}) {
     UFW_INFO("Creating a voxels_to_point_cloud process at {}", fmt::ptr(this));
   }
 
   void voxels_to_point_cloud::run() {
     const auto& gi                  = instance<geoinfo>();
     const auto& photon_amplitude_in = get<voxels>("photon_amplitudes");
-    auto& point_cloud_out           = set<point_cloud>("point_cloud").points;
+    auto& point_cloud_out           = set<point_clouds>("point_cloud");
 
     int i_evt{0};
 
-    for (const auto& evt_voxels : photon_amplitude_in.voxels) {
-      std::vector<point_cloud::point> evt_points;
-      const size_3d sizes      = evt_voxels.size();
-      const xform_3d transform = evt_voxels.xform_id_to_fiducial(dir_3d(m_voxel_size, m_voxel_size, m_voxel_size));
+    for (const auto& evt_voxels : photon_amplitude_in) {
+      const auto& amplitudes = evt_voxels.amplitudes;
+      point_cloud evt_cloud;
+      evt_cloud.range          = evt_voxels.range;
+      const size_3d sizes      = amplitudes.size();
+      const xform_3d transform = amplitudes.xform_id_to_fiducial(dir_3d(m_voxel_size, m_voxel_size, m_voxel_size));
       for (size_t i{0}; i < sizes.x(); ++i) {
         for (size_t j{0}; j < sizes.y(); ++j) {
           for (size_t k{0}; k < sizes.z(); ++k) {
             index_3d i_voxel(i, j, k);
-            double amplitude = evt_voxels.at(i_voxel);
+            double amplitude = amplitudes.at(i_voxel);
             // Apply threshold on amplitude
             if (amplitude < m_amp_thr)
               continue;
@@ -82,17 +84,18 @@ namespace sand::grain {
             dir_3d displacement_from_wall = gi.grain().fiducial_bbox() - absolute_position;
             // Apply threshold on position
             if (displacement_from_wall.x() < m_fiducial_distance || displacement_from_wall.y() < m_fiducial_distance
-                || displacement_from_wall.z() < m_fiducial_distance)
+                || displacement_from_wall.z() < m_fiducial_distance) //FIX ME: only from walls with cameras
               continue;
-            evt_points.emplace_back(point_cloud::point{position, amplitude});
+            evt_cloud.points.emplace_back(point_cloud::point{position, amplitude});
             UFW_DEBUG("Index: {}, Position: {}, Amplitude {}", i_voxel, position, amplitude);
           }
         }
       }
-      point_cloud_out.emplace_back(evt_points);
-      UFW_INFO("Spill {}, event {}, point cloud size: {}", ufw::context::current()->id(), i_evt, evt_points.size());
+      UFW_INFO("Spill {}, event {}, point cloud size: {}", ufw::context::current()->id(), i_evt, evt_cloud.range,
+               evt_cloud.points.size());
+      point_cloud_out.emplace_back(std::move(evt_cloud));
       i_evt++;
-    };
+    }
   }
 
 } // namespace sand::grain

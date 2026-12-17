@@ -30,8 +30,9 @@
 #include <vector>
 
 // sand::material_table with the geometry of the sandreco data in the image (the file of the geoinfo tests): every
-// material of the geometry, the quantities from the geometry against the computation of the tracker material
-// description of geoinfo (branch 155), and I and the Sternheimer parameters against those of a Geant4 material built
+// material of the geometry, the quantities from the geometry against a reference computation written in this test
+// (the conversions of the geometric description of the tracker stations), and I and the Sternheimer parameters
+// against those of a Geant4 material built
 // as the GDML reader of Geant4 builds it in the simulation, from the isotopes of the geometry.
 #ifndef SAND_IMAGE_DATA_DIR
 #  error "SAND_IMAGE_DATA_DIR must be defined"
@@ -99,7 +100,10 @@ namespace {
   }
 
   // --------------------------------------------------------------------------------------------------------------
-  // The computation of the tracker material description of geoinfo (branch 155, tracker_material.cpp), written again
+  // Reference computation of density, X0 and Z/A from a TGeoMaterial, written here independently of material_table:
+  // density from the Geant4 internal units with CLHEP::g / CLHEP::cm3, Z/A as sum_i w_i Z_i / A_i over the components
+  // of the TGeoMaterial (isotopes as separate components), X0 from GetRadLen(). The same conversions are used by the
+  // geometric description of the tracker stations (geoinfo::tracker_info).
 
   struct element_fraction {
     int z;
@@ -107,7 +111,7 @@ namespace {
     double fraction;
   };
 
-  std::vector<element_fraction> elements_155(const TGeoMaterial& material) {
+  std::vector<element_fraction> reference_elements(const TGeoMaterial& material) {
     std::vector<element_fraction> ret;
     if (material.IsMixture()) {
       const auto& mix = static_cast<const TGeoMixture&>(material);
@@ -120,7 +124,7 @@ namespace {
     return ret;
   }
 
-  double z_over_a_155(const std::vector<element_fraction>& elements) {
+  double reference_z_over_a(const std::vector<element_fraction>& elements) {
     double sum = 0.0;
     for (const auto& e : elements) {
       sum += e.fraction * e.z / e.a;
@@ -128,12 +132,12 @@ namespace {
     return sum;
   }
 
-  double density_155(const TGeoMaterial& material) { return material.GetDensity() / (CLHEP::g / CLHEP::cm3); }
+  double reference_density(const TGeoMaterial& material) { return material.GetDensity() / (CLHEP::g / CLHEP::cm3); }
 
   /// Mass fractions of a geometry material by element (isotopes summed)
   std::map<int, double> fractions(const TGeoMaterial& m) {
     std::map<int, double> f;
-    for (auto const& e : elements_155(m)) {
+    for (auto const& e : reference_elements(m)) {
       f[e.z] += e.fraction;
     }
     return f;
@@ -153,7 +157,7 @@ namespace {
       return *done;
     }
     std::map<int, std::vector<element_fraction>> by_z;
-    for (auto const& e : elements_155(m)) {
+    for (auto const& e : reference_elements(m)) {
       by_z[e.z].push_back(e);
     }
     auto* g4 = new G4Material(name, m.GetDensity(), static_cast<G4int>(by_z.size()), kStateUndefined,
@@ -274,15 +278,16 @@ BOOST_AUTO_TEST_CASE(all_materials) {
   }
 }
 
-// Density, X0 and Z/A are those of the geometry, computed as in branch 155 (bit for bit), for every material.
-BOOST_AUTO_TEST_CASE(geometry_quantities_as_155) {
+// Density, X0 and Z/A are those of the geometry, equal bit for bit to the reference computation above, for every
+// material.
+BOOST_AUTO_TEST_CASE(geometry_quantities_as_reference) {
   auto const& t = job_table();
   TIter next(gGeoManager->GetListOfMaterials());
   while (auto const* m = static_cast<const TGeoMaterial*>(next())) {
     auto const& p = t.at(m->GetName());
-    BOOST_CHECK_EQUAL(p.density, density_155(*m));
+    BOOST_CHECK_EQUAL(p.density, reference_density(*m));
     BOOST_CHECK_EQUAL(p.radiation_length, m->GetRadLen());
-    BOOST_CHECK_EQUAL(p.z_over_a, z_over_a_155(elements_155(*m)));
+    BOOST_CHECK_EQUAL(p.z_over_a, reference_z_over_a(reference_elements(*m)));
   }
   // The density unit of the files: Graphite is 2.23 g/cm3 in the GDML
   BOOST_CHECK_LT(std::abs(CLHEP::e_SI / e_si_2019 - 1.), s_density_unit_tolerance);

@@ -31,6 +31,22 @@ namespace sand::tracker::kalman::test {
   inline particle_hypothesis const alpha{3727.3794118 * CLHEP::MeV, 2.};
 
   /**
+   * Traversed radiation lengths T [X0] for the logarithm of the Highland formula, in the tests that call a material
+   * step or the material propagate() directly and do not depend on its value: 0.62 X0, about those of a particle-gun
+   * track across the tracker. Fits and sessions compute their own (sand::material_probe::radiation_lengths()).
+   */
+  inline double const t_tracker = 0.62;
+
+  /**
+   * Radiation lengths traversed in a propagation outside a fit, as session::propagate() takes them: the material along
+   * the straight line of the input state from its plane to z_target.
+   */
+  inline double segment_radiation_lengths(sand::material_probe& material, const state& in, double z_target) {
+    return material.radiation_lengths(sand::pos_3d(in.par[X], in.par[Y], in.z), in.par[TX], in.par[TY], in.direction,
+                                      z_target);
+  }
+
+  /**
    * The settings of the deterministic annealing filter used by the tests, written in full: daf_config has no default
    * values. Schedule 81, 81, 9, 4, 1, 1; chi2 cut 9 (3 sigma); at most 10 extra passes at T = 1; convergence when no
    * weight changes by 0.001; minimum weight 0.001; variance annealing; equal initial weights; seed covariance times

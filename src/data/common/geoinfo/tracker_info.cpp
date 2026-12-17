@@ -7,13 +7,56 @@
 #include <BVH.hpp>
 #include <tracker_info.hpp>
 
+#include <Geant4/CLHEP/Units/SystemOfUnits.h>
+
+#include <TGeoBBox.h>
+#include <TGeoMaterial.h>
+#include <TGeoMatrix.h>
+#include <TGeoNavigator.h>
+#include <TGeoNode.h>
+#include <TGeoVolume.h>
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <stdexcept>
+
 namespace sand {
+
+  namespace {
+
+    /**
+     * Density of 1 g/cm3 in the Geant4 internal units of the edep-sim geometries, from the CLHEP of the Geant4 that
+     * sandreco is built against. The files are written by another Geant4: see "Densities of the files and CLHEP" in
+     * src/data/common/material/README.md for the 9.2e-8 relative difference this leaves.
+     */
+    constexpr double geant4_g_per_cm3 = CLHEP::g / CLHEP::cm3;
+
+    /// Direction of a wire, see geoinfo::tracker_info::view: wire::angle() folded into [-pi/2, pi/2) [rad].
+    double folded_angle(const geoinfo::tracker_info::wire& w) {
+      double a = w.angle();
+      if (a >= M_PI_2) {
+        a -= M_PI;
+      } else if (a < -M_PI_2) {
+        a += M_PI;
+      }
+      return a;
+    }
+
+    /// Whether two directions [rad] are the same within the rounding tolerance, modulo pi.
+    bool same_direction(double a, double b) {
+      return std::abs(std::remainder(a - b, M_PI)) < geoinfo::tracker_info::s_view_angle_tolerance;
+    }
+
+  } // namespace
 
   /**
    * @brief Corrects a measured point for wire sag (catenary) along this wire.
    *
    * Applies the catenary of the relevant wire segment as a vertical compensation,
    * so the returned point sits slightly higher than the input.
+   * A segment whose catenary is not set (a = NAN) carries no sag information: the correction is skipped and the
+   * point is returned unchanged.
    *
    * @param measured Point referenced to this wire, in global coordinates.
    * @return The sag-corrected position in global coordinates.
@@ -22,8 +65,10 @@ namespace sand {
     auto seg     = segment(measured);
     catenary cat = catenaries[seg];
     auto real    = measured;
-    auto yoff    = cat.a * std::cosh((measured.x() - cat.minimum.x()) / cat.a) - cat.a;
-    real.SetY(measured.y() + yoff);
+    if (std::isfinite(cat.a)) {
+      auto yoff = cat.a * std::cosh((measured.x() - cat.minimum.x()) / cat.a) - cat.a;
+      real.SetY(measured.y() + yoff);
+    }
     return real;
   }
 
@@ -56,7 +101,238 @@ namespace sand {
    * @brief Appends a station to the tracker, taking ownership of it.
    * @param p The station to move in.
    */
-  void geoinfo::tracker_info::add_station(station_ptr&& p) { m_stations.emplace_back(std::move(p)); }
+  void geoinfo::tracker_info::add_station(station_ptr&& p) {
+    UFW_ASSERT(m_places.empty() && m_stations_along_z.empty(),
+               "sand::geoinfo::tracker_info::add_station: a station added after index_stations().");
+    m_stations.emplace_back(std::move(p));
+  }
+
+  /**
+   * @brief Builds the table of the stations by ID, the stations along z, the views of each station and the place of
+   * each wire.
+   *
+   * The ID of a station is its station::daq_link; two stations with the same ID are a geometry error. The stations
+   * are sorted by station::z() with a stable sort, so that equal z keep the order of stations(). The wires of each
+   * station are grouped by direction (see @ref view): a wire joins the first view whose angle is the
+   * same as its direction within @ref s_view_angle_tolerance, modulo pi, or starts a new view with its direction as
+   * the angle. The views are then sorted by angle. The wire identifiers count the wires of the stations along z,
+   * each station in the order of station::wires.
+   */
+  void geoinfo::tracker_info::index_stations() {
+    UFW_ASSERT(m_places.empty() && m_stations_along_z.empty() && m_station_by_id.empty(),
+               "sand::geoinfo::tracker_info::index_stations: called more than once.");
+    for (std::size_t i = 0; i != m_stations.size(); ++i) {
+      const station* s          = m_stations[i].get();
+      const auto [it, inserted] = m_station_by_id.emplace(s->daq_link, s);
+      if (!inserted) {
+        std::size_t first = 0;
+        while (m_stations[first].get() != it->second) {
+          ++first;
+        }
+        UFW_EXCEPT(std::runtime_error,
+                   fmt::format("sand::geoinfo::tracker_info: stations {} (z = {} mm) and {} (z = {} mm) of the "
+                               "geometry have the same station ID {}.",
+                               first, it->second->z(), i, s->z(), s->daq_link));
+      }
+    }
+    m_stations_along_z.reserve(m_stations.size());
+    for (const auto& s : m_stations) {
+      m_stations_along_z.push_back(s.get());
+    }
+    std::stable_sort(m_stations_along_z.begin(), m_stations_along_z.end(),
+                     [](const station* a, const station* b) { return a->z() < b->z(); });
+
+    m_views.resize(m_stations_along_z.size());
+    std::size_t next_wire = 0;
+    for (std::size_t k = 0; k != m_stations_along_z.size(); ++k) {
+      const station& stat = *m_stations_along_z[k];
+      m_index_along_z.emplace(&stat, k);
+      auto& views = m_views[k];
+      for (const auto& w : stat.wires) {
+        const double a = folded_angle(*w);
+        auto it = std::find_if(views.begin(), views.end(), [a](const view& v) { return same_direction(a, v.angle); });
+        if (it == views.end()) {
+          it = views.insert(views.end(), view{a, {}});
+        }
+        it->wires.push_back(w.get());
+      }
+      std::sort(views.begin(), views.end(), [](const view& a, const view& b) { return a.angle < b.angle; });
+      for (std::size_t v = 0; v != views.size(); ++v) {
+        for (const wire* w : views[v].wires) {
+          m_places[w].view_index = v;
+        }
+      }
+      for (const auto& w : stat.wires) {
+        auto& p         = m_places[w.get()];
+        p.station_index = k;
+        p.wire_index    = next_wire++;
+      }
+    }
+  }
+
+  const std::vector<const geoinfo::tracker_info::station*>& geoinfo::tracker_info::stations_along_z() const {
+    UFW_ASSERT(m_stations_along_z.size() == m_stations.size(),
+               "sand::geoinfo::tracker_info: the tracker did not call index_stations() after its last station.");
+    return m_stations_along_z;
+  }
+
+  const geoinfo::tracker_info::station* geoinfo::tracker_info::get_station_by_ID(std::size_t id) const {
+    const auto it = m_station_by_id.find(id);
+    if (it == m_station_by_id.end()) {
+      UFW_EXCEPT(std::out_of_range,
+                 fmt::format("sand::geoinfo::tracker_info::get_station_by_ID: no station has the ID {}.", id));
+    }
+    return it->second;
+  }
+
+  std::size_t geoinfo::tracker_info::index_along_z(const station& s) const {
+    const auto it = m_index_along_z.find(&s);
+    if (it == m_index_along_z.end()) {
+      UFW_EXCEPT(std::out_of_range, "sand::geoinfo::tracker_info::index_along_z: not a station of this tracker.");
+    }
+    return it->second;
+  }
+
+  const std::vector<geoinfo::tracker_info::view>& geoinfo::tracker_info::views(const station& s) const {
+    const auto it = m_index_along_z.find(&s);
+    if (it == m_index_along_z.end()) {
+      UFW_EXCEPT(std::out_of_range, "sand::geoinfo::tracker_info::views: not a station of this tracker.");
+    }
+    return m_views[it->second];
+  }
+
+  const geoinfo::tracker_info::wire_place& geoinfo::tracker_info::place(const wire& w) const {
+    const auto it = m_places.find(&w);
+    if (it == m_places.end()) {
+      UFW_EXCEPT(std::out_of_range, "sand::geoinfo::tracker_info::place: not a wire of this tracker.");
+    }
+    return it->second;
+  }
+
+  /**
+   * @brief Sum of x/X0 over the material layers of the station.
+   * @return The thickness in radiation lengths along the sampling line (dimensionless).
+   */
+  double geoinfo::tracker_info::station::radiation_lengths() const {
+    double sum = 0.0;
+    for (const auto& l : layers) {
+      sum += l.x_over_x0();
+    }
+    return sum;
+  }
+
+  /**
+   * @brief Describes the material of a station by walking the geometry along z through one (x, y) point.
+   *
+   * The navigator is placed at (x, y), by default the centre of the station box, on the upstream face of the box,
+   * and stepped along +z
+   * with FindNextBoundaryAndStep up to the downstream face. Each step inside a volume that belongs to the station
+   * (its path starts with the station path) gives a layer. Consecutive steps in the same volume are merged; steps
+   * in different volumes stay separate layers even if the material is the same, so that e.g. a target and an
+   * adjacent foil of the same plastic remain distinct.
+   * Steps in volumes of other stations (overlaps at the faces) and steps shorter than 1 pm are dropped.
+   * Each layer carries the name and the radiation length of its material, read from the TGeoMaterial; the other
+   * properties of the material come from sand::material_table by name (see @ref material_layer).
+   *
+   * The result describes the material along that line only. In the STT this is one particular sequence of straw
+   * walls and gas, not an average over the straw plane; the STT passes a point halfway between two adjacent wires
+   * so that no wire is crossed head-on.
+   *
+   * The navigator state is changed: callers that iterate over nodes must cd again afterwards.
+   *
+   * @param nav The navigator to use.
+   * @param station_path Geometry path of the station; its shape must be a box.
+   * @param xy Global (x, y) of the sampling line [mm]; the centre of the station box if empty.
+   * @return The layers, ordered by z and not overlapping.
+   */
+  std::vector<geoinfo::tracker_info::material_layer>
+  geoinfo::tracker_info::sample_material_layers(TGeoNavigator& nav, const geo_path& station_path,
+                                                std::optional<std::pair<double, double>> xy) {
+    constexpr double min_thickness  = 1e-9; // mm
+    constexpr std::size_t max_steps = 100000;
+
+    if (!nav.cd(station_path.c_str())) {
+      UFW_ERROR("Cannot find station '{}' to sample its material.", station_path.c_str());
+    }
+    const std::string prefix = nav.GetPath();
+    auto* box                = dynamic_cast<const TGeoBBox*>(nav.GetCurrentVolume()->GetShape());
+    if (!box) {
+      UFW_ERROR("Station '{}' is not a box, cannot sample its material.", prefix);
+    }
+    const double origin[3] = {box->GetOrigin()[0], box->GetOrigin()[1], box->GetOrigin()[2]};
+    double centre[3];
+    nav.LocalToMaster(origin, centre);
+    // Half extent of the (possibly rotated) box along global z.
+    const double* rot = nav.GetCurrentMatrix()->GetRotationMatrix();
+    const double half_z =
+        std::abs(rot[6]) * box->GetDX() + std::abs(rot[7]) * box->GetDY() + std::abs(rot[8]) * box->GetDZ();
+    if (xy) {
+      centre[0] = xy->first;
+      centre[1] = xy->second;
+    }
+    const double z_begin = centre[2] - half_z;
+    const double z_end   = centre[2] + half_z;
+
+    std::vector<material_layer> layers;
+    const TGeoVolume* last_volume = nullptr;
+    nav.InitTrack(centre[0], centre[1], z_begin, 0.0, 0.0, 1.0);
+    double z = z_begin;
+    for (std::size_t step = 0; z < z_end - min_thickness; ++step) {
+      if (step == max_steps || nav.IsOutside()) {
+        UFW_ERROR("Lost the navigator while sampling the material of station '{}' at z = {} mm.", prefix, z);
+      }
+      const TGeoNode* node   = nav.GetCurrentNode();
+      const std::string path = nav.GetPath();
+      const bool inside =
+          path.compare(0, prefix.size(), prefix) == 0 && (path.size() == prefix.size() || path[prefix.size()] == '/');
+      nav.FindNextBoundaryAndStep(z_end - z);
+      const double z_next = std::min(nav.GetCurrentPoint()[2], z_end);
+      if (!(z_next > z)) {
+        // No progress (e.g. a zero-length step on a boundary): push the point forward and locate it again.
+        nav.SetCurrentPoint(centre[0], centre[1], z + min_thickness);
+        nav.FindNode();
+        z += min_thickness;
+        continue;
+      }
+      if (inside && z_next - z > min_thickness) {
+        const TGeoVolume* vol   = node->GetVolume();
+        const TGeoMaterial* mat = vol->GetMaterial();
+        if (!layers.empty() && vol == last_volume && std::abs(layers.back().z_max - z) < min_thickness) {
+          layers.back().z_max = z_next;
+        } else {
+          layers.push_back(material_layer{z, z_next, mat->GetName(), mat->GetRadLen()});
+        }
+        last_volume = vol;
+      }
+      z = z_next;
+    }
+    return layers;
+  }
+
+  /**
+   * @brief Sets the target box and density of a station from its target volume.
+   * @param stat The station to update.
+   * @param nav A navigator whose current node is the parent of @p target (its rotation is used).
+   * @param target The target node, its shape must be a box.
+   * @throws ufw::exception if the shape is not a box or the density is not plausible (wrong units).
+   */
+  void geoinfo::tracker_info::set_target(station& stat, TGeoNavigator& nav, const TGeoNode& target) {
+    auto* shape = dynamic_cast<const TGeoBBox*>(target.GetVolume()->GetShape());
+    if (!shape) {
+      UFW_ERROR("Target shape is not a Box");
+    }
+    const double half[3] = {shape->GetDX(), shape->GetDY(), shape->GetDZ()};
+    double master[3];
+    nav.LocalToMasterVect(half, master);
+    // The rotation can flip the sign of the components, the size is positive.
+    stat.target_box = 2.0 * dir_3d(std::abs(master[0]), std::abs(master[1]), std::abs(master[2]));
+    // The edep-sim geometries store densities in Geant4 internal units, lengths in mm.
+    stat.target_density = target.GetVolume()->GetMaterial()->GetDensity() / geant4_g_per_cm3;
+    if (!(stat.target_density > 0.1 && stat.target_density < 30.0)) {
+      UFW_ERROR("Target '{}' has density {} g/cm3: the geometry densities are not in Geant4 units?", target.GetName(),
+                stat.target_density);
+    }
+  }
 
   /**
    * @brief Registers a gas volume at a geometry path.
@@ -106,9 +382,9 @@ namespace sand {
       double t_prime = (A * E - B * D) / denominator; // Parameter along r
 
       // Clamp t to [0, 1] to stay within the segment
-      t = std::max(0.0, std::min(1.0, t));
+      t                    = std::max(0.0, std::min(1.0, t));
       pos_3d clamped_point = seg_start + s * t;
-      t_prime = closest_approach_point(clamped_point);
+      t_prime              = closest_approach_point(clamped_point);
 
       result.first  = t;
       result.second = t_prime;
@@ -221,13 +497,14 @@ namespace sand {
 
   /**
    * @brief Total target mass per material, summed over all stations.
-   * @return A map from target material to its mass.
+   * @return A map from target material to its mass [kg].
    */
   geoinfo::tracker_info::target_mass_t geoinfo::tracker_info::target_masses() const {
+    constexpr double kg_per_g_cm3_mm3 = 1e-6; // 1 g/cm3 * 1 mm3 = 1e-3 g
     target_mass_t map;
     for_each_station([&map](const station& stat) {
-      double vol = stat.target_box.x() * stat.target_box.y() * stat.target_box.z();
-      map[stat.target] += vol * stat.target_density;
+      double vol = stat.target_box.x() * stat.target_box.y() * stat.target_box.z(); // mm3
+      map[stat.target] += vol * stat.target_density * kg_per_g_cm3_mm3;
     });
     return map;
   }

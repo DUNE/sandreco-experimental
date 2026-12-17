@@ -21,7 +21,7 @@
  * Reference: R. Fruhwirth, A. Strandlie, Track fitting with ambiguities and noise: a study of elastic tracking and
  * nonlinear filters, Comput. Phys. Commun. 120 (1999) 197.
  *
- * See docs/kalman_filter.md, section "2.11 Deterministic annealing filter".
+ * See docs/kalman/daf.md.
  */
 
 namespace sand::tracker::kalman {
@@ -66,8 +66,9 @@ namespace sand::tracker::kalman {
   enum class daf_status {
     ok,                    ///< The fit succeeded
     invalid_config,        ///< The daf_config (see check()), the calibration or the propagator settings are not valid
-    invalid_input,         ///< Invalid hypothesis, no sites, a site without candidates, sites not ordered, ...
-    propagation_failed,    ///< A propagation failed (track too steep, or stopped in the material)
+    invalid_input,         ///< Invalid hypothesis, no sites, a site without candidates, sites not ordered, initial
+                           ///< weights of the track not matching its candidates, ...
+    propagation_failed,    ///< A propagation failed (track too steep, or stopped in the material along the motion)
     not_positive_definite, ///< A covariance matrix lost positive definiteness
     no_measurements,       ///< In a pass every candidate of every site had a weight below the minimum
   };
@@ -84,29 +85,47 @@ namespace sand::tracker::kalman {
   /**
    * @brief Fit a track with the deterministic annealing filter.
    * @param trk      The track: hypothesis and sites are the input, fit is overwritten with the result. The sites are
-   *                 ordered along the motion of the particle (z increasing for direction +1, decreasing for
-   *                 direction -1), strictly.
-   * @param seed     Seed (prior) with its covariance, on any plane; it is the starting point of every forward pass.
-   *                 Its direction gives the direction of motion.
+   *                 strictly monotonic in z, in the order given by dir: along the motion of the particle (z
+   *                 increasing for a seed with direction +1, decreasing for direction -1), or against it (the
+   *                 reverse).
+   * @param seed     Seed (prior) with its covariance, on any plane; it is the starting point of every filter pass,
+   *                 usually on the first site of the given order. Its direction (the sign of p_z) gives the direction
+   *                 of motion, whatever the direction of the fit.
    * @param probe    Field probe, used by every propagation. Not const: a probe keeps lookup state.
    * @param material Material probe, used by every propagation. Not const: a probe may keep lookup state.
    * @param cal      Reconstruction calibration (drift and wire velocity, time resolution, offset)
    * @param prop_cfg Runge-Kutta settings
    * @param cfg      Annealing settings
-   * @return The outcome. If it is ok, trk.fit holds the smoothed states and the weights; otherwise trk.fit is empty
-   *         and the outcome has a status and a reason. Failures are reported in the outcome, not with exceptions.
+   * @param dir      Direction of the fit: whether the sites are given along the motion (the default) or against it.
+   *                 It must match the order of the sites and the direction of the seed, otherwise the input is
+   *                 invalid.
+   * @return The outcome. If it is ok, trk.fit holds the smoothed states and the weights, in the order of the sites as
+   *         given, and the direction of the fit; otherwise trk.fit is empty and the outcome has a status and a reason.
+   *         Failures are reported in the outcome, not with exceptions.
    * @throws ufw::exception if the field probe or the material probe is unbound, as propagate()
+   * @throws std::invalid_argument, before any propagation and whatever the material probe (also the empty probe of a
+   *         session without material), if trk.hypothesis.mass is below s_min_heavy_particle_mass
+   *         (check_energy_loss_hypothesis(): electrons and positrons until issue 174). An unsupported hypothesis is a
+   *         usage error and not an outcome; a negative or NaN mass or a non-positive charge is still reported as
+   *         daf_status::invalid_input.
    *
    * The particle hypothesis of the track (trk.hypothesis) enters every propagation: time of flight, energy loss and
    * multiple scattering.
+   *
+   * Multiple scattering uses the Highland formula with the logarithm on the radiation lengths T traversed by the
+   * track (highland_theta0()). The fit computes T once, before the first pass, and the caller cannot give it: it is
+   * approximated by sand::material_probe::radiation_lengths() along the straight line of the seed, with its slopes
+   * and direction of motion, from the point of the line on the first site to the last site. It stores T in
+   * trk.fit.traversed_radiation_lengths and uses it in every propagation of every pass. A fit along the motion and one
+   * against it count the same layers between the same planes (the interval depends only on the direction of motion).
    *
    * For each temperature T of the schedule, one pass:
    *  - weights at T from the smoothed states of the previous pass (first pass: the initial weights, see below):
    *    chi2_i = r_i^2 / (T V)
    *    with r_i the residual of wire_time and V = time_resolution^2, phi_i = exp(-chi2_i / 2),
    *    w_i = phi_i / (sum_j phi_j + exp(-chi2_cut / (2T)));
-   *  - forward filter: propagate site by site (with material) and update with every candidate whose weight is above
-   *    the minimum, sequentially, with variance T V / w (V / w if anneal_variance is false);
+   *  - filter: propagate site by site in the order of the sites (with material) and update with every candidate
+   *    whose weight is above the minimum, sequentially, with variance T V / w (V / w if anneal_variance is false);
    *  - Rauch-Tung-Striebel smoother.
    *
    * After the schedule, passes at T = 1 are repeated until the weights computed from the last pass differ from those
@@ -119,7 +138,9 @@ namespace sand::tracker::kalman {
    *
    * The first pass uses equal weights 1/n for the n candidates of each site, or, with initial_weights = prediction,
    * the weights at the first temperature from the seed propagated to each site without updates, with the variance
-   * of the prediction added: r_i^2 / (T V + H C H^T).
+   * of the prediction added: r_i^2 / (T V + H C H^T). If the track has its own initial weights
+   * (track::initial_weights not empty), the first pass uses them instead, whatever the configuration; they must have
+   * one weight in [0, 1] per candidate, otherwise the input is invalid.
    *
    * In the first pass propagation and measurements are linearised at the predicted state (an extended Kalman
    * filter); in the following passes they are linearised around the smoothed track of the previous pass, while the
@@ -131,11 +152,20 @@ namespace sand::tracker::kalman {
    * skipped_sites; its weights are still recomputed after the pass.
    *
    * The time of the track is a parameter of the fit, nearly degenerate with the drift distances while the sides are
-   * unknown: the seed must give the track time to a few ns. See docs/kalman_filter.md, section "2.11 Deterministic
-   * annealing filter".
+   * unknown: the seed must give the track time to a few ns. See docs/kalman/daf.md, section "Seed
+   * requirements".
+   *
+   * Against the motion (dir = fit_direction::against_motion) the filter runs from the last site the particle crosses
+   * to the first, and every propagation gains the energy that the particle lost (energy_loss_sign()): the q/p error
+   * of the seed shrinks along the fit instead of growing, and the fit cannot stop in the material. It is meant for
+   * tracks that stop in the tracker, which a fit along the motion loses when its momentum is slightly low. The
+   * filter, the smoother and the result are otherwise the same: the state on the first site the particle crosses is
+   * then the last of trk.fit.states, and the smoothed state there is the filtered one. See docs/kalman/daf.md,
+   * section "Fit direction", for the choice of the direction.
    */
   daf_outcome daf_fit(track& trk, const state& seed, sand::field_probe& probe, sand::material_probe& material,
-                      const reco_calibration& cal, const propagator_config& prop_cfg, const daf_config& cfg);
+                      const reco_calibration& cal, const propagator_config& prop_cfg, const daf_config& cfg,
+                      fit_direction dir = fit_direction::along_motion);
 
   /**
    * @brief DAF weights of the candidates of one site.

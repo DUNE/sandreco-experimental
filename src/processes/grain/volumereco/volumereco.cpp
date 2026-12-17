@@ -62,10 +62,10 @@ namespace sand::grain {
     auto& photon_amplitude_out = set<voxels>("photon_amplitudes");
     auto& cl_manager           = instance<volumereco_cl_manager>();
 
-    auto voxels            = cl_manager.fiducial();
-    const size_t n_voxels  = voxels.size().x() * voxels.size().y() * voxels.size().z();
+    const auto fiducial    = cl_manager.fiducial();
+    const size_t n_voxels  = fiducial.size().x() * fiducial.size().y() * fiducial.size().z();
     const size_t n_sensors = cl_manager.pixels_count();
-    const cl::NDRange voxel_shape(voxels.size().x(), voxels.size().y(), voxels.size().z());
+    const cl::NDRange voxel_shape(fiducial.size().x(), fiducial.size().y(), fiducial.size().z());
     const cl::NDRange sensors_shape(n_sensors);
 
     std::vector<float> starting_score(n_voxels, 1.f);
@@ -75,6 +75,8 @@ namespace sand::grain {
     reco::timeslicer ts(slices_in);
     auto slices = ts.slice(images_in.begin(), images_in.end());
     for (auto& slice : slices) {
+      auto& out = photon_amplitude_out.emplace_back();
+      out.range = slice;
       if (!slice.empty()) {
         for (const auto& image : slice) {
           // Sharing load evenly among GPUs, assuming camera ids range [0, n_cameras -1]
@@ -94,7 +96,7 @@ namespace sand::grain {
             cl_manager.maximization_buffers()[idev].write(starting_maximization, cl_manager.platform().queues()[idev]);
           }
           cl_manager.wait();
-          for (const auto& image : images_in) {
+          for (const auto& image : slice) {
             const size_t idev = image.camera_id % m_n_devices;
             // Expectation step
             cl::Event ev_expectation_kernel_execution = cl_manager.enqueue_on_device_with_args(
@@ -138,25 +140,25 @@ namespace sand::grain {
             /*kernel args*/
             cl_manager.previous_amplitudes()[0], cl_manager.inverted_sensitivity()[0], 1.0f / m_pde);
         // Retrieve voxel score
-        photon_amplitude_out.voxels.emplace_back(voxels.size());
-        cl_manager.previous_amplitudes()[0].read(photon_amplitude_out.voxels.back(), cl_manager.platform().queues()[0],
+        out.amplitudes= voxel_array<float>(fiducial.size());
+        cl_manager.previous_amplitudes()[0].read(out.amplitudes, cl_manager.platform().queues()[0],
                                                  0, -1, {ev_multiply_matrices_in_place});
 
         cl_manager.wait();
       } else {
         UFW_DEBUG("Event {} slice {} has no images.", ufw::context::current()->id(), i_event_in_spill);
-        photon_amplitude_out.voxels.emplace_back(voxels.size(), 0.0);
+        out.amplitudes = voxel_array<float>(fiducial.size(), 0.0);
       }
 
       // Write to hdf5
       if (m_write_to_hdf5) {
         UFW_INFO("Write hdf5 for event {} slice {}", ufw::context::current()->id(), i_event_in_spill);
         auto& score_writer = instance<sand::hdf5::ndarray>("score_writer");
-        sand::hdf5::ndarray::ndrange range({voxels.size().x(), voxels.size().y(), voxels.size().z()});
+        sand::hdf5::ndarray::ndrange range({fiducial.size().x(), fiducial.size().y(), fiducial.size().z()});
         range.set_type(H5::PredType::NATIVE_FLOAT);
         score_writer.write(std::to_string(ufw::context::current()->id()) + std::string("_")
                                + std::to_string(i_event_in_spill),
-                           range, photon_amplitude_out.voxels.back().data());
+                           range, out.amplitudes.data());
       } else {
         UFW_INFO("Processed event {} slice {}", ufw::context::current()->id(), i_event_in_spill);
       }

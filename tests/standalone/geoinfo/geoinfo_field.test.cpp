@@ -14,7 +14,8 @@
 #include <random>
 #include <string>
 
-// What concerns sand::geoinfo: its "field" key, the error without it, and field_at against a probe. The field types
+// What concerns sand::geoinfo: its "field_model" key, the error without it, the rejection of its former name "field",
+// and field_at against a probe. The field types
 // alone are tested in tests/standalone/magnetic_field/magnetic_field.test.cpp.
 //
 // Geometry of the sandreco data in the image (the same file as the framework tests): sand::geoinfo inspects the
@@ -47,15 +48,15 @@ namespace {
     return ctx;
   }
 
-  /// geoinfo with the given value of the "field" key, null included.
+  /// geoinfo with the given value of the "field_model" key, null included.
   geoinfo make_geoinfo(const ufw::json& field) {
     context();
-    ufw::json cfg = ufw::json::object();
-    cfg["field"]  = field;
+    ufw::json cfg      = ufw::json::object();
+    cfg["field_model"] = field;
     return geoinfo(ufw::config(cfg));
   }
 
-  /// geoinfo without a "field" key.
+  /// geoinfo without a "field_model" key.
   geoinfo make_geoinfo_without_field() {
     context();
     return geoinfo(ufw::config(ufw::json::object()));
@@ -70,7 +71,7 @@ namespace {
     return g;
   }
 
-  /// Expected form of the "field" configuration, as given by the error messages
+  /// Expected form of the "field_model" configuration, as given by the error messages
   char const* const expected_form = R"({ "type" : "uniform", "value" : [Bx, By, Bz] } (T))";
 
   bool contains(const std::string& s, const char* what) { return s.find(what) != std::string::npos; }
@@ -84,7 +85,7 @@ namespace {
 
 BOOST_AUTO_TEST_SUITE(configuration)
 
-// The "field" key reaches the field of geoinfo: the same value everywhere, in SAND, outside it and outside the world,
+// The "field_model" key reaches the field of geoinfo: the same value everywhere, in SAND, outside it and outside the world,
 // from field_at and a probe.
 BOOST_AUTO_TEST_CASE(uniform) {
   auto const g = make_geoinfo(uniform_config(ufw::json::array({0.1, -0.2, 0.3})));
@@ -101,7 +102,7 @@ BOOST_AUTO_TEST_CASE(uniform) {
   }
 }
 
-// Without a "field" key: no field, a clear error from field, field_at and make_field_probe, nothing else changes.
+// Without a "field_model" key: no field, a clear error from field, field_at and make_field_probe, nothing else changes.
 BOOST_AUTO_TEST_CASE(missing_key) {
   auto const g = make_geoinfo_without_field();
   BOOST_CHECK(!g.has_field());
@@ -112,14 +113,14 @@ BOOST_AUTO_TEST_CASE(missing_key) {
     g.field_at(pos_3d(0., cy, cz));
   } catch (const std::exception& e) {
     BOOST_CHECK(contains(e.what(), "no magnetic field configured"));
-    BOOST_CHECK(contains(e.what(), "\"field\""));
-    BOOST_CHECK(contains(e.what(), R"("field" : { "type" : "uniform", "value" : [Bx, By, Bz] } (T))"));
+    BOOST_CHECK(contains(e.what(), "\"field_model\""));
+    BOOST_CHECK(contains(e.what(), R"("field_model" : { "type" : "uniform", "value" : [Bx, By, Bz] } (T))"));
   }
   // other geoinfo services still work
   BOOST_CHECK_NO_THROW(g.tracker());
 }
 
-// An invalid "field" stops the construction of geoinfo, with the message of sand::magnetic_field::create() (the
+// An invalid "field_model" stops the construction of geoinfo, with the message of sand::magnetic_field::create() (the
 // invalid configurations themselves are tested in the magnetic_field test).
 BOOST_AUTO_TEST_CASE(invalid) {
   std::string message;
@@ -132,6 +133,27 @@ BOOST_AUTO_TEST_CASE(invalid) {
   BOOST_REQUIRE(!message.empty()); // it threw
   BOOST_CHECK(contains(message, "must be an object"));
   BOOST_CHECK(contains(message, expected_form));
+}
+
+// The former name of "field_model", "field", is an unknown key: it stops the construction of geoinfo, also with a
+// valid value and next to a valid "field_model", and the message names the new key. It is neither an alias nor ignored.
+BOOST_AUTO_TEST_CASE(old_field_key_rejected) {
+  auto const valid = uniform_config(ufw::json::array({0.6, 0., 0.}));
+  for (auto const& cfg : {ufw::json{{"field", valid}}, ufw::json{{"field", valid}, {"field_model", valid}}}) {
+    context();
+    std::string message;
+    try {
+      geoinfo const g{ufw::config(cfg)};
+    } catch (const std::exception& e) {
+      message = e.what();
+    }
+    BOOST_TEST_INFO(cfg.dump());
+    BOOST_REQUIRE(!message.empty()); // it threw
+    BOOST_TEST_INFO(message);
+    BOOST_CHECK(contains(message, "unknown key 'field'"));
+    BOOST_CHECK(contains(message, "'field_model'"));
+    BOOST_CHECK(contains(message, R"("field_model" : { "type" : "uniform", "value" : [Bx, By, Bz] } (T))"));
+  }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

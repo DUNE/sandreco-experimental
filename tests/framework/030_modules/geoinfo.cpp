@@ -2,10 +2,24 @@
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/grain_info.hpp>
 #include <geoinfo/tracker_info.hpp>
+#include <root_tgeomanager/root_tgeomanager.hpp>
 
 #include <ufw/config.hpp>
 #include <ufw/factory.hpp>
 #include <ufw/process.hpp>
+
+#include <Geant4/CLHEP/Units/SystemOfUnits.h>
+
+#include <TGeoMaterial.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <map>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <string>
 
 namespace sand::test {
 
@@ -21,10 +35,23 @@ namespace sand::test {
     void test_ecal_neighbours(const sand::geoinfo::ecal_info& ecal,
                               const std::vector<sand::geoinfo::ecal_info::cell_id>& cell_ids);
     void test_tracker();
+    void test_tracker_materials(const sand::geoinfo::tracker_info& tracker);
+    void test_tracker_stations(const sand::geoinfo::tracker_info& tracker);
 
    private:
     std::vector<std::string> m_init;
     std::vector<std::string> m_test;
+    /// Optional expectations on the tracker material, from the "tracker_materials" configuration object:
+    /// carbon_thickness and c3h6_thickness [mm], target thickness on the test geometry;
+    /// carbon_budget [min, max], sum of x/X0 over a graphite station;
+    /// non_target_budget [min, max], sum of x/X0 over the layers that are not the target in a graphite station.
+    std::optional<double> m_carbon_thickness;
+    std::optional<double> m_c3h6_thickness;
+    std::optional<std::array<double, 2>> m_carbon_budget;
+    std::optional<std::array<double, 2>> m_non_target_budget;
+    /// Optional expectations on the stations, from the "tracker_stations" configuration object, see
+    /// test_tracker_stations().
+    std::optional<ufw::json> m_tracker_stations;
   };
 
   geoinfo::geoinfo() : process({}, {}) {}
@@ -33,6 +60,24 @@ namespace sand::test {
     process::configure(cfg);
     m_init = cfg.value("init", std::vector<std::string>());
     m_test = cfg.value("test", std::vector<std::string>());
+    if (cfg.contains("tracker_materials")) {
+      const auto& tm = cfg.at("tracker_materials");
+      if (tm.contains("carbon_thickness")) {
+        m_carbon_thickness = tm.at("carbon_thickness").get<double>();
+      }
+      if (tm.contains("c3h6_thickness")) {
+        m_c3h6_thickness = tm.at("c3h6_thickness").get<double>();
+      }
+      if (tm.contains("carbon_budget")) {
+        m_carbon_budget = tm.at("carbon_budget").get<std::array<double, 2>>();
+      }
+      if (tm.contains("non_target_budget")) {
+        m_non_target_budget = tm.at("non_target_budget").get<std::array<double, 2>>();
+      }
+    }
+    if (cfg.contains("tracker_stations")) {
+      m_tracker_stations = cfg.at("tracker_stations");
+    }
   }
 
   void geoinfo::run() {
@@ -222,7 +267,7 @@ namespace sand::test {
     for (const auto cid : cell_ids) {
       const auto& cell = ecal.at(cid);
       cell_geometry geometry{cid, cell.offset2position(0.)};
-      // For endcap cells, find the longest straight section along Y and record its min/max Y coordinates. 
+      // For endcap cells, find the longest straight section along Y and record its min/max Y coordinates.
       // Check that the straight section exists and is non-zero length. This is used to determine if two endcap cells overlap in Y.
       if (cid.region != geo_id::region_t::BARREL) {
         // offset2position(0.) provides the XZ coordinates used for the endcap distance check.
@@ -266,7 +311,7 @@ namespace sand::test {
       const auto& a     = cells[i];
       const bool barrel = a.id.region == geo_id::region_t::BARREL;
       for (size_t j = i; j < cells.size(); ++j) {
-        const auto& b                 = cells[j];
+        const auto& b = cells[j];
         // transverse distance is in plane YZ for barrel cells, and in plane XZ for endcap cells.
         const double transverse       = barrel ? a.position.y() - b.position.y() : a.position.x() - b.position.x();
         const double dz               = a.position.z() - b.position.z();
@@ -277,7 +322,7 @@ namespace sand::test {
         const bool expected  = a.id.region == b.id.region && y_overlap && distance_squared < threshold * threshold;
         const bool forward   = std::binary_search(a.neighbours.begin(), a.neighbours.end(), b.id.raw);
         const bool reverse   = std::binary_search(b.neighbours.begin(), b.neighbours.end(), a.id.raw);
-        // Expected == false is expected for all cells that are not neighbours. 
+        // Expected == false is expected for all cells that are not neighbours.
         UFW_ASSERT(forward == expected && reverse == expected,
                    "[ECAL NEIGHBOUR CELLS] (region,module,row,column) ({},{},{},{}) <-> ({},{},{},{}): "
                    "expected={}, forward={}, reverse={}, projected distance={} mm",
@@ -299,7 +344,296 @@ namespace sand::test {
     UFW_INFO("Target mass report");
     for (auto& [tgt, mass] : targets) {
       UFW_INFO(" - {}:\t\t{} kg", target_names[tgt > 3 ? 3 : tgt], mass);
+      UFW_ASSERT(tgt == sand::geoinfo::tracker_info::TRKONLY || mass > 0, "Target mass {} kg is not positive", mass);
     }
+    test_tracker_materials(tracker);
+    test_tracker_stations(tracker);
+  }
+
+  /**
+   * @brief Checks the stations by ID, the stations along z, the views and the place of the wires.
+   *
+   * Always: get_station_by_ID() of the daq_link of each station gives the station, and the channels of its wires
+   * have that link; stations_along_z() has every station once, at index_along_z(); the z of the
+   * stations, their material layers and their wires are strictly ordered along z; the views of each station are
+   * sorted by angle in [-pi/2, pi/2), distinct beyond the rounding tolerance, and hold every wire of the station
+   * once, each within the tolerance of the view angle (modulo pi); place() gives the station along z, the view and a
+   * running identifier counting the wires of the stations along z; the lookups throw std::out_of_range for a station
+   * or a wire of no tracker.
+   *
+   * With the "tracker_stations" configuration object: "stations_by_id", for each station ID the exact z, the target
+   * and the number of wires of the station that get_station_by_ID() returns (references of main before issue 203);
+   * "wires", wire_count(); "view_angles" [deg], the view angles of every station, with exceptions in
+   * "view_angles_by_id"; "wire_places", the place of wires given by DAQ link and channel.
+   */
+  void geoinfo::test_tracker_stations(const sand::geoinfo::tracker_info& tracker) {
+    using tracker_info   = sand::geoinfo::tracker_info;
+    constexpr double tol = tracker_info::s_view_angle_tolerance;
+    const auto& stations = tracker.stations();
+
+    // Stations by ID: the ID of a station is its daq_link, the link of the DAQ channels of its wires.
+    for (std::size_t i = 0; i != stations.size(); ++i) {
+      const tracker_info::station& stat = *stations[i];
+      UFW_ASSERT(tracker.get_station_by_ID(stat.daq_link) == &stat, "get_station_by_ID({}) is not stations()[{}]",
+                 stat.daq_link, i);
+      for (const auto& w : stat.wires) {
+        UFW_ASSERT(w->daq_channel.link == stat.daq_link, "A wire of station ID {} has DAQ link {}", stat.daq_link,
+                   w->daq_channel.link);
+      }
+    }
+
+    // Stations along z.
+    const auto& along_z = tracker.stations_along_z();
+    UFW_ASSERT(along_z.size() == stations.size(), "{} stations along z, {} stations", along_z.size(), stations.size());
+    std::set<const tracker_info::station*> seen;
+    std::size_t next_wire = 0;
+    for (std::size_t k = 0; k != along_z.size(); ++k) {
+      const tracker_info::station& stat = *along_z[k];
+      UFW_ASSERT(seen.insert(&stat).second, "Station {} along z appears twice", k);
+      UFW_ASSERT(tracker.index_along_z(stat) == k, "index_along_z() of station {} along z is {}", k,
+                 tracker.index_along_z(stat));
+      UFW_ASSERT(stat.z() == stat.top_north.z(), "station::z() is not the z of the corners");
+      if (k > 0) {
+        const tracker_info::station& prev = *along_z[k - 1];
+        UFW_ASSERT(prev.z() < stat.z(), "Stations {} and {} along z: z {} mm, then {} mm", k - 1, k, prev.z(),
+                   stat.z());
+        UFW_ASSERT(prev.layers.back().z_max <= stat.layers.front().z_min,
+                   "Stations {} and {} along z: layers up to z {} mm, then from {} mm", k - 1, k,
+                   prev.layers.back().z_max, stat.layers.front().z_min);
+        double prev_max = -INFINITY, min = INFINITY;
+        for (const auto& w : prev.wires) {
+          prev_max = std::max(prev_max, (w->head + 0.5 * w->direction()).z());
+        }
+        for (const auto& w : stat.wires) {
+          min = std::min(min, (w->head + 0.5 * w->direction()).z());
+        }
+        UFW_ASSERT(prev_max < min, "Stations {} and {} along z: wires up to z {} mm, then from {} mm", k - 1, k,
+                   prev_max, min);
+      }
+
+      // Views of the station.
+      const auto& views = tracker.views(stat);
+      UFW_ASSERT(!views.empty(), "Station {} along z has no views", k);
+      std::size_t n_view_wires = 0;
+      for (std::size_t v = 0; v != views.size(); ++v) {
+        const auto& view = views[v];
+        UFW_ASSERT(view.angle >= -M_PI_2 && view.angle < M_PI_2, "View {} of station {}: angle {} rad", v, k,
+                   view.angle);
+        UFW_ASSERT(v == 0 || views[v - 1].angle + tol <= view.angle, "Views {} and {} of station {}: angles {} and {}",
+                   v - 1, v, k, views[v - 1].angle, view.angle);
+        UFW_ASSERT(!view.wires.empty(), "View {} of station {} has no wires", v, k);
+        for (const auto* w : view.wires) {
+          UFW_ASSERT(w->parent == &stat, "A wire of view {} of station {} is not of that station", v, k);
+          UFW_ASSERT(std::abs(std::remainder(w->angle() - view.angle, M_PI)) < tol,
+                     "A wire of view {} of station {} has angle {}, the view {}", v, k, w->angle(), view.angle);
+          UFW_ASSERT(tracker.place(*w).view_index == v, "A wire of view {} of station {} has view index {}", v, k,
+                     tracker.place(*w).view_index);
+        }
+        n_view_wires += view.wires.size();
+      }
+      UFW_ASSERT(views.size() == 1 || std::abs(std::remainder(views.back().angle - views.front().angle, M_PI)) >= tol,
+                 "The first and last views of station {} have the same direction modulo pi", k);
+      UFW_ASSERT(n_view_wires == stat.wires.size(), "Station {} along z: {} wires, {} in its views", k,
+                 stat.wires.size(), n_view_wires);
+
+      // Places of the wires.
+      for (const auto& w : stat.wires) {
+        const auto& p = tracker.place(*w);
+        UFW_ASSERT(p.station_index == k, "A wire of station {} along z has station index {}", k, p.station_index);
+        UFW_ASSERT(p.wire_index == next_wire, "Wire {} has identifier {}", next_wire, p.wire_index);
+        ++next_wire;
+      }
+    }
+    UFW_ASSERT(tracker.wire_count() == next_wire, "wire_count() {}, {} wires in the stations", tracker.wire_count(),
+               next_wire);
+
+    // The lookups reject a station and a wire of no tracker.
+    const tracker_info::station foreign_station{};
+    const tracker_info::wire foreign_wire{};
+    const auto throws_out_of_range = [](const auto& f) {
+      try {
+        f();
+      } catch (const std::out_of_range&) {
+        return true;
+      }
+      return false;
+    };
+    UFW_ASSERT(throws_out_of_range([&] { tracker.index_along_z(foreign_station); }),
+               "index_along_z() of a foreign station does not throw std::out_of_range");
+    UFW_ASSERT(throws_out_of_range([&] { tracker.views(foreign_station); }),
+               "views() of a foreign station does not throw std::out_of_range");
+    UFW_ASSERT(throws_out_of_range([&] { tracker.place(foreign_wire); }),
+               "place() of a foreign wire does not throw std::out_of_range");
+    UFW_ASSERT(throws_out_of_range([&] { tracker.get_station_by_ID(255); }),
+               "get_station_by_ID(255), an ID of no station, does not throw std::out_of_range");
+
+    std::size_t n_views = 0;
+    for (const auto* s : along_z) {
+      n_views += tracker.views(*s).size();
+    }
+    UFW_INFO("[TRACKER STATIONS] {} stations along z from z = {} mm to {} mm, {} views, {} wires", along_z.size(),
+             along_z.empty() ? NAN : along_z.front()->z(), along_z.empty() ? NAN : along_z.back()->z(), n_views,
+             tracker.wire_count());
+
+    if (!m_tracker_stations) {
+      return;
+    }
+    const ufw::json& ref = *m_tracker_stations;
+
+    // The station of each ID is the station of main before issue 203: exact z, target and number of wires.
+    const auto& by_id = ref.at("stations_by_id");
+    UFW_ASSERT(by_id.size() == stations.size(), "{} stations, expected {}", stations.size(), by_id.size());
+    for (std::size_t i = 0; i != by_id.size(); ++i) {
+      const tracker_info::station& stat = *tracker.get_station_by_ID(i);
+      const double z                    = by_id[i].at(0).get<double>();
+      const int target                  = by_id[i].at(1).get<int>();
+      const std::size_t n_wires         = by_id[i].at(2).get<std::size_t>();
+      UFW_ASSERT(stat.z() == z && stat.target == target && stat.wires.size() == n_wires,
+                 "get_station_by_ID({}): z {} mm, target {}, {} wires; expected z {} mm, target {}, {} wires", i,
+                 stat.z(), stat.target, stat.wires.size(), z, target, n_wires);
+    }
+    if (ref.contains("wires")) {
+      UFW_ASSERT(tracker.wire_count() == ref.at("wires").get<std::size_t>(), "wire_count() {}, expected {}",
+                 tracker.wire_count(), ref.at("wires").get<std::size_t>());
+    }
+
+    // The view angles of each station [deg in the configuration].
+    const auto default_angles = ref.at("view_angles").get<std::vector<double>>();
+    const auto angles_by_id   = ref.value("view_angles_by_id", ufw::json::object());
+    for (std::size_t i = 0; i != stations.size(); ++i) {
+      const auto id       = std::to_string(i);
+      const auto expected = angles_by_id.contains(id) ? angles_by_id.at(id).get<std::vector<double>>() : default_angles;
+      const auto& views   = tracker.views(*stations[i]);
+      UFW_ASSERT(views.size() == expected.size(), "Station ID {} has {} views, expected {}", i, views.size(),
+                 expected.size());
+      for (std::size_t v = 0; v != views.size(); ++v) {
+        UFW_ASSERT(std::abs(views[v].angle - expected[v] * M_PI / 180.0) < tol,
+                   "View {} of station ID {} has angle {} rad, expected {} deg", v, i, views[v].angle, expected[v]);
+      }
+    }
+
+    // The place of known wires: [link, channel, station index along z, view index, identifier].
+    for (const auto& entry : ref.at("wire_places")) {
+      const auto e = entry.get<std::vector<std::size_t>>();
+      UFW_ASSERT(e.size() == 5, "A wire_places entry has {} numbers, expected 5", e.size());
+      sand::channel_id ch = stations.at(e[0])->wires.front()->daq_channel;
+      ch.channel          = static_cast<sand::channel_id::channel_t>(e[1]);
+      const auto& p       = tracker.place(tracker.wire_at(ch));
+      UFW_ASSERT(p.station_index == e[2] && p.view_index == e[3] && p.wire_index == e[4],
+                 "Wire {}/{:#x} is at ({}, {}, {}), expected ({}, {}, {})", e[0], e[1], p.station_index, p.view_index,
+                 p.wire_index, e[2], e[3], e[4]);
+    }
+    UFW_INFO("[TRACKER STATIONS] {} stations by ID, the views and {} wire places as expected", by_id.size(),
+             ref.at("wire_places").size());
+  }
+
+  /**
+   * @brief Checks the material layers of the tracker stations: geometry only.
+   *
+   * For every layer: positive thickness, ordering by z without overlaps, no wire material on the sampling line, a
+   * material name that is in root_tgeomanager::materials() (the key sand::material_table::at() is asked with), X0
+   * equal to TGeoMaterial::GetRadLen() of that material and x/X0 equal to thickness / X0. For the target stations:
+   * the target layer, its thickness against the target box, rho X0 of the target material and the target density
+   * against the density of the TGeoMaterial converted from Geant4 units with CLHEP.
+   */
+  void geoinfo::test_tracker_materials(const sand::geoinfo::tracker_info& tracker) {
+    using tracker_info   = sand::geoinfo::tracker_info;
+    constexpr double tol = 1e-6; // mm
+    // rho * X0 [g/cm2], independent of the density in the geometry: Geant4 10.6.3 G4_GRAPHITE (193.2 mm at
+    // 2.21 g/cm3) and G4_POLYPROPYLENE (497.5 mm at 0.900 g/cm3).
+    const std::map<std::string, double> x0_g_cm2 = {{"Graphite", 42.70}, {"C3H6", 44.77}};
+    // Wire materials: the sampling line must not cross a wire head-on (in the STT it passes between wires).
+    const std::array<std::string, 2> wire_materials = {"Gold", "Tungsten"};
+    // The materials of the geometry by name: every layer must name one of them, so that sand::material_table::at()
+    // finds it.
+    std::map<std::string, const TGeoMaterial*> geometry_materials;
+    for (const TGeoMaterial* m : instance<sand::root_tgeomanager>().materials()) {
+      geometry_materials.emplace(m->GetName(), m);
+    }
+    bool printed[3]      = {false, false, false};
+    std::size_t n_layers = 0;
+    std::map<std::string, std::size_t> layer_materials;
+    for (const auto& sptr : tracker.stations()) {
+      const tracker_info::station& stat = *sptr;
+      const auto& layers                = stat.layers;
+      UFW_ASSERT(!layers.empty(), "Station at z = {} mm has no material layers", stat.top_north.z());
+      n_layers += layers.size();
+      for (std::size_t i = 0; i != layers.size(); ++i) {
+        const auto& l = layers[i];
+        UFW_ASSERT(l.z_max > l.z_min, "Layer {} ({}) has thickness {} mm", i, l.material, l.thickness());
+        UFW_ASSERT(i == 0 || l.z_min >= layers[i - 1].z_max - tol, "Layers {} and {} overlap in z", i - 1, i);
+        UFW_ASSERT(std::find(wire_materials.begin(), wire_materials.end(), l.material) == wire_materials.end(),
+                   "Layer {} at z [{}, {}] mm is made of wire material {}", i, l.z_min, l.z_max, l.material);
+        auto gm = geometry_materials.find(l.material);
+        UFW_ASSERT(gm != geometry_materials.end(), "Layer {} at z [{}, {}] mm: material '{}' is not in the geometry", i,
+                   l.z_min, l.z_max, l.material);
+        UFW_ASSERT(l.radiation_length > 0 && l.radiation_length == gm->second->GetRadLen(),
+                   "Layer {} ({}) has X0 {} mm, the geometry {} mm", i, l.material, l.radiation_length,
+                   gm->second->GetRadLen());
+        UFW_ASSERT(l.x_over_x0() == l.thickness() / l.radiation_length, "Layer {} ({}) has x/X0 {}", i, l.material,
+                   l.x_over_x0());
+        ++layer_materials[l.material];
+      }
+      static const char* station_names[] = {"tracking", "C3H6", "graphite"};
+      UFW_INFO("[TRACKER MATERIAL] station z [{:.2f}, {:.2f}] mm {:<8} {:3} layers, radiation_lengths() = {:.5f}",
+               layers.front().z_min, layers.back().z_max, station_names[stat.target < 3 ? stat.target : 0],
+               layers.size(), stat.radiation_lengths());
+      if (stat.target == tracker_info::TRKONLY) {
+        continue;
+      }
+      // The target is the thickest layer of the target material.
+      const std::string target_name              = stat.target == tracker_info::CARBON ? "Graphite" : "C3H6";
+      const tracker_info::material_layer* target = nullptr;
+      for (const auto& l : layers) {
+        if (l.material == target_name && (!target || l.thickness() > target->thickness())) {
+          target = &l;
+        }
+      }
+      UFW_ASSERT(target, "Station at z = {} mm has no {} layer", stat.top_north.z(), target_name);
+      UFW_ASSERT(std::abs(target->thickness() - stat.target_box.z()) < tol,
+                 "{} layer is {} mm thick, the target box {} mm", target_name, target->thickness(),
+                 stat.target_box.z());
+      // Same conversion as tracker_info, computed here independently from the TGeoMaterial: bit for bit.
+      const double geometry_density = geometry_materials.at(target_name)->GetDensity() / (CLHEP::g / CLHEP::cm3);
+      UFW_ASSERT(stat.target_density == geometry_density, "Target density {} g/cm3, the geometry {} g/cm3",
+                 stat.target_density, geometry_density);
+      const double rho_x0 = stat.target_density * target->radiation_length / 10.0; // g/cm2
+      UFW_ASSERT(std::abs(rho_x0 / x0_g_cm2.at(target_name) - 1.0) < 0.01, "{} has rho X0 = {} g/cm2", target_name,
+                 rho_x0);
+      const auto& expected_thickness = stat.target == tracker_info::CARBON ? m_carbon_thickness : m_c3h6_thickness;
+      if (expected_thickness) {
+        UFW_ASSERT(std::abs(target->thickness() - *expected_thickness) < tol, "{} target is {} mm thick, expected {}",
+                   target_name, target->thickness(), *expected_thickness);
+      }
+      const double budget = stat.radiation_lengths();
+      if (stat.target == tracker_info::CARBON) {
+        if (m_carbon_budget) {
+          UFW_ASSERT(budget > (*m_carbon_budget)[0] && budget < (*m_carbon_budget)[1],
+                     "Graphite station budget {} X0 outside [{}, {}]", budget, (*m_carbon_budget)[0],
+                     (*m_carbon_budget)[1]);
+        }
+        if (m_non_target_budget) {
+          const double rest = budget - target->x_over_x0();
+          UFW_ASSERT(rest > (*m_non_target_budget)[0] && rest < (*m_non_target_budget)[1],
+                     "Graphite station budget without target {} X0 outside [{}, {}]", rest, (*m_non_target_budget)[0],
+                     (*m_non_target_budget)[1]);
+        }
+      }
+      if (!printed[stat.target]) {
+        printed[stat.target] = true;
+        UFW_INFO("[TRACKER MATERIAL] {} station, {} layers, {} X0 in total, target density {:.6g} g/cm3:", target_name,
+                 layers.size(), budget, stat.target_density);
+        for (const auto& l : layers) {
+          UFW_INFO("[TRACKER MATERIAL]   z [{:.4f}, {:.4f}] mm {:9.4f} mm {:<16} X0 {:.1f} mm x/X0 {:.3e}", l.z_min,
+                   l.z_max, l.thickness(), l.material, l.radiation_length, l.x_over_x0());
+        }
+      }
+    }
+    for (const auto& [name, n] : layer_materials) {
+      UFW_INFO("[TRACKER MATERIAL] material {:<16} {:6} layers, in the geometry", name, n);
+    }
+    UFW_INFO("[TRACKER MATERIAL] {} stations, {} layers checked, {} materials, all in the {} materials of the geometry",
+             tracker.stations().size(), n_layers, layer_materials.size(), geometry_materials.size());
   }
 
 }; // namespace sand::test

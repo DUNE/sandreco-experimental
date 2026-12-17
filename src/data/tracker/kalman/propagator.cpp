@@ -7,6 +7,8 @@
 #include <cmath>
 #include <stdexcept>
 
+#include <ufw/utils.hpp>
+
 namespace sand::tracker::kalman {
 
   namespace {
@@ -17,6 +19,15 @@ namespace sand::tracker::kalman {
     detail::field_vector field_at(sand::field_probe& probe, double x, double y, double z) {
       sand::dir_3d const b = probe.field_at(sand::pos_3d(x, y, z));
       return {b.X(), b.Y(), b.Z()};
+    }
+
+    /// |q| divides the mass in the time of flight; written with ! so that NaN is rejected too
+    void check_hypothesis(const particle_hypothesis& hyp) {
+      if (!(hyp.abs_charge > 0.) || !(hyp.mass >= 0.)) {
+        UFW_EXCEPT(std::invalid_argument,
+                   "sand::tracker::kalman::propagate: the particle hypothesis needs abs_charge > 0 and "
+                   "mass >= 0");
+      }
     }
   } // namespace
 
@@ -64,14 +75,11 @@ namespace sand::tracker::kalman {
                                               sand::field_probe& probe, const propagator_config& cfg) {
     // The settings have no defaults: a value-initialised config (zeros) would divide by zero below
     if (!(cfg.max_step > 0.) || !(cfg.max_slope > 0.)) {
-      throw std::invalid_argument("sand::tracker::kalman::propagate: max_step and max_slope must be positive (set them "
-                                  "from the configuration)");
+      UFW_EXCEPT(std::invalid_argument,
+                 "sand::tracker::kalman::propagate: max_step and max_slope must be positive (set them "
+                 "from the configuration)");
     }
-    // |q| divides the mass in the time of flight; written with ! so that NaN is rejected too
-    if (!(hyp.abs_charge > 0.) || !(hyp.mass >= 0.)) {
-      throw std::invalid_argument("sand::tracker::kalman::propagate: the particle hypothesis needs abs_charge > 0 and "
-                                  "mass >= 0");
-    }
+    check_hypothesis(hyp);
     propagation_result res;
     res.F           = ROOT::Math::SMatrixIdentity();
     vector_t s      = in.par;
@@ -81,8 +89,8 @@ namespace sand::tracker::kalman {
     double const h  = L / nst;
     int const sigma = in.direction; // sign of p_z
 
-    // Stage i (notation of docs/kalman_filter.md): the field b_i is read at the position of the stage state, f_i
-    // (phi_i in the document) and A_i are evaluated there, and J_i is the matching stage of the Jacobian. Reading the
+    // Stage i (notation of docs/kalman/propagation.md): the field b_i is read at the position of the stage state,
+    // f_i (phi_i in that page) and A_i are evaluated there, and J_i is the matching stage of the Jacobian. Reading the
     // field at every stage makes the scheme a true RK4 in a non-uniform field too; the field gradients are still
     // neglected in A_i.
     vector_t f1, f2, f3, f4;
@@ -128,7 +136,11 @@ namespace sand::tracker::kalman {
 
   std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
                                               sand::field_probe& probe, sand::material_probe& material,
-                                              const propagator_config& cfg) {
+                                              double traversed_radiation_lengths, const propagator_config& cfg) {
+    // Before any computation, whether layers are crossed or not: the result must not depend on the material found
+    check_hypothesis(hyp);
+    check_energy_loss_hypothesis(hyp, "sand::tracker::kalman::propagate");
+    check_traversed_radiation_lengths(traversed_radiation_lengths, "sand::tracker::kalman::propagate");
     auto const layers = material.crossed_layers(sand::pos_3d(in.par[X], in.par[Y], in.z), in.par[TX], in.par[TY],
                                                 in.direction, z_target);
     if (layers.empty()) {
@@ -144,7 +156,7 @@ namespace sand::tracker::kalman {
       if (!seg) {
         return std::nullopt;
       }
-      auto const mat = material_step(seg->out.par, l, hyp, loss_sign);
+      auto const mat = material_step(seg->out.par, l, hyp, loss_sign, traversed_radiation_lengths);
       if (!mat) {
         return std::nullopt;
       }

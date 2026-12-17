@@ -130,7 +130,9 @@ FILE_PATTERNS          = *.c \
                          *.dox \
                          *.py
 RECURSIVE              = YES
-EXCLUDE                =
+EXCLUDE                = @CMAKE_SOURCE_DIR@/docs/kalman/diagram_job.md \
+                         @CMAKE_SOURCE_DIR@/docs/kalman/diagram_fit.md \
+                         @CMAKE_SOURCE_DIR@/docs/doxygen_kalman_filter.py
 EXCLUDE_SYMLINKS       = NO
 EXCLUDE_PATTERNS       = */build/*
 EXCLUDE_PATTERNS      += */tests/*
@@ -140,10 +142,10 @@ EXAMPLE_PATTERNS       = *
 EXAMPLE_RECURSIVE      = NO
 IMAGE_PATH             =
 INPUT_FILTER           =
-FILTER_PATTERNS        =
+FILTER_PATTERNS        = "*.md=python3 @CMAKE_SOURCE_DIR@/docs/doxygen_kalman_filter.py"
 FILTER_SOURCE_FILES    = NO
 FILTER_SOURCE_PATTERNS =
-USE_MDFILE_AS_MAINPAGE = README.md
+USE_MDFILE_AS_MAINPAGE = @CMAKE_SOURCE_DIR@/README.md
 FORTRAN_COMMENT_AFTER  = 72
 SOURCE_BROWSER         = NO
 INLINE_SOURCES         = NO

@@ -13,7 +13,7 @@
  *        sand::field_probe.
  *
  * Units and frame everywhere in this file: positions in mm in the global frame of the geometry, fields in tesla, as
- * sand::dir_3d vectors. sand::geoinfo owns one field, configured by its "field" key (see
+ * sand::dir_3d vectors. sand::geoinfo owns one field, configured by its "field_model" key (see
  * src/data/common/magnetic_field/README.md).
  */
 
@@ -45,15 +45,15 @@ namespace sand {
     virtual std::string description() const = 0;
 
     /**
-     * @brief Build the field described by cfg, the value of the "field" key of the sand::geoinfo configuration.
+     * @brief Build the field described by cfg, the value of the "field_model" key of the sand::geoinfo configuration.
      *
      * The value is an object whose `type` key names the kind of field; the other keys depend on the type:
      *
      * ```json
-     * "field" : { "type" : "uniform", "value" : [0.6, 0.0, 0.0] }
+     * "field_model" : { "type" : "uniform", "value" : [0.6, 0.0, 0.0] }
      * ```
      *
-     * - `"field"` must be an object; any other form, a bare array `[Bx, By, Bz]` included, is an error.
+     * - `"field_model"` must be an object; any other form, a bare array `[Bx, By, Bz]` included, is an error.
      * - `type` is required and is a string. The only accepted type is `"uniform"`: a sand::uniform_field.
      * - The keys of `"uniform"` are `type` and `value`, both required; `value` is an array of three numbers, the
      *   field in tesla in the global frame. Any other key is an error.
@@ -61,7 +61,7 @@ namespace sand {
      * The checks are done in this order: form, type, keys of the type, values. Each error message gives the offending
      * value and the expected form.
      *
-     * @param cfg Value of the "field" key
+     * @param cfg Value of the "field_model" key
      * @throws ufw::exception on an invalid configuration
      */
     static std::unique_ptr<const magnetic_field> create(const ufw::json& cfg);

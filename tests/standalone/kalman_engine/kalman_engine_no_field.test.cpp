@@ -23,7 +23,7 @@ namespace {
   std::string const data_dir = SAND_IMAGE_DATA_DIR;
   std::string const edep     = data_dir + "/test/SAND_opt3_DRIFT1.sand-events-in-sand_inner_volume.2.edep.root";
 
-  /// The job context: geometry and a geoinfo without the "field" key, as globals.
+  /// The job context: geometry and a geoinfo without the "field_model" key, as globals.
   void context() {
     static ufw::context ctx;
     static bool const initialized = [] {
@@ -47,7 +47,8 @@ BOOST_AUTO_TEST_CASE(geoinfo_without_field) {
     "propagator" : { "max_step" : 20.0, "max_slope" : 50.0 },
     "daf" : { "temperatures" : [81, 81, 9, 4, 1, 1], "chi2_cut" : 9.0, "max_iterations" : 10,
               "convergence_threshold" : 0.001, "min_weight" : 0.001, "anneal_variance" : true,
-              "initial_weights" : "equal", "final_prior_scale" : 1e4 }
+              "initial_weights" : "equal", "final_prior_scale" : 1e4 },
+    "material_model" : { "type" : "none" }
   })");
   std::string what;
   try {
@@ -56,7 +57,7 @@ BOOST_AUTO_TEST_CASE(geoinfo_without_field) {
     what = e.what();
   }
   BOOST_CHECK_MESSAGE(contains(what, "sand::geoinfo has no magnetic field"), "unexpected error: '" << what << "'");
-  BOOST_CHECK_MESSAGE(contains(what, R"(Configure the "field" key of sand::geoinfo)"),
+  BOOST_CHECK_MESSAGE(contains(what, R"(Configure the "field_model" key of sand::geoinfo)"),
                       "the error does not say how to configure the field: " << what);
 }
 
