@@ -100,7 +100,7 @@ namespace sand::ecal {
 	  double areawf = std::accumulate(waveform.begin(), waveform.end(), 0.) * timeStep;
 	  UFW_DEBUG("Area: {}", areawf);
 	    
-	    // Check PMT saturation (at ~ 3.2 V)
+	    // Check PMT saturation (at ~ 2 V)
 	    
 	  if(maxwf > m_saturation_level) {
 	    UFW_DEBUG("--------->Saturated-------->: {}, {}", maxwf, pe_count);
