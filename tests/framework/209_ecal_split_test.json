@@ -1,0 +1,39 @@
+{
+  "ufw": {
+    "ufw-loglevel": "info",
+    "ufw-basepath": "/usr/local/share/sandreco/data",
+    "ufw-ldpath": [
+      "/usr/local/lib64"
+    ]
+  },
+  "contexts": {
+    "keys": 3
+  },
+  "run": [
+    {
+      "sand::test::ecal_split_input": {},
+      "prods": {
+        "hits": "ecal_preclusters"
+      }
+    },
+    {
+      "sand::ecal::split": {
+        "time_spread_threshold_ns": 3.0
+      },
+      "reqs": {
+        "hits": "ecal_preclusters"
+      },
+      "prods": {
+        "hits": "ecal_split_hits"
+      }
+    },
+    {
+      "sand::test::ecal_split": {},
+      "reqs": {
+        "preclusters": "ecal_preclusters",
+        "hits": "ecal_split_hits"
+      },
+      "prods": {}
+    }
+  ]
+}

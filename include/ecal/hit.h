@@ -13,7 +13,8 @@ namespace sand::ecal {
   ///
   /// reco::hit stores the energy-weighted centroid [mm] and time [ns],
   /// fitted direction and transverse RMS width [mm]. Uncomputed quantities are NaN.
-  /// Hits are saved in ecal_hits_store() and can be accessed through ecal_hits_index keys.
+  /// Final hits are saved in ecal_hits_store() and can be accessed through ecal_hits_index keys.
+  /// Intermediate stages use separately named ecal_hits collections configured in the pipeline.
   struct hit : public reco::hit {
     enum class topology { unknown, barrel, endcap, mixed };
 
