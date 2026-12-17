@@ -16,9 +16,10 @@
 #include <string>
 #include <vector>
 
-// The rules of sand::geoinfo::tracker_info::stations_along_z(), views() and place() on stations and wires built by
-// hand: equal z, antiparallel and vertical wires, the rounding tolerance of the views, the order of the wire
-// identifiers and the lookups of a station or a wire of no tracker. The same interface on the drift, generic drift and
+// The rules of sand::geoinfo::tracker_info::get_station_by_ID(), stations_along_z(), views() and place() on stations
+// and wires built by hand: stations found by ID whatever their position, duplicated IDs, equal z, antiparallel and
+// vertical wires, the rounding tolerance of the views, the order of the wire identifiers and the lookups of a station
+// or a wire of no tracker. The same interface on the drift, generic drift and
 // STT geometries is checked by the geoinfo framework tests (021, 034, 035).
 //
 // tracker_info reads its path in the loaded geometry when it is built: the geometry of the sandreco data in the image
@@ -67,16 +68,17 @@ namespace {
     sand::geo_path path(sand::geo_id) const override { return {}; }
 
     /**
-     * Adds a station at @p z with ID (daq_link) the number of stations already added, and one wire 1 m long for
-     * each angle of @p angles [rad]: the direction of the wire, from head to tail. Returns the wires in order.
+     * Adds a station at @p z with ID (daq_link) @p id, by default the number of stations already added, and one wire
+     * 1 m long for each angle of @p angles [rad]: the direction of the wire, from head to tail. Returns the wires in
+     * order.
      */
-    std::vector<const wire*> add(double z, const std::vector<double>& angles) {
+    std::vector<const wire*> add(double z, const std::vector<double>& angles, int id = -1) {
       auto stat          = std::make_unique<station>();
       stat->top_north    = pos_3d(-1000., 1000., z);
       stat->top_south    = pos_3d(1000., 1000., z);
       stat->bottom_south = pos_3d(1000., -1000., z);
       stat->bottom_north = pos_3d(-1000., -1000., z);
-      stat->daq_link     = static_cast<sand::channel_id::link_t>(stations().size());
+      stat->daq_link     = static_cast<sand::channel_id::link_t>(id < 0 ? stations().size() : id);
       std::vector<const wire*> out;
       for (std::size_t i = 0; i != angles.size(); ++i) {
         auto w    = std::make_unique<wire>();
@@ -119,12 +121,49 @@ BOOST_AUTO_TEST_CASE(order_by_z_and_ties_by_id) {
   for (std::size_t k = 0; k != t.stations_along_z().size(); ++k) {
     BOOST_CHECK_EQUAL(t.index_along_z(*t.stations_along_z()[k]), k);
   }
-  // stations() keeps its order: the index is the station ID
+  // with the default IDs, the ID of each station is its position
   for (std::size_t i = 0; i != t.stations().size(); ++i) {
     BOOST_CHECK_EQUAL(t.get_station_by_ID(i), t.stations()[i].get());
     BOOST_CHECK_EQUAL(t.stations()[i]->daq_link, i);
   }
   BOOST_CHECK_THROW(t.get_station_by_ID(t.stations().size()), std::out_of_range);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(station_ids)
+
+// The ID of a station is its daq_link, not its position in stations(): stations out of ID order, with gaps, are
+// found by ID; an ID of no station throws std::out_of_range.
+BOOST_AUTO_TEST_CASE(stations_out_of_id_order) {
+  hand_made_tracker t;
+  std::vector<int> const ids = {7, 2, 40, 0};
+  for (std::size_t i = 0; i != ids.size(); ++i) {
+    t.add(10. * i, {0.}, ids[i]);
+  }
+  t.done();
+  for (std::size_t i = 0; i != ids.size(); ++i) {
+    BOOST_CHECK_EQUAL(t.get_station_by_ID(ids[i]), t.stations()[i].get());
+  }
+  for (std::size_t missing : {1, 3, 4, 41}) {
+    BOOST_CHECK_THROW(t.get_station_by_ID(missing), std::out_of_range);
+  }
+}
+
+// Two stations with the same ID are a geometry error: index_stations() throws, naming the ID and both stations.
+BOOST_AUTO_TEST_CASE(duplicated_ids) {
+  hand_made_tracker t;
+  t.add(10., {0.}, 3);
+  t.add(20., {0.}, 5);
+  t.add(30., {0.}, 3);
+  try {
+    t.done();
+    BOOST_ERROR("index_stations() accepted two stations with ID 3");
+  } catch (const std::runtime_error& e) {
+    std::string const what = e.what();
+    BOOST_CHECK_MESSAGE(what.find("stations 0 (z = 10 mm) and 2 (z = 30 mm)") != std::string::npos, what);
+    BOOST_CHECK_MESSAGE(what.find("station ID 3") != std::string::npos, what);
+  }
 }
 
 // A tracker without stations has nothing along z and no wires.

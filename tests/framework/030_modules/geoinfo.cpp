@@ -351,10 +351,10 @@ namespace sand::test {
   }
 
   /**
-   * @brief Checks the station ID convention, the stations along z, the views and the place of the wires.
+   * @brief Checks the stations by ID, the stations along z, the views and the place of the wires.
    *
-   * Always: the index of each station in stations() is its daq_link and the link of the channels of its wires, and
-   * get_station_by_ID() gives it; stations_along_z() has every station once, at index_along_z(); the z of the
+   * Always: get_station_by_ID() of the daq_link of each station gives the station, and the channels of its wires
+   * have that link; stations_along_z() has every station once, at index_along_z(); the z of the
    * stations, their material layers and their wires are strictly ordered along z; the views of each station are
    * sorted by angle in [-pi/2, pi/2), distinct beyond the rounding tolerance, and hold every wire of the station
    * once, each within the tolerance of the view angle (modulo pi); place() gives the station along z, the view and a
@@ -371,13 +371,14 @@ namespace sand::test {
     constexpr double tol = tracker_info::s_view_angle_tolerance;
     const auto& stations = tracker.stations();
 
-    // The station ID convention: the index in stations() is the supermodule, the link of the DAQ channels.
+    // Stations by ID: the ID of a station is its daq_link, the link of the DAQ channels of its wires.
     for (std::size_t i = 0; i != stations.size(); ++i) {
       const tracker_info::station& stat = *stations[i];
-      UFW_ASSERT(stat.daq_link == i, "Station {} of stations() has daq_link {}", i, stat.daq_link);
-      UFW_ASSERT(tracker.get_station_by_ID(i) == &stat, "get_station_by_ID({}) is not stations()[{}]", i, i);
+      UFW_ASSERT(tracker.get_station_by_ID(stat.daq_link) == &stat, "get_station_by_ID({}) is not stations()[{}]",
+                 stat.daq_link, i);
       for (const auto& w : stat.wires) {
-        UFW_ASSERT(w->daq_channel.link == i, "A wire of station {} has DAQ link {}", i, w->daq_channel.link);
+        UFW_ASSERT(w->daq_channel.link == stat.daq_link, "A wire of station ID {} has DAQ link {}", stat.daq_link,
+                   w->daq_channel.link);
       }
     }
 
@@ -463,8 +464,8 @@ namespace sand::test {
                "views() of a foreign station does not throw std::out_of_range");
     UFW_ASSERT(throws_out_of_range([&] { tracker.place(foreign_wire); }),
                "place() of a foreign wire does not throw std::out_of_range");
-    UFW_ASSERT(throws_out_of_range([&] { tracker.get_station_by_ID(stations.size()); }),
-               "get_station_by_ID({}) does not throw std::out_of_range", stations.size());
+    UFW_ASSERT(throws_out_of_range([&] { tracker.get_station_by_ID(255); }),
+               "get_station_by_ID(255), an ID of no station, does not throw std::out_of_range");
 
     std::size_t n_views = 0;
     for (const auto* s : along_z) {

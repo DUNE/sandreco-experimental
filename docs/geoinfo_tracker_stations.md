@@ -6,28 +6,29 @@ user: the stations ordered along z, the views of each station and the place of e
 the tracker is built (`geoinfo::tracker()`), and do not change afterwards. They work for every tracker:
 `drift_info`, `generic_drift_info` and `stt_info`.
 
-## Station ID: the index in `stations()`
+## Station ID
 
-`stations()` lists the stations in the order of the geometry. The index of a station in this list is its station ID:
+`stations()` lists the stations in the order of the geometry. The position of a station in this list is not its ID:
+a station is found by its ID with `get_station_by_ID(id)`.
 
-- the supermodule of the `geo_id` of its wires (`geo_id::drift.supermodule`, `geo_id::stt.supermodule`);
-- the link of the DAQ channels of its wires, `station::daq_link`.
+The ID of a station is the supermodule of the `geo_id` of its wires (`geo_id::drift.supermodule`,
+`geo_id::stt.supermodule`), computed by `id(path)` of the tracker while the station is built and stored in
+`station::daq_link`, the link of the DAQ channels of its wires. When the tracker is built, `tracker_info` makes a
+table from the ID to the station; `get_station_by_ID()` and `path(geo_id)` of the three trackers look the station up
+in it, and `wire_at()` selects the stations by `daq_link` too. The drift digitizations (`drift_fast_digi`,
+`drift_fast_generic_digi`) find the station of a hit with `get_station_by_ID(geo_id.drift.supermodule)`.
 
-`get_station_by_ID(i)` returns `stations()[i]` and throws `std::out_of_range` if there is no such station. The drift
-digitizations (`drift_fast_digi`, `drift_fast_generic_digi`) look up the station of a hit with
-`get_station_by_ID(geo_id.drift.supermodule)`, and `path(geo_id)` of the three trackers uses the same index. This is
-why the order of `stations()` is not changed: it is not the order along z.
+- An ID of no station throws `std::out_of_range`.
+- Two stations with the same ID are a geometry error: building the tracker throws `std::runtime_error`, naming the ID
+  and the two stations (position in `stations()` and z).
 
-The trackers do not enforce the convention: it holds because the geometry lists the stations in the order of their
-supermodule number. The geoinfo framework tests (021, 034, 035) check it on the test geometries: for every index `i`,
-`daq_link`, the link of every wire channel and `get_station_by_ID(i)` agree, and the station of each ID has the z,
-target and number of wires of the main branch before these additions.
+In the test geometries the IDs happen to be 0 to N-1 in the order of `stations()`; the code does not rely on it.
 
 ## Stations along z
 
 `stations_along_z()` returns the same stations ordered by `station::z()`, upstream first. `station::z()` is the z of
 the corners of the station, which the three trackers set to the centre of the station box along z. Stations with the
-same z keep the order of `stations()`, that is of their ID. `index_along_z(station)` gives the index of a station in
+same z keep the order of `stations()`. `index_along_z(station)` gives the index of a station in
 this list; it throws `std::out_of_range` for a station that is not of this tracker.
 
 In the drift geometry the order along z is not the order of the IDs: the first station along z is the tracker-only
@@ -105,11 +106,12 @@ const auto& place = tracker.place(tracker.wire_at(digit.channel()));
 
 ## Tests
 
-- `tests/standalone/geoinfo/tracker_stations`: the rules on stations and wires built by hand: equal z keep the order
-  of the IDs; antiparallel and vertical wires; directions closer than the tolerance in one view, farther in two; the
-  order of the identifiers; `std::out_of_range` for a station or a wire of another tracker.
+- `tests/standalone/geoinfo/tracker_stations`: the rules on stations and wires built by hand: stations out of ID
+  order found by ID, an unknown ID, duplicated IDs; equal z keep the order of `stations()`; antiparallel and
+  vertical wires; directions closer than the tolerance in one view, farther in two; the order of the identifiers;
+  `std::out_of_range` for a station or a wire of another tracker.
 - `tests/framework/021_geoinfo_generic_drift.json`, `034_geoinfo_tracker_drift.json`, `035_geoinfo_tracker_stt.json`
-  (module in `tests/framework/030_modules`): on each geometry, the station ID convention and the station of each ID;
+  (module in `tests/framework/030_modules`): on each geometry, each station found by its ID and the station of each ID;
   the stations strictly ordered along z, by `station::z()`, by their material layers and by their wires; the views
   (angles per station, each wire in one view within the tolerance); the identifiers counted along z; the places of a
   few wires given by DAQ channel, derived by counting the wires of the planes.

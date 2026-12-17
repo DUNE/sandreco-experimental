@@ -108,17 +108,33 @@ namespace sand {
   }
 
   /**
-   * @brief Builds the stations along z, the views of each station and the place of each wire.
+   * @brief Builds the table of the stations by ID, the stations along z, the views of each station and the place of
+   * each wire.
    *
-   * The stations are sorted by station::z() with a stable sort, so that equal z keep the order of stations(). The
-   * wires of each station are grouped by direction (see @ref view): a wire joins the first view whose angle is the
+   * The ID of a station is its station::daq_link; two stations with the same ID are a geometry error. The stations
+   * are sorted by station::z() with a stable sort, so that equal z keep the order of stations(). The wires of each
+   * station are grouped by direction (see @ref view): a wire joins the first view whose angle is the
    * same as its direction within @ref s_view_angle_tolerance, modulo pi, or starts a new view with its direction as
    * the angle. The views are then sorted by angle. The wire identifiers count the wires of the stations along z,
    * each station in the order of station::wires.
    */
   void geoinfo::tracker_info::index_stations() {
-    UFW_ASSERT(m_places.empty() && m_stations_along_z.empty(),
+    UFW_ASSERT(m_places.empty() && m_stations_along_z.empty() && m_station_by_id.empty(),
                "sand::geoinfo::tracker_info::index_stations: called more than once.");
+    for (std::size_t i = 0; i != m_stations.size(); ++i) {
+      const station* s          = m_stations[i].get();
+      const auto [it, inserted] = m_station_by_id.emplace(s->daq_link, s);
+      if (!inserted) {
+        std::size_t first = 0;
+        while (m_stations[first].get() != it->second) {
+          ++first;
+        }
+        UFW_EXCEPT(std::runtime_error,
+                   fmt::format("sand::geoinfo::tracker_info: stations {} (z = {} mm) and {} (z = {} mm) of the "
+                               "geometry have the same station ID {}.",
+                               first, it->second->z(), i, s->z(), s->daq_link));
+      }
+    }
     m_stations_along_z.reserve(m_stations.size());
     for (const auto& s : m_stations) {
       m_stations_along_z.push_back(s.get());
@@ -158,6 +174,15 @@ namespace sand {
     UFW_ASSERT(m_stations_along_z.size() == m_stations.size(),
                "sand::geoinfo::tracker_info: the tracker did not call index_stations() after its last station.");
     return m_stations_along_z;
+  }
+
+  const geoinfo::tracker_info::station* geoinfo::tracker_info::get_station_by_ID(std::size_t id) const {
+    const auto it = m_station_by_id.find(id);
+    if (it == m_station_by_id.end()) {
+      UFW_EXCEPT(std::out_of_range,
+                 fmt::format("sand::geoinfo::tracker_info::get_station_by_ID: no station has the ID {}.", id));
+    }
+    return it->second;
   }
 
   std::size_t geoinfo::tracker_info::index_along_z(const station& s) const {

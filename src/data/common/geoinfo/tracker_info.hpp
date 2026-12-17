@@ -206,19 +206,18 @@ namespace sand {
     /**
      * @brief The stations, in the order of the geometry.
      *
-     * The index of a station in this list is its station ID: the supermodule of the geo_id of its wires
-     * (geo_id::drift.supermodule, geo_id::stt.supermodule) and the link of their DAQ channels (station::daq_link).
-     * get_station_by_ID(), the drift digitizations and the path(geo_id) of the trackers rely on it. The tests of
-     * geoinfo check it on the drift, generic drift and STT geometries. This is not the order along z: see
-     * stations_along_z().
+     * The position of a station in this list is not its ID: find a station by its ID with get_station_by_ID(). This
+     * is not the order along z either: see stations_along_z().
      */
     const std::vector<station_ptr>& stations() const { return m_stations; }
 
     /**
-     * @brief The station with a station ID, the supermodule of a geo_id: stations()[i].
-     * @throws std::out_of_range if @p i is not less than stations().size().
+     * @brief The station with a station ID: the supermodule of the geo_id of its wires (geo_id::drift.supermodule,
+     * geo_id::stt.supermodule), stored in station::daq_link, the link of their DAQ channels. A lookup in a table built
+     * with the tracker.
+     * @throws std::out_of_range if no station has the ID @p id.
      */
-    const station* get_station_by_ID(std::size_t i) const { return m_stations.at(i).get(); }
+    const station* get_station_by_ID(std::size_t id) const;
 
     /**
      * @brief The stations ordered along z, upstream first.
@@ -259,8 +258,11 @@ namespace sand {
    protected:
     void add_station(station_ptr&&);
 
-    /// Builds stations_along_z(), the views of each station and the place of each wire. Called once by the
-    /// constructor of each tracker after its last add_station().
+    /**
+     * @brief Builds the table of the stations by ID, stations_along_z(), the views of each station and the place of
+     * each wire. Called once by the constructor of each tracker after its last add_station().
+     * @throws std::runtime_error if two stations have the same ID (station::daq_link): a geometry error.
+     */
     void index_stations();
 
     static std::vector<material_layer> sample_material_layers(TGeoNavigator&, const geo_path&,
@@ -269,8 +271,6 @@ namespace sand {
     static void set_target(station&, TGeoNavigator&, const TGeoNode&);
 
     void add_volume(const geo_path&, const gas_volume&);
-
-    const station* at(std::size_t i) const { return m_stations.at(i).get(); }
 
     template <typename Func>
     void for_each_station(Func&& f) const {
@@ -282,6 +282,7 @@ namespace sand {
    private:
     std::vector<station_ptr> m_stations;
     std::map<geo_path, gas_volume> m_volumes;
+    std::unordered_map<std::size_t, const station*> m_station_by_id; ///< See get_station_by_ID()
     std::vector<const station*> m_stations_along_z;                  ///< See stations_along_z()
     std::unordered_map<const station*, std::size_t> m_index_along_z; ///< See index_along_z()
     std::vector<std::vector<view>> m_views;                          ///< The views of each station, by index along z

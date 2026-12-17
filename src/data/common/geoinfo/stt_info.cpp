@@ -220,7 +220,7 @@ namespace sand {
     UFW_ASSERT(gi.subdetector == STT, "Subdetector must be STT");
     geo_path gp           = path();
     std::string placement = "_PV";
-    auto stat             = at(gi.stt.supermodule);
+    auto stat             = get_station_by_ID(gi.stt.supermodule);
     std::string module_name;
     switch (stat->target) {
     case TRKONLY:
