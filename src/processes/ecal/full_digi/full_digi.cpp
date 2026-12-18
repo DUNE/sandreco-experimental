@@ -71,7 +71,7 @@ namespace sand::ecal {
       while (true) {
 	int Primary = -1;
         // Find all photo-electrons within the integration time window
-        while (this_pe->arrival_time < start_int_window + m_int_time_window && this_pe != pe_collection.end()) {
+        while (this_pe != pe_collection.end() && this_pe->arrival_time < start_int_window + m_int_time_window) {
           this_pe++;
         }
 	// Count photo-electrons in current window
@@ -151,10 +151,7 @@ namespace sand::ecal {
 	    signal.insert(*it);
 	    it++;
 	  }
-	  // Include the boundary photo-electron if it exists
-	  if (this_pe != pe_collection.end())
-	    signal.insert(*this_pe);
-	  
+	  	  
 	  // Store the digitized signal in output collection
 	  digi.push_back(signal);
 	  // Store the waveform in output collection
@@ -162,22 +159,21 @@ namespace sand::ecal {
 	  waveforms.emplace_back(std::move(waveform));
 	  
 	  // Skip photo-electrons in the dead time window after signal detection
-	  while (this_pe->arrival_time < start_int_window + m_int_time_window + m_dead_time_window
-		 && this_pe != pe_collection.end()) {
+	  while (this_pe != pe_collection.end() && 
+	  		this_pe->arrival_time < start_int_window + m_int_time_window + m_dead_time_window) {
 	    this_pe++;
 	  }
 	  // Check if we've processed all photo-electrons
 	  if (this_pe == pe_collection.end())
 	    break;
 	  // Restart search from after dead time
-	  start_pe = std::next(this_pe);
+	  start_pe = this_pe;
 	  
 	} else {
 	  // Pulse below threshold: advance starting point and continue searching
+	  start_pe = std::next(start_pe);
 	  if (start_pe == pe_collection.end())
 	    break;
-	  //	  start_pe = std::next(start_pe);
-	  start_pe = std::next(start_pe);
 	}
 	// Update integration window with next starting photo-electron
 	start_int_window = start_pe->arrival_time;
