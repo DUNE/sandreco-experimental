@@ -110,8 +110,9 @@ namespace sand::ecal {
 	    auto nAboveSat = std::count_if(waveform.begin(), waveform.end(), [this](double value) {
 	      return value > m_saturation_level;});
 	    
-	    //Calculate the width of the saturation plateau
-	    int nflat = m_p1Sat * std::exp(m_p2Sat * maxwf) / timeStep;
+	    //Calculate the width of the saturation plateau 
+		//TODO value capped to 10e5 samples, check the value for production and the exponential function 
+	    int nflat = std::min(m_p1Sat * std::exp(m_p2Sat * maxwf) / timeStep, 100000);
 	    
 	    auto is = std::find_if(waveform.begin(), waveform.end(), [this](double value) {
 	      return value > m_saturation_level;});
