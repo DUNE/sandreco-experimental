@@ -35,7 +35,7 @@ namespace sand::ecal {
     m_p2Sat = cfg.at("p2Sat");
   }
 
-  full_digi::full_digi() : process({{"pes", "sand::ecal::pes_container"}}, {{"digi", "sand::ecal::digits_container"}, {"waveforms", "sand::reco::waveforms"}}) {
+  full_digi::full_digi() : process({{"pes", "sand::ecal::pes"}}, {{"digi", "sand::ecal::digits"}, {"waveforms", "sand::reco::waveforms"}}) {
     UFW_DEBUG("Creating a ecal full digitization process at {}", fmt::ptr(this));
   }
 
@@ -44,13 +44,19 @@ namespace sand::ecal {
     // Get ECAL geometry information
     const auto& gecal = instance<geoinfo>().ecal();
     // Get input photo-electron collection
-    auto& pes = get<sand::ecal::pes_container>("pes");
+    const auto& pes = get<sand::ecal::pes>("pes");
     // Get output digitized signal collection
-    auto& digi = set<sand::ecal::digits_container>("digi");
+    auto& digi = set<sand::ecal::digits>("digi");
     auto& waveforms = set<sand::reco::waveforms>("waveforms");
 
-    // Process photo-electrons for each PMT channel
-    for (auto [pmt, pe_collection] : pes.collection) {
+    // Group the flat input locally, preserving each channel's original PE order.
+    std::map<channel_id, std::vector<pe>> channel_pes;
+    for (const auto& photo_electron : pes) {
+      channel_pes[photo_electron.channel].push_back(photo_electron);
+    }
+
+    // Process photo-electrons for each PMT channel	
+	for (auto [pmt, pe_collection] : channel_pes) {
       UFW_DEBUG("Pmt : {}, {}, {}, {}, {}", pmt.link, (pmt.channel >> 16) & 0xFF, (pmt.channel >> 8) & 0xFF, pmt.channel & 0xFF, pmt.channel >> 24);
       // Sort photo-electrons by arrival time for temporal processing
       std::sort(pe_collection.begin(), pe_collection.end(),
@@ -135,7 +141,7 @@ namespace sand::ecal {
 	  double tot = deltaT * timeStep;
 	  
 	  // Create digitized signal with PMT channel, timing window, and measurements
-	  digits_container::digit signal(pmt, tdc, adc, tot);
+	  digit signal(pmt, tdc, adc, tot);
 	  
 	  // Collect all truth hits from photo-electrons in this pulse
 	  auto it = start_pe;
@@ -150,7 +156,7 @@ namespace sand::ecal {
 	    signal.insert(*this_pe);
 	  
 	  // Store the digitized signal in output collection
-	  digi.digits.push_back(signal);
+	  digi.push_back(signal);
 	  // Store the waveform in output collection
 	  
 	  waveforms.emplace_back(std::move(waveform));
