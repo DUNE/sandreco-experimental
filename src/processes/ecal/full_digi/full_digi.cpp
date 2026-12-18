@@ -1,5 +1,4 @@
 #include <full_digi.hpp>
-#include <geoinfo/ecal_info.hpp>
 #include <ecal/digit.h>
 #include <ecal/photo_electron.h>
 
@@ -41,8 +40,6 @@ namespace sand::ecal {
 
   void full_digi::run() {
     UFW_DEBUG("Running a ecal full digitization process at {}", fmt::ptr(this));
-    // Get ECAL geometry information
-    const auto& gecal = instance<geoinfo>().ecal();
     // Get input photo-electron collection
     const auto& pes = get<sand::ecal::pes>("pes");
     // Get output digitized signal collection
@@ -56,7 +53,7 @@ namespace sand::ecal {
     }
 
     // Process photo-electrons for each PMT channel	
-	for (auto [pmt, pe_collection] : channel_pes) {
+	for (auto& [pmt, pe_collection] : channel_pes) {
       UFW_DEBUG("Pmt : {}, {}, {}, {}, {}", pmt.link, (pmt.channel >> 16) & 0xFF, (pmt.channel >> 8) & 0xFF, pmt.channel & 0xFF, pmt.channel >> 24);
       // Sort photo-electrons by arrival time for temporal processing
       std::sort(pe_collection.begin(), pe_collection.end(),
@@ -151,7 +148,7 @@ namespace sand::ecal {
 	    signal.insert(*it);
 	    it++;
 	  }
-	  	  
+
 	  // Store the digitized signal in output collection
 	  digi.push_back(signal);
 	  // Store the waveform in output collection
