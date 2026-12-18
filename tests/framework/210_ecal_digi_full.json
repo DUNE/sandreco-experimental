@@ -13,7 +13,6 @@
     "sand::geoinfo": {}
     },
   "contexts": {
-    "keys": 2,
     "keys": [7, 8],
     "locals": {
       "sand::edep_reader": {
@@ -36,16 +35,16 @@
         "int_time_window": 30.0,
         "dead_time_window": 0.0,
         "discri_threshold": 2.5,
-	"adc_conversion": 0.215,
-	"pmt_signal_length": 35.0,
-	"samples": 10000,
-	"pmt_sigma": 1.2,
-	"pmt_tau": 4.0,
+	      "adc_conversion": 0.215,
+	      "pmt_signal_length": 35.0,
+	      "samples": 10000,
+	      "pmt_sigma": 1.2,
+	      "pmt_tau": 4.0,
         "time_offset": 5.0,
-	"scale_factor": 1.5,
+	      "scale_factor": 1.5,
         "saturation_level": 2000.0,
-	"p1Sat": 0.04,
-	"p2Sat": 1.22e-3
+	      "p1Sat": 0.04,
+	      "p2Sat": 1.22e-3
       },
       "reqs": {
         "pes": "ecal_photo_electrons"
