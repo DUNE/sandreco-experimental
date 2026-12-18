@@ -78,9 +78,9 @@ namespace sand::ecal {
 	// Simulate PMT waveform, to get adc, tdc, and ToT
 
 	double t_start = start_int_window - m_time_offset;     
-	reco::waveform waveform(pmt, t_start, t_start + m_pmt_signal_length, reco::waveform::source::sim, m_samples);
-	  
 	double timeStep = m_pmt_signal_length/m_samples;
+	reco::waveform waveform(pmt, t_start, reco::waveform::source::sim, m_samples, timeStep);
+	  
 	double actTime = t_start;
 	for (double& sample : waveform) {
 	  actTime += timeStep;

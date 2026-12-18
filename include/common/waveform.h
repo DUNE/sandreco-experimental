@@ -17,10 +17,10 @@ namespace sand::reco {
       }
     }
 
-    waveform() : digi_base_type(), m_time_stop(NAN) {}
+    waveform() : digi_base_type(), m_sample_period(NAN) {}
 
-    waveform(channel_id c, time t_start, time t_stop, source src, size_t n_samples)
-      : digi_base_type(c, t_start, src), m_time_stop(t_stop), m_samples(n_samples) {}
+    waveform(channel_id c, time t_start, source src, size_t n_samples, double sample_period)
+      : digi_base_type(c, t_start, src), m_samples(n_samples), m_sample_period(sample_period) {}
 
     double& at(size_t idx) { return m_samples.at(idx); }
     double at(size_t idx) const { return m_samples.at(idx); }
@@ -37,15 +37,12 @@ namespace sand::reco {
       auto insert(Args&&... args) { return m_samples.insert(std::forward<Args>(args)...); }
     
     double sample_period() const {
-      if (m_samples.empty()) {
-        return NAN;
-      }
-      return (m_time_stop - t()) / m_samples.size();
+      return m_sample_period;
     }
 
    private:
-    time m_time_stop;
     std::vector<double> m_samples;
+    double m_sample_period;
   };
 } // namespace sand::reco
 
