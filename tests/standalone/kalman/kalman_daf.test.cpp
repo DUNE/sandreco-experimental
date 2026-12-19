@@ -609,7 +609,7 @@ BOOST_AUTO_TEST_CASE(prior_off_the_first_site) {
 BOOST_AUTO_TEST_CASE(session_fit_matches_free_function) {
   small_case c(909);
   // Settings other than those of the toy, so that the check sees that the session uses its own
-  reco_calibration const scal{0.05, 200., 3., 0.};
+  reco_calibration const scal{{0.05}, 200., 3., 0.};
   propagator_config const sprop{25., 1e3};
   daf_config sdaf            = standard_daf();
   sdaf.temperatures          = {50., 5., 1.};

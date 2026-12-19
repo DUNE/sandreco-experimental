@@ -3,6 +3,7 @@
 
 #include <test_helpers.hpp>
 #include "kalman_test_helpers.hpp"
+#include <kalman/drift_model.hpp>
 #include <kalman/filter.hpp>
 #include <kalman/measurement.hpp>
 #include <kalman/particle.hpp>
@@ -25,7 +26,7 @@ namespace {
   double constexpr pi = CLHEP::pi;
 
   /// Calibration and Runge-Kutta settings of the toy detector: the library has no defaults, the tests set them.
-  reco_calibration const toy_cal{0.05, 200., 3.5, 0.};
+  reco_calibration const toy_cal{{0.05}, 200., 3.5, 0.};
   propagator_config const toy_prop{50., 1e3};
 
   /// A wire through (x0, y0) at plane z, at angle theta from the x axis, 4 m long, readout end at negative x.
@@ -137,8 +138,51 @@ BOOST_AUTO_TEST_CASE(wire_normal) {
   }
 }
 
+// The x-t relation by hand (v_d = 1/16 mm/ns, exact in binary floating point), and its continuation to a negative
+// radius or time: time and radius odd, slope even.
+BOOST_AUTO_TEST_CASE(drift_model_linear_relation) {
+  drift_model const drift{0.0625};
+  BOOST_CHECK_EQUAL(drift.time(0.), 0.);
+  BOOST_CHECK_EQUAL(drift.time(5.), 80.);
+  BOOST_CHECK_EQUAL(drift.radius(0.), 0.);
+  BOOST_CHECK_EQUAL(drift.radius(80.), 5.);
+  BOOST_CHECK_EQUAL(drift.dtime_dradius(0.), 16.);
+  for (double r : {0.3, 1.7, 5.}) {
+    BOOST_CHECK_LT(drift.time(0.5 * r), drift.time(r));
+    BOOST_CHECK_EQUAL(drift.time(-r), -drift.time(r));
+    BOOST_CHECK_EQUAL(drift.radius(-r), -drift.radius(r));
+    BOOST_CHECK_EQUAL(drift.dtime_dradius(-r), drift.dtime_dradius(r));
+  }
+}
+
+// radius() is the inverse of time(): exact for a velocity that is a power of two, otherwise within the two roundings
+// (one division and one multiplication, half an epsilon each).
+BOOST_AUTO_TEST_CASE(drift_model_radius_inverts_time) {
+  double constexpr eps = std::numeric_limits<double>::epsilon();
+  drift_model const exact{0.0625}, rounded{0.05};
+  std::mt19937 rng(204);
+  std::uniform_real_distribution<double> u(0., 10.);
+  for (int i = 0; i < 1000; ++i) {
+    double const r = u(rng);
+    BOOST_CHECK_EQUAL(exact.radius(exact.time(r)), r);
+    BOOST_CHECK_LE(std::abs(rounded.radius(rounded.time(r)) - r), eps * (1. + eps) * r);
+  }
+}
+
+// dtime_dradius() against the central difference of time(). Tolerance: the rounding of the two times and of the two
+// radii, below 4 epsilon of the largest time, divided by the step. The relation is linear: no truncation term.
+BOOST_AUTO_TEST_CASE(drift_model_slope_vs_finite_differences) {
+  drift_model const drift{0.05};
+  double constexpr h = 0.01;
+  for (double r : {0.1, 1., 2.5, 5.}) {
+    double const difference = (drift.time(r + h) - drift.time(r - h)) / (2. * h);
+    double const tolerance  = 4. * std::numeric_limits<double>::epsilon() * drift.time(r + h) / (2. * h);
+    BOOST_CHECK_SMALL(drift.dtime_dradius(r) - difference, tolerance);
+  }
+}
+
 BOOST_AUTO_TEST_CASE(time_variance_is_the_square_of_the_resolution) {
-  BOOST_CHECK_EQUAL((reco_calibration{0.05, 200., 3.5, 7.}.time_variance()), 12.25);
+  BOOST_CHECK_EQUAL((reco_calibration{{0.05}, 200., 3.5, 7.}.time_variance()), 12.25);
 }
 
 // wire_side: +1 on the side of the normal, -1 on the other, for wires at several angles and tracks with slopes; +1 for
@@ -173,8 +217,8 @@ BOOST_AUTO_TEST_CASE(side_of_the_wire) {
 // drift_radius is the inverse of wire_time: from the TDC predicted for a state and a side it gives back side * d, for
 // either side. The rounding is the one of the times (below 1000 ns) multiplied by the drift velocity.
 BOOST_AUTO_TEST_CASE(drift_radius_inverts_the_time_model) {
-  reco_calibration const cal{0.05, 200., 3.5, 7.};
-  double const tolerance = 16. * std::numeric_limits<double>::epsilon() * 1000. * cal.drift_velocity;
+  reco_calibration const cal{{0.05}, 200., 3.5, 7.};
+  double const tolerance = cal.drift.radius(16. * std::numeric_limits<double>::epsilon() * 1000.);
   std::mt19937 rng(204);
   std::uniform_real_distribution<double> uni(-1., 1.);
   for (int k = 0; k < 1000; ++k) {
@@ -201,13 +245,13 @@ BOOST_AUTO_TEST_CASE(drift_radius_inverts_the_time_model) {
 // crossing_time: the numbers are exact in binary floating point (drift velocity 1/16 mm/ns, wire velocity 200 mm/ns),
 // so the ends of the interval are checked exactly.
 BOOST_AUTO_TEST_CASE(crossing_time_contains_the_true_time) {
-  reco_calibration const cal{0.0625, 200., 3.5, 12.};
+  reco_calibration const cal{{0.0625}, 200., 3.5, 12.};
   std::mt19937 rng(176);
   std::uniform_real_distribution<double> u(0., 1.);
   double const radius = 5., length = 2000.;
   for (int i = 0; i < 1000; ++i) {
     double const t   = 1000. * u(rng);
-    double const tdc = t + cal.drift_time(radius * u(rng)) + length * u(rng) / cal.wire_velocity + cal.t0_offset;
+    double const tdc = t + cal.drift.time(radius * u(rng)) + length * u(rng) / cal.wire_velocity + cal.t0_offset;
     BOOST_TEST(crossing_time(tdc, radius, length, cal).contains(t));
   }
   // d = 0 and L = 0: the latest time; d = radius and L = length: the earliest; the best value is the midpoint
@@ -230,6 +274,8 @@ BOOST_AUTO_TEST_CASE(time_derivatives) {
   s.par[TY]  = -0.4;
   s.par[QOP] = 1. / 500.;
   s.par[T]   = 12.;
+  double d, L;
+  detail::wire_distance(s.par, w, d, L);
   for (int side : {+1, -1}) {
     auto const p = wire_time(s, w, side, cal);
     BOOST_CHECK_EQUAL(p.H[T], 1.);
@@ -239,7 +285,7 @@ BOOST_AUTO_TEST_CASE(time_derivatives) {
     double const nx = -std::sin(5. * pi / 180.), ny = std::cos(5. * pi / 180.);
     double const tn = nx * s.par[TX] + ny * s.par[TY];
     double const dd = 1. / std::sqrt(1. + tn * tn);
-    BOOST_CHECK_CLOSE(nx * p.H[X] + ny * p.H[Y], side * dd / cal.drift_velocity, 1e-2);
+    BOOST_CHECK_CLOSE(nx * p.H[X] + ny * p.H[Y], side * dd * cal.drift.dtime_dradius(d), 1e-2);
   }
 }
 
@@ -249,7 +295,7 @@ BOOST_AUTO_TEST_CASE(time_derivatives) {
 // which removes the h^2 truncation term; what is left is the rounding of the model value (about 100 ns) divided by the
 // step, which is added to the tolerance. It only matters for derivatives close to zero.
 BOOST_AUTO_TEST_CASE(time_derivatives_vs_finite_differences) {
-  reco_calibration const cal{0.05, 200., 3.5, 7.};
+  reco_calibration const cal{{0.05}, 200., 3.5, 7.};
   double const step[s_dim] = {1e-2, 1e-2, 1e-3, 1e-3, 1e-7, 1e-2};
   double const angles[]    = {0., pi / 2., 5. * pi / 180., -5. * pi / 180., 0.3, 2.};
   std::mt19937 rng(4242);
@@ -258,7 +304,7 @@ BOOST_AUTO_TEST_CASE(time_derivatives_vs_finite_differences) {
   auto model = [&](const vector_t& par, const wire_geometry& w, int side) {
     double d, L;
     detail::wire_distance(par, w, d, L);
-    return par[T] + L / cal.wire_velocity + side * d / cal.drift_velocity + cal.t0_offset;
+    return par[T] + L / cal.wire_velocity + side * cal.drift.time(d) + cal.t0_offset;
   };
   auto central = [&](const state& s, const wire_geometry& w, int side, unsigned int i, double h) {
     vector_t up = s.par, dn = s.par;

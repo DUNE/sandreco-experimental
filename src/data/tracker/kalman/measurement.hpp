@@ -1,5 +1,6 @@
 #pragma once
 
+#include <kalman/drift_model.hpp>
 #include <kalman/state.hpp>
 
 #include <common/timerange.h>
@@ -24,7 +25,8 @@
  *      t_{TDC} = t + L / v_w + side * d / v_d + t0_offset
  *    with t the track time on the wire plane, d the signed distance of closest approach between track and wire, L
  *    the distance from the closest approach point to the readout end, v_w and v_d the wire (signal) and drift
- *    velocities and side the left-right hypothesis. Used in the final fit.
+ *    velocities and side the left-right hypothesis. Used in the final fit. The drift term d / v_d is the x-t relation
+ *    of drift_model (drift_model.hpp).
  *
  * The inverses of the time model are here too, so that the model is written only once: crossing_time() (the interval of
  * the track time t allowed by a TDC), drift_radius() (the drift distance from a TDC and a state) and wire_side() (the
@@ -105,8 +107,8 @@ namespace sand::tracker::kalman {
    * Code that builds the struct directly sets every member.
    */
   struct reco_calibration {
-    double drift_velocity; ///< v_d [mm/ns]
-    double wire_velocity;  ///< v_w, signal propagation along the wire [mm/ns]
+    drift_model drift;    ///< Relation between drift distance and drift time, with the drift velocity v_d
+    double wire_velocity; ///< v_w, signal propagation along the wire [mm/ns]
     /**
      * @brief Total resolution on the measured time [ns]: its square is the measurement variance of the time update.
      *
@@ -121,10 +123,6 @@ namespace sand::tracker::kalman {
 
     /// Variance V = time_resolution^2 of a measured time [ns^2]
     double time_variance() const { return time_resolution * time_resolution; }
-    /// Drift time [ns] for a distance [mm] from the wire
-    double drift_time(double distance) const { return distance / drift_velocity; }
-    /// Drift distance [mm] for a drift time t [ns]
-    double drift_distance(double t) const { return t * drift_velocity; }
   };
 
   /// Predicted measurement and its derivative with respect to the state.
@@ -185,12 +183,13 @@ namespace sand::tracker::kalman {
    *
    *     t_{TDC} = t + L / v_w + side * d / v_d + t0_offset
    *
-   * with d and L from detail::wire_distance(). The drift time is |d| / v_d, but |d| is not differentiable at d = 0,
-   * so the model uses side * d with a fixed left-right hypothesis. With the right hypothesis (side = sign of d) the
-   * term equals |d| / v_d and is never subtracted. With the wrong one it predicts a negative drift time, and the
-   * residual is about 2 |d| / v_d: large only far from the wire, where the deterministic annealing filter, which
-   * treats the two sides as competing measurements, gives that hypothesis a low weight. Close to the wire (2 |d| / v_d
-   * comparable with the time resolution) the two hypotheses cannot be told apart.
+   * with d and L from detail::wire_distance() and d / v_d the drift_model::time() of d. The drift time is |d| / v_d,
+   * but |d| is not differentiable at d = 0, so the model uses side * d with a fixed left-right hypothesis. With
+   * the right hypothesis (side = sign of d) the term equals |d| / v_d and is never subtracted. With the wrong one it
+   * predicts a negative drift time, and the residual is about 2 |d| / v_d: large only far from the wire, where the
+   * deterministic annealing filter, which treats the two sides as competing measurements, gives that hypothesis a low
+   * weight. Close to the wire (2 |d| / v_d comparable with the time resolution) the two hypotheses cannot be told
+   * apart.
    *
    * The derivative row H is computed analytically from the same side-fixed model. See
    * docs/kalman/measurement_update.md, section "Projection matrix H".

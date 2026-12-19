@@ -321,7 +321,7 @@ BOOST_AUTO_TEST_CASE(light_hypotheses_rejected) {
       [&] { propagate(in, 1100., particle_hypothesis{-1., 1.}, bf.probe, layers.probe, t_tracker, prop); }));
 
   // A session propagates as propagate(): with its material it rejects the electron, without material it accepts it
-  reco_calibration const cal{0.04, 180., 2.5, 12.};
+  reco_calibration const cal{{0.04}, 180., 2.5, 12.};
   session with(sand::field_probe(bf.field), sand::material_probe(layers.budget), prop, cal, test::standard_daf());
   BOOST_CHECK(rejected_until_issue_174([&] { with.propagate(in, 1100., electron); }));
   session without(sand::field_probe(bf.field), prop, cal, test::standard_daf());
@@ -699,7 +699,7 @@ BOOST_AUTO_TEST_CASE(toy_pulls) {
 BOOST_AUTO_TEST_CASE(session_propagate_with_material) {
   sand::uniform_field const field(sand::dir_3d(0.6, 0.05, -0.02));
   propagator_config const pc{20., 1e3};
-  reco_calibration const cal{0.04, 180., 2.5, 12.};
+  reco_calibration const cal{{0.04}, 180., 2.5, 12.};
   session kf(sand::field_probe(field), pc, cal, test::standard_daf());
   sand::field_probe probe(field);
   fixed_material mb(ten_layers());

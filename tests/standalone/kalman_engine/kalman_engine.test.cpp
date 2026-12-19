@@ -171,7 +171,7 @@ BOOST_AUTO_TEST_CASE(missing_keys) {
 // free propagate() with a probe of the same field (all three components) and the settings of the engine.
 BOOST_AUTO_TEST_CASE(configured_values) {
   engine const kf(full_config());
-  BOOST_CHECK_EQUAL(kf.calibration().drift_velocity, 0.04);
+  BOOST_CHECK_EQUAL(kf.calibration().drift.velocity, 0.04);
   BOOST_CHECK_EQUAL(kf.calibration().wire_velocity, 180.);
   BOOST_CHECK_EQUAL(kf.calibration().time_resolution, 2.5);
   BOOST_CHECK_EQUAL(kf.calibration().t0_offset, 12.);

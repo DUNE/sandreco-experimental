@@ -311,7 +311,7 @@ namespace sand::tracker::kalman {
     /// Explanation of the first problem in the calibration and propagator settings, if any. They have no default
     /// values: a value-initialised struct is zero, which the fit would divide by or propagate() would reject.
     std::optional<std::string> check_settings(const reco_calibration& cal, const propagator_config& prop_cfg) {
-      if (!(cal.drift_velocity > 0.) || !(cal.wire_velocity > 0.) || !(cal.time_resolution > 0.)) {
+      if (!(cal.drift.velocity > 0.) || !(cal.wire_velocity > 0.) || !(cal.time_resolution > 0.)) {
         return "the drift velocity, wire velocity and time resolution of the calibration must be positive";
       }
       if (!(prop_cfg.max_step > 0.) || !(prop_cfg.max_slope > 0.)) {

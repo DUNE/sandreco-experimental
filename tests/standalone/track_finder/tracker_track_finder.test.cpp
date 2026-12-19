@@ -38,7 +38,7 @@ namespace {
   constexpr double s_station   = 35.;                             // distance of the stations [mm]
   constexpr double s_view_step = 10.;                             // distance of the views of a station [mm]
   constexpr double s_angles[3] = {0., -0.087266463, 0.087266463}; // wire angles of the three views [rad]
-  const kf::reco_calibration s_cal{0.05, 200., 3.5, 0.};
+  const kf::reco_calibration s_cal{{0.05}, 200., 3.5, 0.};
   const kf::propagator_config s_prop{50., 1000.};
   constexpr kf::particle_hypothesis s_pion{139.57039, 1.}; // PDG mass [MeV]
 
@@ -80,8 +80,7 @@ namespace {
   /// A hit of the window from its wire and TDC, with the crossing-time interval of sand::tracker::hit
   fd::finder_hit make_hit(std::size_t store, const kf::wire_geometry& w, double tdc, std::size_t plane,
                           std::size_t wire_id) {
-    double const earliest =
-        tdc - (s_radius / s_cal.drift_velocity + w.length() / s_cal.wire_velocity + s_cal.t0_offset);
+    double const earliest = tdc - (s_cal.drift.time(s_radius) + w.length() / s_cal.wire_velocity + s_cal.t0_offset);
     return {store, w, s_radius, tdc, earliest, tdc - s_cal.t0_offset, plane, wire_id};
   }
 

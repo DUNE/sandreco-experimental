@@ -240,7 +240,7 @@ namespace sand::test {
     auto const& hits    = get<sand::tracker::tracker_hits>("hits");
     auto& tracks        = set<sand::tracker::tracks>("tracks");
     auto const& cal     = instance<sand::tracker::kalman::engine>().calibration();
-    UFW_ASSERT(cal.drift_velocity == m_drift_velocity && cal.wire_velocity == m_wire_velocity
+    UFW_ASSERT(cal.drift.velocity == m_drift_velocity && cal.wire_velocity == m_wire_velocity
                    && cal.t0_offset == m_t0_offset,
                "The calibration of the engine must be the one of this check.");
     UFW_ASSERT(&hits == &sand::tracker::tracker_hits_store(), "The input 'hits' must be the store tracker_hits_store.");

@@ -10,8 +10,8 @@
 #    tracker hit of a digit (sand::tracker::hit, with the wire of sand::geoinfo and the calibration of the engine), and
 #    the conversions between kalman::track and sand::tracker::track.
 
-set(CORE_HDRS state.hpp particle.hpp propagator.hpp material.hpp measurement.hpp filter.hpp track.hpp daf.hpp
-              session.hpp)
+set(CORE_HDRS state.hpp particle.hpp propagator.hpp material.hpp drift_model.hpp measurement.hpp filter.hpp track.hpp
+              daf.hpp session.hpp)
 
 sandreco_add_complex_data(sand_tracker_kalman EXPORT_HEADERS ${CORE_HDRS})
 

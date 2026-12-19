@@ -22,7 +22,7 @@ namespace {
   using sand::tracker::kalman::reco_calibration;
 
   /// v_d = 1/16 mm/ns, v_w = 200 mm/ns, resolution 3.5 ns (not used), t0 = 12 ns
-  reco_calibration const cal{0.0625, 200., 3.5, 12.};
+  reco_calibration const cal{{0.0625}, 200., 3.5, 12.};
 
   /// Wire from (-600, 100, 3000) to (600, 1700, 3000) mm: direction (0.6, 0.8, 0), length 2000 mm; radius 5 mm.
   sand::geoinfo::tracker_info::wire known_wire() {

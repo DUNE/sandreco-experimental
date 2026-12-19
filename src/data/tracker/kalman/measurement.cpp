@@ -64,7 +64,7 @@ namespace sand::tracker::kalman {
     double d, L;
     detail::wire_distance(s.par, w, d, L);
     prediction p;
-    p.value = s.par[T] + L / cal.wire_velocity + side * d / cal.drift_velocity + cal.t0_offset;
+    p.value = s.par[T] + L / cal.wire_velocity + side * cal.drift.time(d) + cal.t0_offset;
 
     // Analytic derivatives of the side-fixed model. In the frame of the wire, with a = Delta . u, b = Delta . n,
     // t_u = u . (tx, ty), t_n = n . (tx, ty) and rho^2 = 1 + t_n^2 (see docs/kalman/measurement_update.md,
@@ -89,7 +89,7 @@ namespace sand::tracker::kalman {
     double const dL_dtn = -b * tu * (1. - tn * tn) / (rho2 * rho2);
 
     // d(t_TDC) with respect to a, b, t_u, t_n
-    double const sv  = side / cal.drift_velocity;
+    double const sv  = side * cal.drift.dtime_dradius(d);
     double const iw  = 1. / cal.wire_velocity;
     double const dta = iw * dL_da;
     double const dtb = iw * dL_db + sv * dd_db;
@@ -114,12 +114,12 @@ namespace sand::tracker::kalman {
   double drift_radius(const state& s, const wire_geometry& w, double tdc, const reco_calibration& cal) {
     double d, L;
     detail::wire_distance(s.par, w, d, L);
-    return cal.drift_distance(tdc - s.par[T] - L / cal.wire_velocity - cal.t0_offset);
+    return cal.drift.radius(tdc - s.par[T] - L / cal.wire_velocity - cal.t0_offset);
   }
 
   sand::reco::timerange crossing_time(double tdc, double max_radius, double wire_length, const reco_calibration& cal) {
     double const latest   = tdc - cal.t0_offset;
-    double const earliest = tdc - (cal.drift_time(max_radius) + wire_length / cal.wire_velocity + cal.t0_offset);
+    double const earliest = tdc - (cal.drift.time(max_radius) + wire_length / cal.wire_velocity + cal.t0_offset);
     return sand::reco::timerange(0.5 * (earliest + latest), earliest, latest);
   }
 

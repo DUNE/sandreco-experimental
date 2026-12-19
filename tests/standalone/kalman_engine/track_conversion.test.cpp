@@ -398,8 +398,7 @@ BOOST_AUTO_TEST_CASE(drift_radius_and_pull) {
       auto const& h = t.sites[k].hits[i];
       double d, L;
       detail::wire_distance(st.par, c.wire, d, L);
-      BOOST_CHECK_EQUAL(h.drift_radius,
-                        (c.tdc - st.par[T] - L / cal.wire_velocity - cal.t0_offset) * cal.drift_velocity);
+      BOOST_CHECK_EQUAL(h.drift_radius, cal.drift.radius(c.tdc - st.par[T] - L / cal.wire_velocity - cal.t0_offset));
       auto const p   = wire_time(st, c.wire, c.side, cal);
       double const v = cal.time_resolution * cal.time_resolution - ROOT::Math::Dot(p.H, st.cov * p.H);
       BOOST_REQUIRE_GT(v, 0.);

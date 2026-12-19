@@ -32,7 +32,7 @@ static_assert(std::is_nothrow_move_assignable_v<session>, "a session must be mov
 
 namespace {
   /// Calibration and Runge-Kutta settings of the tests: the library has no defaults, the tests set them.
-  reco_calibration const cal{0.04, 180., 2.5, 12.};
+  reco_calibration const cal{{0.04}, 180., 2.5, 12.};
   propagator_config const prop{20., 50.};
 
   /// A general field (three components) [T]
@@ -115,7 +115,7 @@ BOOST_AUTO_TEST_CASE(bound) {
   p.max_step  = 1.;
   d.chi2_cut  = 1.;
   d.temperatures.clear();
-  BOOST_CHECK_EQUAL(s.calibration().drift_velocity, 0.04);
+  BOOST_CHECK_EQUAL(s.calibration().drift.velocity, 0.04);
   BOOST_CHECK_EQUAL(s.calibration().wire_velocity, 180.);
   BOOST_CHECK_EQUAL(s.calibration().time_resolution, 2.5);
   BOOST_CHECK_EQUAL(s.calibration().t0_offset, 12.);

@@ -44,7 +44,7 @@ using kf::test::standard_daf;
 
 namespace {
 
-  const kf::reco_calibration s_cal{0.05, 200., 3.5, 12.};
+  const kf::reco_calibration s_cal{{0.05}, 200., 3.5, 12.};
   const kf::propagator_config s_prop{50., 1000.};
   constexpr double s_half_len = 1600.; // mm, half length of the wires
   constexpr double s_offset   = 4.;    // mm, distance of the wires from the track, within the 10 mm of a cell
@@ -169,10 +169,10 @@ BOOST_AUTO_TEST_CASE(known_shifts_give_their_chi2) {
   // A shift of the drift distance by 1 mm: (1 mm / v_d / sigma)^2
   {
     auto t = c.tdc;
-    t[2] += 1. / s_cal.drift_velocity;
+    t[2] += s_cal.drift.time(1.);
     auto const hits    = c.store(t);
     auto const q       = kf::seed_quality(c.seed(hits), hits, c.lookup(), c.kfs);
-    double const shift = 1. / s_cal.drift_velocity / sigma;
+    double const shift = s_cal.drift.time(1.) / sigma;
     BOOST_TEST(std::abs(q.chi2 - shift * shift) < 1e-9, "chi2 " << q.chi2);
   }
   // The time of the seed late by one sigma: every residual is -sigma, chi2 = 9
@@ -204,7 +204,7 @@ BOOST_AUTO_TEST_CASE(the_distance_is_unsigned) {
       double d, L;
       kf::detail::wire_distance(p->out.par, c.wires[i], d, L);
       (d >= 0. ? plus : minus)++;
-      t.push_back(p->out.par[kf::T] + L / s_cal.wire_velocity + std::abs(d) / s_cal.drift_velocity + s_cal.t0_offset);
+      t.push_back(p->out.par[kf::T] + L / s_cal.wire_velocity + s_cal.drift.time(std::abs(d)) + s_cal.t0_offset);
     }
     BOOST_TEST(plus > 0);
     BOOST_TEST(minus > 0);

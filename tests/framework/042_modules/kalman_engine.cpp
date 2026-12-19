@@ -136,14 +136,14 @@ namespace sand::test {
   void kalman_engine::check_engine_settings(const engine& kf) const {
     auto const& c = kf.calibration();
     auto const& p = kf.propagator_settings();
-    UFW_ASSERT(c.drift_velocity == 0.04 && c.wire_velocity == 180. && c.time_resolution == 2.5 && c.t0_offset == 12.,
-               "calibration of the engine: {} {} {} {}", c.drift_velocity, c.wire_velocity, c.time_resolution,
+    UFW_ASSERT(c.drift.velocity == 0.04 && c.wire_velocity == 180. && c.time_resolution == 2.5 && c.t0_offset == 12.,
+               "calibration of the engine: {} {} {} {}", c.drift.velocity, c.wire_velocity, c.time_resolution,
                c.t0_offset);
     UFW_ASSERT(p.max_step == 10. && p.max_slope == 50., "propagator settings of the engine: {} {}", p.max_step,
                p.max_slope);
     auto const& sc = m_kf.calibration();
     auto const& sp = m_kf.propagator_settings();
-    UFW_ASSERT(sc.drift_velocity == c.drift_velocity && sc.wire_velocity == c.wire_velocity
+    UFW_ASSERT(sc.drift.velocity == c.drift.velocity && sc.wire_velocity == c.wire_velocity
                    && sc.time_resolution == c.time_resolution && sc.t0_offset == c.t0_offset,
                "the calibration of the session differs from the one of the engine");
     UFW_ASSERT(sp.max_step == p.max_step && sp.max_slope == p.max_slope,
