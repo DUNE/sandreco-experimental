@@ -85,7 +85,7 @@ the others are defined where they appear.
 | d | signed distance of closest approach between track and wire | mm | | output `d` of `detail::wire_distance()` |
 | L | distance from W0 of the point of the wire closest to the track | mm | | output `L` of `detail::wire_distance()` |
 | side | left-right hypothesis, +1 or -1 | | | argument `side` of `wire_time()`; `wire_side()` for the side of a state |
-| v_d, v_w | drift velocity; signal speed along the wire | mm/ns | | `reco_calibration::drift_velocity`, `reco_calibration::wire_velocity` |
+| v_d, v_w | drift velocity; signal speed along the wire | mm/ns | | `reco_calibration::drift` (`drift_model::velocity`), `reco_calibration::wire_velocity` |
 | t0_offset | fixed electronics offset | ns | | `reco_calibration::t0_offset` |
 | t_{TDC} | TDC time | ns | | `prediction::value` of `wire_time()`; argument `measured` of `update()` |
 | sigma_t, sigma_{TDC}, sigma_x | total time resolution (`time_resolution`); TDC resolution; intrinsic spatial resolution | ns, ns, mm | | `reco_calibration::time_resolution`; `sigma_tdc` of the fast digitizations; — |

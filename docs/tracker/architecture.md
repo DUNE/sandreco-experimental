@@ -235,7 +235,8 @@ The DAF states "the candidates of a site lie on the plane of the site" as a prec
 |---|---|
 | `state.hpp` | The 6-parameter state (x, y, tx, ty, t, q/p at z) and its covariance |
 | `particle.hpp` | Mass and charge of the hypothesis of a fit |
-| `measurement.hpp/.cpp` | The measurement model: the geometry of a wire (`wire_geometry`, ends as `pos_3d`, the normal), the calibration (`reco_calibration`), the predictions (`wire_position`, `wire_distance`, `wire_time`) and their inverses (`crossing_time`, moved from the engine, the drift radius from a time, the side) and the measurement variance |
+| `drift_model.hpp` | The relation between drift distance and drift time (`drift_model`): time, radius and slope, linear with the drift velocity |
+| `measurement.hpp/.cpp` | The measurement model: the geometry of a wire (`wire_geometry`, ends as `pos_3d`, the normal), the calibration (`reco_calibration`, with a `drift_model`), the predictions (`wire_position`, `wire_distance`, `wire_time`) and their inverses (`crossing_time`, moved from the engine, the drift radius from a time, the side) and the measurement variance |
 | `propagator.hpp/.cpp` | RK4 propagation of the state and its Jacobian in the field, with the material steps |
 | `material.hpp/.cpp` | Material effects: multiple scattering, energy loss and its models, mixtures; the mixtures in a `boost::container::static_vector` |
 | `filter.hpp/.cpp` | Kalman update (Joseph form) and RTS smoother |
@@ -422,7 +423,7 @@ Every file and main type of the inventory (section 1), and where it goes. "Remov
 | `particle.hpp` | core, unchanged |
 | `propagator.hpp/.cpp` | core; field as `dir_3d` at the interface; no per-call settings check; `propagation_result::path_length` removed (computed, used by nobody) |
 | `material.hpp/.cpp` | core; `fixed_capacity_vector` replaced by `boost::container::static_vector`; Boost declared in the CMake of the core |
-| `measurement.hpp/.cpp` | core; ends as `pos_3d`; gains the inverses, the normal and the variance; `s_wire_plane_tolerance` removed, the same-z check of the wire ends becomes a precondition |
+| `measurement.hpp/.cpp` | core; ends as `pos_3d`; gains the inverses, the normal and the variance; the drift relation in its own `drift_model.hpp`; `s_wire_plane_tolerance` removed, the same-z check of the wire ends becomes a precondition |
 | `filter.hpp/.cpp` | core, unchanged |
 | `track.hpp` | core, unchanged |
 | `daf.hpp/.cpp` | core; ROOT Cholesky; the same-plane check and its `s_plane_tolerance` removed (a precondition); no per-call settings check; variance from the model |
@@ -511,7 +512,7 @@ What each step adds to that:
 
 | Step | Scope | Done when |
 |---|---|---|
-| 1. One measurement model in the core | The inverses of the wire time model, the wire normal and the measurement variance in `measurement.hpp`; `crossing_time` moved there; every copy (inventory D1, D2, D3) calls them | No formula of the time model, the normal or the variance outside `measurement.cpp`; outputs identical |
+| 1. One measurement model in the core | The inverses of the wire time model, the wire normal and the measurement variance in `measurement.hpp`; the drift relation in `drift_model.hpp`; `crossing_time` moved to `measurement.hpp`; every copy (inventory D1, D2, D3) calls them | No formula of the time model, the normal or the variance outside `measurement.hpp/.cpp` and `drift_model.hpp`; outputs identical |
 | 2. Geometry | After the planes issue is on main: `station_layout`, `wire_place`, the track finder planes, the ideal tracks grouping and `mc_truth::wire_planes` replaced by geoinfo; the same-plane check of the DAF and `s_wire_plane_tolerance` removed, as preconditions guaranteed by the geoinfo planes; the validations on `place().station_index` | No geometry definition and no plane tolerance outside geoinfo; outputs identical (the inventory comparison shows the places agree) |
 | 3. Split of the engine | Fit service and bridge as two libraries; `wire_hit` and `is_electron` in the bridge; `seed_fit_interface` in the seed library; `make_hit` in the hit builder; the seed library no longer links the fit service | Target graph as in section "Layers"; outputs identical |
 | 4. Vectors and tools | `pos_3d` and `dir_3d` instead of `std::array<double,3>` in the interfaces of the core and of seeding; no hand-written dot or cross; `atan2` of a wire replaced by `wire::angle()`; the RK4 inner loop keeps components only with a timing measurement. The other hand-written tools: ROOT Cholesky in the DAF, `boost::container::static_vector` in the material code with Boost declared in the CMake of the core, the medians, the list joins (`fmt::join`) | No `std::array<double,3>` in a public interface of the chain and no hand-written tool of inventory 4.2 left; the timing measurement written in the commit; the undeclared Boost use of geoinfo reported to its maintainers; outputs identical |

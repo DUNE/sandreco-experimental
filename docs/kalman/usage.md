@@ -25,14 +25,14 @@ What the library does not do:
 
 The library is two targets in `src/data/tracker/kalman/`, with headers included as `<kalman/...>`:
 
-- the core, `sand_tracker_kalman`: `state.hpp`, `particle.hpp`, `propagator.hpp`, `material.hpp`, `measurement.hpp`,
-  `filter.hpp`, `track.hpp`, `daf.hpp` and `session.hpp`. It takes the field as a `sand::field_probe`, the material as
-  a `sand::material_probe`, the wire as a `wire_geometry`, the particle as a `particle_hypothesis`, and the calibration
-  and settings as values. It depends on ROOT `SMatrix` (`ROOT::MathCore`), on the CLHEP units and constants of the
-  Geant4 installation (header only), on `sand_magnetic_field` and on the types of the material component,
-  `sand_material` ([src/data/common/material](../../src/data/common/material/README.md)); not on the geometry, nor on
-  the material table (`sand_material_table`, which links the geometry and the Geant4 materials library), nor on the
-  particle table, so its tests load no geometry;
+- the core, `sand_tracker_kalman`: `state.hpp`, `particle.hpp`, `propagator.hpp`, `material.hpp`, `drift_model.hpp`,
+  `measurement.hpp`, `filter.hpp`, `track.hpp`, `daf.hpp` and `session.hpp`. It takes the field as a
+  `sand::field_probe`, the material as a `sand::material_probe`, the wire as a `wire_geometry`, the particle as a
+  `particle_hypothesis`, and the calibration and settings as values. It depends on ROOT `SMatrix` (`ROOT::MathCore`), on
+  the CLHEP units and constants of the Geant4 installation (header only), on `sand_magnetic_field` and on the types of
+  the material component, `sand_material` ([src/data/common/material](../../src/data/common/material/README.md)); not on
+  the geometry, nor on the material table (`sand_material_table`, which links the geometry and the Geant4 materials
+  library), nor on the particle table, so its tests load no geometry;
 - the engine layer, `sand_tracker_kalman_engine`: `engine.hpp` (the complex data object), `hypothesis.hpp`
   (`hypothesis_from_pdg()`), `station_material.hpp` (`station_material_budget`, [Material models](propagation.md#material-models)), `tracker_hit.hpp`
   (`make_hit()`, the tracker hit of a digit) and `track_conversion.hpp` (the conversions between `kalman::track` and
@@ -229,9 +229,9 @@ the final prior scale must be positive, `max_iterations` a non-negative integer 
 DAF settings must also pass `check()` ([Settings](daf.md#settings)): `min_weight` in [0, 1), `final_prior_scale` at least 1. The engine has no `"field"` key: the field is configured by
 the `"field_model"` key of `sand::geoinfo` (`docs/geoinfo.md`), and a `"field"` key in the engine is an unknown key.
 
-The parameters of `reco_calibration` (drift velocity, wire velocity, time resolution, time offset) are what the
-reconstruction assumes. They are kept separate from the parameters of the digitization, even when they have the
-same values.
+The parameters of `reco_calibration` (drift velocity, in its `drift_model drift`, wire velocity, time resolution, time
+offset) are what the reconstruction assumes. They are kept separate from the parameters of the digitization, even when
+they have the same values.
 
 **No defaults in the code.** The structs that carry the parameters (`reco_calibration`, `propagator_config`,
 `daf_config`) have no default member values, `propagate()` has no default settings argument (it throws if `max_step` or `max_slope` is not

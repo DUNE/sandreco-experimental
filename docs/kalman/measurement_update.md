@@ -115,6 +115,18 @@ t_{TDC} = t + L / v_w + side * d / v_d + t0_offset
 with t the track time on the wire plane, v_w the signal speed along the wire, v_d the drift velocity and t0_offset a
 fixed electronics offset (all from `reco_calibration`).
 
+**Drift relation (`drift_model`).** The drift term is written with the relation between drift distance and drift time of
+the cell (x-t relation), `reco_calibration::drift`. Today it is linear, with the constant drift velocity v_d:
+
+| Function | Gives | Formula |
+|---|---|---|
+| `drift_model::time()` | the drift time for a radius r | r / v_d |
+| `drift_model::radius()` | the radius for a drift time, the inverse | v_d * time |
+| `drift_model::dtime_dradius()` | the slope, used by [H](#projection-matrix-h) | 1 / v_d |
+
+The relation is continued to negative values as an odd function, time(-r) = -time(r), so the drift term is side * time(d)
+with the signed distance d.
+
 **Why side * d.** The drift time is |d| / v_d whichever side the track passes, but |d| is not differentiable at d = 0,
 and the Kalman update needs the derivative. The model therefore uses side * d, with the left-right hypothesis `side`
 (+1 or -1) fixed during the update:
@@ -135,9 +147,10 @@ value = n . Delta,    H = (nx, ny, 0, 0, 0, 0)
 
 Used in track finding, with the wire position as measurement (value 0) and a flat error ([Measurement noise V](#measurement-noise-v)).
 
-**Implementation.** `measurement.hpp`, `measurement.cpp`: `wire_geometry`, `reco_calibration`, `prediction`,
-`wire_time()`, `wire_position()`; `detail::wire_distance()` computes d and L. `session::wire_time()` calls
-`wire_time()` with the calibration of the session. The normal n is `wire_geometry::normal()`.
+**Implementation.** `drift_model.hpp`: `drift_model`. `measurement.hpp`, `measurement.cpp`: `wire_geometry`,
+`reco_calibration`, `prediction`, `wire_time()`, `wire_position()`; `detail::wire_distance()` computes d and L.
+`session::wire_time()` calls `wire_time()` with the calibration of the session. The normal n is
+`wire_geometry::normal()`.
 
 **Inverses of the time model.** The same file has the time model solved for its other quantities; the other libraries
 and the modules call these functions and do not write the formulas again.
@@ -152,8 +165,8 @@ and the modules call these functions and do not write the formulas again.
 radius of the cell and length the length of the wire.
 
 **Approximations.** The track is a straight line near the wire plane (the curvature over a drift cell is negligible);
-the drift is linear in the distance (constant drift velocity); the time of flight from the plane to the closest
-approach point is neglected.
+the drift is linear in the distance (constant drift velocity, `drift_model`); the time of flight from the plane to the
+closest approach point is neglected.
 
 ## Projection matrix H
 
