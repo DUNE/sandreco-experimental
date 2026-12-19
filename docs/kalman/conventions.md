@@ -81,10 +81,10 @@ the others are defined where they appear.
 | R | radius of the helix | mm | | — (used in the tests) |
 | W0 | readout end (head) of a wire | mm | 3 | `wire_geometry::head()` |
 | u = (ux, uy, 0) | unit vector along the wire, from W0 to the far end | | 3 | `wire_geometry::along()` |
-| n = (-uy, ux) | in-plane unit normal to the wire | | 2 | `nx`, `ny` (`wire_time()`) |
+| n = (-uy, ux) | in-plane unit normal to the wire | | 2 | `wire_geometry::normal()` |
 | d | signed distance of closest approach between track and wire | mm | | output `d` of `detail::wire_distance()` |
 | L | distance from W0 of the point of the wire closest to the track | mm | | output `L` of `detail::wire_distance()` |
-| side | left-right hypothesis, +1 or -1 | | | argument `side` of `wire_time()` |
+| side | left-right hypothesis, +1 or -1 | | | argument `side` of `wire_time()`; `wire_side()` for the side of a state |
 | v_d, v_w | drift velocity; signal speed along the wire | mm/ns | | `reco_calibration::drift_velocity`, `reco_calibration::wire_velocity` |
 | t0_offset | fixed electronics offset | ns | | `reco_calibration::t0_offset` |
 | t_{TDC} | TDC time | ns | | `prediction::value` of `wire_time()`; argument `measured` of `update()` |
@@ -92,7 +92,7 @@ the others are defined where they appear.
 | h_k | measurement prediction on plane k: the predicted value as a function of the state | | 6 -> 1 | `wire_time()`, `wire_position()` |
 | measured, predicted | measured value; value predicted by a measurement model, h_k(x) | | | argument `measured` of `update()`; `prediction::value` |
 | H, H_k | projection matrix: derivative row d(predicted)/dx of a measurement model; on plane k | | 1 x 6 | `prediction::H` (`row_t`, stored as a 6-vector) |
-| V, w, w_i | measurement variance (time_resolution^2 for `wire_time`); weight of the measurement; in the deterministic annealing filter, weight of candidate i of a site | | 1 x 1; scalar | arguments `variance` and `weight` of `update()`; `daf_result::weights` |
+| V, w, w_i | measurement variance (`reco_calibration::time_variance()` for `wire_time`); weight of the measurement; in the deterministic annealing filter, weight of candidate i of a site | | 1 x 1; scalar | arguments `variance` and `weight` of `update()`; `daf_result::weights` |
 | r, S, K | residual; its variance; Kalman gain | | scalar; scalar; 6 | `update_result::residual`; `S` (`update()`); `K` (`update()`) |
 | chi2 | chi2 increment of a measurement | | | `update_result::chi2` |
 | I | identity matrix | | 6 x 6 | `ROOT::Math::SMatrixIdentity` |

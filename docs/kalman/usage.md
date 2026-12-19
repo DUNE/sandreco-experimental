@@ -135,6 +135,8 @@ The rule recommended to that module, from the studies of [Fit direction](validat
 
 The operations that use neither the field nor the calibration stay free functions: `wire_position()`, `update()`,
 `smooth()`. The free `propagate()`, `wire_time()` and `daf_fit()` stay available with explicit arguments.
+`wire_side()`, `drift_radius()` and `crossing_time()`, the inverses of the time model, are free functions too
+([Measurement prediction h](measurement_update.md#measurement-prediction-h)).
 
 Since the library is compiled once, every module runs the same code, instead of its own copy of header-only functions
 (which could give slightly different numerical results).
@@ -271,7 +273,7 @@ if (!prop) {
   // track lost
 }
 auto const pred = m_kf.wire_time(prop->out, w, side);
-auto const upd  = update(prop->out, pred, tdc, cal.time_resolution * cal.time_resolution);
+auto const upd  = update(prop->out, pred, tdc, cal.time_variance());
 steps.push_back({prop->out, upd.out, prop->F});
 current = upd.out;
 
@@ -491,7 +493,8 @@ Everything in `sand::tracker::kalman` is the public interface, used by the recon
 The nested namespace `sand::tracker::kalman::detail` holds helpers that are not part of that interface:
 
 - `detail::derivatives()`: right-hand side of the equations of motion and its Jacobian, used by `propagate()`;
-- `detail::wire_distance()`: distance of closest approach and position along the wire, used by `wire_time()`;
+- `detail::wire_distance()`: distance of closest approach and position along the wire, used by `wire_time()`,
+  `wire_side()` and `drift_radius()`;
 - `detail::symmetrize()`: symmetric part (C + C^T) / 2 of a general matrix, used by `update()` and `smooth()` to store
   the new covariance ([Gain K and update](measurement_update.md#gain-k-and-update)).
 

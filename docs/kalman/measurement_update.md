@@ -137,7 +137,19 @@ Used in track finding, with the wire position as measurement (value 0) and a fla
 
 **Implementation.** `measurement.hpp`, `measurement.cpp`: `wire_geometry`, `reco_calibration`, `prediction`,
 `wire_time()`, `wire_position()`; `detail::wire_distance()` computes d and L. `session::wire_time()` calls
-`wire_time()` with the calibration of the session.
+`wire_time()` with the calibration of the session. The normal n is `wire_geometry::normal()`.
+
+**Inverses of the time model.** The same file has the time model solved for its other quantities; the other libraries
+and the modules call these functions and do not write the formulas again.
+
+| Function | Gives | Formula |
+|---|---|---|
+| `wire_side()` | the side on which a state passes | +1 if d >= 0, otherwise -1 |
+| `drift_radius()` | the drift distance for a state and a TDC | v_d (t_{TDC} - t - L / v_w - t0_offset) |
+| `crossing_time()` | the interval of the track time t for a TDC alone | from t_{TDC} - (r_{max} / v_d + length / v_w + t0_offset) to t_{TDC} - t0_offset |
+
+`drift_radius()` gives side * d when the TDC is the predicted one. In `crossing_time()`, r_{max} is the maximum drift
+radius of the cell and length the length of the wire.
 
 **Approximations.** The track is a straight line near the wire plane (the curvature over a drift cell is negligible);
 the drift is linear in the distance (constant drift velocity); the time of flight from the plane to the closest
@@ -202,7 +214,7 @@ cell, is chosen by the caller: pitch^2 / 12 is the variance of a flat distributi
 max_radius^2 / 3 that of a flat distribution over a cell of radius max_radius.
 
 **Implementation.** `reco_calibration::time_resolution`, configured in the engine ([Configuration](usage.md#configuration)); the caller passes
-`cal.time_resolution * cal.time_resolution` as the `variance` argument of `update()` ([How a module uses it](usage.md#how-a-module-uses-it)). The pulls of the
+`cal.time_variance()` (its square) as the `variance` argument of `update()` ([How a module uses it](usage.md#how-a-module-uses-it)). The pulls of the
 [toy fits](validation.md#toy-fits), which smear the TDC time with sigma_t and fit with V = sigma_t^2, check it.
 
 **Approximations.** sigma_t is the same for every wire and does not depend on the distance from the wire.
