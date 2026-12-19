@@ -5,12 +5,6 @@
 
 namespace sand::tracker::kalman {
 
-  sand::reco::timerange crossing_time(double tdc, double max_radius, double wire_length, const reco_calibration& cal) {
-    double const latest   = tdc - cal.t0_offset;
-    double const earliest = tdc - (cal.drift_time(max_radius) + wire_length / cal.wire_velocity + cal.t0_offset);
-    return sand::reco::timerange(0.5 * (earliest + latest), earliest, latest);
-  }
-
   sand::tracker::hit make_hit(std::size_t digit_index, const sand::tracker::digi& d,
                               const sand::geoinfo::tracker_info::wire& w, const reco_calibration& cal) {
     double const length = w.length();

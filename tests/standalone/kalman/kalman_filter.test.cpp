@@ -122,6 +122,104 @@ BOOST_AUTO_TEST_CASE(distance_to_wire) {
   BOOST_CHECK_CLOSE(d, 2. / std::sqrt(1.25), 1e-9);
 }
 
+// The normal is the vector of along() turned by +90 degrees (n = z x u), exactly, and it is the row H of wire_position.
+BOOST_AUTO_TEST_CASE(wire_normal) {
+  for (double angle : {0., 5. * pi / 180., -5. * pi / 180., 1.2, 3.}) {
+    auto const w = make_wire(1000., angle, 30., -40.);
+    double ux, uy, nx, ny;
+    w.along(ux, uy);
+    w.normal(nx, ny);
+    BOOST_CHECK_EQUAL(nx, -uy);
+    BOOST_CHECK_EQUAL(ny, ux);
+    auto const p = wire_position(state{}, w);
+    BOOST_CHECK_EQUAL(p.H[X], nx);
+    BOOST_CHECK_EQUAL(p.H[Y], ny);
+  }
+}
+
+BOOST_AUTO_TEST_CASE(time_variance_is_the_square_of_the_resolution) {
+  BOOST_CHECK_EQUAL((reco_calibration{0.05, 200., 3.5, 7.}.time_variance()), 12.25);
+}
+
+// wire_side: +1 on the side of the normal, -1 on the other, for wires at several angles and tracks with slopes; +1 for
+// a track through the wire. With that side the drift term of wire_time is not negative: its prediction is the later of
+// the two.
+BOOST_AUTO_TEST_CASE(side_of_the_wire) {
+  for (double angle : {0., 5. * pi / 180., -5. * pi / 180., 1.2, 3.}) {
+    auto const w = make_wire(1000., angle, 30., -40.);
+    double ux, uy, nx, ny;
+    w.along(ux, uy);
+    w.normal(nx, ny);
+    for (double off : {-7.3, -0.2, 0.4, 5.}) {
+      for (double tx : {-0.5, 0., 0.3}) {
+        state s;
+        s.z         = w.z();
+        s.par[X]    = 30. + 300. * ux + off * nx;
+        s.par[Y]    = -40. + 300. * uy + off * ny;
+        s.par[TX]   = tx;
+        s.par[TY]   = 0.1;
+        int const k = wire_side(s, w);
+        BOOST_CHECK_EQUAL(k, off > 0. ? +1 : -1);
+        BOOST_CHECK_GT(wire_time(s, w, k, toy_cal).value, wire_time(s, w, -k, toy_cal).value);
+      }
+    }
+  }
+  state s;
+  wire_geometry const w({0., 0., 0.}, {100., 0., 0.});
+  s.par[X] = 50.;
+  BOOST_CHECK_EQUAL(wire_side(s, w), +1);
+}
+
+// drift_radius is the inverse of wire_time: from the TDC predicted for a state and a side it gives back side * d, for
+// either side. The rounding is the one of the times (below 1000 ns) multiplied by the drift velocity.
+BOOST_AUTO_TEST_CASE(drift_radius_inverts_the_time_model) {
+  reco_calibration const cal{0.05, 200., 3.5, 7.};
+  double const tolerance = 16. * std::numeric_limits<double>::epsilon() * 1000. * cal.drift_velocity;
+  std::mt19937 rng(204);
+  std::uniform_real_distribution<double> uni(-1., 1.);
+  for (int k = 0; k < 1000; ++k) {
+    auto const w = make_wire(1000., pi * uni(rng), 30., -40.);
+    double ux, uy, nx, ny;
+    w.along(ux, uy);
+    w.normal(nx, ny);
+    double const a = 1900. * uni(rng), b = 6. * uni(rng);
+    state s;
+    s.z       = w.z();
+    s.par[X]  = 30. + a * ux + b * nx;
+    s.par[Y]  = -40. + a * uy + b * ny;
+    s.par[TX] = uni(rng);
+    s.par[TY] = uni(rng);
+    s.par[T]  = 100. * uni(rng);
+    double d, L;
+    detail::wire_distance(s.par, w, d, L);
+    for (int side : {+1, -1}) {
+      BOOST_CHECK_SMALL(drift_radius(s, w, wire_time(s, w, side, cal).value, cal) - side * d, tolerance);
+    }
+  }
+}
+
+// crossing_time: the numbers are exact in binary floating point (drift velocity 1/16 mm/ns, wire velocity 200 mm/ns),
+// so the ends of the interval are checked exactly.
+BOOST_AUTO_TEST_CASE(crossing_time_contains_the_true_time) {
+  reco_calibration const cal{0.0625, 200., 3.5, 12.};
+  std::mt19937 rng(176);
+  std::uniform_real_distribution<double> u(0., 1.);
+  double const radius = 5., length = 2000.;
+  for (int i = 0; i < 1000; ++i) {
+    double const t   = 1000. * u(rng);
+    double const tdc = t + cal.drift_time(radius * u(rng)) + length * u(rng) / cal.wire_velocity + cal.t0_offset;
+    BOOST_TEST(crossing_time(tdc, radius, length, cal).contains(t));
+  }
+  // d = 0 and L = 0: the latest time; d = radius and L = length: the earliest; the best value is the midpoint
+  BOOST_TEST(crossing_time(212., radius, length, cal).latest() == 200.);
+  BOOST_TEST(crossing_time(302., radius, length, cal).earliest() == 200.);
+  BOOST_TEST(crossing_time(302., radius, length, cal).best() == 245.);
+  // No interval: negative radius or length, NaN TDC
+  BOOST_CHECK_THROW(crossing_time(302., -radius, 0., cal), ufw::exception);
+  BOOST_CHECK_THROW(crossing_time(302., 0., -length, cal), ufw::exception);
+  BOOST_CHECK_THROW(crossing_time(std::numeric_limits<double>::quiet_NaN(), radius, length, cal), ufw::exception);
+}
+
 BOOST_AUTO_TEST_CASE(time_derivatives) {
   reco_calibration const& cal = toy_cal;
   wire_geometry const w       = make_wire(0., 5. * pi / 180., 30., -40.);

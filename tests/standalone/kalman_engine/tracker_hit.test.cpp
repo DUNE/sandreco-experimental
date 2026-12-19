@@ -11,10 +11,9 @@
 #include <tracker/digi.h>
 #include <tracker/hit.h>
 
-#include <random>
 #include <stdexcept>
 
-// sand::tracker::kalman::make_hit() and crossing_time(): the hit of a digit on a known wire, against a hand
+// sand::tracker::kalman::make_hit(): the hit of a digit on a known wire, against a hand
 // calculation. The numbers are chosen so that every quantity is exact in binary floating point (a 3-4-5 wire 2000 mm
 // long, drift velocity 1/16 mm/ns, wire velocity 200 mm/ns), so the checks are exact.
 
@@ -63,23 +62,6 @@ BOOST_AUTO_TEST_CASE(hit_of_a_known_wire) {
   BOOST_TEST(h.t().earliest() == 398.);
   BOOST_TEST(h.t().latest() == 488.);
   BOOST_TEST(h.t().best() == 443.);
-}
-
-BOOST_AUTO_TEST_CASE(crossing_time_contains_the_true_time) {
-  // TDC from the measurement model at random drift distance and position along the wire: the true crossing time is
-  // inside the interval. The extremes of d and L give the ends of the interval.
-  std::mt19937 rng(176);
-  std::uniform_real_distribution<double> u(0., 1.);
-  double const radius = 5., length = 2000.;
-  for (int i = 0; i < 1000; ++i) {
-    double const t   = 1000. * u(rng);
-    double const tdc = t + cal.drift_time(radius * u(rng)) + length * u(rng) / cal.wire_velocity + cal.t0_offset;
-    auto const range = sand::tracker::kalman::crossing_time(tdc, radius, length, cal);
-    BOOST_TEST(range.contains(t));
-  }
-  // d = 0 and L = 0: the latest time; d = radius and L = length: the earliest. Exact with these numbers.
-  BOOST_TEST(sand::tracker::kalman::crossing_time(212., radius, length, cal).latest() == 200.);
-  BOOST_TEST(sand::tracker::kalman::crossing_time(302., radius, length, cal).earliest() == 200.);
 }
 
 BOOST_AUTO_TEST_CASE(zero_length_wire_is_rejected) {

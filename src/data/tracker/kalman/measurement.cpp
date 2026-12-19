@@ -30,9 +30,8 @@ namespace sand::tracker::kalman {
   }
 
   prediction wire_position(const state& s, const wire_geometry& w) {
-    double ux, uy;
-    w.along(ux, uy);
-    double const nx = -uy, ny = ux;
+    double nx, ny;
+    w.normal(nx, ny);
     prediction p;
     p.value = nx * (s.par[X] - w.head()[0]) + ny * (s.par[Y] - w.head()[1]);
     p.H[X]  = nx;
@@ -45,9 +44,9 @@ namespace sand::tracker::kalman {
     void wire_distance(const vector_t& par, const wire_geometry& w, double& d, double& L) {
       // Notation of the header and of docs/kalman/measurement_update.md: Delta = P0 - W0, v = (tx, ty, 1),
       // u = (ux, uy, 0)
-      double ux, uy;
+      double ux, uy, nx, ny;
       w.along(ux, uy);
-      double const nx = -uy, ny = ux;
+      w.normal(nx, ny);
       double const dx = par[X] - w.head()[0], dy = par[Y] - w.head()[1];
       double const tn = nx * par[TX] + ny * par[TY]; // t_n = n . (tx, ty), slope across the wire
       d               = (nx * dx + ny * dy) / std::sqrt(1. + tn * tn);
@@ -73,9 +72,9 @@ namespace sand::tracker::kalman {
     //   d = b / rho,   L = a - b t_n t_u / rho^2
     // (the second is the formula of wire_distance, using v . v = 1 + t_u^2 + t_n^2). x and y enter through a and b,
     // tx and ty through t_u and t_n; q/p does not enter.
-    double ux, uy;
+    double ux, uy, nx, ny;
     w.along(ux, uy);
-    double const nx = -uy, ny = ux;
+    w.normal(nx, ny);
     double const b    = nx * (s.par[X] - w.head()[0]) + ny * (s.par[Y] - w.head()[1]);
     double const tu   = ux * s.par[TX] + uy * s.par[TY];
     double const tn   = nx * s.par[TX] + ny * s.par[TY];
@@ -104,6 +103,24 @@ namespace sand::tracker::kalman {
     p.H[QOP] = 0.;
     p.H[T]   = 1.;
     return p;
+  }
+
+  int wire_side(const state& s, const wire_geometry& w) {
+    double d, L;
+    detail::wire_distance(s.par, w, d, L);
+    return d >= 0. ? +1 : -1;
+  }
+
+  double drift_radius(const state& s, const wire_geometry& w, double tdc, const reco_calibration& cal) {
+    double d, L;
+    detail::wire_distance(s.par, w, d, L);
+    return cal.drift_distance(tdc - s.par[T] - L / cal.wire_velocity - cal.t0_offset);
+  }
+
+  sand::reco::timerange crossing_time(double tdc, double max_radius, double wire_length, const reco_calibration& cal) {
+    double const latest   = tdc - cal.t0_offset;
+    double const earliest = tdc - (cal.drift_time(max_radius) + wire_length / cal.wire_velocity + cal.t0_offset);
+    return sand::reco::timerange(0.5 * (earliest + latest), earliest, latest);
   }
 
 } // namespace sand::tracker::kalman
