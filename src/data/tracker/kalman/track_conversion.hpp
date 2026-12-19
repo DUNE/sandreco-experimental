@@ -77,10 +77,9 @@ namespace sand::tracker::kalman {
    * other hypotheses are added with add_hypothesis_fit().
    *
    * For each candidate, on the smoothed state s of its site and with the calibration cal:
-   * - drift radius: v_d (TDC - t - L / v_w - t0), t the time of s and L the distance of the closest approach from the
-   *   readout end (detail::wire_distance());
-   * - pull: residual / sqrt(V - H C H^T), V = time_resolution^2, C the covariance of s and H the derivative of
-   *   wire_time() on s; NaN if V - H C H^T is not positive.
+   * - drift radius: drift_radius() of s and the TDC, v_d (TDC - t - L / v_w - t0);
+   * - pull: residual / sqrt(V - H C H^T), V = reco_calibration::time_variance(), C the covariance of s and H the
+   *   derivative of wire_time() on s; NaN if V - H C H^T is not positive.
    *
    * @param trk         The track after the fit: trk.fit is used only if the outcome is ok
    * @param outcome     Outcome of the fit (daf_fit() or session::fit())

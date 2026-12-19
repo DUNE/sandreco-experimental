@@ -6,9 +6,6 @@
 #include <tracker_validation.hpp>
 #include <validation_metrics.hpp>
 
-#include <kalman/measurement.hpp>
-#include <kalman/state.hpp>
-
 #include <tracker/hit.h>
 #include <tracker/seed.h>
 #include <tracker/track.h>
@@ -292,38 +289,13 @@ BOOST_AUTO_TEST_CASE(residuals_and_pulls_of_a_seed) {
   BOOST_TEST(straight.dp_over_p > 0.);
 }
 
-BOOST_AUTO_TEST_CASE(true_side_agrees_with_the_kalman_library) {
-  namespace kf = sand::tracker::kalman;
-  // Wires at several angles; points on both sides; the sign of the distance of closest approach of the library
-  for (double angle : {0., 0.087266463, -0.087266463, 1.2, 3.}) {
-    double const c = std::cos(angle), s = std::sin(angle);
-    kf::wire_geometry const w({100., 50., 1000.}, {100. + 1000. * c, 50. + 1000. * s, 1000.});
-    double ux, uy;
-    w.along(ux, uy);
-    for (double off : {-7.3, -0.2, 0.4, 5.}) {
-      for (double tx : {-0.5, 0., 0.3}) {
-        kf::vector_t par;
-        par[kf::X]   = 100. + 300. * c - off * s;
-        par[kf::Y]   = 50. + 300. * s + off * c;
-        par[kf::TX]  = tx;
-        par[kf::TY]  = 0.1;
-        par[kf::QOP] = 1e-3;
-        par[kf::T]   = 0.;
-        double d, L;
-        kf::detail::wire_distance(par, w, d, L);
-        int const expected = d >= 0. ? +1 : -1;
-        BOOST_TEST(val::true_side(par[kf::X], par[kf::Y], w.head()[0], w.head()[1], ux, uy) == expected);
-        BOOST_TEST(expected == (off > 0. ? +1 : -1)); // +1 is on the side of z x u
-      }
-    }
-  }
-  BOOST_TEST(static_cast<int>(track::wire_side::left) == +1);
-}
-
 BOOST_AUTO_TEST_CASE(side_correct_takes_the_larger_weight) {
   track::hit_on_track l, r;
   l.side   = track::wire_side::left;
   r.side   = track::wire_side::right;
+  // The values of the enum are the sides of kalman::wire_side()
+  BOOST_TEST(static_cast<int>(l.side) == +1);
+  BOOST_TEST(static_cast<int>(r.side) == -1);
   l.weight = 0.9;
   r.weight = 0.1;
   BOOST_TEST(val::side_correct(l, r, +1));

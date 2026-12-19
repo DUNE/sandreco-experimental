@@ -4,6 +4,7 @@
 #include <genie_reader/genie_reader.hpp>
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
+#include <kalman/measurement.hpp>
 #include <kalman/track_conversion.hpp>
 #include <mc_truth/mc_truth.hpp>
 #include <particle_table/particle_table.hpp>
@@ -731,6 +732,12 @@ namespace sand::tracker {
             if (ts == nullptr) {
               continue;
             }
+            kf::state true_line; // the true position and slopes on the plane of the site, all that wire_side() uses
+            true_line.z           = ts->z;
+            true_line.par[kf::X]  = ts->x;
+            true_line.par[kf::Y]  = ts->y;
+            true_line.par[kf::TX] = ts->tx;
+            true_line.par[kf::TY] = ts->ty;
             std::map<std::size_t, std::vector<const tt::hit_on_track*>> by_hit;
             for (auto const& h : s.hits) {
               by_hit[h.hit.get()].push_back(&h);
@@ -741,11 +748,8 @@ namespace sand::tracker {
                 continue;
               }
               auto const w = kf::to_wire_geometry(tracker.wire_at(hits[key].channel()));
-              double ux, uy;
-              w.along(ux, uy);
-              int const side = val::true_side(ts->x, ts->y, w.head()[0], w.head()[1], ux, uy);
               ++checked;
-              correct += val::side_correct(*cand[0], *cand[1], side) ? 1 : 0;
+              correct += val::side_correct(*cand[0], *cand[1], kf::wire_side(true_line, w)) ? 1 : 0;
             }
           }
           r.sides_checked = checked;

@@ -222,7 +222,7 @@ namespace sand::tracker::kalman {
     }
     out.chi2              = fit.chi2;
     out.ndf               = fit.ndf;
-    double const variance = cal.time_resolution * cal.time_resolution;
+    double const variance = cal.time_variance();
     for (std::size_t k = 0; k < n; ++k) {
       auto const& in = trk.sites[k];
       auto const& st = fit.states[k];
@@ -249,9 +249,7 @@ namespace sand::tracker::kalman {
         auto& h       = s.hits[i];
         h.weight      = fit.weights[k][i];
         h.residual    = fit.residuals[k][i];
-        double d, L;
-        detail::wire_distance(st.par, c.wire, d, L);
-        h.drift_radius  = cal.drift_distance(c.tdc - st.par[T] - L / cal.wire_velocity - cal.t0_offset);
+        h.drift_radius  = drift_radius(st, c.wire, c.tdc, cal);
         auto const p    = wire_time(st, c.wire, c.side, cal);
         double const rv = variance - ROOT::Math::Dot(p.H, st.cov * p.H);
         h.pull          = rv > 0. ? h.residual / std::sqrt(rv) : std::numeric_limits<double>::quiet_NaN();
@@ -425,7 +423,7 @@ namespace sand::tracker::kalman {
       UFW_EXCEPT(std::invalid_argument, fmt::format("{}: the state of the seed is not finite", name));
     }
     auto const& cal       = kf.calibration();
-    double const variance = cal.time_resolution * cal.time_resolution; // the measurement variance of the DAF
+    double const variance = cal.time_variance();
     seed_quality_result q;
     // A failure that depends on the data: the status and the reason, chi2 NaN and ndf 0
     auto const failure = [](seed_quality_status status, std::string reason) {
@@ -445,11 +443,8 @@ namespace sand::tracker::kalman {
                                    "of hit {} failed",
                                    name, st.z, w.z(), k.get()));
       }
-      // The unsigned distance: the side is the sign of the distance of closest approach of the state
-      double d, L;
-      detail::wire_distance(p->out.par, w, d, L);
-      int const side = d >= 0. ? +1 : -1;
-      double const r = h.tdc() - wire_time(p->out, w, side, cal).value;
+      // The unsigned distance: the side is the one of the state
+      double const r = h.tdc() - wire_time(p->out, w, wire_side(p->out, w), cal).value;
       if (!std::isfinite(r)) {
         return failure(seed_quality_status::residual_not_finite,
                        fmt::format("{}: the residual of hit {} is not finite (TDC {} ns)", name, k.get(), h.tdc()));

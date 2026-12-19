@@ -17,9 +17,9 @@ namespace sand::tracker::finding {
 
   bool in_distance_gate(const kf::state& s, const kf::wire_geometry& w, double max_radius, double sigmas) {
     auto const p = kf::wire_position(s, w);
-    double ux, uy;
-    w.along(ux, uy);
-    double const tn       = -uy * s.par[kf::TX] + ux * s.par[kf::TY];
+    double nx, ny;
+    w.normal(nx, ny);
+    double const tn       = nx * s.par[kf::TX] + ny * s.par[kf::TY];
     double const rho      = std::sqrt(1. + tn * tn);
     double const variance = ROOT::Math::Similarity(p.H, s.cov);
     double const sigma    = variance > 0. ? std::sqrt(variance) : 0.;

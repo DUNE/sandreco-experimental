@@ -28,13 +28,10 @@ namespace sand::tracker::seeding {
       return i;
     }
 
-    /// Normal n = (-u_y, u_x) to a wire and its coordinate n . W0
+    /// Normal n to a wire and its coordinate n . W0
     void wire_coordinate(const kf::wire_geometry& w, double& nx, double& ny, double& c) {
-      double ux, uy;
-      w.along(ux, uy);
-      nx = -uy;
-      ny = ux;
-      c  = nx * w.head()[0] + ny * w.head()[1];
+      w.normal(nx, ny);
+      c = nx * w.head()[0] + ny * w.head()[1];
     }
 
     double dot(const std::array<double, 3>& a, const std::array<double, 3>& b) {
@@ -329,11 +326,8 @@ namespace sand::tracker::seeding {
         if (!res) {
           return std::nullopt;
         }
-        auto const plus  = kf::wire_time(res->out, h.wire, +1, cal);
-        auto const minus = kf::wire_time(res->out, h.wire, -1, cal);
-        // plus - minus = 2 d / v_d: the side is the sign of d
-        int const side   = plus.value >= minus.value ? +1 : -1;
-        auto const& pred = side > 0 ? plus : minus;
+        int const side  = kf::wire_side(res->out, h.wire);
+        auto const pred = kf::wire_time(res->out, h.wire, side, cal);
         e.residuals.push_back(h.tdc - pred.value);
         e.H.push_back(pred.H * res->F);
         e.sides.push_back(side);
@@ -353,7 +347,7 @@ namespace sand::tracker::seeding {
         r.reason = "no wires";
         return r;
       }
-      double const var = kfs.calibration().time_resolution * kfs.calibration().time_resolution;
+      double const var = kfs.calibration().time_variance();
       kf::state p      = start;
       p.cov            = kf::sym_matrix_t();
       p.par[kf::T]     = 0.;

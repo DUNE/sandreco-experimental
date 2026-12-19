@@ -56,7 +56,7 @@ namespace sand::tracker::finding {
    *     |c| <= rho max_radius + sigmas sqrt(H C H^T)
    *
    * with C the covariance of the state and rho = sqrt(1 + t_n^2), t_n the slope of the track across the wire
-   * (n . (tx, ty), n = (-u_y, u_x) the normal to the wire): a drift radius r, the distance of closest approach in
+   * (n . (tx, ty), n the normal kalman::wire_geometry::normal()): a drift radius r, the distance of closest approach in
    * space, is the distance rho r in the wire plane (kalman::detail::wire_distance()). For a track orthogonal to the
    * planes rho = 1 and the gate is max_radius + sigmas times the error of the position across the wire.
    *

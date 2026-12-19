@@ -134,11 +134,6 @@ namespace sand::tracker::validation {
     return c;
   }
 
-  int true_side(double x, double y, double head_x, double head_y, double ux, double uy) {
-    double const nx = -uy, ny = ux; // n = z x u
-    return nx * (x - head_x) + ny * (y - head_y) >= 0. ? +1 : -1;
-  }
-
   bool side_correct(const sand::tracker::track::hit_on_track& a, const sand::tracker::track::hit_on_track& b,
                     int true_side) {
     if (!(a.weight != b.weight)) {

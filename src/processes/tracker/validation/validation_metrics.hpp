@@ -169,22 +169,8 @@ namespace sand::tracker::validation {
                                       const sand::tracker::mc_truth::plane_crossing& truth, double charge);
 
   /**
-   * @brief The side of a wire on which a straight line passes, with the sign convention of the Kalman library: +1 if
-   *        n . (P - W0) >= 0, -1 otherwise, with n = z x u, u the unit vector of the wire from head to tail projected
-   *        on the plane, P the point of the line on the plane of the wire and W0 the head of the wire.
-   *
-   * The sign of the distance of closest approach of sand::tracker::kalman::wire_time() (the side +1 is
-   * sand::tracker::track::wire_side::left).
-   *
-   * @param x, y   Position of the line on the plane of the wire [mm]
-   * @param head_x, head_y Head of the wire [mm]
-   * @param ux, uy Unit vector of the wire, from head to tail, on the plane
-   */
-  int true_side(double x, double y, double head_x, double head_y, double ux, double uy);
-
-  /**
    * @brief Of the two candidates of a digit (its two sides), whether the one with the larger DAF weight is on the true
-   *        side. Equal weights are not a choice: false.
+   *        side (kalman::wire_side() of the true state). Equal weights are not a choice: false.
    */
   bool side_correct(const sand::tracker::track::hit_on_track& a, const sand::tracker::track::hit_on_track& b,
                     int true_side);
