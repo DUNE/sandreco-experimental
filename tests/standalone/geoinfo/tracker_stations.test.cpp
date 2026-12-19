@@ -21,7 +21,7 @@
 // The rules of sand::geoinfo::tracker_info::get_station_by_ID(), stations_along_z(), views(), planes() and place() on
 // stations and wires built by hand: stations found by ID whatever their position, duplicated IDs, equal z, vertical
 // wires, the rounding tolerances of the views and of the planes, the geometry errors (antiparallel wires of a view,
-// ends of a wire at different z, planes not separated), the order of the wire identifiers and the lookups of a station
+// ends of a wire at different z, planes not separated, a plane with two views), the order of the wire identifiers and the lookups of a station
 // or a wire of no tracker. The same interface on the drift, generic drift and STT geometries is checked by the geoinfo framework tests (021, 034, 035).
 //
 // tracker_info reads its path in the loaded geometry when it is built: the geometry of the sandreco data in the image
@@ -205,7 +205,8 @@ BOOST_AUTO_TEST_SUITE(views)
 // order of the station; the angle of a view is that of its first wire, folded.
 BOOST_AUTO_TEST_CASE(grouping_and_order) {
   hand_made_tracker t;
-  auto const w = t.add(0., {185. * deg, 0., -5. * deg, 185. * deg, 0.5 * tol, 2. * tol});
+  auto const w = t.add(0., {185. * deg, 0., -5. * deg, 185. * deg, 0.5 * tol, 2. * tol}, -1,
+                       {{3., 3.}, {1., 1.}, {0., 0.}, {3., 3.}, {1., 1.}, {2., 2.}});
   t.done();
   auto const& views = t.views(*t.stations()[0]);
   BOOST_REQUIRE_EQUAL(views.size(), 4u);
@@ -238,7 +239,7 @@ BOOST_AUTO_TEST_CASE(grouping_and_order) {
 // angles are close to -pi/2 and to pi/2.
 BOOST_AUTO_TEST_CASE(vertical_wires) {
   hand_made_tracker t;
-  auto const w = t.add(0., {-90. * deg + 0.25 * tol, -90. * deg - 0.25 * tol, 0.});
+  auto const w = t.add(0., {-90. * deg + 0.25 * tol, -90. * deg - 0.25 * tol, 0.}, -1, {{0., 0.}, {0., 0.}, {1., 1.}});
   t.done();
   auto const& views = t.views(*t.stations()[0]);
   BOOST_REQUIRE_EQUAL(views.size(), 2u);
@@ -331,6 +332,23 @@ BOOST_AUTO_TEST_CASE(planes_not_separated) {
   }
 }
 
+// A plane with wires of more than one view is a geometry error, naming the station and the plane: directions farther
+// than the tolerance of the views, however close. Directions within the tolerance are one view, and several planes of
+// one view are accepted.
+BOOST_AUTO_TEST_CASE(one_view_per_plane) {
+  for (double angle : {5. * deg, 2. * tol}) {
+    hand_made_tracker t;
+    t.add(10., {0.}, 3);
+    t.add(20., {0., 0., angle}, 8, {{-5., -5.}, {5., 5.}, {5., 5.}});
+    check_geometry_error(t, {"station ID 8 (z = 20 mm)", "plane 1 (z = 25 mm)", "more than one view"});
+  }
+  hand_made_tracker t;
+  t.add(20., {0., 0., 0.5 * tol}, 8, {{-5., -5.}, {5., 5.}, {5., 5.}});
+  t.done();
+  BOOST_CHECK_EQUAL(t.planes(*t.stations()[0]).size(), 2u);
+  BOOST_CHECK_EQUAL(t.views(*t.stations()[0]).size(), 1u);
+}
+
 // The two ends of a wire at the same z within the tolerance are accepted, and the wire is at the z of its midpoint;
 // beyond it, or with a z that is not finite, they are a geometry error naming the station and the wire.
 BOOST_AUTO_TEST_CASE(ends_of_a_wire) {
@@ -356,8 +374,8 @@ BOOST_AUTO_TEST_SUITE(places)
 // The identifiers count the wires of the stations along z, each station in the order of its wires.
 BOOST_AUTO_TEST_CASE(identifiers_along_z) {
   hand_made_tracker t;
-  auto const downstream = t.add(20., {0., 5. * deg, 0.});
-  auto const upstream   = t.add(10., {-5. * deg, 0.});
+  auto const downstream = t.add(20., {0., 5. * deg, 0.}, -1, {{0., 0.}, {1., 1.}, {0., 0.}});
+  auto const upstream   = t.add(10., {-5. * deg, 0.}, -1, {{0., 0.}, {1., 1.}});
   t.done();
   BOOST_CHECK_EQUAL(t.wire_count(), 5u);
   struct expected_place {

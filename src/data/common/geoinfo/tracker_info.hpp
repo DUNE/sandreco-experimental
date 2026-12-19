@@ -177,7 +177,8 @@ namespace sand {
      * @ref s_plane_z_tolerance, and its z is that of its midpoint. With the wires of the station in order of z, a wire
      * is in the plane of the previous one if it is within the tolerance of the first wire of that plane, otherwise it
      * starts the next plane. Consecutive planes are separated by more than the tolerance, from the last wire of one
-     * to the first wire of the next. Building the tracker fails otherwise.
+     * to the first wire of the next. All the wires of a plane are in one view, while a view can have several planes.
+     * Building the tracker fails otherwise.
      *
      * The planes come from the z of the wires only. The index of a plane is neither the index of a view nor the
      * plane number of the geometry or of the DAQ channel: in stt_info each plane of straws of the geometry has two
@@ -295,11 +296,12 @@ namespace sand {
     /**
      * @brief Builds the table of the stations by ID, stations_along_z(), the views and the planes of each station and
      * the place of each wire. Called once by the constructor of each tracker after its last add_station().
-     * @throws std::runtime_error for a geometry error, naming the station and, except for the first, the wire:
+     * @throws std::runtime_error for a geometry error, naming the station and the wire or the plane, if any:
      *   - two stations have the same ID (station::daq_link);
      *   - the two ends of a wire are not at the same z within @ref s_plane_z_tolerance, or their z is not finite;
      *   - two consecutive planes of a station are not separated by more than @ref s_plane_z_tolerance;
-     *   - two wires of a view are antiparallel, head to tail.
+     *   - two wires of a view are antiparallel, head to tail;
+     *   - a plane has wires of more than one view.
      */
     void index_stations();
 

@@ -359,7 +359,7 @@ namespace sand::test {
    * sorted by angle in [-pi/2, pi/2), distinct beyond the rounding tolerance, and hold every wire of the station
    * once, each within the tolerance of the view angle (modulo pi) and with the orientation head to tail of the others;
    * the planes of each station are separated by more than the rounding tolerance and hold every wire of the station
-   * once, both ends at the z of the plane within the tolerance; place() gives the station along z, the view, the plane
+   * once, both ends at the z of the plane within the tolerance, all in the same direction modulo pi; place() gives the station along z, the view, the plane
    * and a running identifier counting the wires of the stations along z; the lookups throw std::out_of_range for a station
    * or a wire of no tracker.
    *
@@ -458,6 +458,9 @@ namespace sand::test {
                      w->head.z(), w->tail.z(), plane.z);
           UFW_ASSERT(tracker.place(*w).plane_index == p, "A wire of plane {} of station {} has plane index {}", p, k,
                      tracker.place(*w).plane_index);
+          UFW_ASSERT(std::abs(std::remainder(w->angle() - plane.wires.front()->angle(), M_PI)) < tol,
+                     "Plane {} of station {} has wires at {} rad and {} rad", p, k, plane.wires.front()->angle(),
+                     w->angle());
         }
         n_plane_wires += plane.wires.size();
       }

@@ -206,7 +206,7 @@ namespace sand {
    * The ID of a station is its station::daq_link; two stations with the same ID are a geometry error. The stations
    * are sorted by station::z() with a stable sort, so that equal z keep the order of stations(). The wires of each
    * station are grouped by direction (see @ref view) and by z (see @ref plane); the geometry is checked there, once.
-   * The wire identifiers count the wires of the stations along z, each station in the order of station::wires.
+   * A plane with wires of more than one view is a geometry error too. The wire identifiers count the wires of the stations along z, each station in the order of station::wires.
    */
   void geoinfo::tracker_info::index_stations() {
     UFW_ASSERT(m_places.empty() && m_stations_along_z.empty() && m_station_by_id.empty(),
@@ -248,8 +248,17 @@ namespace sand {
         }
       }
       for (std::size_t p = 0; p != planes.size(); ++p) {
+        const std::size_t plane_view = m_places[planes[p].wires.front()].view_index;
         for (const wire* w : planes[p].wires) {
-          m_places[w].plane_index = p;
+          auto& place = m_places[w];
+          if (place.view_index != plane_view) {
+            UFW_EXCEPT(std::runtime_error,
+                       fmt::format("sand::geoinfo::tracker_info: {}: plane {} (z = {} mm) has wires of more than one "
+                                   "view, at {} rad and {} rad.",
+                                   describe(stat), p, planes[p].z, views[plane_view].angle,
+                                   views[place.view_index].angle));
+          }
+          place.plane_index = p;
         }
       }
       for (const auto& w : stat.wires) {
