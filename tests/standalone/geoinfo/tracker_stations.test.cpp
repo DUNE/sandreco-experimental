@@ -11,16 +11,18 @@
 #include <ufw/context.hpp>
 
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
-// The rules of sand::geoinfo::tracker_info::get_station_by_ID(), stations_along_z(), views() and place() on stations
-// and wires built by hand: stations found by ID whatever their position, duplicated IDs, equal z, antiparallel and
-// vertical wires, the rounding tolerance of the views, the order of the wire identifiers and the lookups of a station
-// or a wire of no tracker. The same interface on the drift, generic drift and
-// STT geometries is checked by the geoinfo framework tests (021, 034, 035).
+// The rules of sand::geoinfo::tracker_info::get_station_by_ID(), stations_along_z(), views(), planes() and place() on
+// stations and wires built by hand: stations found by ID whatever their position, duplicated IDs, equal z, vertical
+// wires, the rounding tolerances of the views and of the planes, the geometry errors (antiparallel wires of a view,
+// ends of a wire at different z, planes not separated), the order of the wire identifiers and the lookups of a station
+// or a wire of no tracker. The same interface on the drift, generic drift and STT geometries is checked by the geoinfo framework tests (021, 034, 035).
 //
 // tracker_info reads its path in the loaded geometry when it is built: the geometry of the sandreco data in the image
 // (the same file as the framework tests) is loaded, and the hand-made tracker uses the path of the drift tracker.
@@ -40,7 +42,8 @@ namespace {
   using wire         = tracker_info::wire;
 
   constexpr double deg = M_PI / 180.0;
-  constexpr double tol = tracker_info::s_view_angle_tolerance;
+  constexpr double tol   = tracker_info::s_view_angle_tolerance;
+  constexpr double z_tol = tracker_info::s_plane_z_tolerance;
 
   /// The geometry description of the job, with the geometry as a global: one root_tgeomanager for the program.
   const geoinfo& job_geoinfo() {
@@ -69,10 +72,11 @@ namespace {
 
     /**
      * Adds a station at @p z with ID (daq_link) @p id, by default the number of stations already added, and one wire
-     * 1 m long for each angle of @p angles [rad]: the direction of the wire, from head to tail. Returns the wires in
-     * order.
+     * 1 m long for each angle of @p angles [rad]: the direction of the wire, from head to tail. The ends of the wire i
+     * are moved along z by @p dz[i] (head, tail) [mm], if given. Its DAQ channel is i. Returns the wires in order.
      */
-    std::vector<const wire*> add(double z, const std::vector<double>& angles, int id = -1) {
+    std::vector<const wire*> add(double z, const std::vector<double>& angles, int id = -1,
+                                 const std::vector<std::pair<double, double>>& dz = {}) {
       auto stat          = std::make_unique<station>();
       stat->top_north    = pos_3d(-1000., 1000., z);
       stat->top_south    = pos_3d(1000., 1000., z);
@@ -85,6 +89,12 @@ namespace {
         w->parent = stat.get();
         w->head   = pos_3d(0., 10. * i, z);
         w->tail   = w->head + 1000. * sand::dir_3d(std::cos(angles[i]), std::sin(angles[i]), 0.);
+        if (!dz.empty()) {
+          w->head.SetZ(z + dz.at(i).first);
+          w->tail.SetZ(z + dz.at(i).second);
+        }
+        w->daq_channel.link    = stat->daq_link;
+        w->daq_channel.channel = static_cast<sand::channel_id::channel_t>(i);
         out.push_back(w.get());
         stat->wires.emplace_back(std::move(w));
       }
@@ -102,6 +112,19 @@ namespace {
       ids.push_back(s->daq_link);
     }
     return ids;
+  }
+
+  /// Checks that indexing the stations of @p t throws std::runtime_error, with every text of @p texts in its message.
+  void check_geometry_error(hand_made_tracker& t, const std::vector<std::string>& texts) {
+    try {
+      t.done();
+      BOOST_ERROR("index_stations() accepted a wrong geometry: " + texts.back());
+    } catch (const std::runtime_error& e) {
+      std::string const what = e.what();
+      for (const auto& text : texts) {
+        BOOST_CHECK_MESSAGE(what.find(text) != std::string::npos, "no '" + text + "' in: " + what);
+      }
+    }
   }
 } // namespace
 
@@ -178,11 +201,11 @@ BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE(views)
 
-// Views ordered by angle; antiparallel wires in one view; directions closer than the tolerance in one view, farther
-// in two; the wires of a view in the order of the station; the angle of a view is that of its first wire, folded.
+// Views ordered by angle; directions closer than the tolerance in one view, farther in two; the wires of a view in the
+// order of the station; the angle of a view is that of its first wire, folded.
 BOOST_AUTO_TEST_CASE(grouping_and_order) {
   hand_made_tracker t;
-  auto const w = t.add(0., {5. * deg, 0., -5. * deg, 185. * deg, 0.5 * tol, 2. * tol});
+  auto const w = t.add(0., {185. * deg, 0., -5. * deg, 185. * deg, 0.5 * tol, 2. * tol});
   t.done();
   auto const& views = t.views(*t.stations()[0]);
   BOOST_REQUIRE_EQUAL(views.size(), 4u);
@@ -199,8 +222,8 @@ BOOST_AUTO_TEST_CASE(grouping_and_order) {
   BOOST_CHECK_EQUAL(views[2].angle, w[5]->angle());
   BOOST_REQUIRE_EQUAL(views[2].wires.size(), 1u);
   BOOST_CHECK_EQUAL(views[2].wires[0], w[5]);
-  // 5 deg: the first wire and the antiparallel one, at 185 deg
-  BOOST_CHECK_EQUAL(views[3].angle, w[0]->angle());
+  // 185 deg: the first and the fourth wire, folded to 5 deg
+  BOOST_CHECK_CLOSE_FRACTION(views[3].angle, 5. * deg, 1e-12);
   BOOST_REQUIRE_EQUAL(views[3].wires.size(), 2u);
   BOOST_CHECK_EQUAL(views[3].wires[0], w[0]);
   BOOST_CHECK_EQUAL(views[3].wires[1], w[3]);
@@ -211,20 +234,119 @@ BOOST_AUTO_TEST_CASE(grouping_and_order) {
   }
 }
 
-// Vertical wires, down and up, are one view: its angle is that of the first wire, pointing down, -pi/2. The wires
-// pointing up have angles close to pi/2, the same direction modulo pi.
+// Wires on both sides of the fold, pointing down: one view, with the orientation of its wires, although their folded
+// angles are close to -pi/2 and to pi/2.
 BOOST_AUTO_TEST_CASE(vertical_wires) {
   hand_made_tracker t;
-  auto const w = t.add(0., {-90. * deg, 90. * deg, 90. * deg - 0.5 * tol, 0.});
+  auto const w = t.add(0., {-90. * deg + 0.25 * tol, -90. * deg - 0.25 * tol, 0.});
   t.done();
   auto const& views = t.views(*t.stations()[0]);
   BOOST_REQUIRE_EQUAL(views.size(), 2u);
-  BOOST_CHECK_CLOSE_FRACTION(views[0].angle, -M_PI_2, 1e-12);
+  BOOST_CHECK_EQUAL(views[0].angle, w[0]->angle());
   BOOST_CHECK(views[0].angle >= -M_PI_2);
-  BOOST_CHECK_EQUAL(views[0].wires.size(), 3u);
+  BOOST_CHECK_EQUAL(views[0].wires.size(), 2u);
   BOOST_CHECK_EQUAL(views[1].angle, 0.);
   BOOST_CHECK_EQUAL(views[1].wires.size(), 1u);
-  BOOST_CHECK_EQUAL(t.place(*w[3]).view_index, 1u);
+  BOOST_CHECK_EQUAL(t.place(*w[2]).view_index, 1u);
+}
+
+// Antiparallel wires of a view are a geometry error, naming the station and the wire: also for vertical wires.
+BOOST_AUTO_TEST_CASE(antiparallel_wires) {
+  {
+    hand_made_tracker t;
+    t.add(10., {0.}, 3);
+    t.add(20., {5. * deg, 0., 5. * deg, 185. * deg}, 8);
+    check_geometry_error(t, {"station ID 8 (z = 20 mm)", "wire 3 (DAQ channel 0x3)", "antiparallel"});
+  }
+  {
+    hand_made_tracker t;
+    t.add(10., {-90. * deg, 90. * deg});
+    check_geometry_error(t, {"station ID 0 (z = 10 mm)", "wire 1 (DAQ channel 0x1)", "antiparallel"});
+  }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(planes)
+
+// The planes of a station are ordered by z, whatever the order of the wires; parallel wires at two z are one view and
+// two planes; the wires of a plane keep the order of the station; the planes of a station start again from 0.
+BOOST_AUTO_TEST_CASE(grouping_and_order) {
+  hand_made_tracker t;
+  auto const down = t.add(100., {0.});
+  auto const w =
+      t.add(0., {0., 5. * deg, 0., 5. * deg, 0.}, -1, {{6., 6.}, {-2., -2.}, {-6., -6.}, {-2., -2.}, {6., 6.}});
+  t.done();
+  auto const& planes = t.planes(*t.stations()[1]);
+  BOOST_REQUIRE_EQUAL(planes.size(), 3u);
+  std::vector<double> const expected_z                   = {-6., -2., 6.};
+  std::vector<std::vector<const wire*>> const expected_w = {{w[2]}, {w[1], w[3]}, {w[0], w[4]}};
+  for (std::size_t p = 0; p != planes.size(); ++p) {
+    BOOST_CHECK_EQUAL(planes[p].z, expected_z[p]);
+    BOOST_CHECK(planes[p].wires == expected_w[p]);
+    for (const wire* x : planes[p].wires) {
+      BOOST_CHECK_EQUAL(t.place(*x).plane_index, p);
+    }
+  }
+  BOOST_CHECK_EQUAL(t.views(*t.stations()[1]).size(), 2u);
+  BOOST_REQUIRE_EQUAL(t.planes(*t.stations()[0]).size(), 1u);
+  BOOST_CHECK_EQUAL(t.planes(*t.stations()[0])[0].z, 100.);
+  BOOST_CHECK_EQUAL(t.place(*down[0]).plane_index, 0u);
+}
+
+// Wires within the tolerance of the first one are one plane, at the smallest z, in the order of the station; a wire
+// farther than the tolerance from the last one of a plane is in the next plane.
+BOOST_AUTO_TEST_CASE(rounding_of_z) {
+  hand_made_tracker t;
+  t.add(0., {0., 0., 0., 0.}, -1,
+        {{0.5 * z_tol, 0.5 * z_tol}, {0., 0.}, {0.9 * z_tol, 0.9 * z_tol}, {2. * z_tol, 2. * z_tol}});
+  t.done();
+  auto const& s      = *t.stations()[0];
+  auto const& planes = t.planes(s);
+  BOOST_REQUIRE_EQUAL(planes.size(), 2u);
+  BOOST_CHECK_EQUAL(planes[0].z, 0.);
+  BOOST_REQUIRE_EQUAL(planes[0].wires.size(), 3u);
+  for (std::size_t i = 0; i != 3; ++i) {
+    BOOST_CHECK_EQUAL(planes[0].wires[i], s.wires[i].get());
+  }
+  BOOST_CHECK_EQUAL(planes[1].z, 2. * z_tol);
+}
+
+// Planes not separated: the third wire is beyond the tolerance from the first, not from the second. A long row of
+// wires, each close to the previous one, does not drift into one plane.
+BOOST_AUTO_TEST_CASE(planes_not_separated) {
+  {
+    hand_made_tracker t;
+    t.add(0., {0., 0., 0.}, 4, {{1.6 * z_tol, 1.6 * z_tol}, {0., 0.}, {0.8 * z_tol, 0.8 * z_tol}});
+    check_geometry_error(t, {"station ID 4 (z = 0 mm)", "wire 0 (DAQ channel 0x0)", "not separated"});
+  }
+  {
+    hand_made_tracker t;
+    std::vector<std::pair<double, double>> dz;
+    for (int i = 0; i != 2000; ++i) {
+      dz.emplace_back(0.3 * i * z_tol, 0.3 * i * z_tol);
+    }
+    t.add(0., std::vector<double>(dz.size(), 0.), 4, dz);
+    check_geometry_error(t, {"station ID 4 (z = 0 mm)", "wire 4 (DAQ channel 0x4)", "not separated"});
+  }
+}
+
+// The two ends of a wire at the same z within the tolerance are accepted, and the wire is at the z of its midpoint;
+// beyond it, or with a z that is not finite, they are a geometry error naming the station and the wire.
+BOOST_AUTO_TEST_CASE(ends_of_a_wire) {
+  {
+    hand_made_tracker t;
+    t.add(0., {0.}, -1, {{0., 0.5 * z_tol}});
+    t.done();
+    BOOST_CHECK_EQUAL(t.planes(*t.stations()[0])[0].z, 0.25 * z_tol);
+  }
+  double const nan = std::numeric_limits<double>::quiet_NaN();
+  for (auto const& bad : {std::pair<double, double>{0., 2. * z_tol}, {2. * z_tol, 0.}, {nan, 0.}, {nan, nan}}) {
+    hand_made_tracker t;
+    t.add(10., {0.}, 3);
+    t.add(20., {0., 0., 0.}, 8, {{0., 0.}, bad, {0., 0.}});
+    check_geometry_error(t, {"station ID 8 (z = 20 mm)", "wire 1 (DAQ channel 0x1)", "not at the same z"});
+  }
 }
 
 BOOST_AUTO_TEST_SUITE_END()
@@ -270,6 +392,8 @@ BOOST_AUTO_TEST_CASE(foreign_station_and_wire) {
   BOOST_CHECK_THROW(t.place(*other_wire[0]), std::out_of_range);
   BOOST_CHECK_THROW(t.index_along_z(none_station), std::out_of_range);
   BOOST_CHECK_THROW(t.views(none_station), std::out_of_range);
+  BOOST_CHECK_THROW(t.planes(*other.stations()[0]), std::out_of_range);
+  BOOST_CHECK_THROW(t.planes(none_station), std::out_of_range);
   BOOST_CHECK_THROW(t.place(none_wire), std::out_of_range);
 }
 

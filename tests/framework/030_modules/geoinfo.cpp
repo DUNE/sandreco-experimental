@@ -357,18 +357,23 @@ namespace sand::test {
    * have that link; stations_along_z() has every station once, at index_along_z(); the z of the
    * stations, their material layers and their wires are strictly ordered along z; the views of each station are
    * sorted by angle in [-pi/2, pi/2), distinct beyond the rounding tolerance, and hold every wire of the station
-   * once, each within the tolerance of the view angle (modulo pi); place() gives the station along z, the view and a
-   * running identifier counting the wires of the stations along z; the lookups throw std::out_of_range for a station
+   * once, each within the tolerance of the view angle (modulo pi) and with the orientation head to tail of the others;
+   * the planes of each station are separated by more than the rounding tolerance and hold every wire of the station
+   * once, both ends at the z of the plane within the tolerance; place() gives the station along z, the view, the plane
+   * and a running identifier counting the wires of the stations along z; the lookups throw std::out_of_range for a station
    * or a wire of no tracker.
    *
    * With the "tracker_stations" configuration object: "stations_by_id", for each station ID the exact z, the target
    * and the number of wires of the station that get_station_by_ID() returns (references of main before issue 203);
    * "wires", wire_count(); "view_angles" [deg], the view angles of every station, with exceptions in
-   * "view_angles_by_id"; "wire_places", the place of wires given by DAQ link and channel.
+   * "view_angles_by_id"; "planes_by_target", for the stations of each target, the z of the planes relative to
+   * station::z() and the plane number of the DAQ channels (upper 16 bits) of the wires of each plane; "wire_places",
+   * the place of wires given by DAQ link and channel.
    */
   void geoinfo::test_tracker_stations(const sand::geoinfo::tracker_info& tracker) {
     using tracker_info   = sand::geoinfo::tracker_info;
     constexpr double tol = tracker_info::s_view_angle_tolerance;
+    constexpr double z_tol = tracker_info::s_plane_z_tolerance;
     const auto& stations = tracker.stations();
 
     // Stations by ID: the ID of a station is its daq_link, the link of the DAQ channels of its wires.
@@ -426,6 +431,8 @@ namespace sand::test {
           UFW_ASSERT(w->parent == &stat, "A wire of view {} of station {} is not of that station", v, k);
           UFW_ASSERT(std::abs(std::remainder(w->angle() - view.angle, M_PI)) < tol,
                      "A wire of view {} of station {} has angle {}, the view {}", v, k, w->angle(), view.angle);
+          UFW_ASSERT(w->direction().Dot(view.wires.front()->direction()) > 0.,
+                     "View {} of station {} has antiparallel wires", v, k);
           UFW_ASSERT(tracker.place(*w).view_index == v, "A wire of view {} of station {} has view index {}", v, k,
                      tracker.place(*w).view_index);
         }
@@ -435,6 +442,27 @@ namespace sand::test {
                  "The first and last views of station {} have the same direction modulo pi", k);
       UFW_ASSERT(n_view_wires == stat.wires.size(), "Station {} along z: {} wires, {} in its views", k,
                  stat.wires.size(), n_view_wires);
+
+      // Planes of the station.
+      const auto& planes        = tracker.planes(stat);
+      std::size_t n_plane_wires = 0;
+      for (std::size_t p = 0; p != planes.size(); ++p) {
+        const auto& plane = planes[p];
+        UFW_ASSERT(p == 0 || plane.z - planes[p - 1].z > z_tol, "Planes {} and {} of station {}: z {} mm and {} mm",
+                   p - 1, p, k, planes[p - 1].z, plane.z);
+        UFW_ASSERT(!plane.wires.empty(), "Plane {} of station {} has no wires", p, k);
+        for (const auto* w : plane.wires) {
+          UFW_ASSERT(w->parent == &stat, "A wire of plane {} of station {} is not of that station", p, k);
+          UFW_ASSERT(std::abs(w->head.z() - plane.z) <= z_tol && std::abs(w->tail.z() - plane.z) <= z_tol,
+                     "A wire of plane {} of station {} goes from z {} mm to {} mm, the plane is at {} mm", p, k,
+                     w->head.z(), w->tail.z(), plane.z);
+          UFW_ASSERT(tracker.place(*w).plane_index == p, "A wire of plane {} of station {} has plane index {}", p, k,
+                     tracker.place(*w).plane_index);
+        }
+        n_plane_wires += plane.wires.size();
+      }
+      UFW_ASSERT(n_plane_wires == stat.wires.size(), "Station {} along z: {} wires, {} in its planes", k,
+                 stat.wires.size(), n_plane_wires);
 
       // Places of the wires.
       for (const auto& w : stat.wires) {
@@ -462,18 +490,21 @@ namespace sand::test {
                "index_along_z() of a foreign station does not throw std::out_of_range");
     UFW_ASSERT(throws_out_of_range([&] { tracker.views(foreign_station); }),
                "views() of a foreign station does not throw std::out_of_range");
+    UFW_ASSERT(throws_out_of_range([&] { tracker.planes(foreign_station); }),
+               "planes() of a foreign station does not throw std::out_of_range");
     UFW_ASSERT(throws_out_of_range([&] { tracker.place(foreign_wire); }),
                "place() of a foreign wire does not throw std::out_of_range");
     UFW_ASSERT(throws_out_of_range([&] { tracker.get_station_by_ID(255); }),
                "get_station_by_ID(255), an ID of no station, does not throw std::out_of_range");
 
-    std::size_t n_views = 0;
+    std::size_t n_views = 0, n_planes = 0;
     for (const auto* s : along_z) {
       n_views += tracker.views(*s).size();
+      n_planes += tracker.planes(*s).size();
     }
-    UFW_INFO("[TRACKER STATIONS] {} stations along z from z = {} mm to {} mm, {} views, {} wires", along_z.size(),
-             along_z.empty() ? NAN : along_z.front()->z(), along_z.empty() ? NAN : along_z.back()->z(), n_views,
-             tracker.wire_count());
+    UFW_INFO("[TRACKER STATIONS] {} stations along z from z = {} mm to {} mm, {} views, {} planes, {} wires",
+             along_z.size(), along_z.empty() ? NAN : along_z.front()->z(), along_z.empty() ? NAN : along_z.back()->z(),
+             n_views, n_planes, tracker.wire_count());
 
     if (!m_tracker_stations) {
       return;
@@ -512,18 +543,39 @@ namespace sand::test {
       }
     }
 
-    // The place of known wires: [link, channel, station index along z, view index, identifier].
+    // The planes of each station: their z relative to the station and the DAQ plane number of their wires.
+    const auto& planes_by_target = ref.at("planes_by_target");
+    for (const auto* s : along_z) {
+      const auto& expected  = planes_by_target.at(std::to_string(int(s->target)));
+      const auto offsets    = expected.at("z").get<std::vector<double>>();
+      const auto daq_planes = expected.at("daq_planes").get<std::vector<std::uint32_t>>();
+      const auto& planes    = tracker.planes(*s);
+      UFW_ASSERT(planes.size() == offsets.size() && planes.size() == daq_planes.size(),
+                 "Station ID {} has {} planes, expected {}", s->daq_link, planes.size(), offsets.size());
+      for (std::size_t p = 0; p != planes.size(); ++p) {
+        UFW_ASSERT(std::abs(planes[p].z - (s->z() + offsets[p])) <= z_tol,
+                   "Plane {} of station ID {} is at z {} mm, expected {} mm", p, s->daq_link, planes[p].z,
+                   s->z() + offsets[p]);
+        for (const auto* w : planes[p].wires) {
+          UFW_ASSERT(w->daq_channel.channel >> 16 == daq_planes[p],
+                     "Plane {} of station ID {} has a wire of DAQ plane {}, expected {}", p, s->daq_link,
+                     w->daq_channel.channel >> 16, daq_planes[p]);
+        }
+      }
+    }
+
+    // The place of known wires: [link, channel, station index along z, view index, plane index, identifier].
     for (const auto& entry : ref.at("wire_places")) {
       const auto e = entry.get<std::vector<std::size_t>>();
-      UFW_ASSERT(e.size() == 5, "A wire_places entry has {} numbers, expected 5", e.size());
+      UFW_ASSERT(e.size() == 6, "A wire_places entry has {} numbers, expected 6", e.size());
       sand::channel_id ch = stations.at(e[0])->wires.front()->daq_channel;
       ch.channel          = static_cast<sand::channel_id::channel_t>(e[1]);
       const auto& p       = tracker.place(tracker.wire_at(ch));
-      UFW_ASSERT(p.station_index == e[2] && p.view_index == e[3] && p.wire_index == e[4],
-                 "Wire {}/{:#x} is at ({}, {}, {}), expected ({}, {}, {})", e[0], e[1], p.station_index, p.view_index,
-                 p.wire_index, e[2], e[3], e[4]);
+      UFW_ASSERT(p.station_index == e[2] && p.view_index == e[3] && p.plane_index == e[4] && p.wire_index == e[5],
+                 "Wire {}/{:#x} is at ({}, {}, {}, {}), expected ({}, {}, {}, {})", e[0], e[1], p.station_index,
+                 p.view_index, p.plane_index, p.wire_index, e[2], e[3], e[4], e[5]);
     }
-    UFW_INFO("[TRACKER STATIONS] {} stations by ID, the views and {} wire places as expected", by_id.size(),
+    UFW_INFO("[TRACKER STATIONS] {} stations by ID, the views, the planes and {} wire places as expected", by_id.size(),
              ref.at("wire_places").size());
   }
 

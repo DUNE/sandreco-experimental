@@ -158,21 +158,41 @@ namespace sand {
     /**
      * @brief A view of a station: the wires of the station that have the same direction.
      *
-     * The direction of a wire is the angle atan2(dy, dx) of wire::direction(), folded into [-pi/2, pi/2): a wire and
-     * a wire antiparallel to it have the same direction. Two wires are in the same view if their directions differ
-     * by less than @ref s_view_angle_tolerance, modulo pi. This is a geometric grouping, not the planes of the
-     * geometry: two planes with parallel wires (e.g. two X planes of a generic_drift_info station) are one view,
-     * and the index of a view is not the plane number of the geometry (drift_info planes are X = 0, U = 1, V = 2).
+     * The direction of a wire is the angle atan2(dy, dx) of wire::direction(), folded into [-pi/2, pi/2). Two wires
+     * are in the same view if their directions differ by less than @ref s_view_angle_tolerance, modulo pi. All the
+     * wires of a view have the same orientation from head to tail: antiparallel wires are in the same view, and
+     * building the tracker fails. This is a geometric grouping, not the planes of the station (see @ref plane): two
+     * planes with parallel wires (e.g. two X planes of a generic_drift_info station) are one view, and the index of
+     * a view is not the plane number of the geometry (drift_info planes are X = 0, U = 1, V = 2).
      */
     struct view {
       double angle;    ///< Direction of the wires [rad], in [-pi/2, pi/2): that of the first wire of the view
       wire_list wires; ///< The wires of the view, in the order of station::wires
     };
 
+    /**
+     * @brief A plane of a station: the wires of the station at one z.
+     *
+     * Every wire lies in a plane perpendicular to z: its two ends are at the same z within
+     * @ref s_plane_z_tolerance, and its z is that of its midpoint. With the wires of the station in order of z, a wire
+     * is in the plane of the previous one if it is within the tolerance of the first wire of that plane, otherwise it
+     * starts the next plane. Consecutive planes are separated by more than the tolerance, from the last wire of one
+     * to the first wire of the next. Building the tracker fails otherwise.
+     *
+     * The planes come from the z of the wires only. The index of a plane is neither the index of a view nor the
+     * plane number of the geometry or of the DAQ channel: in stt_info each plane of straws of the geometry has two
+     * staggered layers, which are two planes here.
+     */
+    struct plane {
+      double z;        ///< Global z of the plane [mm]: the smallest z of its wires
+      wire_list wires; ///< The wires of the plane, in the order of station::wires
+    };
+
     /// The place of a wire in the tracker, see place().
     struct wire_place {
       std::size_t station_index; ///< Index of the station of the wire in stations_along_z()
       std::size_t view_index;    ///< Index of the view of the wire in views() of its station
+      std::size_t plane_index;   ///< Index of the plane of the wire in planes() of its station
       /// Identifier of the wire: its running index, 0 to wire_count() - 1, counting the wires of the stations along z
       /// and, inside a station, in the order of station::wires. Stable: the same geometry and configuration give the
       /// same identifier.
@@ -183,6 +203,14 @@ namespace sand {
     /// same view if their directions differ by less than this (see @ref view). It absorbs the rounding of the
     /// coordinates of the wire ends; it is not a physical tolerance on the alignment of the wires.
     static constexpr double s_view_angle_tolerance = 1e-6;
+
+    /// Rounding tolerance on the z of wires that are at the same z in the geometry [mm]: the two ends of a wire, and
+    /// the wires of a plane (see @ref plane). It absorbs the rounding of the coordinates, whose spacing in double
+    /// precision is 4e-12 mm at the z of the tracker, and is far below the distance between two planes (4.33 mm for
+    /// the two layers of an STT plane, the smallest). It is not a physical tolerance on the alignment of the wires:
+    /// the geometries are ideal, and one with measured wire positions, not perpendicular to z or scattered around
+    /// their plane, is rejected; it would need another definition of the planes, not a larger value.
+    static constexpr double s_plane_z_tolerance = 1e-6;
 
     using target_mass_t = std::map<target_material, double>; ///< Target mass [kg] per target material
 
@@ -240,7 +268,13 @@ namespace sand {
     const std::vector<view>& views(const station& s) const;
 
     /**
-     * @brief The place of a wire: its station along z, its view and its identifier. A lookup in a table built with
+     * @brief The planes of a station, ordered by plane::z, upstream first: each wire of the station is in exactly one.
+     * @throws std::out_of_range if @p s is not a station of this tracker.
+     */
+    const std::vector<plane>& planes(const station& s) const;
+
+    /**
+     * @brief The place of a wire: its station along z, its view, its plane and its identifier. A lookup in a table built with
      * the tracker.
      * @throws std::out_of_range if @p w is not a wire of this tracker.
      */
@@ -259,9 +293,13 @@ namespace sand {
     void add_station(station_ptr&&);
 
     /**
-     * @brief Builds the table of the stations by ID, stations_along_z(), the views of each station and the place of
-     * each wire. Called once by the constructor of each tracker after its last add_station().
-     * @throws std::runtime_error if two stations have the same ID (station::daq_link): a geometry error.
+     * @brief Builds the table of the stations by ID, stations_along_z(), the views and the planes of each station and
+     * the place of each wire. Called once by the constructor of each tracker after its last add_station().
+     * @throws std::runtime_error for a geometry error, naming the station and, except for the first, the wire:
+     *   - two stations have the same ID (station::daq_link);
+     *   - the two ends of a wire are not at the same z within @ref s_plane_z_tolerance, or their z is not finite;
+     *   - two consecutive planes of a station are not separated by more than @ref s_plane_z_tolerance;
+     *   - two wires of a view are antiparallel, head to tail.
      */
     void index_stations();
 
@@ -286,6 +324,7 @@ namespace sand {
     std::vector<const station*> m_stations_along_z;                  ///< See stations_along_z()
     std::unordered_map<const station*, std::size_t> m_index_along_z; ///< See index_along_z()
     std::vector<std::vector<view>> m_views;                          ///< The views of each station, by index along z
+    std::vector<std::vector<plane>> m_planes;                        ///< The planes of each station, by index along z
     std::unordered_map<const wire*, wire_place> m_places;            ///< See place()
   };
 

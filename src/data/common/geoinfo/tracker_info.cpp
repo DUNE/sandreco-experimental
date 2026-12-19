@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <numeric>
 #include <stdexcept>
 
 namespace sand {
@@ -46,6 +47,97 @@ namespace sand {
     /// Whether two directions [rad] are the same within the rounding tolerance, modulo pi.
     bool same_direction(double a, double b) {
       return std::abs(std::remainder(a - b, M_PI)) < geoinfo::tracker_info::s_view_angle_tolerance;
+    }
+
+    /// The z of a wire [mm], see geoinfo::tracker_info::plane: that of its midpoint.
+    double wire_z(const geoinfo::tracker_info::wire& w) { return 0.5 * (w.head.z() + w.tail.z()); }
+
+    /// The name of a station in the geometry errors.
+    std::string describe(const geoinfo::tracker_info::station& s) {
+      return fmt::format("station ID {} (z = {} mm)", s.daq_link, s.z());
+    }
+
+    /// The name of the wire station::wires[@p i] in the geometry errors.
+    std::string describe_wire(const geoinfo::tracker_info::station& s, std::size_t i) {
+      return fmt::format("wire {} (DAQ channel {:#x})", i, uint32_t(s.wires[i]->daq_channel.channel));
+    }
+
+    /**
+     * @brief The views of a station, ordered by angle.
+     *
+     * A wire joins the first view whose angle is the same as its direction within
+     * geoinfo::tracker_info::s_view_angle_tolerance, modulo pi, or starts a new view with its direction as the angle.
+     * @throws std::runtime_error if a wire is antiparallel to the first wire of its view.
+     */
+    std::vector<geoinfo::tracker_info::view> make_views(const geoinfo::tracker_info::station& stat) {
+      using view = geoinfo::tracker_info::view;
+      std::vector<view> views;
+      for (std::size_t i = 0; i != stat.wires.size(); ++i) {
+        const auto& w  = *stat.wires[i];
+        const double a = folded_angle(w);
+        auto it = std::find_if(views.begin(), views.end(), [a](const view& v) { return same_direction(a, v.angle); });
+        if (it == views.end()) {
+          it = views.insert(views.end(), view{a, {}});
+        } else if (w.direction().Dot(it->wires.front()->direction()) < 0.) {
+          UFW_EXCEPT(
+              std::runtime_error,
+              fmt::format("sand::geoinfo::tracker_info: {}: {} is antiparallel, head to tail, to the other wires "
+                          "of its view (angle {} rad).",
+                          describe(stat), describe_wire(stat, i), it->angle));
+        }
+        it->wires.push_back(&w);
+      }
+      std::sort(views.begin(), views.end(), [](const view& a, const view& b) { return a.angle < b.angle; });
+      return views;
+    }
+
+    /**
+     * @brief The planes of a station, ordered by z, see geoinfo::tracker_info::plane.
+     * @throws std::runtime_error if the ends of a wire are not at the same z, or if two consecutive planes are not
+     *         separated, within geoinfo::tracker_info::s_plane_z_tolerance.
+     */
+    std::vector<geoinfo::tracker_info::plane> make_planes(const geoinfo::tracker_info::station& stat) {
+      constexpr double tolerance = geoinfo::tracker_info::s_plane_z_tolerance;
+      for (std::size_t i = 0; i != stat.wires.size(); ++i) {
+        const auto& w = *stat.wires[i];
+        // Written as !(... <= ...) so that a z that is not finite is rejected too
+        if (!(std::abs(w.tail.z() - w.head.z()) <= tolerance)) {
+          UFW_EXCEPT(
+              std::runtime_error,
+              fmt::format("sand::geoinfo::tracker_info: {}: the ends of {} are not at the same z: head z = {} mm, "
+                          "tail z = {} mm, tolerance {} mm.",
+                          describe(stat), describe_wire(stat, i), w.head.z(), w.tail.z(), tolerance));
+        }
+      }
+      std::vector<std::size_t> by_z(stat.wires.size());
+      std::iota(by_z.begin(), by_z.end(), std::size_t(0));
+      std::stable_sort(by_z.begin(), by_z.end(), [&stat](std::size_t a, std::size_t b) {
+        return wire_z(*stat.wires[a]) < wire_z(*stat.wires[b]);
+      });
+
+      std::vector<geoinfo::tracker_info::plane> planes;
+      std::vector<std::size_t> plane_of(stat.wires.size());
+      for (std::size_t k = 0; k != by_z.size(); ++k) {
+        const double z = wire_z(*stat.wires[by_z[k]]);
+        if (planes.empty() || z - planes.back().z > tolerance) {
+          if (!planes.empty()) {
+            const double previous = wire_z(*stat.wires[by_z[k - 1]]);
+            if (!(z - previous > tolerance)) {
+              UFW_EXCEPT(std::runtime_error,
+                         fmt::format("sand::geoinfo::tracker_info: {}: {} at z = {} mm is not separated from the plane "
+                                     "upstream, whose wires go from z = {} mm to {} mm: tolerance {} mm.",
+                                     describe(stat), describe_wire(stat, by_z[k]), z, planes.back().z, previous,
+                                     tolerance));
+            }
+          }
+          planes.push_back({z, {}});
+        }
+        plane_of[by_z[k]] = planes.size() - 1;
+      }
+      for (std::size_t i = 0; i != stat.wires.size(); ++i) {
+        planes[plane_of[i]].wires.push_back(stat.wires[i].get());
+      }
+      return planes;
     }
 
   } // namespace
@@ -108,15 +200,13 @@ namespace sand {
   }
 
   /**
-   * @brief Builds the table of the stations by ID, the stations along z, the views of each station and the place of
-   * each wire.
+   * @brief Builds the table of the stations by ID, the stations along z, the views and the planes of each station and
+   * the place of each wire.
    *
    * The ID of a station is its station::daq_link; two stations with the same ID are a geometry error. The stations
    * are sorted by station::z() with a stable sort, so that equal z keep the order of stations(). The wires of each
-   * station are grouped by direction (see @ref view): a wire joins the first view whose angle is the
-   * same as its direction within @ref s_view_angle_tolerance, modulo pi, or starts a new view with its direction as
-   * the angle. The views are then sorted by angle. The wire identifiers count the wires of the stations along z,
-   * each station in the order of station::wires.
+   * station are grouped by direction (see @ref view) and by z (see @ref plane); the geometry is checked there, once.
+   * The wire identifiers count the wires of the stations along z, each station in the order of station::wires.
    */
   void geoinfo::tracker_info::index_stations() {
     UFW_ASSERT(m_places.empty() && m_stations_along_z.empty() && m_station_by_id.empty(),
@@ -143,23 +233,23 @@ namespace sand {
                      [](const station* a, const station* b) { return a->z() < b->z(); });
 
     m_views.resize(m_stations_along_z.size());
+    m_planes.resize(m_stations_along_z.size());
     std::size_t next_wire = 0;
     for (std::size_t k = 0; k != m_stations_along_z.size(); ++k) {
       const station& stat = *m_stations_along_z[k];
       m_index_along_z.emplace(&stat, k);
-      auto& views = m_views[k];
-      for (const auto& w : stat.wires) {
-        const double a = folded_angle(*w);
-        auto it = std::find_if(views.begin(), views.end(), [a](const view& v) { return same_direction(a, v.angle); });
-        if (it == views.end()) {
-          it = views.insert(views.end(), view{a, {}});
-        }
-        it->wires.push_back(w.get());
-      }
-      std::sort(views.begin(), views.end(), [](const view& a, const view& b) { return a.angle < b.angle; });
+      m_planes[k]        = make_planes(stat);
+      m_views[k]         = make_views(stat);
+      const auto& views  = m_views[k];
+      const auto& planes = m_planes[k];
       for (std::size_t v = 0; v != views.size(); ++v) {
         for (const wire* w : views[v].wires) {
           m_places[w].view_index = v;
+        }
+      }
+      for (std::size_t p = 0; p != planes.size(); ++p) {
+        for (const wire* w : planes[p].wires) {
+          m_places[w].plane_index = p;
         }
       }
       for (const auto& w : stat.wires) {
@@ -199,6 +289,14 @@ namespace sand {
       UFW_EXCEPT(std::out_of_range, "sand::geoinfo::tracker_info::views: not a station of this tracker.");
     }
     return m_views[it->second];
+  }
+
+  const std::vector<geoinfo::tracker_info::plane>& geoinfo::tracker_info::planes(const station& s) const {
+    const auto it = m_index_along_z.find(&s);
+    if (it == m_index_along_z.end()) {
+      UFW_EXCEPT(std::out_of_range, "sand::geoinfo::tracker_info::planes: not a station of this tracker.");
+    }
+    return m_planes[it->second];
   }
 
   const geoinfo::tracker_info::wire_place& geoinfo::tracker_info::place(const wire& w) const {
