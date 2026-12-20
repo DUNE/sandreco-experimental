@@ -297,10 +297,16 @@ namespace sand {
     }
   }
 
-  const std::vector<std::size_t>& geoinfo::tracker_info::order_along_z() const {
+  const geoinfo::tracker_info::station* geoinfo::tracker_info::get_station_by_z_order(std::size_t index) const {
     UFW_ASSERT(m_order_along_z.size() == m_stations.size(),
                "sand::geoinfo::tracker_info: the tracker did not call index_stations() after its last station.");
-    return m_order_along_z;
+    if (index >= m_order_along_z.size()) {
+      UFW_EXCEPT(std::out_of_range,
+                 fmt::format("sand::geoinfo::tracker_info::get_station_by_z_order: no station at position {} along z, "
+                             "the tracker has {} stations.",
+                             index, m_order_along_z.size()));
+    }
+    return m_stations[m_order_along_z[index]].get();
   }
 
   const geoinfo::tracker_info::station* geoinfo::tracker_info::get_station_by_ID(std::size_t id) const {

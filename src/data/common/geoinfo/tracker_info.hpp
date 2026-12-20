@@ -159,7 +159,7 @@ namespace sand {
       double radiation_lengths() const;
 
       /// Global z of the station [mm]: the z of its corners, which drift_info, generic_drift_info and stt_info set
-      /// to the centre of the station box. The key of order_along_z().
+      /// to the centre of the station box. The key of the order along z, see get_station_by_z_order().
       double z() const { return top_north.z(); }
     };
 
@@ -199,7 +199,7 @@ namespace sand {
 
     /// The place of a wire in the tracker, see place().
     struct wire_place {
-      std::size_t station_index; ///< Index along z of the station of the wire, see order_along_z()
+      std::size_t station_index; ///< Position along z of the station of the wire, see index_along_z()
       std::size_t view_index;    ///< Index of the view of the wire in views() of its station
       std::size_t plane_index;   ///< Index of the plane of the wire in planes() of its station
       /// Identifier of the wire: its running index, 0 to wire_count() - 1, counting the wires of the stations along z
@@ -244,7 +244,7 @@ namespace sand {
      * @brief The stations, in the order of the geometry.
      *
      * The position of a station in this list is station::index. It is not its ID: find a station by its ID with
-     * get_station_by_ID(). This is not the order along z either: see order_along_z().
+     * get_station_by_ID(). This is not the order along z either: see get_station_by_z_order().
      */
     const std::vector<station_ptr>& stations() const { return m_stations; }
 
@@ -257,15 +257,16 @@ namespace sand {
     const station* get_station_by_ID(std::size_t id) const;
 
     /**
-     * @brief The order of the stations along z, upstream first, as indices in stations().
+     * @brief The station at a position along z: 0 is the most upstream, stations().size() - 1 the most downstream.
      *
-     * The station k along z is stations()[order_along_z()[k]]. Ordered by station::z(); stations with the same z keep the order of stations(). Every station is in the list
-     * once. Built once with the tracker.
+     * The stations are ordered by station::z(); stations with the same z keep the order of stations(). A lookup in a
+     * table built with the tracker.
+     * @throws std::out_of_range if @p index is not less than the number of stations.
      */
-    const std::vector<std::size_t>& order_along_z() const;
+    const station* get_station_by_z_order(std::size_t index) const;
 
     /**
-     * @brief The position of a station along z: the inverse of order_along_z().
+     * @brief The position of a station along z: the inverse of get_station_by_z_order().
      * @throws std::out_of_range if @p s is not a station of this tracker.
      */
     std::size_t index_along_z(const station& s) const;

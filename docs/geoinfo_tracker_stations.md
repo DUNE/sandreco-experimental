@@ -32,11 +32,11 @@ In the test geometries the IDs happen to be 0 to N-1 in the order of `stations()
 
 ## Stations along z
 
-`order_along_z()` returns the order of the stations by `station::z()`, upstream first, as indices in `stations()`: the
-station `k` along z is `stations()[order_along_z()[k]]`. `station::z()` is the z of
-the corners of the station, which the three trackers set to the centre of the station box along z. Stations with the
-same z keep the order of `stations()`. `index_along_z(station)` is the inverse: the
-position of a station along z; it throws `std::out_of_range` for a station that is not of this tracker.
+`get_station_by_z_order(k)` returns the station at position `k` along z: 0 is the most upstream, `stations().size() - 1`
+the most downstream; a larger `k` throws `std::out_of_range`. The stations are ordered by `station::z()`, the z of the
+corners of the station, which the three trackers set to the centre of the station box along z. Stations with the same z
+keep the order of `stations()`. `index_along_z(station)` is the inverse, the position of a station along z; it throws
+`std::out_of_range` for a station that is not of this tracker.
 
 In the drift geometry the order along z is not the order of the IDs: the first station along z is the tracker-only
 station, ID 40, followed by IDs 30-39, 51-60, 71-80, 61-70, 41-50, 20-29, 10-19 and 0-9. In the generic drift and STT
@@ -157,8 +157,8 @@ For example, in the drift geometry, the wire of DAQ link 0, channel 0x10000 (sta
 #include <geoinfo/tracker_info.hpp>
 
 const auto& tracker = instance<sand::geoinfo>().tracker();
-for (std::size_t i : tracker.order_along_z()) {
-  const auto& station = *tracker.stations()[i];
+for (std::size_t k = 0; k != tracker.stations().size(); ++k) {
+  const auto& station = *tracker.get_station_by_z_order(k);
   for (const auto& view : tracker.views(station)) {
     // view.angle, view.wires
   }

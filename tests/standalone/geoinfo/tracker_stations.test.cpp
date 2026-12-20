@@ -18,10 +18,9 @@
 #include <utility>
 #include <vector>
 
-// The rules of sand::geoinfo::tracker_info::get_station_by_ID(), order_along_z(), views(), planes() and place() on
-// stations and wires built by hand: stations found by ID whatever their position, duplicated IDs, shared DAQ links,
-// duplicated DAQ channels, equal z, vertical
-// wires, the rounding tolerances of the views and of the planes, the geometry errors (antiparallel wires of a view,
+// The rules of sand::geoinfo::tracker_info::get_station_by_ID(), get_station_by_z_order(), views(), planes() and
+// place() on stations and wires built by hand: stations found by ID whatever their position, duplicated IDs, shared DAQ
+// links, duplicated DAQ channels, equal z, vertical wires, the rounding tolerances of the views and of the planes, the geometry errors (antiparallel wires of a view,
 // ends of a wire at different z, planes not separated, a plane with two views), the order of the wire identifiers and the lookups of a station
 // or a wire of no tracker. The same interface on the drift, generic drift and STT geometries is checked by the geoinfo framework tests (021, 034, 035).
 //
@@ -112,8 +111,8 @@ namespace {
   /// The stations of @p t along z, as their station IDs.
   std::vector<std::size_t> ids_along_z(const tracker_info& t) {
     std::vector<std::size_t> ids;
-    for (std::size_t i : t.order_along_z()) {
-      ids.push_back(t.stations()[i]->supermodule);
+    for (std::size_t k = 0; k != t.stations().size(); ++k) {
+      ids.push_back(t.get_station_by_z_order(k)->supermodule);
     }
     return ids;
   }
@@ -145,16 +144,16 @@ BOOST_AUTO_TEST_CASE(order_by_z_and_ties) {
   std::vector<std::size_t> const expected = {1, 3, 2, 0};
   auto const ids                          = ids_along_z(t);
   BOOST_CHECK_EQUAL_COLLECTIONS(ids.begin(), ids.end(), expected.begin(), expected.end());
-  for (std::size_t k = 0; k != t.order_along_z().size(); ++k) {
-    BOOST_CHECK_EQUAL(t.index_along_z(*t.stations()[t.order_along_z()[k]]), k);
+  for (std::size_t k = 0; k != t.stations().size(); ++k) {
+    BOOST_CHECK_EQUAL(t.index_along_z(*t.get_station_by_z_order(k)), k);
   }
+  BOOST_CHECK_THROW(t.get_station_by_z_order(t.stations().size()), std::out_of_range);
   hand_made_tracker u;
   u.add(10., {0.}, 9);
   u.add(10., {0.}, 4);
   u.done();
-  std::vector<std::size_t> const expected_ties = {0, 1};
-  BOOST_CHECK_EQUAL_COLLECTIONS(u.order_along_z().begin(), u.order_along_z().end(), expected_ties.begin(),
-                                expected_ties.end());
+  BOOST_CHECK_EQUAL(u.get_station_by_z_order(0), u.stations()[0].get());
+  BOOST_CHECK_EQUAL(u.get_station_by_z_order(1), u.stations()[1].get());
   // with the default IDs, the ID of each station is its position
   for (std::size_t i = 0; i != t.stations().size(); ++i) {
     BOOST_CHECK_EQUAL(t.get_station_by_ID(i), t.stations()[i].get());
@@ -242,7 +241,8 @@ BOOST_AUTO_TEST_CASE(duplicated_channels) {
 BOOST_AUTO_TEST_CASE(empty_tracker) {
   hand_made_tracker t;
   t.done();
-  BOOST_CHECK(t.order_along_z().empty());
+  BOOST_CHECK(t.stations().empty());
+  BOOST_CHECK_THROW(t.get_station_by_z_order(0), std::out_of_range);
   BOOST_CHECK_EQUAL(t.wire_count(), 0u);
 }
 

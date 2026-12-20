@@ -354,8 +354,8 @@ namespace sand::test {
    * @brief Checks the stations by ID, the stations along z, the views and the place of the wires.
    *
    * Always: get_station_by_ID() of the supermodule of each station gives the station, at its index in stations(); the
-   * channels of its wires have its DAQ link; order_along_z() has every station once, at index_along_z(); the z of the
-   * stations, their material layers and their wires are strictly ordered along z; the views of each station are
+   * channels of its wires have its DAQ link; get_station_by_z_order() gives every station once, at its
+   * index_along_z(); the z of the stations, their material layers and their wires are strictly ordered along z; the views of each station are
    * sorted by angle in [-pi/2, pi/2), distinct beyond the rounding tolerance, and hold every wire of the station
    * once, each within the tolerance of the view angle (modulo pi) and with the orientation head to tail of the others;
    * the planes of each station are separated by more than the rounding tolerance and hold every wire of the station
@@ -390,8 +390,8 @@ namespace sand::test {
 
     // Stations along z.
     std::vector<const tracker_info::station*> along_z;
-    for (std::size_t i : tracker.order_along_z()) {
-      along_z.push_back(stations.at(i).get());
+    for (std::size_t k = 0; k != stations.size(); ++k) {
+      along_z.push_back(tracker.get_station_by_z_order(k));
     }
     UFW_ASSERT(along_z.size() == stations.size(), "{} stations along z, {} stations", along_z.size(), stations.size());
     std::set<const tracker_info::station*> seen;
@@ -493,6 +493,8 @@ namespace sand::test {
       }
       return false;
     };
+    UFW_ASSERT(throws_out_of_range([&] { tracker.get_station_by_z_order(stations.size()); }),
+               "get_station_by_z_order() beyond the last station does not throw std::out_of_range");
     UFW_ASSERT(throws_out_of_range([&] { tracker.index_along_z(foreign_station); }),
                "index_along_z() of a foreign station does not throw std::out_of_range");
     UFW_ASSERT(throws_out_of_range([&] { tracker.views(foreign_station); }),
