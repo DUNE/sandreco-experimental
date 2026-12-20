@@ -20,7 +20,7 @@
  *    and in the values of the GDML. It is not converted to CLHEP internal units (where 1 T = CLHEP::tesla = 0.001).
  *
  * Physical constants come from CLHEP (Geant4/CLHEP/Units/PhysicalConstants.h and SystemOfUnits.h), with qualified
- * names; masses and charges come from the particle hypothesis (particle.hpp), which the engine layer gets from
+ * names; masses and charges come from the particle hypothesis (particle.hpp), which the bridge gets from
  * sand::particle_table. The curvature constant is not written as a number: it is derived as
  *
  *   kappa = CLHEP::c_light * CLHEP::tesla = 0.299792458 MeV / (mm T)
@@ -56,7 +56,8 @@
  * takes the field as a sand::field_probe, the particle as a particle_hypothesis, and the calibration and settings as
  * values; sand::tracker::kalman::session holds them for one caller. The engine layer, sand_tracker_kalman_engine,
  * holds the configuration of the job in the complex data object sand::tracker::kalman::engine, which makes the
- * sessions with the field of sand::geoinfo, and converts PDG codes to hypotheses with sand::particle_table.
+ * sessions with the field of sand::geoinfo. The bridge, sand_tracker_kalman_bridge, converts PDG codes to hypotheses
+ * with sand::particle_table and the Kalman tracks to the tracker types.
  */
 /**
  * @namespace sand::tracker::kalman::detail

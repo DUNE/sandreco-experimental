@@ -13,7 +13,8 @@
 #include <kalman/daf.hpp>
 #include <kalman/measurement.hpp>
 #include <kalman/track.hpp>
-#include <kalman/track_conversion.hpp>
+#include <kalman_bridge/hypothesis_summary.hpp>
+#include <kalman_bridge/track_conversion.hpp>
 
 #include <algorithm>
 #include <cmath>

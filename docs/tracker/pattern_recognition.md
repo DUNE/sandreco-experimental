@@ -569,8 +569,8 @@ acceptance, iterations, output) is common.
    the same hits as the previous one ends the passes (the fit would be the same); a failed fit ends them, keeping the
    last successful fit.
 
-The wire lookup, `kalman::to_wire_geometry()` and `kalman::wire_time()` are those of the engine: there is no second
-measurement model.
+The wire lookup, `kalman::to_wire_geometry()` and `kalman::wire_time()` are those of the bridge and of the core:
+there is no second measurement model.
 
 **Why the first road is short.** The first version fitted a road of the whole tracker from the seed. On 100 single
 interactions, 695 of 814 DAF fits failed and the primary efficiency was 42% with 74% of the primaries seeded; on 1 GeV

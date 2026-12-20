@@ -36,6 +36,7 @@ SCOPE = [
     "src/data/common/material",
     "src/data/common/particle_table",
     "src/data/tracker/kalman",
+    "src/data/tracker/kalman_bridge",
     "src/data/tracker/mc_truth",
     "src/data/tracker/seeding",
     "src/processes/tracker",

@@ -15,7 +15,8 @@
 
 // Helpers of the standalone tests of the core of the Kalman library. The core takes the field as a sand::field_probe,
 // the material as a sand::material_probe and the particle hypothesis as a value, and depends neither on the geometry
-// nor on the particle table: the tests build all of them by hand. hypothesis_from_pdg() of the engine layer is tested in tests/framework/042_kalman_engine.json.
+// nor on the particle table: the tests build all of them by hand. hypothesis_from_pdg() of the bridge is tested in
+// tests/framework/042_kalman_engine.json.
 
 namespace sand::tracker::kalman::test {
 

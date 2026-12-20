@@ -5,8 +5,6 @@
 #include <kalman/state.hpp>
 #include <kalman/track.hpp>
 
-#include <geoinfo/tracker_info.hpp>
-
 #include <tracker/hit.h>
 #include <tracker/track.h>
 
@@ -16,7 +14,8 @@
  * @file track_conversion.hpp
  * @brief Conversions between the track of the Kalman library (sand::tracker::kalman::track) and the track of the
  *        tracker (sand::tracker::track), the persistent one, and the copy of a state into and out of the arrays of a
- *        stored state (track site and seed). Part of the engine layer (sand_tracker_kalman_engine).
+ *        stored state (track site and seed). Part of the bridge between the tracker types and the Kalman library
+ *        (sand_tracker_kalman_bridge).
  *
  * The Kalman track is internal to the library: candidates with a wire geometry and a TDC, and the fit result in the
  * order of the fit. The tracker track holds keys into the `tracker_hits` store and the fit result along the motion.
@@ -66,7 +65,7 @@ namespace sand::tracker::kalman {
    *
    * The track gets one hypothesis summary (track::hypotheses), the one of its fit: status, reason, chi2, ndf, and q/p
    * and its standard deviation on the first site along the motion (NaN if the fit failed). Summaries of fits with
-   * other hypotheses are added with add_hypothesis_fit().
+   * other hypotheses are added with add_hypothesis_fit() (hypothesis_summary.hpp).
    *
    * For each candidate, on the smoothed state s of its site and with the calibration cal:
    * - drift radius: drift_radius() of s and the TDC, v_d (TDC - t - L / v_w - t0);
@@ -90,30 +89,6 @@ namespace sand::tracker::kalman {
   sand::tracker::track to_tracker_track(const track& trk, const daf_outcome& outcome, int fit_hypothesis,
                                         int z_direction, fit_direction dir, const sand::tracker::tracker_hits& hits,
                                         const reco_calibration& cal);
-
-  /**
-   * @brief Add to a tracker track the summary of another fit of its sites, with another mass hypothesis.
-   *
-   * The summary (sand::tracker::track::hypothesis_fit) has the status and reason of the outcome and, if the fit
-   * succeeded, its chi2 and ndf and q/p with its standard deviation at the start of the track, the first site along
-   * the motion: states.front() of a fit along the motion, states.back() of a fit against it. The fit may be in
-   * either direction, whatever the direction of the fit stored in the track. Nothing here chooses between the
-   * hypotheses.
-   *
-   * @param t              The tracker track, from to_tracker_track()
-   * @param trk            The Kalman track of the other fit: the same sites as t, in the order of its fit
-   * @param outcome        Outcome of the other fit
-   * @param fit_hypothesis PDG code of the mass hypothesis of the other fit (the one of trk.hypothesis); its absolute
-   *                       value is stored
-   * @throws std::invalid_argument if the code is zero, is the fit hypothesis of t or already has a summary in t; if
-   *         the sites of trk are not those of t (number, z and number of candidates, in the order of the fit, or in
-   *         either order for a failed fit); or, for a fit that succeeded, if the result does not have one state per
-   *         site or its direction of p_z is not t.z_direction
-   */
-  void add_hypothesis_fit(sand::tracker::track& t, const track& trk, const daf_outcome& outcome, int fit_hypothesis);
-
-  /// The wire of the geometry as the measurement models take it
-  wire_geometry to_wire_geometry(const sand::geoinfo::tracker_info::wire& w);
 
   /**
    * @brief Write the parameters and the covariance of a Kalman state into the arrays of a stored state, those of

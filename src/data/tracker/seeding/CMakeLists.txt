@@ -17,4 +17,4 @@ sandreco_add_complex_data(sand_tracker_seeding EXPORT_HEADERS seeding_utilities.
 target_sources(sand_tracker_seeding PRIVATE seeding_utilities.cpp triplet_seeding.cpp seed_builder.cpp
                                             seed_fit_interface.cpp)
 
-target_link_libraries(sand_tracker_seeding PUBLIC sand_tracker_kalman sand_tracker_kalman_engine sand_geoinfo)
+target_link_libraries(sand_tracker_seeding PUBLIC sand_tracker_kalman sand_tracker_kalman_bridge sand_geoinfo)

@@ -1,4 +1,4 @@
-#include <kalman/hypothesis.hpp>
+#include "hypothesis.hpp"
 
 #include <cmath>
 #include <cstdlib>

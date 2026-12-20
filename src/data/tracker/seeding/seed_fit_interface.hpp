@@ -19,8 +19,8 @@
  *
  * The seed is the contract between the seeders and the fit; these functions belong to the seed library, which every
  * seeder and the track finding link. The copy of the parameters and covariance goes through the table of the two
- * layouts of the conversions (kalman/track_conversion.hpp, write_stored_state() and read_stored_state()), the one
- * place that checks it. See docs/kalman/usage.md, section "Seeds".
+ * layouts of the conversions (kalman_bridge/track_conversion.hpp, write_stored_state() and read_stored_state()), the
+ * one place that checks it. See docs/kalman/usage.md, section "Seeds".
  */
 
 namespace sand::tracker::seeding {

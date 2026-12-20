@@ -4,9 +4,10 @@
 #include <common/timerange.h>
 #include <geoinfo/geoinfo.hpp>
 #include <kalman/engine.hpp>
-#include <kalman/hypothesis.hpp>
+#include <kalman_bridge/hypothesis.hpp>
+#include <kalman_bridge/kalman_wire.hpp>
 #include <kalman/measurement.hpp>
-#include <kalman/track_conversion.hpp>
+#include <kalman_bridge/track_conversion.hpp>
 #include <particle_table/particle_table.hpp>
 #include <seeding/seed_builder.hpp>
 #include <tracker/hit.h>

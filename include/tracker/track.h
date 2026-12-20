@@ -21,7 +21,7 @@ namespace sand::tracker {
    * \brief A track of the tracker: the hits it uses, site by site along the motion, and the result of its fit.
    *
    * The reconstructed track of the tracker, as the track finder makes it and the Kalman fit completes it. It holds
-   * plain types only: the Kalman library (engine layer, kalman/track_conversion.hpp) converts its own
+   * plain types only: the Kalman library (bridge, kalman_bridge/track_conversion.hpp) converts its own
    * sand::tracker::kalman::track into it, and this header does not depend on the library.
    *
    * A track is a fit of the hits of one charged particle, not an identified particle. The mass hypothesis
@@ -86,8 +86,8 @@ namespace sand::tracker {
      * format of every file with tracks: it needs an explicit decision, a new ROOT class version of tracker::track and
      * a note in the merge request. The sandreco types have no ROOT class version of their own yet (ROOT tells their
      * layouts apart by the checksum of the streamer info), so that change has to introduce one. The conversions
-     * (kalman/track_conversion.cpp) check at compile time that this layout is the one of the Kalman state: a change
-     * of the Kalman state stops the build there, it does not change this format silently.
+     * (kalman_bridge/track_conversion.cpp) check at compile time that this layout is the one of the Kalman state: a
+     * change of the Kalman state stops the build there, it does not change this format silently.
      */
     enum state_index : std::size_t { X = 0, Y = 1, TX = 2, TY = 3, QOP = 4, T = 5, state_size = 6 };
 

@@ -23,7 +23,9 @@ What the library does not do:
   held by the engine, a complex data object configured once per job; the field is the one of `sand::geoinfo`, and the
   material is chosen by the `"material_model"` key of the engine ([Engine and session](#engine-and-session)).
 
-The library is two targets in `src/data/tracker/kalman/`, with headers included as `<kalman/...>`:
+The library is three targets: the core and the engine layer in `src/data/tracker/kalman/`, with headers included as
+`<kalman/...>`, and the bridge to the tracker types in `src/data/tracker/kalman_bridge/`, with headers included as
+`<kalman_bridge/...>`:
 
 - the core, `sand_tracker_kalman`: `state.hpp`, `particle.hpp`, `propagator.hpp`, `material.hpp`, `drift_model.hpp`,
   `measurement.hpp`, `filter.hpp`, `track.hpp`, `daf.hpp` and `session.hpp`. It takes the field as a
@@ -33,12 +35,15 @@ The library is two targets in `src/data/tracker/kalman/`, with headers included 
   the material component, `sand_material` ([src/data/common/material](../../src/data/common/material/README.md)); not on
   the geometry, nor on the material table (`sand_material_table`, which links the geometry and the Geant4 materials
   library), nor on the particle table, so its tests load no geometry;
-- the engine layer, `sand_tracker_kalman_engine`: `engine.hpp` (the complex data object), `hypothesis.hpp`
-  (`hypothesis_from_pdg()`), `station_material.hpp` (`station_material_budget`,
-  [Material models](propagation.md#material-models)) and `track_conversion.hpp` (the conversions between
-  `kalman::track` and `sand::tracker::track`, [Conversion to tracker::track](#conversion-to-trackertrack), and the copy
-  of a state into the arrays of a stored state). It depends on the core, on `sand_geoinfo`, on `sand_particle_table`
-  and on `sand_material_table`.
+- the engine layer, the fit service, `sand_tracker_kalman_engine`: `engine.hpp` (the complex data object) and
+  `station_material.hpp` (`station_material_budget`, [Material models](propagation.md#material-models)). It depends
+  on the core, on `sand_geoinfo` and on `sand_material_table`;
+- the bridge, `sand_tracker_kalman_bridge`: `track_conversion.hpp` (the conversions between `kalman::track` and
+  `sand::tracker::track`, [Conversion to tracker::track](#conversion-to-trackertrack), and the copy of a state into
+  the arrays of a stored state), `hypothesis_summary.hpp` (`add_hypothesis_fit()`), `hypothesis.hpp`
+  (`hypothesis_from_pdg()`, `is_electron()`) and `kalman_wire.hpp` (`to_wire_geometry()`). It depends on the core, on
+  `sand_geoinfo` and on `sand_particle_table`, not on the fit service: the seed library and the validation link it
+  alone.
 
 Both use ufw, through the helper that declares the complex data libraries. A reconstruction module links
 `sand_tracker_kalman_engine`, which brings the core.
@@ -252,7 +257,7 @@ then the fit of a whole track with the deterministic annealing filter:
 
 ```cpp
 #include <kalman/engine.hpp>
-#include <kalman/hypothesis.hpp>
+#include <kalman_bridge/hypothesis.hpp>
 
 using namespace sand::tracker::kalman;
 
@@ -310,7 +315,8 @@ weights and the smoothing itself.
 `kalman::track` is internal to the library ([Engine and session](#engine-and-session), paragraph "Track"). The persistent track is
 `sand::tracker::track` (`include/tracker/track.h`), which holds plain types only and keys into the store of tracker
 hits, `tracker_hits` (`include/tracker/hit.h`, one hit per digit, filled by the module
-`sand::tracker::tracker_hit_builder`). The conversions are in the engine layer, header `track_conversion.hpp`.
+`sand::tracker::tracker_hit_builder`). The conversions are in the bridge, headers `track_conversion.hpp` and
+`hypothesis_summary.hpp`.
 
 One convention links the two: the `id` of a candidate is the position of its hit in the `tracker_hits` store, which is
 also the position of its digit. A module that builds the sites from the store sets it, and gets the key of a hit
@@ -359,7 +365,8 @@ Nothing in the library chooses between the hypotheses: the module of the final f
 do.
 
 ```cpp
-#include <kalman/track_conversion.hpp>
+#include <kalman_bridge/hypothesis_summary.hpp>
+#include <kalman_bridge/track_conversion.hpp>
 
 auto const& hits = sand::tracker::tracker_hits_store();
 auto const outcome = m_kf.fit(trk, seed, dir);
@@ -377,7 +384,7 @@ The conversion to `sand::reco::track` (`include/common/track.h`) waits for a con
 `sand::tracker::seed` (`include/tracker/seed.h`) is the contract between the seeders and the fit (see
 `docs/tracker/pattern_recognition.md`, section "Seeds"): a state on a plane z, its covariance, its time window, the
 keys of its hits, and a chi2 and ndf. The seed library (`sand_tracker_seeding`, namespace `sand::tracker::seeding`)
-converts it and computes its quality, in `seeding/seed_fit_interface.hpp`, with the state copy of the engine layer
+converts it and computes its quality, in `seeding/seed_fit_interface.hpp`, with the state copy of the bridge
 (`write_stored_state()` and `read_stored_state()` of `track_conversion.hpp`):
 
 - `to_kalman_state(seed)` gives the `kalman::state` that starts the fit (the same layout table as the tracks);

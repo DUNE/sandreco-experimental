@@ -2,7 +2,7 @@
 #include "seed_fit_interface.hpp"
 
 #include <kalman/state.hpp>
-#include <kalman/track_conversion.hpp>
+#include <kalman_bridge/kalman_wire.hpp>
 
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>

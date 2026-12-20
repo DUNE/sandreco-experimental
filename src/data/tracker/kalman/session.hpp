@@ -72,7 +72,7 @@ namespace sand::tracker::kalman {
    * In a process:
    * \code{.cpp}
    * #include <kalman/engine.hpp>
-   * #include <kalman/hypothesis.hpp>
+   * #include <kalman_bridge/hypothesis.hpp>
    *
    * sand::tracker::kalman::session m_kf; // a member of the process, unbound
    * ...

@@ -45,7 +45,7 @@ namespace sand::tracker::kalman {
    * if (!m_kf) {
    *   m_kf = instance<sand::tracker::kalman::engine>().make_session();
    * }
-   * auto const hyp  = hypothesis_from_pdg(instance<sand::particle_table>(), 13); // kalman/hypothesis.hpp
+   * auto const hyp  = hypothesis_from_pdg(instance<sand::particle_table>(), 13); // kalman_bridge/hypothesis.hpp
    * auto const prop = m_kf.propagate(current, w.z(), hyp);
    * \endcode
    *

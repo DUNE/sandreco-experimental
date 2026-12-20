@@ -25,7 +25,7 @@ documentation of each function points to its page and section here.
   derivatives, the measurement variance, the update, the smoother and the forms of the covariance update.
 - [Deterministic annealing filter](daf.md): the fit of a track with competing measurements and left-right
   ambiguity, the annealing schedule, the result and the outcomes.
-- [Using the library](usage.md): the two targets, the engine and the session, the configuration keys, how a module
+- [Using the library](usage.md): the three targets, the engine and the session, the configuration keys, how a module
   fits a track, the tracks built from the Monte Carlo truth (module `tracker_ideal_tracks`), the public interface.
 - [Tests and validation](validation.md): every test, the comparison with the edep-sim truth of the particle-gun
   samples, the toy fits and the toy studies of the deterministic annealing filter.

@@ -24,7 +24,8 @@ namespace sand::tracker::kalman {
    * @brief Particle hypothesis of a species, from the particle table of the job.
    *
    * The mass is particle_table::mass() (CLHEP units: MeV) and the absolute charge is the absolute value of
-   * particle_table::charge() (units of e). The table is built once per job and never modified, so the function needs no cache and no lock.
+   * particle_table::charge() (units of e). The table is built once per job and never modified, so the function needs
+   * no cache and no lock.
    *
    * ROOT's table, which sand::particle_table copies, has no nuclei: the light nuclei (deuteron, triton, He3, alpha)
    * are found only if the job loads the extra table `particle_table/light_nuclei.json` (key `extra_table` of

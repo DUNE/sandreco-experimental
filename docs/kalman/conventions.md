@@ -58,7 +58,7 @@ the others are defined where they appear.
 | p, p_{perp} | momentum, p = \|q\| / \|q/p\|; its component perpendicular to the field | MeV | | `momentum(state, particle_hypothesis)`; — |
 | q/p | charge over momentum | 1/MeV | | `state::par[QOP]` |
 | t | time at which the track crosses a plane | ns | | `state::par[T]` |
-| m | mass of the particle hypothesis | MeV | | `particle_hypothesis::mass`; argument `hyp` of `propagate()`, from `hypothesis_from_pdg()` (engine layer) |
+| m | mass of the particle hypothesis | MeV | | `particle_hypothesis::mass`; argument `hyp` of `propagate()`, from `hypothesis_from_pdg()` (bridge) |
 | beta, E | velocity over c; energy | MeV (E) | | 1/beta: `g` (`detail::derivatives()`) |
 | c, kappa | `CLHEP::c_light`; curvature constant `CLHEP::c_light * CLHEP::tesla` | mm/ns, MeV/(mm T) | | `CLHEP::c_light`; `kappa` (`propagator.cpp`) |
 | B = (Bx, By, Bz) | magnetic field | T | 3 | `sand::field_probe::field_at()`; `detail::field_vector` in `detail::derivatives()` |
@@ -154,8 +154,8 @@ charge |q| [e] of the particle assumed by the fit. The core takes it as a value 
 it is an argument of `propagate()` and `session::propagate()`, and `momentum()` and the material functions ([Material effects](propagation.md#material-effects)) take it too. `propagate()` throws
 `std::invalid_argument` if |q| is not positive or m is negative (or either is NaN).
 
-In a job the hypothesis of a species comes from the engine layer: `hypothesis_from_pdg(particle_table, pdg)`
-(`hypothesis.hpp`) reads `sand::particle_table`, with m = `particle_table::mass()` (MeV) and |q| =
+In a job the hypothesis of a species comes from the bridge: `hypothesis_from_pdg(particle_table, pdg)`
+(`kalman_bridge/hypothesis.hpp`) reads `sand::particle_table`, with m = `particle_table::mass()` (MeV) and |q| =
 |`particle_table::charge()`| (e). It throws `std::invalid_argument` for a code that is not in the table, for a neutral
 particle, for a negative mass, and for electrons and positrons until their energy-loss model exists ([Supported particle hypotheses](usage.md#supported-particle-hypotheses)). The table copies ROOT's, which has no nuclei: the alpha (1000020040) and the other
 light nuclei come from the extra table `particle_table/light_nuclei.json` (key `extra_table` of
@@ -166,7 +166,7 @@ returns 0; its time of flight is described in [Propagator f](propagation.md#prop
 
 **Implementation.** `state.hpp`: struct `state` (`z`, `par`, `cov`, `direction`, and the helpers `charge()`,
 `direction_cosines()`), the free function `momentum()`, the index enum `par` and the matrix types `vector_t`,
-`matrix_t`, `sym_matrix_t`, `row_t`. `particle.hpp`: `particle_hypothesis`. Engine layer: `hypothesis.hpp`,
+`matrix_t`, `sym_matrix_t`, `row_t`. `particle.hpp`: `particle_hypothesis`. Bridge: `kalman_bridge/hypothesis.hpp`,
 `hypothesis.cpp`: `hypothesis_from_pdg()`.
 
 ## Relation to the helix parametrisation

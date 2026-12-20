@@ -1,6 +1,6 @@
 #include <kalman/daf.hpp>
 #include <kalman/engine.hpp>
-#include <kalman/hypothesis.hpp>
+#include <kalman_bridge/hypothesis.hpp>
 #include <kalman/material.hpp>
 #include <kalman/measurement.hpp>
 #include <kalman/propagator.hpp>
