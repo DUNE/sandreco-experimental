@@ -13,7 +13,6 @@
 #include <kalman/measurement.hpp>
 #include <kalman/session.hpp>
 #include <kalman/track_conversion.hpp>
-#include <kalman/tracker_hit.hpp>
 
 #include <algorithm>
 #include <cmath>

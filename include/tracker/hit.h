@@ -34,9 +34,8 @@ namespace sand::tracker {
    * Specific quantities: the position of the digit in its collection, the channel of the wire and the TDC. The TDC
    * is kept, although the digit has it, so that a track can be refitted from the hit store and the geometry alone.
    *
-   * Hits are made by sand::tracker::kalman::make_hit() (kalman/tracker_hit.hpp, engine layer), which reads the wire
-   * from sand::geoinfo and the calibration from the engine; the module sand::tracker::tracker_hit_builder fills the
-   * store with it.
+   * Hits are made by the module sand::tracker::tracker_hit_builder with sand::tracker::make_hit() (its make_hit.hpp),
+   * which reads the wire from sand::geoinfo and the calibration from the Kalman engine.
    */
   class hit : public reco::hit {
    public:

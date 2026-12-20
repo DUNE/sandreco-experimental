@@ -1,10 +1,11 @@
-#define BOOST_TEST_MODULE tracker_hit
+#define BOOST_TEST_MODULE make_hit
 #include <boost/test/included/unit_test.hpp>
 
 #include <test_helpers.hpp>
 
+#include <processes/tracker/hit_builder/make_hit.hpp>
+
 #include <kalman/measurement.hpp>
-#include <kalman/tracker_hit.hpp>
 
 #include <geoinfo/tracker_info.hpp>
 
@@ -13,7 +14,7 @@
 
 #include <stdexcept>
 
-// sand::tracker::kalman::make_hit(): the hit of a digit on a known wire, against a hand
+// sand::tracker::make_hit(): the hit of a digit on a known wire, against a hand
 // calculation. The numbers are chosen so that every quantity is exact in binary floating point (a 3-4-5 wire 2000 mm
 // long, drift velocity 1/16 mm/ns, wire velocity 200 mm/ns), so the checks are exact.
 
@@ -40,7 +41,7 @@ namespace {
 BOOST_AUTO_TEST_CASE(hit_of_a_known_wire) {
   auto const w = known_wire();
   sand::tracker::digi const d(w.daq_channel, 500., 1.5);
-  auto const h = sand::tracker::kalman::make_hit(7, d, w, cal);
+  auto const h = sand::tracker::make_hit(7, d, w, cal);
 
   // Specific quantities
   BOOST_TEST(h.digit() == 7u);

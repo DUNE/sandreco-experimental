@@ -34,8 +34,7 @@ The library is two targets in `src/data/tracker/kalman/`, with headers included 
   the geometry, nor on the material table (`sand_material_table`, which links the geometry and the Geant4 materials
   library), nor on the particle table, so its tests load no geometry;
 - the engine layer, `sand_tracker_kalman_engine`: `engine.hpp` (the complex data object), `hypothesis.hpp`
-  (`hypothesis_from_pdg()`), `station_material.hpp` (`station_material_budget`, [Material models](propagation.md#material-models)), `tracker_hit.hpp`
-  (`make_hit()`, the tracker hit of a digit) and `track_conversion.hpp` (the conversions between `kalman::track` and
+  (`hypothesis_from_pdg()`), `station_material.hpp` (`station_material_budget`, [Material models](propagation.md#material-models)) and `track_conversion.hpp` (the conversions between `kalman::track` and
   `sand::tracker::track`, [Conversion to tracker::track](#conversion-to-trackertrack)). It depends on the core, on `sand_geoinfo`, on
   `sand_particle_table` and on `sand_material_table`.
 

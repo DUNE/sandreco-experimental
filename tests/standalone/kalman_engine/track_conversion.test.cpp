@@ -11,9 +11,9 @@
 #include "kalman/kalman_test_helpers.hpp"
 
 #include <kalman/daf.hpp>
+#include <kalman/measurement.hpp>
 #include <kalman/track.hpp>
 #include <kalman/track_conversion.hpp>
-#include <kalman/tracker_hit.hpp>
 
 #include <algorithm>
 #include <cmath>

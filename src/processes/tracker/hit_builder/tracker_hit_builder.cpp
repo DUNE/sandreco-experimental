@@ -1,9 +1,10 @@
 #include <tracker_hit_builder.hpp>
 
+#include "make_hit.hpp"
+
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
 #include <kalman/engine.hpp>
-#include <kalman/tracker_hit.hpp>
 
 #include <ufw/context.hpp>
 #include <ufw/factory.hpp>
@@ -17,7 +18,7 @@ namespace sand::tracker {
    *
    * One sand::tracker::hit per digit, in the order of the digits, so that the position of a hit in the store is the
    * position of its digit in the collection (sand::tracker::hit::digit()). Each hit is made by
-   * sand::tracker::kalman::make_hit() with the wire of the digit, sand::geoinfo::tracker_info::wire_at() of its
+   * sand::tracker::make_hit() (make_hit.hpp) with the wire of the digit, sand::geoinfo::tracker_info::wire_at() of its
    * channel, and the reconstruction calibration of the Kalman engine (drift and wire velocities, t0 offset), for the
    * interval of the crossing times compatible with the TDC. The hits are shared between the tracks, which hold keys
    * into the store (sand::tracker::track).
@@ -69,7 +70,7 @@ namespace sand::tracker {
     const auto& cal     = instance<sand::tracker::kalman::engine>().calibration();
     for (std::size_t i = 0; i < digits.size(); ++i) {
       const auto& d = digits[i];
-      hits.push_back(sand::tracker::kalman::make_hit(i, d, tracker.wire_at(d.channel()), cal));
+      hits.push_back(make_hit(i, d, tracker.wire_at(d.channel()), cal));
     }
     UFW_DEBUG("sand::tracker::tracker_hit_builder: {} hits from {} digits.", hits.size(), digits.size());
   }

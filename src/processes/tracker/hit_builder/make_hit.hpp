@@ -10,27 +10,28 @@
 #include <cstddef>
 
 /**
- * @file tracker_hit.hpp
+ * @file make_hit.hpp
  * @brief The tracker hit of a digit (sand::tracker::hit), with the wire of the geometry and the reconstruction
- *        calibration of the engine. Part of the engine layer (sand_tracker_kalman_engine).
+ *        calibration of the Kalman engine. Part of the module sand::tracker::tracker_hit_builder, its only user.
  */
 
-namespace sand::tracker::kalman {
+namespace sand::tracker {
 
   /**
    * @brief The tracker hit of a digit.
    *
    * Centre and axis from the ends of the wire (midpoint, unit vector from head to tail), width the maximum drift
-   * radius, time the interval of crossing_time() with the TDC of the digit, the radius and the length of the wire.
+   * radius, time the interval of kalman::crossing_time() with the TDC of the digit, the radius and the length of the
+   * wire.
    * See sand::tracker::hit.
    *
    * @param digit_index Position of the digit in its sand::tracker::digits collection
    * @param d           The digit
    * @param w           The wire of the digit: sand::geoinfo::tracker_info::wire_at(d.channel()). Precondition: it has a
    *                    length, as every wire of sand::geoinfo
-   * @param cal         Reconstruction calibration, the one of the engine (engine::calibration())
+   * @param cal         Reconstruction calibration, the one of the engine (kalman::engine::calibration())
    */
   sand::tracker::hit make_hit(std::size_t digit_index, const sand::tracker::digi& d,
-                              const sand::geoinfo::tracker_info::wire& w, const reco_calibration& cal);
+                              const sand::geoinfo::tracker_info::wire& w, const kalman::reco_calibration& cal);
 
-} // namespace sand::tracker::kalman
+} // namespace sand::tracker
