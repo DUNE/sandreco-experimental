@@ -1,14 +1,11 @@
-# Two libraries in this directory, both with headers reachable as <kalman/...>:
-#  - sand_tracker_kalman, the core: state, propagator, material, measurement models, update, smoother, deterministic
-#    annealing filter on a kalman::track, and session. It takes the field as a sand::field_probe, the particle as a
-#    particle_hypothesis and the material as a sand::material_probe, and does not depend on the geometry nor on the
-#    particle table, so its tests load no geometry. Of the material component it links only the types
-#    (sand_material), not sand_material_table, which links the geometry and Geant4.
-#  - sand_tracker_kalman_engine, the fit service: the complex data object engine, with the field of sand::geoinfo
-#    and the material of the tracker stations (station_material_budget, from sand::geoinfo::tracker_info and
-#    sand::material_table).
-# The conversions between the tracker types and the Kalman library are in sand_tracker_kalman_bridge
-# (src/data/tracker/kalman_bridge).
+# sand_tracker_kalman, the core of the Kalman library, headers reachable as <kalman/...>: state, propagator, material,
+# measurement models, update, smoother, deterministic annealing filter on a kalman::track, and session. It takes the
+# field as a sand::field_probe, the particle as a particle_hypothesis and the material as a sand::material_probe, and
+# does not depend on the geometry nor on the particle table, so its tests load no geometry. Of the material component
+# it links only the types (sand_material), not sand_material_table, which links the geometry and Geant4.
+# The fit service, the global sand::tracker::kalman::engine, is sand_tracker_kalman_engine
+# (src/data/tracker/kalman_engine); the conversions between the tracker types and the Kalman library are
+# sand_tracker_kalman_bridge (src/data/tracker/kalman_bridge).
 
 set(CORE_HDRS state.hpp particle.hpp propagator.hpp material.hpp drift_model.hpp measurement.hpp filter.hpp track.hpp
               daf.hpp session.hpp)
@@ -23,11 +20,3 @@ find_package(Geant4 REQUIRED)
 target_include_directories(sand_tracker_kalman SYSTEM PUBLIC ${Geant4_INCLUDE_DIRS})
 
 target_link_libraries(sand_tracker_kalman PUBLIC ROOT::MathCore sand_magnetic_field sand_material)
-
-set(ENGINE_HDRS engine.hpp station_material.hpp)
-
-sandreco_add_complex_data(sand_tracker_kalman_engine EXPORT_HEADERS ${ENGINE_HDRS})
-
-target_sources(sand_tracker_kalman_engine PRIVATE engine.cpp station_material.cpp)
-
-target_link_libraries(sand_tracker_kalman_engine PUBLIC sand_tracker_kalman sand_geoinfo sand_material_table)

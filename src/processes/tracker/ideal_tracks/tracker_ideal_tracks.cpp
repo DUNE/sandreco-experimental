@@ -3,7 +3,7 @@
 #include <edep_reader/edep_reader.hpp>
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
-#include <kalman/engine.hpp>
+#include <kalman_engine/engine.hpp>
 #include <kalman_bridge/hypothesis.hpp>
 #include <kalman_bridge/hypothesis_summary.hpp>
 #include <kalman_bridge/kalman_wire.hpp>

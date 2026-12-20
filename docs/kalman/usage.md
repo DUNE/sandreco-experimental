@@ -23,9 +23,9 @@ What the library does not do:
   held by the engine, a complex data object configured once per job; the field is the one of `sand::geoinfo`, and the
   material is chosen by the `"material_model"` key of the engine ([Engine and session](#engine-and-session)).
 
-The library is three targets: the core and the engine layer in `src/data/tracker/kalman/`, with headers included as
-`<kalman/...>`, and the bridge to the tracker types in `src/data/tracker/kalman_bridge/`, with headers included as
-`<kalman_bridge/...>`:
+The library is three targets, each in its folder with its own include prefix: the core in `src/data/tracker/kalman/`
+(`<kalman/...>`), the engine layer in `src/data/tracker/kalman_engine/` (`<kalman_engine/...>`) and the bridge to the
+tracker types in `src/data/tracker/kalman_bridge/` (`<kalman_bridge/...>`):
 
 - the core, `sand_tracker_kalman`: `state.hpp`, `particle.hpp`, `propagator.hpp`, `material.hpp`, `drift_model.hpp`,
   `measurement.hpp`, `filter.hpp`, `track.hpp`, `daf.hpp` and `session.hpp`. It takes the field as a
@@ -256,7 +256,7 @@ first event. One step of a forward fit, as a reconstruction module would write i
 then the fit of a whole track with the deterministic annealing filter:
 
 ```cpp
-#include <kalman/engine.hpp>
+#include <kalman_engine/engine.hpp>
 #include <kalman_bridge/hypothesis.hpp>
 
 using namespace sand::tracker::kalman;

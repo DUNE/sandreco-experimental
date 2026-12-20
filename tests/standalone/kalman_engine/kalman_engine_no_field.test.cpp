@@ -1,7 +1,7 @@
 #define BOOST_TEST_MODULE kalman_engine_no_field
 #include <boost/test/included/unit_test.hpp>
 
-#include <kalman/engine.hpp>
+#include <kalman_engine/engine.hpp>
 #include <test_helpers.hpp>
 
 #include <ufw/config.hpp>

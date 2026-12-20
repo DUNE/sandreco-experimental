@@ -3,7 +3,7 @@
  * @brief Implementation of @ref sand::tracker::kalman::station_material_budget.
  */
 
-#include <kalman/station_material.hpp>
+#include <kalman_engine/station_material.hpp>
 
 #include <ufw/utils.hpp>
 

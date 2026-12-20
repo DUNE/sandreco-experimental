@@ -307,8 +307,8 @@ HP_ArCH4, NomexHoneycomb, PVF and KevlarPrepreg):
 
 ## Implementations outside the component
 
-- `sand::tracker::kalman::station_material_budget` (`src/data/tracker/kalman/station_material.hpp`): the layers of the
-  stations of `tracker_info`, with the properties of `sand::material_table`, held by the Kalman engine
+- `sand::tracker::kalman::station_material_budget` (`src/data/tracker/kalman_engine/station_material.hpp`): the layers
+  of the stations of `tracker_info`, with the properties of `sand::material_table`, held by the Kalman engine
   (`"material_model" : { "type" : "stations" }`), with its probe in each session. See
   [Material models](../../../../docs/kalman/propagation.md#material-models).
 

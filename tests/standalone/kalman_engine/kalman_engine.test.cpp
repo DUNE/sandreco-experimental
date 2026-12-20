@@ -1,11 +1,11 @@
 #define BOOST_TEST_MODULE kalman_engine
 #include <boost/test/included/unit_test.hpp>
 
-#include <kalman/engine.hpp>
+#include <kalman_engine/engine.hpp>
 #include <kalman/measurement.hpp>
 #include <kalman/propagator.hpp>
 #include <kalman/session.hpp>
-#include <kalman/station_material.hpp>
+#include <kalman_engine/station_material.hpp>
 #include <kalman/track.hpp>
 #include <test_helpers.hpp>
 
