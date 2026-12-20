@@ -325,7 +325,7 @@ with `key()` of the store.
 
 The sites are stored along the motion, whatever the direction of the fit: a fit against the motion stores its sites,
 states, weights and residuals reversed, and the track records the direction of the fit. Each candidate is a
-`hit_on_track`, both sides of a wire included, so that the stored track holds everything a refit needs. The side the
+`hit_on_track`, both sides of a wire included, so that the stored track holds every candidate of the fit. The side the
 fit chose is the one with the larger weight. `z_direction` is the sign of p_z (the direction of the seed), which a
 state needs and the sites alone do not give for a track of one site.
 
@@ -333,9 +333,9 @@ state needs and the sites alone do not give for a track of one site.
 The mass hypothesis is a condition of the fit, like the material model: it sets the energy loss, the multiple
 scattering and the time of flight. The track stores it as `fit_hypothesis`, the PDG code of the mass hypothesis
 **without sign** (13, 211, 321, 2212); the sign of the charge is the sign of q/p in the states. `to_tracker_track()`
-stores the absolute value of the code it is given and rejects zero; `to_kalman_track()` rejects a stored code that is
-not positive. `hypothesis_from_pdg()` uses only the mass and \|q\| of the code, so the code without sign gives the same
-Kalman hypothesis as the signed one. Particle identification comes later, in another object.
+stores the absolute value of the code it is given and rejects zero. `hypothesis_from_pdg()` uses only the mass and
+\|q\| of the code, so the code without sign gives the same Kalman hypothesis as the signed one. Particle
+identification comes later, in another object.
 
 **Hypothesis summaries.** The track also keeps a short summary of the fit with each mass hypothesis tried,
 `track::hypotheses`, as input for the identification: one `hypothesis_fit` per hypothesis, with the positive PDG code,
@@ -357,13 +357,6 @@ production vertex will come from the vertex fit, not from the track.
 Nothing in the library chooses between the hypotheses: the module of the final fit and a later identification step
 do.
 
-**From tracker::track.** `to_kalman_track(trk, hits, geometry, particle_table, weights)` rebuilds the sites in the
-order of the stored fit direction: the wires from `sand::geoinfo::tracker_info::wire_at()` of the channel of each hit,
-the TDC from the hit, the hypothesis from `fit_hypothesis`; an overload takes a wire lookup and a hypothesis instead,
-for tests without geometry. With `refit_weights::stored` the weights of the track become `track::initial_weights`
-([Initial weights](daf.md#initial-weights)); with `refit_weights::configured` the refit uses the configured initial weights.
-`to_kalman_state()` gives the smoothed state of a site, for example as the seed of a refit.
-
 ```cpp
 #include <kalman/track_conversion.hpp>
 
@@ -374,18 +367,9 @@ auto tt = to_tracker_track(trk, outcome, 13, seed.direction, dir, hits, m_kf.cal
 // the same sites fitted as a proton: its summary next to the muon fit
 kalman::track as_proton{hypothesis_from_pdg(instance<sand::particle_table>(), 2212), trk.sites, {}};
 add_hypothesis_fit(tt, as_proton, m_kf.fit(as_proton, seed, dir), 2212);
-
-// later, a refit from the stored track
-auto again = to_kalman_track(tt, hits, instance<sand::geoinfo>().tracker(), instance<sand::particle_table>(),
-                             refit_weights::stored);
-auto const dir2 = to_kalman_direction(tt.direction);
-auto const first = dir2 == fit_direction::along_motion ? 0 : tt.sites.size() - 1; // seed where the fit starts
-auto const refit = m_kf.fit(again, to_kalman_state(tt, first), dir2);
 ```
 
-The refit of a converted track with the seed, the direction and the settings of the first fit, and the configured
-initial weights, gives the first fit bit for bit (tests `track_conversion` and `404_tracker_hits_write` /
-`405_tracker_hits_read`). The conversion to `sand::reco::track` (`include/common/track.h`) waits for a consumer.
+The conversion to `sand::reco::track` (`include/common/track.h`) waits for a consumer.
 
 ## Seeds
 

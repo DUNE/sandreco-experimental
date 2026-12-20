@@ -79,8 +79,8 @@ In the toy, `prediction` gives the same left-right efficiency as `equal` with a 
 with a 1 mm, 2 ns seed ([toy results](validation.md#deterministic-annealing-filter-on-toy-tracks)). The tests use `equal`.
 
 A track can also bring its own weights for the first pass, `track::initial_weights` (one per candidate, each in [0, 1]):
-when not empty they replace the configured choice for that track only. The refit of a stored track uses them to start
-from the weights of its previous fit ([Conversion to tracker::track](usage.md#conversion-to-trackertrack)). Weights that do not match the candidates of the
+when not empty they replace the configured choice for that track only. The track finder uses them to refit the hits it
+keeps from the weights of its first fit (`prune_and_refit()`). Weights that do not match the candidates of the
 track, in number or range, make the input invalid.
 
 ## Final pass

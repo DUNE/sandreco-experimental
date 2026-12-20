@@ -45,7 +45,7 @@ namespace sand::tracker {
    *
    * Every candidate measurement of the fit is a hit_on_track: a wire digit enters the fit twice, once per side, so
    * its hit appears twice in the site, with the two sides and their weights. The side the fit chose is the one with
-   * the larger weight. Keeping both is what makes a refit from the stored track give the same result.
+   * the larger weight. Both are kept, so that the stored track holds every candidate of the fit.
    *
    * \par Not fitted
    * A track from the finder has sites with hits and z, status not_fitted, and NaN in all the fit quantities: states,

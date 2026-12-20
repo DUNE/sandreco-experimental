@@ -1,8 +1,6 @@
 // First: it includes common/version.h (through the sandreco data headers) before the ufw headers
 #include <kalman/track_conversion.hpp>
 
-#include <kalman/hypothesis.hpp>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -78,16 +76,6 @@ namespace sand::tracker::kalman {
       return std::abs(fit_hypothesis);
     }
 
-    /// The stored code of a track must be positive
-    void check_fit_hypothesis(const tracker_track& trk) {
-      if (trk.fit_hypothesis <= 0) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("sand::tracker::kalman::to_kalman_track: the fit hypothesis of the track is {}, it "
-                               "must be a positive PDG code",
-                               trk.fit_hypothesis));
-      }
-    }
-
     tracker_track::wire_side to_wire_side(int side) {
       if (side == +1) {
         return tracker_track::wire_side::left;
@@ -98,8 +86,6 @@ namespace sand::tracker::kalman {
       UFW_EXCEPT(std::invalid_argument,
                  fmt::format("sand::tracker::kalman: a candidate has side {}, not +1 or -1", side));
     }
-
-    int to_kalman_side(tracker_track::wire_side side) { return side == tracker_track::wire_side::left ? +1 : -1; }
 
     /// Position, in the order of the motion, of site k of a track whose sites are in the given order
     std::size_t motion_index(std::size_t k, std::size_t n, fit_direction order) {
@@ -168,11 +154,6 @@ namespace sand::tracker::kalman {
   tracker_track::fit_direction to_tracker_direction(fit_direction dir) {
     return dir == fit_direction::against_motion ? tracker_track::fit_direction::against_motion
                                                 : tracker_track::fit_direction::along_motion;
-  }
-
-  fit_direction to_kalman_direction(tracker_track::fit_direction dir) {
-    return dir == tracker_track::fit_direction::against_motion ? fit_direction::against_motion
-                                                               : fit_direction::along_motion;
   }
 
   tracker_track::fit_status to_tracker_status(daf_status status) {
@@ -302,72 +283,8 @@ namespace sand::tracker::kalman {
     t.hypotheses.push_back(summary(trk, outcome, code));
   }
 
-  track to_kalman_track(const tracker_track& trk, const sand::tracker::tracker_hits& hits, const wire_lookup& wire_of,
-                        const particle_hypothesis& hyp, refit_weights weights) {
-    check_fit_hypothesis(trk);
-    track out;
-    out.hypothesis   = hyp;
-    auto const order = to_kalman_direction(trk.direction);
-    auto const n     = trk.sites.size();
-    out.sites.resize(n);
-    if (weights == refit_weights::stored) {
-      out.initial_weights.resize(n);
-    }
-    for (std::size_t k = 0; k < n; ++k) {
-      auto const& in = trk.sites[motion_index(k, n, order)];
-      auto& s        = out.sites[k];
-      s.z            = in.z;
-      for (auto const& h : in.hits) {
-        if (h.hit.get() >= hits.size()) {
-          UFW_EXCEPT(std::out_of_range,
-                     fmt::format("sand::tracker::kalman::to_kalman_track: key {} is not below the size {} of the store",
-                                 h.hit.get(), hits.size()));
-        }
-        auto const& hit = hits[h.hit.get()];
-        s.candidates.push_back({wire_of(hit), hit.tdc(), to_kalman_side(h.side), h.hit.get()});
-        if (weights == refit_weights::stored) {
-          if (std::isnan(h.weight)) {
-            UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::to_kalman_track: the track has no weights (not "
-                                              "fitted): refit it with the configured initial weights");
-          }
-          out.initial_weights[k].push_back(h.weight);
-        }
-      }
-    }
-    return out;
-  }
-
-  track to_kalman_track(const tracker_track& trk, const sand::tracker::tracker_hits& hits,
-                        const sand::geoinfo::tracker_info& geo, const sand::particle_table& table,
-                        refit_weights weights) {
-    check_fit_hypothesis(trk);
-    auto const wire_of = [&geo](const sand::tracker::hit& h) { return to_wire_geometry(geo.wire_at(h.channel())); };
-    return to_kalman_track(trk, hits, wire_of, hypothesis_from_pdg(table, trk.fit_hypothesis), weights);
-  }
-
   wire_geometry to_wire_geometry(const sand::geoinfo::tracker_info::wire& w) {
     return wire_geometry({w.head.x(), w.head.y(), w.head.z()}, {w.tail.x(), w.tail.y(), w.tail.z()});
-  }
-
-  state to_kalman_state(const tracker_track& trk, std::size_t site) {
-    if (!trk.fitted()) {
-      UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::to_kalman_state: the track is not fitted");
-    }
-    if (site >= trk.sites.size()) {
-      UFW_EXCEPT(std::out_of_range, fmt::format("sand::tracker::kalman::to_kalman_state: site {} beyond the {} sites",
-                                                site, trk.sites.size()));
-    }
-    auto const& s = trk.sites[site];
-    state out;
-    out.z         = s.z;
-    out.direction = trk.z_direction;
-    for (auto const& a : s_state_layout) {
-      out.par[a.kalman] = s.state[a.stored];
-      for (auto const& b : s_state_layout) {
-        out.cov(a.kalman, b.kalman) = s.cov(a.stored, b.stored);
-      }
-    }
-    return out;
   }
 
   state to_kalman_state(const sand::tracker::seed& s) {

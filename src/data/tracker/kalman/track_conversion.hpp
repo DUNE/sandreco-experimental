@@ -8,7 +8,6 @@
 #include <kalman/track.hpp>
 
 #include <geoinfo/tracker_info.hpp>
-#include <particle_table/particle_table.hpp>
 
 #include <tracker/hit.h>
 #include <tracker/seed.h>
@@ -37,9 +36,6 @@ namespace sand::tracker::kalman {
 
   /// The fit direction of the Kalman library as stored in sand::tracker::track
   sand::tracker::track::fit_direction to_tracker_direction(fit_direction dir);
-
-  /// The fit direction stored in sand::tracker::track as the Kalman library takes it
-  fit_direction to_kalman_direction(sand::tracker::track::fit_direction dir);
 
   /// The status of a fit as stored in sand::tracker::track
   sand::tracker::track::fit_status to_tracker_status(daf_status status);
@@ -120,64 +116,11 @@ namespace sand::tracker::kalman {
    */
   void add_hypothesis_fit(sand::tracker::track& t, const track& trk, const daf_outcome& outcome, int fit_hypothesis);
 
-  /// Weights of the first pass of a refit, for to_kalman_track()
-  enum class refit_weights {
-    configured, ///< Those of the configuration of the fit (daf_config::initial_weights): track::initial_weights empty
-    stored,     ///< The weights stored in the tracker track: track::initial_weights filled
-  };
-
   /// The wire of a hit, as the measurement models take it
   using wire_lookup = std::function<wire_geometry(const sand::tracker::hit&)>;
 
-  /**
-   * @brief A tracker track as a Kalman track, ready for a refit.
-   *
-   * The sites in the order of the fit stored in the track (to_kalman_direction(trk.direction)): along the motion, or
-   * reversed for a fit against the motion. One candidate per hit_on_track, with the wire of its hit, the TDC of the
-   * hit, its side and, as id, the position of the hit in the store. The fit result is empty.
-   *
-   * With refit_weights::stored the weights of the track become the initial weights (track::initial_weights), in the
-   * order of the sites of the fit. Refitting with the seed, the direction and the settings of the first fit gives
-   * back its result, with refit_weights::configured; with refit_weights::stored, the fit starts from its own weights.
-   *
-   * @param trk     The tracker track
-   * @param hits    The `tracker_hits` store the keys of the track point into
-   * @param wire_of The wire of a hit
-   * @param hyp     Particle hypothesis of the refit
-   * @param weights Initial weights of the refit
-   * @throws std::out_of_range if a key is not the position of a hit in the store
-   * @throws std::invalid_argument if trk.fit_hypothesis is not positive, or, with refit_weights::stored, if a weight
-   *         of the track is NaN (a track not fitted)
-   */
-  track to_kalman_track(const sand::tracker::track& trk, const sand::tracker::tracker_hits& hits,
-                        const wire_lookup& wire_of, const particle_hypothesis& hyp, refit_weights weights);
-
-  /**
-   * @brief A tracker track as a Kalman track, ready for a refit: the wires from the geometry, the particle hypothesis
-   * from the particle table.
-   *
-   * As the other overload, with the wire of each hit geo.wire_at(hit.channel()) and the hypothesis
-   * hypothesis_from_pdg(table, trk.fit_hypothesis). The hypothesis takes the mass and |q| of the code only, so the
-   * code without sign is enough: the sign of the charge is in the q/p of the states.
-   *
-   * @throws std::invalid_argument if trk.fit_hypothesis is not positive, and as hypothesis_from_pdg() and the other
-   *         overload
-   */
-  track to_kalman_track(const sand::tracker::track& trk, const sand::tracker::tracker_hits& hits,
-                        const sand::geoinfo::tracker_info& geo, const sand::particle_table& table,
-                        refit_weights weights);
-
   /// The wire of the geometry as the measurement models take it
   wire_geometry to_wire_geometry(const sand::geoinfo::tracker_info::wire& w);
-
-  /**
-   * @brief The smoothed state of a site of a tracker track, as a Kalman state (for example the seed of a refit).
-   * @param trk  The tracker track
-   * @param site Position of the site, in the order of the motion
-   * @throws std::invalid_argument if the track is not fitted
-   * @throws std::out_of_range if there is no such site
-   */
-  state to_kalman_state(const sand::tracker::track& trk, std::size_t site);
 
   /**
    * @brief The particle hypothesis of the time of a seed: massless, |q| = 1, so that the time of flight between two

@@ -24,9 +24,9 @@
 #include <vector>
 
 // Conversions between sand::tracker::kalman::track and sand::tracker::track on the toy tracks of the DAF tests
-// (tests/standalone/kalman/kalman_daf_toy.hpp): kalman::track -> tracker::track -> kalman::track gives back the sites,
-// and the refit with the seed, the direction and the settings of the first fit gives its result bit for bit, along and
-// against the motion. The checks are exact: the round trip copies doubles and the refit repeats the same operations.
+// (tests/standalone/kalman/kalman_daf_toy.hpp): kalman::track -> tracker::track keeps the sites, the hits, the states,
+// the covariances, the weights and the residuals of the fit bit for bit, along and against the motion (the conversion
+// copies doubles), and the meaning of each stored parameter is checked against the truth.
 //
 // The hits are in a tracker_hits store held by the test (no ufw context is needed: the conversions use the store
 // they are given, not the store of the current context). One hit per toy digit; the channel of a hit is its position
@@ -45,7 +45,6 @@ namespace {
     std::vector<toy_hit> truth;
     std::vector<site> sites; ///< Along the motion
     sand::tracker::tracker_hits hits;
-    std::vector<wire_geometry> wires; ///< wires[i]: wire of hit i
     state seed;                       ///< On the first site along the motion
     state end_seed;                   ///< On the last site along the motion
 
@@ -72,17 +71,12 @@ namespace {
             auto const key =
                 hits.push_back(sand::tracker::hit(digit, ch, head + 0.5 * along, along / c.wire.length(),
                                                   crossing_time(c.tdc, radius, c.wire.length(), cal), radius, c.tdc));
-            wires.push_back(c.wire);
             it = hit_of_digit.emplace(digit, key.get()).first;
           }
           c.id = it->second;
         }
       }
       sites = toy_sites;
-    }
-
-    wire_lookup wire_of() const {
-      return [this](const sand::tracker::hit& h) { return wires.at(h.channel().raw); };
     }
   };
 
@@ -96,27 +90,6 @@ namespace {
   named_parameter const parameters[] = {{tracker_track::X, X, "x"},       {tracker_track::Y, Y, "y"},
                                         {tracker_track::TX, TX, "tx"},    {tracker_track::TY, TY, "ty"},
                                         {tracker_track::QOP, QOP, "q/p"}, {tracker_track::T, T, "t"}};
-
-  /// The two fits succeeded and gave the same result, bit for bit
-  void check_same_fit(const daf_outcome& oa, const daf_result& a, const daf_outcome& ob, const daf_result& b) {
-    BOOST_REQUIRE_MESSAGE(oa.ok() && ob.ok(), oa.reason << " / " << ob.reason);
-    BOOST_CHECK(a.direction == b.direction);
-    BOOST_CHECK_EQUAL(a.iterations, b.iterations);
-    BOOST_CHECK_EQUAL(a.converged, b.converged);
-    BOOST_CHECK_EQUAL(a.chi2, b.chi2);
-    BOOST_CHECK_EQUAL(a.smoothed_chi2, b.smoothed_chi2);
-    BOOST_CHECK_EQUAL(a.ndf, b.ndf);
-    BOOST_CHECK(a.weights == b.weights);
-    BOOST_CHECK(a.residuals == b.residuals);
-    BOOST_CHECK(a.skipped_sites == b.skipped_sites);
-    BOOST_REQUIRE_EQUAL(a.states.size(), b.states.size());
-    for (std::size_t k = 0; k < a.states.size(); ++k) {
-      BOOST_CHECK_EQUAL(a.states[k].z, b.states[k].z);
-      BOOST_CHECK_EQUAL(a.states[k].direction, b.states[k].direction);
-      BOOST_CHECK(a.states[k].par == b.states[k].par);
-      BOOST_CHECK(a.states[k].cov == b.states[k].cov);
-    }
-  }
 
   /// The Kalman sites are those of the tracker track: z, the hit key, the side, the wire and the TDC of the hit.
   void check_sites(const std::vector<site>& sites, const tracker_track& t, const toy_event& ev, fit_direction order) {
@@ -144,8 +117,8 @@ namespace {
     }
   }
 
-  /// Fit, convert, convert back and refit; the refit gives the first fit bit for bit.
-  void round_trip(unsigned int seed_value, int z_direction, fit_direction dir) {
+  /// Fit and convert: the tracker track holds the fit bit for bit.
+  void convert_fit(unsigned int seed_value, int z_direction, fit_direction dir) {
     toy_event ev(seed_value, z_direction);
     bool const along     = dir == fit_direction::along_motion;
     auto const fit_sites = along ? ev.sites : [&] {
@@ -195,44 +168,6 @@ namespace {
           (t.sites.front().state[p.stored] - truth.par[p.kalman]) / std::sqrt(t.sites.front().cov(p.stored, p.stored));
       BOOST_CHECK_MESSAGE(std::abs(pull) < 5., p.name << ": stored minus true is " << pull << " sigma");
     }
-
-    // The state on the first site the particle crosses is the first of the tracker track, whatever the direction
-    auto const& on_first = along ? first.fit.states.front() : first.fit.states.back();
-    BOOST_CHECK(to_kalman_state(t, 0).par == on_first.par);
-    BOOST_CHECK(to_kalman_state(t, 0).cov == on_first.cov);
-    BOOST_CHECK_EQUAL(to_kalman_state(t, 0).direction, z_direction);
-
-    // tracker::track -> kalman::track: the same sites, in the order of the fit
-    auto again = to_kalman_track(t, ev.hits, ev.wire_of(), mu, refit_weights::configured);
-    BOOST_CHECK(again.initial_weights.empty());
-    BOOST_CHECK_EQUAL(again.hypothesis.mass, mu.mass);
-    BOOST_CHECK_EQUAL(again.hypothesis.abs_charge, mu.abs_charge);
-    BOOST_REQUIRE_EQUAL(again.sites.size(), n);
-    for (std::size_t k = 0; k < n; ++k) {
-      BOOST_CHECK_EQUAL(again.sites[k].z, fit_sites[k].z);
-      BOOST_REQUIRE_EQUAL(again.sites[k].candidates.size(), fit_sites[k].candidates.size());
-      for (std::size_t i = 0; i < fit_sites[k].candidates.size(); ++i) {
-        auto const& a = again.sites[k].candidates[i];
-        auto const& b = fit_sites[k].candidates[i];
-        BOOST_CHECK(a.wire.head() == b.wire.head());
-        BOOST_CHECK(a.wire.tail() == b.wire.tail());
-        BOOST_CHECK_EQUAL(a.tdc, b.tdc);
-        BOOST_CHECK_EQUAL(a.side, b.side);
-        BOOST_CHECK_EQUAL(a.id, b.id);
-      }
-    }
-
-    // The refit with the seed, the direction and the settings of the first fit gives its result
-    auto const oa =
-        daf_fit(again, seed, ev.bf.probe, ev.mb.probe, cal, prop, standard_daf(), to_kalman_direction(t.direction));
-    check_same_fit(of, first.fit, oa, again.fit);
-
-    // With the stored weights: the initial weights are the weights of the first fit, in the order of the fit
-    auto const stored = to_kalman_track(t, ev.hits, ev.wire_of(), mu, refit_weights::stored);
-    BOOST_CHECK(stored.initial_weights == first.fit.weights);
-    auto refit    = stored;
-    auto const os = daf_fit(refit, seed, ev.bf.probe, ev.mb.probe, cal, prop, standard_daf(), dir);
-    BOOST_CHECK_MESSAGE(os.ok(), os.reason);
   }
 
   /// The summary agrees with a Kalman fit that succeeded: chi2, ndf, and q/p with its standard deviation on the first
@@ -300,24 +235,18 @@ namespace {
     BOOST_CHECK_THROW(add_hypothesis_fit(t, muon, om, 13), std::invalid_argument);
     BOOST_CHECK_THROW(add_hypothesis_fit(t, prot, op, 0), std::invalid_argument);
     BOOST_CHECK_EQUAL(t.hypotheses.size(), 2u);
-
-    // The round trip still reproduces the muon fit bit for bit
-    auto again    = to_kalman_track(t, ev.hits, ev.wire_of(), mu, refit_weights::configured);
-    auto const oa = daf_fit(again, seed_for(dir), ev.bf.probe, ev.mb.probe, cal, prop, standard_daf(),
-                            to_kalman_direction(t.direction));
-    check_same_fit(om, muon.fit, oa, again.fit);
   }
 
 } // namespace
 
-BOOST_AUTO_TEST_CASE(round_trip_along_the_motion) {
-  round_trip(17601, +1, fit_direction::along_motion);
-  round_trip(17602, -1, fit_direction::along_motion);
+BOOST_AUTO_TEST_CASE(fit_along_the_motion) {
+  convert_fit(17601, +1, fit_direction::along_motion);
+  convert_fit(17602, -1, fit_direction::along_motion);
 }
 
-BOOST_AUTO_TEST_CASE(round_trip_against_the_motion) {
-  round_trip(17603, +1, fit_direction::against_motion);
-  round_trip(17604, -1, fit_direction::against_motion);
+BOOST_AUTO_TEST_CASE(fit_against_the_motion) {
+  convert_fit(17603, +1, fit_direction::against_motion);
+  convert_fit(17604, -1, fit_direction::against_motion);
 }
 
 // A track that is not fitted: sites and hits, status not_fitted, NaN in every fit quantity; no stored weights.
@@ -339,10 +268,6 @@ BOOST_AUTO_TEST_CASE(not_fitted_track) {
       BOOST_CHECK(std::isnan(h.weight) && std::isnan(h.residual) && std::isnan(h.drift_radius) && std::isnan(h.pull));
     }
   }
-  BOOST_CHECK_THROW(to_kalman_state(t, 0), std::invalid_argument);
-  BOOST_CHECK_THROW(to_kalman_track(t, ev.hits, ev.wire_of(), mu, refit_weights::stored), std::invalid_argument);
-  auto const k = to_kalman_track(t, ev.hits, ev.wire_of(), mu, refit_weights::configured);
-  BOOST_CHECK_EQUAL(k.sites.size(), ev.sites.size());
 
   // Sites given against the motion are stored reversed
   auto reversed_sites = ev.sites;
@@ -416,8 +341,7 @@ BOOST_AUTO_TEST_CASE(drift_radius_and_pull) {
 }
 
 // The fit hypothesis is a mass hypothesis without sign: the conversion stores the absolute value of the code it is
-// given, the sign of the charge stays in q/p. Zero is not a hypothesis, and a stored code that is not positive cannot
-// be converted back.
+// given, the sign of the charge stays in q/p. Zero is not a hypothesis.
 BOOST_AUTO_TEST_CASE(fit_hypothesis_without_sign) {
   toy_event ev(17609);
   track trk{mu, ev.sites, {}};
@@ -427,15 +351,10 @@ BOOST_AUTO_TEST_CASE(fit_hypothesis_without_sign) {
 
   auto const out = daf_fit(trk, ev.seed, ev.bf.probe, ev.mb.probe, cal, prop, standard_daf());
   BOOST_REQUIRE_MESSAGE(out.ok(), out.reason);
-  auto t = to_tracker_track(trk, out, -13, +1, fit_direction::along_motion, ev.hits, cal);
+  auto const t = to_tracker_track(trk, out, -13, +1, fit_direction::along_motion, ev.hits, cal);
   BOOST_CHECK_EQUAL(t.fit_hypothesis, 13);
   BOOST_CHECK_THROW(to_tracker_track(trk, out, 0, +1, fit_direction::along_motion, ev.hits, cal),
                     std::invalid_argument);
-  BOOST_CHECK_NO_THROW(to_kalman_track(t, ev.hits, ev.wire_of(), mu, refit_weights::configured));
-  for (int bad : {0, -13}) {
-    t.fit_hypothesis = bad;
-    BOOST_CHECK_THROW(to_kalman_track(t, ev.hits, ev.wire_of(), mu, refit_weights::configured), std::invalid_argument);
-  }
 }
 
 // Summaries of two hypotheses of the same track, for every combination of the directions of the two fits
