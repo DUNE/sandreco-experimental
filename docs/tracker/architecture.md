@@ -8,7 +8,7 @@ The page describes where the code is going, not where it is. The current code is
 [pattern_recognition.md](pattern_recognition.md), [configuration.md](configuration.md),
 [validation.md](validation.md) and the [Kalman pages](../kalman/README.md). The facts about the current code quoted
 here (files, lines, duplicates) come from the inventory of issue 204 (phase 1). Every name on this page is
-decided; the only open item is the planes issue of geoinfo (section "Open items").
+decided, and no item is open (section "Open items").
 
 The chain is: spill slicer, hit builder, seed finder, track finder, and the validation (track validation, seed
 validation, ideal tracks). The clustering module (`sand_tracker_clustering`) is outside the chain and is not
@@ -199,24 +199,25 @@ do not check it: the hit builder does. The range checks of `margin` and `min_hit
 
 `sand_geoinfo` (`tracker_info`) is the reference convention for the tracker geometry
 ([geoinfo_tracker_stations.md](../geoinfo_tracker_stations.md)): station IDs, stations along z, views and the place
-of each wire (issue 203), and the planes of each station with one tolerance, added by a level-1 issue on main
-before phase-3 step 2 (section "Open items"). geoinfo guarantees that every wire lies in a plane at constant z and
-stops the construction of the geometry otherwise.
+of each wire (issue 203), and the planes of each station with one tolerance (issue 205). geoinfo guarantees that
+every wire has a length and lies in a plane at constant z, and that the planes are in order along z over all the
+stations. It stops the construction of the geometry otherwise.
 
-The rest of the chain follows this convention and has no geometry definition of its own. These go:
+The rest of the chain follows this convention and has no geometry definition of its own. These went at phase-3
+step 2, except the last one:
 
-| Today | Inventory | Replaced by |
+| Before | Inventory | Replaced by |
 |---|---|---|
-| `seeding::station_layout` (stations by mean wire z, views by unfolded angle) and `seeding::wire_place` | 3.4, D16 | `stations_along_z()`, `views()`, `place()` |
+| `seeding::station_layout` (stations by mean wire z, views by unfolded angle) and `seeding::wire_place` | 3.4, D16 | `place()` |
 | the planes of the track finder (layout station plus z within `kalman::s_wire_plane_tolerance`) | 3.4, D17 | the planes of geoinfo |
 | the site grouping of the ideal tracks (consecutive z within `mc_truth::s_plane_tolerance`) | 3.4, D17 | the planes of geoinfo |
 | `mc_truth::wire_planes` (distinct z within 1e-6 mm) | 3.4, D17 | the planes of geoinfo |
 | the same-plane check of the DAF (`s_plane_tolerance`, 1e-3 mm) | D9 | removed: a precondition of the DAF contract, guaranteed by the planes of geoinfo |
-| `kalman::s_wire_plane_tolerance` (1 µm) | D9 | removed with its users: the track finder planes, and the same-z check of the ends of a wire in `wire_geometry`, which becomes a precondition (see the planes issue in "Open items") |
-| the station index by position in `stations()` in both validations | 3.6 | `place().station_index` (along z) |
+| `kalman::s_wire_plane_tolerance` (1 µm) | D9 | removed with its users: the track finder planes, and the checks of `wire_geometry` (ends at the same z, length not zero), which are preconditions guaranteed by geoinfo |
+| the station index by position in `stations()` in both validations | 3.6 | `place().station_index` (along z), at step 6: the track validation writes the index in the `stations_with_digits` branch, which is removed there |
 
 On the three geometries compared in the inventory (drift v2026.03.06, the drift and STT test geometries),
-`station_layout` and `place()` agree wire by wire, so step 2 can be checked bit for bit.
+`station_layout` and `place()` agree wire by wire, and so do the planes, so step 2 was checked bit for bit.
 
 ### Layer 2: Kalman core
 
@@ -383,11 +384,11 @@ One meaning per term, in the whole chain.
 
 | Term | Meaning |
 |---|---|
-| station ID | The identifier of a station: the supermodule of the `geo_id` of its wires, stored in `station::daq_link`. Found with `get_station_by_ID()`. Not a position in any list |
-| station index along z | The position of a station in `stations_along_z()` (by `station::z()`, the centre of the station box), upstream first; `place().station_index`, `index_along_z()`. The only station numbering of the chain besides the ID |
+| station ID | The identifier of a station: the supermodule of the `geo_id` of its wires, stored in `station::supermodule`. Found with `get_station_by_ID()`. Not a position in any list |
+| station index along z | The position of a station along z (by `station::z()`, the centre of the station box), upstream first; `place().station_index`, `index_along_z()`, and the inverse `get_station_by_z_order()`. The only station numbering of the chain besides the ID |
 | view, view index | The wires of a station with the same direction, antiparallel wires included (angle folded into [-pi/2, pi/2)); the index is the position in `views()` of the station, by angle: U, X, V on the drift geometry. Local to its station |
 | plane | The wires of a station at one z, within the one plane tolerance of geoinfo; every wire lies in a plane, both ends at that z. A site of a fit is on a plane |
-| wire place | `tracker_info::wire_place`: station index along z, view index, wire index (the running identifier of the wire, 0 to `wire_count() - 1`, counted along z) |
+| wire place | `tracker_info::wire_place`: station index along z, view index, plane index in the station, wire index (the running identifier of the wire, 0 to `wire_count() - 1`, counted along z) |
 | wire hit | `kalman::wire_hit` of the bridge: a hit of the store with its Kalman wire and its wire place, as the seeding and the track finding use it |
 | site | Kalman: a z where the fit has measurements, with its candidates, all on the plane of the site |
 | candidate | Kalman: one possible measurement of a site, a wire with its TDC and a side (+1 or -1); a digit gives two candidates, one per side. The DAF gives each a weight |
@@ -448,7 +449,7 @@ Every file and main type of the inventory (section 1), and where it goes. "Remov
 
 | Today | Target |
 |---|---|
-| `seeding_utilities`: `station_layout`, `wire_place` | removed: geoinfo `stations_along_z()`, `views()`, `place()` |
+| `seeding_utilities`: `station_layout`, `wire_place` | removed (step 2): geoinfo `place()` |
 | `seeding_utilities`: `seed_hit` | removed: bridge `wire_hit` |
 | `seeding_utilities`: `wire_group`, `make_groups` | `utilities/wire_groups.hpp/.cpp` |
 | `seeding_utilities`: `station_point`, `point_config`, `make_station_points` | `utilities/station_points.hpp/.cpp` |
@@ -513,21 +514,25 @@ What each step adds to that:
 | Step | Scope | Done when |
 |---|---|---|
 | 1. One measurement model in the core | The inverses of the wire time model, the wire normal and the measurement variance in `measurement.hpp`; the drift relation in `drift_model.hpp`; `crossing_time` moved to `measurement.hpp`; every copy (inventory D1, D2, D3) calls them | No formula of the time model, the normal or the variance outside `measurement.hpp/.cpp` and `drift_model.hpp`; outputs identical |
-| 2. Geometry | After the planes issue is on main: `station_layout`, `wire_place`, the track finder planes, the ideal tracks grouping and `mc_truth::wire_planes` replaced by geoinfo; the same-plane check of the DAF and `s_wire_plane_tolerance` removed, as preconditions guaranteed by the geoinfo planes; the validations on `place().station_index` | No geometry definition and no plane tolerance outside geoinfo; outputs identical (the inventory comparison shows the places agree) |
+| 2. Geometry | `station_layout`, `wire_place`, the track finder planes, the ideal tracks grouping and `mc_truth::wire_planes` replaced by geoinfo; the same-plane check of the DAF and `s_wire_plane_tolerance` removed, as preconditions guaranteed by the geoinfo planes; the checks of the order of the planes over the stations and of the length of the wires moved to geoinfo | No geometry definition and no plane tolerance outside geoinfo; outputs identical (the inventory comparison shows the places agree) |
 | 3. Split of the engine | Fit service and bridge as two libraries; `wire_hit` and `is_electron` in the bridge; `seed_fit_interface` in the seed library; `make_hit` in the hit builder; the seed library no longer links the fit service | Target graph as in section "Layers"; outputs identical |
 | 4. Vectors and tools | `pos_3d` and `dir_3d` instead of `std::array<double,3>` in the interfaces of the core and of seeding; no hand-written dot or cross; `atan2` of a wire replaced by `wire::angle()`; the RK4 inner loop keeps components only with a timing measurement. The other hand-written tools: ROOT Cholesky in the DAF, `boost::container::static_vector` in the material code with Boost declared in the CMake of the core, the medians, the list joins (`fmt::join`) | No `std::array<double,3>` in a public interface of the chain and no hand-written tool of inventory 4.2 left; the timing measurement written in the commit; the undeclared Boost use of geoinfo reported to its maintainers; outputs identical |
 | 5. Track-finding library | `finding` and `road_daf` in `sand_tracker_finding`; checks split by file; the module reads into the library settings, no copy; `wire_hit` instead of `finder_hit` | The track finder module only reads, calls and writes; outputs identical |
-| 6. Validation separate | Validation library, MC truth under validation, ideal tracks moved, `validation_summary.py` to `tools/`; the folders of the validation modules and the split of the two large files by role, decided here from the code; `stations_with_digits` branch removed | No module → module link; the folders and files of the modules described in this page; the one changed output (the removed branch) declared in the commit, all other outputs identical |
+| 6. Validation separate | Validation library, MC truth under validation, ideal tracks moved, `validation_summary.py` to `tools/`; the folders of the validation modules and the split of the two large files by role, decided here from the code; `stations_with_digits` branch removed and the validations on `place().station_index` | No module → module link; the folders and files of the modules described in this page; the one changed output (the removed branch) declared in the commit, all other outputs identical |
 | 7. Configuration, checks and errors uniform, cleanup | `settings_checks.h` used by every owner of settings; every module reads with `cfg.at`; checks once, at the source: no per-call check of settings in `daf_fit`, `propagate`, `make_time_windows`, the crossing interval of a hit checked by the hit builder only; `std::invalid_argument` for every configuration error, including the `UFW_ASSERT` on the input store (inventory C12) and the "no field" of the seed service; messages with fmt; the time tests of the time windows library; dead code and test-only accessors removed with their tests; names (the four classes and targets of section "Layers"), with every job of the repository updated; contracts in the headers, each with a test; chain tests moved to framework group 500 | Every public function of the chain has its contract in its header and a test; the job configurations changed only in the renamed module keys, and the merge request announces the new keys; outputs otherwise identical |
 
 ## Open items
 
-**The planes issue.** A level-1 issue of geoinfo, on main before phase-3 step 2. It:
+None.
 
-- defines the planes of each station with one tolerance: a plane is the wires of a station at one z;
-- makes geoinfo guarantee that every wire lies in a plane at constant z, both ends at the same z within that
-  tolerance, and stops the construction of the geometry otherwise.
+**Closed: the planes issue.** The planes come from geoinfo
+([geoinfo_tracker_stations.md](../geoinfo_tracker_stations.md)), in two parts:
 
-This guarantee replaces the check of the `wire_geometry` constructor against `kalman::s_wire_plane_tolerance`, which
-becomes a precondition of the core, like "the candidates of a site lie on the plane of the site" for the DAF. It is
-one of the three geometry hypotheses of the plan: the wires lie in planes perpendicular to the beam.
+- issue 205, on main: the planes of each station with one tolerance (a plane is the wires of a station at one z), and
+  the guarantee that every wire lies in a plane at constant z, both ends at the same z within that tolerance;
+- phase-3 step 2: the guarantees that the planes are in order along z over all the stations, which the track finder
+  checked, and that every wire has a length, which the Kalman core and the track conversion checked.
+
+geoinfo stops the construction of the geometry when one of them does not hold. They replace the checks of the
+`wire_geometry` constructor, now preconditions of the core, like "the candidates of a site lie on the plane of the
+site" for the DAF. Wires in planes perpendicular to the beam are one of the three geometry hypotheses of the plan.
