@@ -186,6 +186,8 @@ namespace sand {
      * is in the plane of the previous one if it is within the tolerance of the first wire of that plane, otherwise it
      * starts the next plane. Consecutive planes are separated by more than the tolerance, from the last wire of one
      * to the first wire of the next. All the wires of a plane are in one view, while a view can have several planes.
+     * The planes of a station are all upstream of those of the next station along z, separated by more than the
+     * tolerance too, so the planes of the stations taken along z are in order of z over the whole tracker.
      * Building the tracker fails otherwise.
      *
      * The planes come from the z of the wires only. The index of a plane is neither the index of a view nor the
@@ -311,7 +313,8 @@ namespace sand {
      *   - two stations have the same ID (station::supermodule);
      *   - two wires of the tracker have the same DAQ channel (wire::daq_channel);
      *   - the two ends of a wire are not at the same z within @ref s_plane_z_tolerance, or their z is not finite;
-     *   - two consecutive planes of a station are not separated by more than @ref s_plane_z_tolerance;
+     *   - two consecutive planes of a station, or the last plane of a station and the first one of the next station
+     *     with wires along z, are not separated by more than @ref s_plane_z_tolerance;
      *   - two wires of a view are antiparallel, head to tail;
      *   - a plane has wires of more than one view.
      */

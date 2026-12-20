@@ -235,7 +235,8 @@ namespace sand {
    * two wires with the same DAQ channel: stations can share a DAQ link only if their channels differ. The stations
    * are sorted by station::z() with a stable sort, so that equal z keep the order of stations(). The wires of each
    * station are grouped by direction (see @ref view) and by z (see @ref plane); the geometry is checked there, once.
-   * A plane with wires of more than one view is a geometry error too. The wire identifiers count the wires of the
+   * A plane with wires of more than one view is a geometry error too, and so are two consecutive stations whose planes
+   * are not one after the other along z. The wire identifiers count the wires of the
    * stations along z, each station in the order of station::wires.
    */
   void geoinfo::tracker_info::index_stations() {
@@ -263,10 +264,28 @@ namespace sand {
 
     m_views.resize(m_stations.size());
     m_planes.resize(m_stations.size());
-    std::size_t next_wire = 0;
+    std::size_t next_wire   = 0;
+    const station* upstream = nullptr; // the last station with wires, and the z of its most downstream wire
+    double upstream_z       = 0.;
     for (std::size_t k = 0; k != m_order_along_z.size(); ++k) {
       const station& stat = *m_stations[m_order_along_z[k]];
       m_planes[k]        = make_planes(stat);
+      if (!m_planes[k].empty()) {
+        const double first_z = m_planes[k].front().z;
+        if (upstream != nullptr && !(first_z - upstream_z > s_plane_z_tolerance)) {
+          UFW_EXCEPT(
+              std::runtime_error,
+              fmt::format("sand::geoinfo::tracker_info: the planes of {} and of {} are not in order along z: the "
+                          "first plane of the second is at z = {} mm, the last wire of the first at z = {} mm, "
+                          "tolerance {} mm.",
+                          describe(*upstream), describe(stat), first_z, upstream_z, s_plane_z_tolerance));
+        }
+        upstream   = &stat;
+        upstream_z = wire_z(*m_planes[k].back().wires.front());
+        for (const wire* w : m_planes[k].back().wires) {
+          upstream_z = std::max(upstream_z, wire_z(*w));
+        }
+      }
       m_views[k]         = make_views(stat);
       const auto& views  = m_views[k];
       const auto& planes = m_planes[k];
