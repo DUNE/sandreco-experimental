@@ -156,7 +156,8 @@ namespace sand {
               w->daq_channel.link        = w->geo.stt.supermodule;
               w->daq_channel.channel     = (uint32_t(w->geo.stt.plane) << 16) | uint32_t(w->geo.stt.tube);
               w->aabb                    = geoinfo::tracker_info::wire::AABB(*w);
-              stat->daq_link             = w->geo.stt.supermodule;
+              stat->supermodule          = w->geo.stt.supermodule;
+              stat->daq_link             = w->daq_channel.link;
               stat->wires.emplace_back(std::move(w));
             } else {
               UFW_ERROR("STT tube '{}' has unsupported shape type.", tname);
@@ -167,7 +168,7 @@ namespace sand {
 
       stat->layers = sample_material_layers(*nav, sttpath / smodname, stt_sampling_point(*stat));
       stat->set_wire_adjacency();
-      add_station(station_ptr(std::move(stat)));
+      add_station(std::move(stat));
     });
     index_stations();
   }
