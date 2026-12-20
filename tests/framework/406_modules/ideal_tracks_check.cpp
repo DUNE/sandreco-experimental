@@ -5,7 +5,6 @@
 #include <edep_reader/edep_reader.hpp>
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
-#include <kalman/track_conversion.hpp>
 #include <mc_truth/mc_truth.hpp>
 #include <particle_table/particle_table.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
@@ -62,7 +61,6 @@ namespace sand::test {
     }
 
     void run() override {
-      namespace kf = sand::tracker::kalman;
       using sand::tracker::track;
       auto const& digits  = get<sand::tracker::digits>("digi");
       auto const& tracks  = get<sand::tracker::tracks>("tracks");
@@ -72,7 +70,8 @@ namespace sand::test {
                                                                       *instance<sand::root_tgeomanager>().navigator(),
                                                                       instance<sand::particle_table>());
       auto const plane_z  = [&](std::size_t i) {
-        return kf::to_wire_geometry(tracker.wire_at(digits[i].channel())).z();
+        auto const& w = tracker.wire_at(digits[i].channel());
+        return tracker.planes(*w.parent)[tracker.place(w).plane_index].z;
       };
 
       std::vector<const sand::tracker::mc_truth::particle_truth*> expected;
@@ -115,7 +114,7 @@ namespace sand::test {
               UFW_ERROR("ideal_tracks_check: track {}: digit {} belongs to particle {}, not {}.", n, i,
                         truth.digits[i].owner, p.track_id);
             }
-            if (std::abs(plane_z(i) - s.z) > sand::tracker::mc_truth::s_plane_tolerance) {
+            if (plane_z(i) != s.z) {
               UFW_ERROR("ideal_tracks_check: track {}: digit {} is not on the plane of site {}.", n, i, k);
             }
             ++on_track;

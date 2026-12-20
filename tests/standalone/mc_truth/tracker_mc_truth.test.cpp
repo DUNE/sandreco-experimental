@@ -326,8 +326,8 @@ BOOST_AUTO_TEST_CASE(crossing_and_particle) {
   p.crossings[2].z = 100.;
   p.crossings[2].t = 9.;
   BOOST_TEST(p.crossing_at(100., 8.) == &p.crossings[2]);
-  BOOST_TEST(p.crossing_at(100. + 0.5 * s_plane_tolerance, 0.) == &p.crossings[0]);
-  BOOST_TEST(p.crossing_at(100. + 2. * s_plane_tolerance, 0.) == nullptr);
+  BOOST_TEST(p.crossing_at(100. + 0.5 * sand::geoinfo::tracker_info::s_plane_z_tolerance, 0.) == &p.crossings[0]);
+  BOOST_TEST(p.crossing_at(100. + 2. * sand::geoinfo::tracker_info::s_plane_z_tolerance, 0.) == nullptr);
   BOOST_TEST(p.crossing_at(150., 5.) == nullptr);
 
   p.ends_at_rest = true;

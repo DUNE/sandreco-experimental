@@ -65,7 +65,7 @@ for (auto const& p : truth.particles) {     // charged particles that own a digi
 | `particle_truth` | track id, PDG code, charge; `digits`, the digits it owns ordered along its motion; `digit_states`, its true state on the plane of each; `crossings`, every crossing of a wire plane, in time order; `ends_inelastic`, `ends_at_rest`, `end` (`end_volume`: drift, stt, target, other or outside_tracker), `ends_in_tracker()` and `stops_in_tracker()` |
 | `end_volume_kind(path, tracker_path)` | the kind of volume of a point from the full geometry path of its node |
 | `plane_crossing` | true state on a plane: z, x, y, tx, ty, \|p\|, q/p, t and the sign of p_z |
-| `make_digit_truth()`, `order_along_motion()`, `time_at_plane()`, `state_on_plane()`, `plane_crossings()`, `true_momentum()`, `ends_inelastic()`, `ends_at_rest()`, `wire_planes()` | the steps of `make_event_truth()`, usable alone on constructed data (the standalone test `tracker_mc_truth`) |
+| `make_digit_truth()`, `order_along_motion()`, `time_at_plane()`, `state_on_plane()`, `plane_crossings()`, `true_momentum()`, `ends_inelastic()`, `ends_at_rest()` | the steps of `make_event_truth()`, usable alone on constructed data (the standalone test `tracker_mc_truth`) |
 
 ## Rules
 
@@ -93,8 +93,9 @@ for (auto const& p : truth.particles) {     // charged particles that own a digi
   gas or wires, or `_v_` in a generic station), a straw (`Straw`), or another volume of the tracker.
 - **Particles.** Only the charged particles of the particle table: a particle missing from it (a nucleus without the
   extra table of light nuclei) or neutral is left out, and its digits keep it as owner.
-- **Planes.** The z of a wire is the mean of the z of its ends, as `sand::tracker::kalman::wire_geometry::z()`; two z
-  within `s_plane_tolerance` (1e-6 mm) are the same plane.
+- **Planes.** The wire planes are those of `sand::geoinfo::tracker_info` (`planes()` of each station,
+  [docs/geoinfo_tracker_stations.md](../../../../docs/geoinfo_tracker_stations.md)); the z of a digit is that of the
+  plane of its wire.
 
 ## Tests
 

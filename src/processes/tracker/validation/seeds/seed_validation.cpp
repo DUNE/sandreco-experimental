@@ -520,8 +520,7 @@ namespace sand::tracker {
         if (classes[i] != val::track_class::fake) {
           ++seeds_of[a.particle];
           // The crossing of the seed plane closest in time to the seed; the seed plane is a wire plane
-          constexpr double plane_tolerance = 1e-3; // mm: z of the same wire plane computed in two ways
-          auto const* c                    = pi.truth->crossing_at(s.z, s.state[tt::T], plane_tolerance);
+          auto const* c = pi.truth->crossing_at(s.z, s.state[tt::T]);
           if (c != nullptr) {
             auto const cmp   = val::compare_seed(s, *c, pi.truth->charge);
             r.truth          = {c->x, c->y, c->tx, c->ty, c->qop, c->t};

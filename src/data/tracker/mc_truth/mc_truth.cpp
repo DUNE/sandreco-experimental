@@ -21,8 +21,10 @@ namespace sand::tracker::mc_truth {
     /// Sort key of a time: NaN after every number, so that the comparison is a strict weak ordering
     double time_key(double t) { return std::isnan(t) ? std::numeric_limits<double>::infinity() : t; }
 
-    /// The z of a wire, as sand::tracker::kalman::wire_geometry::z()
-    double wire_z(const sand::geoinfo::tracker_info::wire& w) { return 0.5 * (w.head.z() + w.tail.z()); }
+    /// The z of the plane of a wire
+    double plane_z(const sand::geoinfo::tracker_info& tracker, const sand::geoinfo::tracker_info::wire& w) {
+      return tracker.planes(*w.parent)[tracker.place(w).plane_index].z;
+    }
 
     sand::pos_3d position(const EDEPTrajectoryPoint& p) {
       return sand::pos_3d(p.GetPosition().X(), p.GetPosition().Y(), p.GetPosition().Z());
@@ -30,10 +32,10 @@ namespace sand::tracker::mc_truth {
 
   } // namespace
 
-  const plane_crossing* particle_truth::crossing_at(double z, double time, double tolerance) const {
+  const plane_crossing* particle_truth::crossing_at(double z, double time) const {
     const plane_crossing* best = nullptr;
     for (auto const& c : crossings) {
-      if (std::abs(c.z - z) > tolerance) {
+      if (std::abs(c.z - z) > sand::geoinfo::tracker_info::s_plane_z_tolerance) {
         continue;
       }
       if (best == nullptr || std::abs(c.t - time) < std::abs(best->t - time)) {
@@ -47,25 +49,6 @@ namespace sand::tracker::mc_truth {
     auto const it = std::lower_bound(particles.begin(), particles.end(), track_id,
                                      [](const particle_truth& p, int id) { return p.track_id < id; });
     return it != particles.end() && it->track_id == track_id ? &*it : nullptr;
-  }
-
-  std::vector<double> wire_planes(const sand::geoinfo::tracker_info& tracker) {
-    std::vector<double> z;
-    for (auto const& st : tracker.stations()) {
-      for (auto const& w : st->wires) {
-        if (std::abs(w->tail.z() - w->head.z()) <= s_plane_tolerance) {
-          z.push_back(wire_z(*w));
-        }
-      }
-    }
-    std::stable_sort(z.begin(), z.end());
-    std::vector<double> planes;
-    for (double v : z) {
-      if (planes.empty() || v - planes.back() > s_plane_tolerance) {
-        planes.push_back(v);
-      }
-    }
-    return planes;
   }
 
   digit_truth make_digit_truth(const sand::tracker::digi& d, const std::function<int(std::size_t)>& track_of,
@@ -266,7 +249,7 @@ namespace sand::tracker::mc_truth {
     std::map<int, std::vector<std::size_t>> owned;
     out.digits.reserve(digits.size());
     for (std::size_t i = 0; i < digits.size(); ++i) {
-      double const z          = wire_z(tracker.wire_at(digits[i].channel()));
+      double const z          = plane_z(tracker, tracker.wire_at(digits[i].channel()));
       auto const deposit_time = [&tree, z](std::size_t id) {
         auto const* h = tree.GetHit(static_cast<int>(id));
         return h != nullptr ? time_at_plane(*h, z) : nan;
@@ -277,7 +260,13 @@ namespace sand::tracker::mc_truth {
       }
     }
 
-    auto const planes = wire_planes(tracker);
+    // The planes of the stations taken along z are in order of z, see sand::geoinfo::tracker_info::plane
+    std::vector<double> planes;
+    for (std::size_t k = 0; k < tracker.stations().size(); ++k) {
+      for (auto const& plane : tracker.planes(*tracker.get_station_by_z_order(k))) {
+        planes.push_back(plane.z);
+      }
+    }
     for (auto& [id, list] : owned) {
       auto const trj = tree.GetTrajectory(id);
       if (trj == tree.end()) {
@@ -311,7 +300,7 @@ namespace sand::tracker::mc_truth {
       for (std::size_t i : p.digits) {
         auto const* h = tree.GetHit(static_cast<int>(out.digits[i].deposit));
         p.digit_states.push_back(
-            h != nullptr ? state_on_plane(*h, points, wire_z(tracker.wire_at(digits[i].channel())), p.charge)
+            h != nullptr ? state_on_plane(*h, points, plane_z(tracker, tracker.wire_at(digits[i].channel())), p.charge)
                          : std::nullopt);
       }
       p.ends_inelastic = ends_inelastic(points);

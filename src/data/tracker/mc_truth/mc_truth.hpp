@@ -46,9 +46,6 @@ namespace sand::tracker::mc_truth {
   /// Track id of no particle
   inline constexpr int no_particle = -1;
 
-  /// Largest |z difference| of two wires, or of a wire and a crossing, on the same plane [mm]
-  inline constexpr double s_plane_tolerance = 1e-6;
-
   /**
    * @brief Truth of one digit: the particle that set its TDC, and whether other particles contributed.
    *
@@ -133,11 +130,11 @@ namespace sand::tracker::mc_truth {
 
     /**
      * @brief The crossing of a plane closest in time to a given time, or nullptr if the particle does not cross it.
-     * @param z         Plane [mm]
-     * @param time      Time [ns], for example the time of a digit on that plane
-     * @param tolerance Largest |z difference| of the same plane [mm]
+     * @param z    Plane [mm]: the z of a plane or of one of its wires, so a crossing is on it within
+     *             sand::geoinfo::tracker_info::s_plane_z_tolerance
+     * @param time Time [ns], for example the time of a digit on that plane
      */
-    const plane_crossing* crossing_at(double z, double time, double tolerance = s_plane_tolerance) const;
+    const plane_crossing* crossing_at(double z, double time) const;
   };
 
   /// Truth of the tracker digits of one event (or spill) and of their particles.
@@ -148,15 +145,6 @@ namespace sand::tracker::mc_truth {
     /// The truth of a particle, or nullptr if it owns no digit or is not a charged particle of the particle table
     const particle_truth* find(int track_id) const;
   };
-
-  /**
-   * @brief The z of the wire planes of the tracker, increasing: one per distinct z of the wires.
-   *
-   * The z of a wire is the mean of the z of its ends, as sand::tracker::kalman::wire_geometry::z(). A wire whose two
-   * ends are not on the same z is not on a plane and is skipped. Two z closer than s_plane_tolerance are the same
-   * plane, with the smaller z.
-   */
-  std::vector<double> wire_planes(const sand::geoinfo::tracker_info& tracker);
 
   /**
    * @brief The truth of a digit.
@@ -232,7 +220,7 @@ namespace sand::tracker::mc_truth {
    *
    * @param deposits Deposit segments of the particle, in any order
    * @param points   Trajectory points of the particle, in step order
-   * @param planes   z of the wire planes (wire_planes())
+   * @param planes   z of the wire planes, increasing
    * @param charge   Charge of the particle [e]
    * @return The crossings, in time order
    */
