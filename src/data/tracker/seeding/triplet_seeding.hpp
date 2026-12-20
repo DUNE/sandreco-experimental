@@ -120,7 +120,7 @@ namespace sand::tracker::seeding::triplets {
     /// fit.start_offsets and fit.ambiguity_chi2
     fit_config fit;
     std::size_t min_wires{s_unset_count}; ///< Key min_wires: least number of wires of a seed, >= 7 (ndf >= 1)
-    double max_chi2_ndf{s_nan};           ///< Key max_chi2_ndf: largest chi2 / ndf of kalman::seed_quality(), > 0
+    double max_chi2_ndf{s_nan};           ///< Key max_chi2_ndf: largest chi2 / ndf of seeding::seed_quality(), > 0
     double min_momentum{s_nan};           ///< Key min_momentum: least momentum of a seed [MeV], > 0
     double window_tolerance{s_nan};       ///< Key window_tolerance: largest time outside the window [ns], >= 0
     bool unique_points;                   ///< Key unique_points: a station point is in at most one seed
@@ -141,7 +141,7 @@ namespace sand::tracker::seeding::triplets {
 
   /// Counters of build_triplet_seeds(), summed over the calls that share them
   struct build_counters {
-    /// Fitted triplets dropped because kalman::seed_quality() failed (a failure that depends on the data, such as a
+    /// Fitted triplets dropped because seeding::seed_quality() failed (a failure that depends on the data, such as a
     /// propagation of the fitted state to the plane of a wire that fails)
     std::size_t quality_failed{0};
   };
@@ -151,7 +151,7 @@ namespace sand::tracker::seeding::triplets {
    *
    * The steps (docs/tracker/pattern_recognition.md, section "Seeds"): groups of adjacent wires, station points,
    * triplets from the most downstream station, the time fit of each triplet (seeding::fit_seed()), the quality of the
-   * seed (kalman::seed_quality()) and its cuts, the selection of the best triplet per point and of the seeds of a
+   * seed (seeding::seed_quality()) and its cuts, the selection of the best triplet per point and of the seeds of a
    * station by chi2 / ndf, and the covariance. The order and the values depend on the hits only: by station from
    * downstream, then by chi2 / ndf, then by point.
    *
@@ -164,9 +164,9 @@ namespace sand::tracker::seeding::triplets {
    * @param probe    Field probe, for the bending frame of each triplet
    * @param kfs      Session of the Kalman engine: propagation and calibration of the time fit and of seed_quality()
    * @param settings Settings
-   * @param counters Incremented for each fitted triplet dropped because kalman::seed_quality() failed (logged with
+   * @param counters Incremented for each fitted triplet dropped because seeding::seed_quality() failed (logged with
    *                 UFW_DEBUG and its reason)
-   * @return The seeds, with their chi2 and ndf from kalman::seed_quality(), whose status is ok for every seed
+   * @return The seeds, with their chi2 and ndf from seeding::seed_quality(), whose status is ok for every seed
    * @pre settings passes check(): its owner, the module or the global that reads the configuration, checks it there
    * @throws ufw::exception if the channel of a hit has no wire in the tracker
    */

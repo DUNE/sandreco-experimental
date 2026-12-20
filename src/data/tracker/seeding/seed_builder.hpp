@@ -149,7 +149,7 @@ namespace sand::tracker::seeding {
    * (10) Measured, issue 189: seven starts gain at most 1.4 points of seeds with a time within 5 ns on the particle
    * guns.
    *
-   * (11) 6 parameters + 1: the least number of wires for ndf >= 1 in kalman::seed_quality(), also the least value
+   * (11) 6 parameters + 1: the least number of wires for ndf >= 1 in seeding::seed_quality(), also the least value
    * accepted.
    *
    * (12) The 99.73% quantile (3 sigma) of chi2 / ndf at the typical ndf = 3 (4.7). Measured, issue 189: against 10, +2
@@ -205,7 +205,7 @@ namespace sand::tracker::seeding {
      * @param window Index of the window, stored in the seeds
      * @param range  The window, for the time cut of the seeds
      * @param kfs    Session of the Kalman engine of the caller: propagation and calibration of the time fit and of
-     *               kalman::seed_quality()
+     *               seeding::seed_quality()
      * @return The seeds and the counters of this call
      * @throws ufw::exception as triplets::build_triplet_seeds()
      */

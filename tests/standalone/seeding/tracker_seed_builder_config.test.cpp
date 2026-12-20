@@ -110,7 +110,7 @@ BOOST_AUTO_TEST_CASE(invalid_values_are_rejected) {
   BOOST_TEST(rejected("fit.start_offsets", {0., "4"}));
   BOOST_TEST(rejected("fit.start_offsets", {0., inf}));
   BOOST_TEST(rejected("fit.ambiguity_chi2", -1.));
-  // min_wires: at least 6 parameters + 1, for ndf >= 1 in kalman::seed_quality()
+  // min_wires: at least 6 parameters + 1, for ndf >= 1 in seeding::seed_quality()
   BOOST_TEST(rejected("min_wires", 6));
   BOOST_TEST(!rejected("min_wires", 7));
   BOOST_TEST(rejected("max_chi2_ndf", 0.));

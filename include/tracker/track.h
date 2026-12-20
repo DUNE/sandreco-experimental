@@ -21,8 +21,8 @@ namespace sand::tracker {
    * \brief A track of the tracker: the hits it uses, site by site along the motion, and the result of its fit.
    *
    * The reconstructed track of the tracker, as the track finder makes it and the Kalman fit completes it. It holds
-   * plain types only: the Kalman library (engine layer, kalman/track_conversion.hpp) converts it to and from its own
-   * sand::tracker::kalman::track, and this header does not depend on the library.
+   * plain types only: the Kalman library (engine layer, kalman/track_conversion.hpp) converts its own
+   * sand::tracker::kalman::track into it, and this header does not depend on the library.
    *
    * A track is a fit of the hits of one charged particle, not an identified particle. The mass hypothesis
    * (fit_hypothesis) is a condition of the fit, like the material model: it sets the energy loss, the multiple

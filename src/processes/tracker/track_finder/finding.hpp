@@ -121,7 +121,7 @@ namespace sand::tracker::finding {
   /**
    * @brief The order in which the seeds of a window are tried: the best first.
    *
-   * By chi2 / ndf of kalman::seed_quality() (the chi2 and ndf of the seed), increasing; equal values by ndf,
+   * By chi2 / ndf of seeding::seed_quality() (the chi2 and ndf of the seed), increasing; equal values by ndf,
    * decreasing (more hits first); then by the keys of their hits, lexicographically; then by position. A seed with a
    * chi2 / ndf that is not a number (or ndf < 1) comes after all the others. The order depends on the seeds only, not
    * on their order in the input, but for identical seeds.

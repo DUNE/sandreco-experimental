@@ -1,4 +1,5 @@
 #include "triplet_seeding.hpp"
+#include "seed_fit_interface.hpp"
 
 #include <kalman/state.hpp>
 #include <kalman/track_conversion.hpp>
@@ -220,7 +221,7 @@ namespace sand::tracker::seeding::triplets {
       wire_of.push_back(&w);
       geometry_of.emplace(h.channel().raw, g);
     }
-    kf::wire_lookup const lookup = [&](const hit& h) { return geometry_of.at(h.channel().raw); };
+    wire_lookup const lookup = [&](const hit& h) { return geometry_of.at(h.channel().raw); };
     auto const groups =
         make_groups(in, [&](std::size_t a, std::size_t b) { return wire_of[a]->is_adjacent(wire_of[b]); });
     // Points, station by station; their groups as positions in groups
@@ -271,7 +272,7 @@ namespace sand::tracker::seeding::triplets {
     struct candidate {
       std::array<std::size_t, 3> points;
       fit_result fit;
-      seed sd;        // The seed, its chi2 and ndf from kalman::seed_quality()
+      seed sd;        // The seed, its chi2 and ndf from seed_quality()
       double quality; // sd.chi2 / sd.ndf
     };
     std::vector<bool> used(points.size(), false);
@@ -316,7 +317,7 @@ namespace sand::tracker::seeding::triplets {
           }
           // The seed: the fitted state on the hits of the fit, one per wire, by position in the store
           seed sd;
-          kf::set_seed_state(sd, fit.state);
+          set_seed_state(sd, fit.state);
           sd.window = window;
           std::vector<std::size_t> pos;
           for (auto m : wires) {
@@ -327,7 +328,7 @@ namespace sand::tracker::seeding::triplets {
             sd.hits.push_back(hits.key(p));
           }
           // The stored quality is the one of the contract; the chi2 of the fit only steered the search
-          auto const q = kf::seed_quality(sd, hits, lookup, kfs);
+          auto const q = seed_quality(sd, hits, lookup, kfs);
           if (!q.ok()) {
             // A failure that depends on the data: the triplet gives no seed
             ++counters.quality_failed;
@@ -390,7 +391,7 @@ namespace sand::tracker::seeding::triplets {
   }
 
   std::optional<std::string> check(const triplet_settings& s) {
-    // min_wires: at least one degree of freedom for kalman::seed_quality(), 6 parameters + 1; s_unset_count (0) fails
+    // min_wires: at least one degree of freedom for seeding::seed_quality(), 6 parameters + 1; s_unset_count (0) fails
     return detail::first({seeding::check(s.points), check(s.triplets),
                           detail::number("bending_frame.min_sin", s.bending_min_sin, 0., false, 1.),
                           seeding::check(s.fit),

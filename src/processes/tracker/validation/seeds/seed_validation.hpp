@@ -47,8 +47,8 @@ namespace sand::tracker {
       double p_true{validation::s_nan};                  ///< True |p| on the seed plane [MeV]
       double dp_over_p{validation::s_nan};               ///< (p_seed - p_true) / p_true
       bool charge_correct{false};                        ///< Sign of q/p correct
-      double chi2{validation::s_nan};                    ///< chi2 of the seed (kalman::seed_quality())
-      int ndf{};                                         ///< ndf of the seed (kalman::seed_quality())
+      double chi2{validation::s_nan};                    ///< chi2 of the seed (seeding::seed_quality())
+      int ndf{};                                         ///< ndf of the seed (seeding::seed_quality())
     };
 
     /// One row of the ntuple of the reconstructable particles
@@ -110,9 +110,9 @@ namespace sand::tracker {
     std::vector<particle_row> m_particle_rows; ///< All the rows, for the summary
     std::vector<pair_row> m_pair_rows;         ///< All the rows, for the summary
     std::map<int, std::string> m_names;        ///< Name of each PDG code seen
-    sand::tracker::kalman::session m_session;  ///< For kalman::seed_quality(), from the engine of the job
+    sand::tracker::kalman::session m_session;  ///< For seeding::seed_quality(), from the engine of the job
     bool m_session_ready{false};               ///< Whether m_session was made
-    long m_quality_failures{0};                ///< Seeds whose kalman::seed_quality() is not ok
+    long m_quality_failures{0};                ///< Seeds whose seeding::seed_quality() is not ok
     long m_events{0};                          ///< Events processed
     long m_windows{0};                         ///< Windows processed
     long m_windows_two_interactions{0};        ///< Windows with matched seeds of at least two interactions

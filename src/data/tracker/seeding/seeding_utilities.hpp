@@ -255,8 +255,8 @@ namespace sand::tracker::seeding {
    *                triplets::circle_state()); its T is not used
    * @param wires   The hits of the seed, one per wire
    * @param kfs     Session of the Kalman engine: field-only propagation (session::propagate_in_field(), hypothesis
-   *                sand::tracker::kalman::s_seed_time_hypothesis) and the calibration (velocities, offset, and the time
-   *                resolution, the error of a TDC)
+   *                s_seed_time_hypothesis of seed_fit_interface.hpp) and the calibration (velocities, offset, and the
+   *                time resolution, the error of a TDC)
    * @param cfg     Settings
    * @param shift   Unit vector (x, y) of the starting offsets: the bending coordinate, across the wires
    * @return The fit, with the covariance of the parameters, the inverse of the normal matrix at the fitted state; not

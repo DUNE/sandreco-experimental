@@ -252,7 +252,7 @@ justification, are in the Configuration section of the Doxygen block of the modu
   with digits in only two stations cannot have a seed (three stations are needed): it counts in the denominator.
 - **Seeds per particle**: the matched seeds of each reconstructable particle (mean and median). **Fake seeds**: seeds
   not matched; the fake rate is their fraction of all seeds.
-- **Quality failures** (`seeds.quality_failures`): the seeds whose `kalman::seed_quality()`, recomputed with a session
+- **Quality failures** (`seeds.quality_failures`): the seeds whose `seeding::seed_quality()`, recomputed with a session
   of the engine (so the job needs `sand::tracker::kalman::engine` in its globals), does not return the status ok. A
   seeder drops such seeds, so the count is 0 for one that keeps the contract of the seeds.
 - **Residuals and pulls.** For every matched seed (primary match or clone) whose particle crosses the seed plane: seed

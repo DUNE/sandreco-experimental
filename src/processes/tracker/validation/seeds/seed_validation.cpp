@@ -4,10 +4,10 @@
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
 #include <kalman/engine.hpp>
-#include <kalman/track_conversion.hpp>
 #include <mc_truth/mc_truth.hpp>
 #include <particle_table/particle_table.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
+#include <seeding/seed_fit_interface.hpp>
 #include <tracker/digi.h>
 #include <tracker/hit.h>
 #include <tracker/seed.h>
@@ -58,7 +58,7 @@ namespace sand::tracker {
    * - per window, for each pair of matched seeds: the difference of their times against the square root of the sum of
    *   their time variances, and the true difference; the pairs of seeds of different interactions (the interaction of
    *   the top ancestor of the particle) measure how well the seed time separates interactions that share a window;
-   * - the seeds whose sand::tracker::kalman::seed_quality(), recomputed with a session of the engine, fails (its
+   * - the seeds whose sand::tracker::seeding::seed_quality(), recomputed with a session of the engine, fails (its
    *   status is not ok): a seeder drops them, so the count is 0 for a seeder that keeps the contract of the seeds.
    *
    * For validation only: it reads the truth library sand_tracker_mc_truth (ctest mc_truth_boundary).
@@ -404,7 +404,7 @@ namespace sand::tracker {
       m_session_ready = true;
     }
     for (auto const& s : seeds) {
-      auto const q = sand::tracker::kalman::seed_quality(s, hits, tracker, m_session);
+      auto const q = sand::tracker::seeding::seed_quality(s, hits, tracker, m_session);
       if (!q.ok()) {
         ++m_quality_failures;
         UFW_DEBUG("{}: event {}: {}", s_name, event, q.reason);

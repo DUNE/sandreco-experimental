@@ -189,23 +189,23 @@ of interface.
 - `state`: the global frame of `sand::geoinfo`, at `z`, in the layout of `sand::tracker::track`, named indices
   `track::X`, `track::Y` [mm], `track::TX`, `track::TY` (dx/dz, dy/dz), `track::QOP` [1/MeV, q in units of e],
   `track::T` [ns]: the time at which the particle crosses `z`, with the time of flight at beta = 1
-  (`kalman::s_seed_time_hypothesis`) between the seed plane and its wires.
+  (`seeding::s_seed_time_hypothesis`) between the seed plane and its wires.
 - `covariance`: the uncertainty of the state that the seeder gives the fit, the prior and search window of the track
   finding, not the error of a fit (it may be wider); lower triangle by rows, `cov(i, j)`, `set_cov(i, j, v)`; it may
   be non-diagonal.
 - `window`: the index of its time window; `hits`: the keys of its hits in the `tracker_hits` store, sorted, each once,
   exactly the hits of its quality (a hit may belong to several seeds).
-- `chi2`, `ndf`: the quality of the state on its hits, computed only by `kalman::seed_quality()` (below); ndf >= 1,
+- `chi2`, `ndf`: the quality of the state on its hits, computed only by `seeding::seed_quality()` (below); ndf >= 1,
   so a seed has at least 7 hits.
 
 The station points, views and the internal chi2s of the seed finder are not part of the contract: the finder keeps them
 inside (`seeding_utilities.hpp`, `triplet_seeding.hpp`), and the validation recomputes what it needs from the hits (the
 views of the stations of a seed).
 
-### Quality of a seed: kalman::seed_quality()
+### Quality of a seed: seeding::seed_quality()
 
-`sand::tracker::kalman::seed_quality(seed, hits, wire_lookup, session)` (`kalman/track_conversion.hpp`, engine layer
-`sand_tracker_kalman_engine`, next to the seed conversions `to_kalman_state(seed)` and `set_seed_state()`) returns
+`sand::tracker::seeding::seed_quality(seed, hits, wire_lookup, session)` (`seeding/seed_fit_interface.hpp`, library
+`sand_tracker_seeding`, next to the seed conversions `to_kalman_state(seed)` and `set_seed_state()`) returns
 {status, reason, chi2, ndf}; an overload takes `sand::geoinfo::tracker_info` for the wires. For each hit the seed state
 is propagated with the session, field only (`session::propagate_in_field()`, beta = 1), to the plane of its wire, and
 the TDC is compared with the measurement model of the DAF:
@@ -245,6 +245,7 @@ equal, bit for bit, to `seed_quality()` recomputed with a session of the engine.
 | `seeding_utilities.hpp` | `sand::tracker::seeding` | the parts common to any seeder: the hits (`seed_hit`), the groups of adjacent wires, the station points, the bending frame of the field, the time window and the fit of the TDC of the wires (`fit_seed()`, from any starting state) |
 | `triplet_seeding.hpp` | `sand::tracker::seeding::triplets` | the triplet seeder: triplets of station points and their circle, its settings (`triplet_settings`) and `build_triplet_seeds()`, the chaining of the steps on the hits of one window |
 | `seed_builder.hpp` | `sand::tracker::seeding` | the global, which reads the settings and runs the triplet seeder |
+| `seed_fit_interface.hpp` | `sand::tracker::seeding` | the seed as the Kalman fit takes it: `to_kalman_state(seed)`, `set_seed_state()`, `s_seed_time_hypothesis` and `seed_quality()`, used by every seeder, the track finding and the validation |
 
 Another seeder goes in its own pair of files and namespace, next to the triplets, and uses the utilities only.
 
@@ -313,7 +314,7 @@ The finder takes everything from `sand::geoinfo`; with the drift geometry of the
    triplet state and from copies of it moved by `fit.start_offsets` along the bending coordinate (y here, the one all
    the views measure), and keeps the smallest chi2. This chi2 steers the search only.
 4. **Quality.** The seed is the fitted state on the hits of the fit; its `chi2` and `ndf` are those of
-   `kalman::seed_quality()`. A seed with a failed fit, chi2 / ndf (of `seed_quality()`) above `max_chi2_ndf`, fewer
+   `seeding::seed_quality()`. A seed with a failed fit, chi2 / ndf (of `seed_quality()`) above `max_chi2_ndf`, fewer
    than `min_wires` wires, a momentum below `min_momentum` or a time outside its window by more than
    `window_tolerance` is rejected. Since the fit and `seed_quality()` use the same model, state and hits, the two
    chi2s are equal up to rounding; the fit also has a prior, which is not part of either.
@@ -439,7 +440,7 @@ study material is outside the repository (issue 189).
 - `tracker_seed_builder_config` (same folder): the global built in a context with `sand::geoinfo`; the values of a
   configuration read into its settings, other values, missing keys, invalid values (`std::invalid_argument`),
   `min_wires` 6 refused and 7 accepted.
-- `seed_quality` (standalone, `tests/standalone/kalman_engine`): `kalman::seed_quality()` alone on a constructed track
+- `seed_quality` (standalone, `tests/standalone/seeding`): `seeding::seed_quality()` alone on a constructed track
   of nine wires: exact TDC give chi2 = 0 and ndf = 3; TDC shifted by known amounts give their chi2 (1, 4 + 9,
   (1 mm / v_d / sigma_t)^2, and 9 for the time of the seed late by sigma_t); TDC written from the unsigned distance
   fit wires on both sides of the track; the seed conversions; the errors (6 hits, a key outside the store, a hit
@@ -509,7 +510,7 @@ found` ([Configuration of the chain](configuration.md), section "The global of t
 `sand::tracker::finding::find_tracks()`, window by window, on the hits of the window
 (`sand::tracker::hits_per_window()`):
 
-1. **Order.** The seeds of the window are tried by chi2 / ndf of `kalman::seed_quality()`, increasing; then ndf,
+1. **Order.** The seeds of the window are tried by chi2 / ndf of `seeding::seed_quality()`, increasing; then ndf,
    decreasing (more hits for the same quality); then by the keys of their hits and their position in the collection,
    so that the order does not depend on the seeder's output order of equal seeds (`order_seeds()`). A seed with ndf < 1
    or a chi2 that is not a number goes last.
@@ -544,7 +545,7 @@ acceptance, iterations, output) is common.
 
 `sand::tracker::finding::road_daf()`:
 
-1. **Road.** From the seed state with its covariance (`kalman::to_kalman_state(seed)`), the state is propagated plane
+1. **Road.** From the seed state with its covariance (`seeding::to_kalman_state(seed)`), the state is propagated plane
    by plane, downstream and upstream, with the session (field, material, pion), only to the planes that have free
    hits (`build_road()`). Each hit of the plane passes two gates and then gives its two side candidates to the site of
    the plane:
@@ -780,7 +781,7 @@ the categories above are.
 within 0.19 mm. After the refit of the assigned hits, 0.9% of the hits of the output tracks have a weight of at most
 `used_weight`: they stay in the track and used.
 
-**Quality of the seeds.** On the 30 samples, 0 seeds of the reseeding are dropped because `kalman::seed_quality()`
+**Quality of the seeds.** On the 30 samples, 0 seeds of the reseeding are dropped because `seeding::seed_quality()`
 fails, and 0 stored seeds of the seed finder fail it (`seeds.quality_failures` of the seed validation).
 
 **Time.** Release build, one core of an otherwise idle machine, log level warn; the time of the track finder is the
@@ -822,7 +823,7 @@ to the next) and composed the Jacobians. On the seed finder alone (40 single int
 `build_triplet_seeds` from 90.3 G to 64.3 G instructions (-29%): the propagations fall by 43%, the products of the
 Jacobians add 5 G. It changes the seeds: the Runge-Kutta steps are shorter, which moves the curved states of the fit (up
 to tens of mm in x for low momenta), and 2.2 - 5.5% of the seeds get other hits (seed finder, 6 samples). Some of the
-fitted states then fail the propagation of `kalman::seed_quality()`, which then threw (it now returns the status
+fitted states then fail the propagation of `seeding::seed_quality()`, which then threw (it now returns the status
 `propagation_failed`, and the seed is dropped). Not proposed: it saves less than a third of the seeding, in the seed
 finder and in the reseeding alike, and changes the seeds of the seed finder. The cost is the number of triplet fits, so
 a larger gain needs fewer fits (fewer triplets of the free hits, or fewer starts and iterations per fit), a change of

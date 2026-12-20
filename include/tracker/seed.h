@@ -18,7 +18,7 @@ namespace sand::tracker {
    *        and its quality. The contract between any seeding algorithm and the Kalman fit.
    *
    * Any seeder can produce it and the Kalman fit consumes it without knowing the seeder
-   * (sand::tracker::kalman::to_kalman_state()). Each seeder writes its own collection (sand::tracker::seeds, with a
+   * (sand::tracker::seeding::to_kalman_state()). Each seeder writes its own collection (sand::tracker::seeds, with a
    * public id of its configuration): the collection says which seeder made a seed. What is specific to an algorithm
    * (stations, station points, intermediate fits) stays inside it. It holds plain types only, as
    * sand::tracker::track, and does not depend on the Kalman library. See docs/tracker/pattern_recognition.md, section
@@ -31,7 +31,7 @@ namespace sand::tracker {
    *   sand::tracker::track::state_index: X, Y [mm] the position on the plane; TX = dx/dz, TY = dy/dz the slopes; QOP
    *   = q/p [1/MeV], q in units of e, 0 for a straight seed; T [ns] the time at which the particle crosses the plane
    *   z. The time on another plane follows with the time of flight at beta = 1
-   *   (sand::tracker::kalman::s_seed_time_hypothesis).
+   *   (sand::tracker::seeding::s_seed_time_hypothesis).
    * - covariance: the covariance of state, lower triangle by rows of the same indices, element (i, j) at
    *   sand::tracker::track::covariance_index(i, j) (see cov() and set_cov()), in the units of the parameters. It is
    *   the uncertainty the seeder gives to the state as the prior of the fit and as the search window of the track
@@ -45,11 +45,11 @@ namespace sand::tracker {
    *   the hits its chi2 is computed on. A hit may belong to several seeds.
    *
    * \par Quality
-   * - chi2 and ndf must come from sand::tracker::kalman::seed_quality(), and only from it: the chi2 of the hits of the
-   *   seed with the measurement model and variance of the Kalman fit, the state taken as exact (no state covariance,
-   *   no multiple scattering), ndf = number of hits - 6. ndf >= 1, so a seed has at least 7 hits. A seeder keeps its
-   *   own fit quantities for its search and publishes the result of seed_quality(), so that seeds of different
-   *   algorithms are comparable. A seeder drops a seed whose seed_quality() fails (its status is not ok).
+   * - chi2 and ndf must come from sand::tracker::seeding::seed_quality(), and only from it: the chi2 of the hits of
+   *   the seed with the measurement model and variance of the Kalman fit, the state taken as exact (no state
+   *   covariance, no multiple scattering), ndf = number of hits - 6. ndf >= 1, so a seed has at least 7 hits. A
+   *   seeder keeps its own fit quantities for its search and publishes the result of seed_quality(), so that seeds of
+   *   different algorithms are comparable. A seeder drops a seed whose seed_quality() fails (its status is not ok).
    *
    * \par Persistency
    * The seed is ROOT-streamable and is used as a collection in a context, sand::tracker::seeds (SAND_DATA_COLLECTION),
@@ -67,8 +67,8 @@ namespace sand::tracker {
     int z_direction{+1};                  ///< Sign of p_z along the motion: +1 towards larger z, or -1
     std::size_t window{0};                ///< Index of the time window of the seed in the windows of its job
     std::vector<tracker_hits_index> hits; ///< Keys of the hits of the seed in the `tracker_hits` store, sorted
-    double chi2{std::numeric_limits<double>::quiet_NaN()}; ///< chi2 of the hits, from kalman::seed_quality()
-    int ndf{0}; ///< Number of hits minus 6, from kalman::seed_quality(); at least 1 in a valid seed
+    double chi2{std::numeric_limits<double>::quiet_NaN()}; ///< chi2 of the hits, from seeding::seed_quality()
+    int ndf{0}; ///< Number of hits minus 6, from seeding::seed_quality(); at least 1 in a valid seed
 
     /// Element (i, j) of the covariance, in either order
     double cov(std::size_t i, std::size_t j) const { return covariance[track::covariance_index(i, j)]; }

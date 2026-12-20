@@ -127,7 +127,7 @@ namespace sand::tracker::finding {
   /**
    * @brief The step "road_daf": the road around the seed and the DAF on its hits, repeated from the fit.
    *
-   * 1. The road around the seed state with its covariance (kalman::to_kalman_state(seed)), build_road(), limited to
+   * 1. The road around the seed state with its covariance (seeding::to_kalman_state(seed)), build_road(), limited to
    *    first_stations stations on each side of the seed (0: the whole tracker).
    * 2. The DAF (session::fit(), the settings of the engine) on the sites of the road, ordered along the motion or
    *    against it (dir), with the seed as prior, moved with its covariance to the first site of the fit order
@@ -150,7 +150,7 @@ namespace sand::tracker::finding {
    *         moved to the first site: outcome propagation_failed); nothing if the first road has
    *         fewer than 7 sites (6 parameters: no degree of freedom)
    * @pre cfg passes check(): its owner, the module or the global that reads the configuration, checks it there
-   * @throws std::invalid_argument as kalman::to_kalman_state() for a seed with a direction other than +1 or -1, and
+   * @throws std::invalid_argument as seeding::to_kalman_state() for a seed with a direction other than +1 or -1, and
    *         as build_road()
    */
   std::optional<candidate> road_daf(const sand::tracker::seed& seed, const std::vector<plane>& planes,

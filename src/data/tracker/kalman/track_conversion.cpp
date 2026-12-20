@@ -1,15 +1,13 @@
 // First: it includes common/version.h (through the sandreco data headers) before the ufw headers
 #include <kalman/track_conversion.hpp>
 
-#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <iterator>
 #include <limits>
 #include <stdexcept>
 #include <string>
-#include <utility>
-#include <vector>
 
 namespace sand::tracker::kalman {
 
@@ -219,12 +217,7 @@ namespace sand::tracker::kalman {
                                k));
       }
       auto& s = out.sites[motion_index(k, n, dir)];
-      for (auto const& a : s_state_layout) {
-        s.state[a.stored] = st.par[a.kalman];
-        for (auto const& b : s_state_layout) {
-          s.set_cov(a.stored, b.stored, st.cov(a.kalman, b.kalman));
-        }
-      }
+      write_stored_state(st, s.state, s.covariance);
       for (std::size_t i = 0; i < in.candidates.size(); ++i) {
         auto const& c = in.candidates[i];
         auto& h       = s.hits[i];
@@ -287,95 +280,24 @@ namespace sand::tracker::kalman {
     return wire_geometry({w.head.x(), w.head.y(), w.head.z()}, {w.tail.x(), w.tail.y(), w.tail.z()});
   }
 
-  state to_kalman_state(const sand::tracker::seed& s) {
-    check_z_direction(s.z_direction);
-    state out;
-    out.z         = s.z;
-    out.direction = s.z_direction;
+  void write_stored_state(const state& st, std::array<double, tracker_track::state_size>& values,
+                          std::array<double, tracker_track::covariance_size>& covariance) {
     for (auto const& a : s_state_layout) {
-      out.par[a.kalman] = s.state[a.stored];
+      values[a.stored] = st.par[a.kalman];
       for (auto const& b : s_state_layout) {
-        out.cov(a.kalman, b.kalman) = s.cov(a.stored, b.stored);
+        covariance[tracker_track::covariance_index(a.stored, b.stored)] = st.cov(a.kalman, b.kalman);
       }
     }
-    return out;
   }
 
-  void set_seed_state(sand::tracker::seed& s, const state& st) {
-    check_z_direction(st.direction);
-    s.z           = st.z;
-    s.z_direction = st.direction;
+  void read_stored_state(const std::array<double, tracker_track::state_size>& values,
+                         const std::array<double, tracker_track::covariance_size>& covariance, state& st) {
     for (auto const& a : s_state_layout) {
-      s.state[a.stored] = st.par[a.kalman];
+      st.par[a.kalman] = values[a.stored];
       for (auto const& b : s_state_layout) {
-        s.set_cov(a.stored, b.stored, st.cov(a.kalman, b.kalman));
+        st.cov(a.kalman, b.kalman) = covariance[tracker_track::covariance_index(a.stored, b.stored)];
       }
     }
-  }
-
-  seed_quality_result seed_quality(const sand::tracker::seed& s, const sand::tracker::tracker_hits& hits,
-                                   const wire_lookup& wire_of, session& kf) {
-    constexpr char const* name = "sand::tracker::kalman::seed_quality";
-    // ndf = hits - s_dim must be at least 1: the hits must outnumber the parameters x, y, tx, ty, q/p, t
-    if (s.hits.size() < s_dim + 1) {
-      UFW_EXCEPT(std::invalid_argument, fmt::format("{}: the seed has {} hits, at least {} are needed (ndf >= 1)", name,
-                                                    s.hits.size(), s_dim + 1));
-    }
-    std::vector<std::size_t> positions;
-    positions.reserve(s.hits.size());
-    for (auto const& k : s.hits) {
-      if (k.get() >= hits.size()) {
-        UFW_EXCEPT(std::out_of_range,
-                   fmt::format("{}: hit key {} beyond the {} hits of the store", name, k.get(), hits.size()));
-      }
-      positions.push_back(k.get());
-    }
-    std::sort(positions.begin(), positions.end());
-    if (std::adjacent_find(positions.begin(), positions.end()) != positions.end()) {
-      UFW_EXCEPT(std::invalid_argument, fmt::format("{}: the seed has a hit twice", name));
-    }
-    state const st = to_kalman_state(s);
-    if (!std::isfinite(st.z)
-        || std::any_of(s.state.begin(), s.state.end(), [](double x) { return !std::isfinite(x); })) {
-      UFW_EXCEPT(std::invalid_argument, fmt::format("{}: the state of the seed is not finite", name));
-    }
-    auto const& cal       = kf.calibration();
-    double const variance = cal.time_variance();
-    seed_quality_result q;
-    // A failure that depends on the data: the status and the reason, chi2 NaN and ndf 0
-    auto const failure = [](seed_quality_status status, std::string reason) {
-      seed_quality_result f;
-      f.status = status;
-      f.reason = std::move(reason);
-      f.chi2   = std::numeric_limits<double>::quiet_NaN();
-      return f;
-    };
-    for (auto const& k : s.hits) {
-      auto const& h         = hits[k.get()];
-      wire_geometry const w = wire_of(h);
-      auto const p          = kf.propagate_in_field(st, w.z(), s_seed_time_hypothesis);
-      if (!p) {
-        return failure(seed_quality_status::propagation_failed,
-                       fmt::format("{}: the propagation of the seed from z = {} mm to the plane z = {} mm of the wire "
-                                   "of hit {} failed",
-                                   name, st.z, w.z(), k.get()));
-      }
-      // The unsigned distance: the side is the one of the state
-      double const r = h.tdc() - wire_time(p->out, w, wire_side(p->out, w), cal).value;
-      if (!std::isfinite(r)) {
-        return failure(seed_quality_status::residual_not_finite,
-                       fmt::format("{}: the residual of hit {} is not finite (TDC {} ns)", name, k.get(), h.tdc()));
-      }
-      q.chi2 += r * r / variance;
-    }
-    q.ndf = static_cast<int>(s.hits.size()) - static_cast<int>(s_dim);
-    return q;
-  }
-
-  seed_quality_result seed_quality(const sand::tracker::seed& s, const sand::tracker::tracker_hits& hits,
-                                   const sand::geoinfo::tracker_info& geo, session& kf) {
-    auto const wire_of = [&geo](const sand::tracker::hit& h) { return to_wire_geometry(geo.wire_at(h.channel())); };
-    return seed_quality(s, hits, wire_of, kf);
   }
 
 } // namespace sand::tracker::kalman

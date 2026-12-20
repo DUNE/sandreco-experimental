@@ -34,9 +34,11 @@ The library is two targets in `src/data/tracker/kalman/`, with headers included 
   the geometry, nor on the material table (`sand_material_table`, which links the geometry and the Geant4 materials
   library), nor on the particle table, so its tests load no geometry;
 - the engine layer, `sand_tracker_kalman_engine`: `engine.hpp` (the complex data object), `hypothesis.hpp`
-  (`hypothesis_from_pdg()`), `station_material.hpp` (`station_material_budget`, [Material models](propagation.md#material-models)) and `track_conversion.hpp` (the conversions between `kalman::track` and
-  `sand::tracker::track`, [Conversion to tracker::track](#conversion-to-trackertrack)). It depends on the core, on `sand_geoinfo`, on
-  `sand_particle_table` and on `sand_material_table`.
+  (`hypothesis_from_pdg()`), `station_material.hpp` (`station_material_budget`,
+  [Material models](propagation.md#material-models)) and `track_conversion.hpp` (the conversions between
+  `kalman::track` and `sand::tracker::track`, [Conversion to tracker::track](#conversion-to-trackertrack), and the copy
+  of a state into the arrays of a stored state). It depends on the core, on `sand_geoinfo`, on `sand_particle_table`
+  and on `sand_material_table`.
 
 Both use ufw, through the helper that declares the complex data libraries. A reconstruction module links
 `sand_tracker_kalman_engine`, which brings the core.
@@ -374,8 +376,9 @@ The conversion to `sand::reco::track` (`include/common/track.h`) waits for a con
 
 `sand::tracker::seed` (`include/tracker/seed.h`) is the contract between the seeders and the fit (see
 `docs/tracker/pattern_recognition.md`, section "Seeds"): a state on a plane z, its covariance, its time window, the
-keys of its hits, and a chi2 and ndf. The engine layer converts it and computes its quality, in
-`track_conversion.hpp`:
+keys of its hits, and a chi2 and ndf. The seed library (`sand_tracker_seeding`, namespace `sand::tracker::seeding`)
+converts it and computes its quality, in `seeding/seed_fit_interface.hpp`, with the state copy of the engine layer
+(`write_stored_state()` and `read_stored_state()` of `track_conversion.hpp`):
 
 - `to_kalman_state(seed)` gives the `kalman::state` that starts the fit (the same layout table as the tracks);
   `set_seed_state(seed, state)` writes a state into a seed;
@@ -396,7 +399,9 @@ keys of its hits, and a chi2 and ndf. The engine layer converts it and computes 
 at beta = 1.
 
 ```cpp
-#include <kalman/track_conversion.hpp>
+#include <seeding/seed_fit_interface.hpp>
+
+using namespace sand::tracker::seeding;
 
 seed sd;
 set_seed_state(sd, fitted_state);

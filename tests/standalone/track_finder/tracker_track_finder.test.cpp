@@ -11,8 +11,8 @@
 #include <kalman/propagator.hpp>
 #include <kalman/session.hpp>
 #include <kalman/state.hpp>
-#include <kalman/track_conversion.hpp>
 #include <magnetic_field/magnetic_field.hpp>
+#include <seeding/seed_fit_interface.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -150,7 +150,7 @@ namespace {
       st.cov(k, k) = sigma[k] * sigma[k];
     }
     sand::tracker::seed sd;
-    kf::set_seed_state(sd, st);
+    sand::tracker::seeding::set_seed_state(sd, st);
     for (auto const& h : hits) {
       sd.hits.push_back(key(h.hit));
     }
@@ -240,7 +240,7 @@ BOOST_AUTO_TEST_CASE(gates_on_a_track) {
   far.wire_id += 2;
   auto const hits = make_window({track, {late, far}});
   std::vector<bool> const all(hits.hits.size(), true);
-  auto seed    = kf::to_kalman_state(make_seed(truth, planes.back().z, probe, track));
+  auto seed    = sand::tracker::seeding::to_kalman_state(make_seed(truth, planes.back().z, probe, track));
   auto const r = fd::build_road({seed}, planes, hits, all, kfs, s_pion, road_settings());
   std::set<std::size_t> ids;
   for (auto const& s : r.sites) {
@@ -269,7 +269,7 @@ BOOST_AUTO_TEST_CASE(road_stops_at_the_end_of_the_tracker) {
   auto const hits   = make_window({track});
   std::vector<bool> const all(hits.hits.size(), true);
   // The seed in the middle, on the last plane of station 4: the road goes both ways
-  auto const seed = kf::to_kalman_state(make_seed(truth, planes[14].z, probe, track));
+  auto const seed = sand::tracker::seeding::to_kalman_state(make_seed(truth, planes[14].z, probe, track));
   auto const r    = fd::build_road({seed}, planes, hits, all, kfs, s_pion, road_settings());
   BOOST_TEST(r.sites.size() == planes.size());
   BOOST_TEST((r.downstream == fd::road_stop::tracker_end));
@@ -288,7 +288,7 @@ BOOST_AUTO_TEST_CASE(road_stops_after_missing_stations) {
   auto const track = particle_hits(truth, planes, probe, 0, false, {1, 7, 8, 9});
   auto const hits  = make_window({track});
   std::vector<bool> const all(hits.hits.size(), true);
-  auto const seed      = kf::to_kalman_state(make_seed(truth, planes[14].z, probe, track));
+  auto const seed      = sand::tracker::seeding::to_kalman_state(make_seed(truth, planes[14].z, probe, track));
   double const z_after = planes[30].z; // the first plane of station 10
   // Two missing stations allowed: the walk stops when it leaves station 9, the third; station 1 does not stop it
   auto const two = fd::build_road({seed}, planes, hits, all, kfs, s_pion, road_settings(1, 2));
@@ -322,7 +322,7 @@ BOOST_AUTO_TEST_CASE(road_stops_at_the_station_limit) {
   std::vector<bool> const all(hits.hits.size(), true);
   // The seed on the last plane of station 4. Two stations: downstream station 4 (its last plane) and 5, upstream
   // station 4 (its first two planes) and 3
-  auto const seed = kf::to_kalman_state(make_seed(truth, planes[14].z, probe, track));
+  auto const seed = sand::tracker::seeding::to_kalman_state(make_seed(truth, planes[14].z, probe, track));
   auto const r    = fd::build_road({seed}, planes, hits, all, kfs, s_pion, road_settings(), 2);
   BOOST_TEST((r.downstream == fd::road_stop::station_limit));
   BOOST_TEST((r.upstream == fd::road_stop::station_limit));
@@ -349,7 +349,7 @@ BOOST_AUTO_TEST_CASE(road_stops_when_the_propagation_fails) {
     BOOST_TEST_REQUIRE(track.size() == planes.size()); // the hits exist (propagator slopes up to 1000)
     auto const hits = make_window({track});
     std::vector<bool> const all(hits.hits.size(), true);
-    auto const seed = kf::to_kalman_state(make_seed(truth, planes[2].z, probe, track));
+    auto const seed = sand::tracker::seeding::to_kalman_state(make_seed(truth, planes[2].z, probe, track));
     auto const r    = fd::build_road({seed}, planes, hits, all, kfs, s_pion, road_settings());
     BOOST_TEST((r.downstream == fd::road_stop::propagation_failed));
     BOOST_TEST((r.upstream == fd::road_stop::tracker_end));
@@ -416,7 +416,7 @@ BOOST_AUTO_TEST_CASE(road_daf_with_a_short_first_road) {
   double const pull = (first.par[kf::QOP] - at->out.par[kf::QOP]) / std::sqrt(first.cov(kf::QOP, kf::QOP));
   BOOST_TEST(std::abs(pull) < 3.);
   // The prior of the second fit is the first fit, not the seed: its q/p is not the seed's
-  BOOST_TEST(c->prior.par[kf::QOP] != kf::to_kalman_state(sd).par[kf::QOP]);
+  BOOST_TEST(c->prior.par[kf::QOP] != sand::tracker::seeding::to_kalman_state(sd).par[kf::QOP]);
 }
 
 BOOST_AUTO_TEST_CASE(seed_order) {

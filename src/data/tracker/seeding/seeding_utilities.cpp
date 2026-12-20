@@ -1,6 +1,5 @@
 #include "seeding_utilities.hpp"
-
-#include <kalman/track_conversion.hpp>
+#include "seed_fit_interface.hpp"
 
 #include <ufw/utils.hpp>
 
@@ -274,7 +273,7 @@ namespace sand::tracker::seeding {
       e.H.reserve(wires.size());
       e.sides.reserve(wires.size());
       for (auto const& h : wires) {
-        auto const res = kfs.propagate_in_field(s, h.wire.z(), kf::s_seed_time_hypothesis);
+        auto const res = kfs.propagate_in_field(s, h.wire.z(), s_seed_time_hypothesis);
         if (!res) {
           return std::nullopt;
         }

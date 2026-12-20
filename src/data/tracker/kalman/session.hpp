@@ -166,7 +166,7 @@ namespace sand::tracker::kalman {
      * settings of the session, whether or not the session has a material.
      *
      * For the quantities that take the state as exact and ignore the material, as the seed quality
-     * (sand::tracker::kalman::seed_quality()): no energy loss, no multiple scattering, so any hypothesis with
+     * (sand::tracker::seeding::seed_quality()): no energy loss, no multiple scattering, so any hypothesis with
      * abs_charge > 0 and mass >= 0 is accepted, a massless one included (time of flight at beta = 1).
      *
      * @param in       Input state (its covariance is transported)

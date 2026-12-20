@@ -44,7 +44,7 @@ namespace sand::tracker {
    *    it moved by `fit.start_offsets` [mm] along the bending coordinate (the one that all the views measure), and
    *    keeps the smallest chi2. The chi2 of this fit steers the search only.
    * 4. **Quality.** The seed holds the fitted state and the hits of the fit; its chi2 and ndf are those of
-   *    sand::tracker::kalman::seed_quality() on them, as for every seeder (see sand::tracker::seed). A seed whose fit
+   *    sand::tracker::seeding::seed_quality() on them, as for every seeder (see sand::tracker::seed). A seed whose fit
    *    fails, whose time is outside its window by more than `window_tolerance`, whose momentum is below
    *    `min_momentum` or whose chi2 / ndf of seed_quality() is above `max_chi2_ndf` is rejected, as is one whose
    *    seed_quality() fails (its status is not ok: a propagation to a wire that fails, a residual that is not finite;

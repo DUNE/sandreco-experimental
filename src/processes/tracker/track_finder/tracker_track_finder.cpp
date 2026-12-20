@@ -38,7 +38,7 @@ namespace sand::tracker {
    * docs/tracker/pattern_recognition.md, section "Track finding", has the studies behind the settings.
    *
    * **Common part** (sand::tracker::finding::find_tracks()):
-   * 1. The seeds of the window are tried by chi2 / ndf of kalman::seed_quality(), increasing, then ndf, decreasing,
+   * 1. The seeds of the window are tried by chi2 / ndf of seeding::seed_quality(), increasing, then ndf, decreasing,
    *    then by the keys of their hits and their position (sand::tracker::finding::order_seeds()).
    * 2. A seed with more than `max_used_fraction` of its hits used by accepted tracks is skipped; otherwise the
    *    algorithm step runs on the free hits of the window (all of them with `allow_shared_hits`).
@@ -50,7 +50,7 @@ namespace sand::tracker {
    * 4. After all the seeds, new seeds are built on the free hits by the global sand::tracker::seeding::seed_builder,
    *    the seed building of sand::tracker::seed_finder with the same settings, and tried in the same way, up to
    *    `max_iterations` passes in all; an iteration that accepts no track ends the search. A triplet whose
-   *    kalman::seed_quality() fails gives no seed, as in the seed finder; the job count is in the log of each event.
+   *    seeding::seed_quality() fails gives no seed, as in the seed finder; the job count is in the log of each event.
    *
    * **Road + DAF** (`algorithm` "road_daf", sand::tracker::finding::road_daf()): from the seed state with its
    * covariance, propagated plane by plane upstream and downstream with the session of the engine (field and

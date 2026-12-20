@@ -1,7 +1,7 @@
 #include "road_daf.hpp"
 
 #include <kalman/measurement.hpp>
-#include <kalman/track_conversion.hpp>
+#include <seeding/seed_fit_interface.hpp>
 
 #include <ufw/utils.hpp>
 
@@ -173,7 +173,7 @@ namespace sand::tracker::finding {
   std::optional<candidate> road_daf(const seed& sd, const std::vector<plane>& planes, const window_hits& hits,
                                     const std::vector<bool>& available, kf::session& kfs,
                                     const kf::particle_hypothesis& hyp, kf::fit_direction dir, const road_config& cfg) {
-    auto const seed_state = kf::to_kalman_state(sd);
+    auto const seed_state = seeding::to_kalman_state(sd);
     std::vector<kf::state> anchors{seed_state};
     std::optional<candidate> best;
     std::set<std::size_t> previous;
