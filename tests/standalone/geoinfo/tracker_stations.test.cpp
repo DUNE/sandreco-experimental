@@ -21,7 +21,7 @@
 // The rules of sand::geoinfo::tracker_info::get_station_by_ID(), get_station_by_z_order(), views(), planes() and
 // place() on stations and wires built by hand: stations found by ID whatever their position, duplicated IDs, shared DAQ
 // links, duplicated DAQ channels, equal z, vertical wires, the rounding tolerances of the views and of the planes, the geometry errors (antiparallel wires of a view,
-// ends of a wire at different z, planes not separated, a plane with two views), the order of the wire identifiers and the lookups of a station
+// ends of a wire at different z, planes not separated, stations with planes not in order, a plane with two views), the order of the wire identifiers and the lookups of a station
 // or a wire of no tracker. The same interface on the drift, generic drift and STT geometries is checked by the geoinfo framework tests (021, 034, 035).
 //
 // tracker_info reads its path in the loaded geometry when it is built: the geometry of the sandreco data in the image
@@ -133,13 +133,14 @@ namespace {
 
 BOOST_AUTO_TEST_SUITE(order_along_z)
 
-// The stations are ordered by z; equal z keep the order of stations(), whatever the station IDs.
+// The stations are ordered by z; equal z keep the order of stations(), whatever the station IDs. The wires of two
+// stations with equal z are at different z, so that their planes are in order.
 BOOST_AUTO_TEST_CASE(order_by_z_and_ties) {
   hand_made_tracker t;
   t.add(30., {0.});
-  t.add(10., {0.});
+  t.add(10., {0.}, -1, {{-1., -1.}});
   t.add(20., {0.});
-  t.add(10., {0.});
+  t.add(10., {0.}, -1, {{1., 1.}});
   t.done();
   std::vector<std::size_t> const expected = {1, 3, 2, 0};
   auto const ids                          = ids_along_z(t);
@@ -149,8 +150,8 @@ BOOST_AUTO_TEST_CASE(order_by_z_and_ties) {
   }
   BOOST_CHECK_THROW(t.get_station_by_z_order(t.stations().size()), std::out_of_range);
   hand_made_tracker u;
-  u.add(10., {0.}, 9);
-  u.add(10., {0.}, 4);
+  u.add(10., {0.}, 9, {{-1., -1.}});
+  u.add(10., {0.}, 4, {{1., 1.}});
   u.done();
   BOOST_CHECK_EQUAL(u.get_station_by_z_order(0), u.stations()[0].get());
   BOOST_CHECK_EQUAL(u.get_station_by_z_order(1), u.stations()[1].get());
@@ -379,6 +380,34 @@ BOOST_AUTO_TEST_CASE(planes_not_separated) {
     t.add(0., std::vector<double>(dz.size(), 0.), 4, dz);
     check_geometry_error(t, {"station ID 4 (z = 0 mm)", "wire 4 (DAQ channel 0x4)", "not separated"});
   }
+}
+
+// The planes of a station must all be upstream of those of the next one along z, separated by more than the tolerance
+// from its last wire: planes that interleave, that are at the same z or within the tolerance are a geometry error
+// naming both stations. A station without wires has no plane and is skipped. Accepted, the planes taken station by
+// station along z are in order of z.
+BOOST_AUTO_TEST_CASE(planes_in_order_over_the_stations) {
+  for (double first : {-12., -10., -10. + 0.9 * z_tol, -10. + 1.5 * z_tol}) {
+    hand_made_tracker t;
+    t.add(20., {0.}, 8, {{first, first}});
+    t.add(15., {}, 5);
+    t.add(10., {0., 0., 0.}, 3, {{-5., -5.}, {0., 0.}, {0.8 * z_tol, 0.8 * z_tol}});
+    check_geometry_error(t, {"station ID 3 (z = 10 mm)", "station ID 8 (z = 20 mm)", "not in order along z"});
+  }
+  hand_made_tracker t;
+  t.add(20., {0.}, 8, {{-10. + 3. * z_tol, -10. + 3. * z_tol}});
+  t.add(15., {}, 5);
+  t.add(10., {0., 0., 0.}, 3, {{-5., -5.}, {0., 0.}, {0.8 * z_tol, 0.8 * z_tol}});
+  t.done();
+  std::vector<double> z;
+  for (std::size_t k = 0; k != t.stations().size(); ++k) {
+    for (auto const& p : t.planes(*t.get_station_by_z_order(k))) {
+      z.push_back(p.z);
+    }
+  }
+  BOOST_REQUIRE_EQUAL(z.size(), 3u);
+  BOOST_CHECK_LT(z[0], z[1]);
+  BOOST_CHECK_LT(z[1], z[2]);
 }
 
 // A plane with wires of more than one view is a geometry error, naming the station and the plane: directions farther

@@ -103,11 +103,14 @@ One tolerance, `tracker_info::s_plane_z_tolerance` = 1e-6 mm, defines the planes
 3. consecutive planes must be separated by more than the tolerance, from the last wire of one to the first wire of the
    next. With wires at 0, 0.8 and 1.6 tolerances, the third is not in the plane of the first, but it is not separated
    from the second;
-4. all the wires of a plane must be in the same view. A view can have several planes.
+4. all the wires of a plane must be in the same view. A view can have several planes;
+5. the planes of a station must all be upstream of those of the next station along z, separated by more than the
+   tolerance, from the last wire of one station to the first plane of the other. Stations without wires are skipped.
 
-A station that breaks rule 1, 3 or 4 is a geometry error: building the tracker throws `std::runtime_error`, naming the
-station and the wire (rules 1 and 3) or the plane (rule 4). So a user of the planes can rely on every wire lying in
-one plane perpendicular to z, parallel to the other wires of the plane.
+A geometry that breaks rule 1, 3, 4 or 5 is an error: building the tracker throws `std::runtime_error`, naming the
+station and the wire (rules 1 and 3) or the plane (rule 4), or the two stations (rule 5). So a user of the planes can
+rely on every wire lying in one plane perpendicular to z, parallel to the other wires of the plane, and on the planes of
+the stations, taken along z, being in order of z over the whole tracker.
 
 The tolerance absorbs the rounding of the coordinates (the spacing of double precision numbers is 4e-12 mm at the z of
 the tracker); in the test geometries the z of the wires of a plane are identical. It is not a physical tolerance on
@@ -176,7 +179,7 @@ const auto& place = tracker.place(tracker.wire_at(digit.channel()));
   equal z keep the order of `stations()`; vertical
   wires; directions closer than the tolerance in one view, farther in two; the order and the wires of the planes, and
   their tolerance; the geometry errors: antiparallel wires in a view, the ends of a wire at different z, planes not
-  separated, a plane with wires of two views; the order of the identifiers;
+  separated, stations with planes not in order along z, a plane with wires of two views; the order of the identifiers;
   `std::out_of_range` for a station or a wire of another tracker.
 - `tests/framework/021_geoinfo_generic_drift.json`, `034_geoinfo_tracker_drift.json`, `035_geoinfo_tracker_stt.json`
   (module in `tests/framework/030_modules`): on each geometry, each station found by its ID and the station of each ID;
