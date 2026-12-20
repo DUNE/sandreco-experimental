@@ -22,7 +22,8 @@
 // place() on stations and wires built by hand: stations found by ID whatever their position, duplicated IDs, shared DAQ
 // links, duplicated DAQ channels, equal z, vertical wires, the rounding tolerances of the views and of the planes, the geometry errors (antiparallel wires of a view,
 // ends of a wire at different z, a wire without length, planes not separated, stations with planes not in order, a plane
-// with two views), the order of the wire identifiers and the lookups of a station
+// with two views), the order of the planes along z (get_plane_by_z_order()), the order of the wire identifiers and the
+// lookups of a station
 // or a wire of no tracker. The same interface on the drift, generic drift and STT geometries is checked by the geoinfo framework tests (021, 034, 035).
 //
 // tracker_info reads its path in the loaded geometry when it is built: the geometry of the sandreco data in the image
@@ -247,6 +248,8 @@ BOOST_AUTO_TEST_CASE(empty_tracker) {
   BOOST_CHECK(t.stations().empty());
   BOOST_CHECK_THROW(t.get_station_by_z_order(0), std::out_of_range);
   BOOST_CHECK_EQUAL(t.wire_count(), 0u);
+  BOOST_CHECK_EQUAL(t.plane_count(), 0u);
+  BOOST_CHECK_THROW(t.get_plane_by_z_order(0), std::out_of_range);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
@@ -410,6 +413,43 @@ BOOST_AUTO_TEST_CASE(planes_in_order_over_the_stations) {
   BOOST_REQUIRE_EQUAL(z.size(), 3u);
   BOOST_CHECK_LT(z[0], z[1]);
   BOOST_CHECK_LT(z[1], z[2]);
+}
+
+// The positions of the planes along z in the tracker count the planes of the stations along z, whatever the order of
+// stations(): get_plane_by_z_order() gives the plane object of planes() of its station, with its position (along_z)
+// and the position of its station (station_index); a station without wires has no plane and takes no position; each
+// wire has the position of its plane in its place (plane_along_z). Beyond the last plane: std::out_of_range.
+BOOST_AUTO_TEST_CASE(planes_along_z) {
+  hand_made_tracker t;
+  auto const downstream = t.add(20., {0., 5. * deg, 0.}, -1, {{0., 0.}, {1., 1.}, {0., 0.}});
+  t.add(15., {});
+  auto const upstream = t.add(10., {-5. * deg, 0.}, -1, {{0., 0.}, {1., 1.}});
+  t.done();
+  BOOST_REQUIRE_EQUAL(t.plane_count(), 4u);
+  struct expected_plane {
+    double z;
+    std::size_t station, local;
+    std::vector<const wire*> wires;
+  };
+  std::vector<expected_plane> const expected = {{10., 0, 0, {upstream[0]}},
+                                                {11., 0, 1, {upstream[1]}},
+                                                {20., 2, 0, {downstream[0], downstream[2]}},
+                                                {21., 2, 1, {downstream[1]}}};
+  for (std::size_t i = 0; i != expected.size(); ++i) {
+    auto const& e = expected[i];
+    auto const* p = t.get_plane_by_z_order(i);
+    BOOST_REQUIRE(p != nullptr);
+    BOOST_CHECK_EQUAL(p, &t.planes(*t.get_station_by_z_order(e.station))[e.local]);
+    BOOST_CHECK_EQUAL(p->z, e.z);
+    BOOST_CHECK_EQUAL(p->along_z, i);
+    BOOST_CHECK_EQUAL(p->station_index, e.station);
+    BOOST_CHECK(p->wires == e.wires);
+    for (const wire* w : e.wires) {
+      BOOST_CHECK_EQUAL(t.place(*w).plane_along_z, i);
+      BOOST_CHECK_EQUAL(t.place(*w).plane_index, e.local);
+    }
+  }
+  BOOST_CHECK_THROW(t.get_plane_by_z_order(4), std::out_of_range);
 }
 
 // A plane with wires of more than one view is a geometry error, naming the station and the plane: directions farther

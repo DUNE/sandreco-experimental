@@ -94,10 +94,15 @@ namespace sand {
 
     /**
      * @brief The planes of a station, ordered by z, see geoinfo::tracker_info::plane.
+     * @param stat          The station
+     * @param station_index Position of the station along z, the plane::station_index of its planes
+     * @param first_along_z Position along z in the tracker of the first plane of the station: the number of planes of
+     *                      the stations upstream
      * @throws std::runtime_error if the ends of a wire are not at the same z or coincide in x and y, or if two
      *         consecutive planes are not separated, within geoinfo::tracker_info::s_plane_z_tolerance.
      */
-    std::vector<geoinfo::tracker_info::plane> make_planes(const geoinfo::tracker_info::station& stat) {
+    std::vector<geoinfo::tracker_info::plane> make_planes(const geoinfo::tracker_info::station& stat,
+                                                          std::size_t station_index, std::size_t first_along_z) {
       constexpr double tolerance = geoinfo::tracker_info::s_plane_z_tolerance;
       for (std::size_t i = 0; i != stat.wires.size(); ++i) {
         const auto& w = *stat.wires[i];
@@ -140,7 +145,7 @@ namespace sand {
                                      tolerance));
             }
           }
-          planes.push_back({z, {}});
+          planes.push_back({z, {}, station_index, first_along_z + planes.size()});
         }
         plane_of[by_z[k]] = planes.size() - 1;
       }
@@ -238,15 +243,17 @@ namespace sand {
 
   /**
    * @brief Builds the table of the stations by ID, the order of the stations along z, the views and the planes of each
-   * station and the place of each wire.
+   * station, the order of the planes along z and the place of each wire.
    *
    * The ID of a station is its station::supermodule; two stations with the same ID are a geometry error, and so are
    * two wires with the same DAQ channel: stations can share a DAQ link only if their channels differ. The stations
    * are sorted by station::z() with a stable sort, so that equal z keep the order of stations(). The wires of each
    * station are grouped by direction (see @ref view) and by z (see @ref plane); the geometry is checked there, once.
    * A plane with wires of more than one view is a geometry error too, and so are two consecutive stations whose planes
-   * are not one after the other along z. The wire identifiers count the wires of the
-   * stations along z, each station in the order of station::wires.
+   * are not one after the other along z. The wire identifiers count the wires of the stations along z, each station in
+   * the order of station::wires; the positions of the planes along z count the planes in the same way, each station in
+   * the order of its planes. Since the planes are checked to be in order of z over the stations, this is their order
+   * by z: no further check is needed.
    */
   void geoinfo::tracker_info::index_stations() {
     UFW_ASSERT(m_places.empty() && m_order_along_z.empty() && m_index_by_id.empty(),
@@ -274,11 +281,13 @@ namespace sand {
     m_views.resize(m_stations.size());
     m_planes.resize(m_stations.size());
     std::size_t next_wire   = 0;
+    std::size_t next_plane  = 0;
     const station* upstream = nullptr; // the last station with wires, and the z of its most downstream wire
     double upstream_z       = 0.;
     for (std::size_t k = 0; k != m_order_along_z.size(); ++k) {
       const station& stat = *m_stations[m_order_along_z[k]];
-      m_planes[k]        = make_planes(stat);
+      m_planes[k]         = make_planes(stat, k, next_plane);
+      next_plane += m_planes[k].size();
       if (!m_planes[k].empty()) {
         const double first_z = m_planes[k].front().z;
         if (upstream != nullptr && !(first_z - upstream_z > s_plane_z_tolerance)) {
@@ -314,7 +323,8 @@ namespace sand {
                                    describe(stat), p, planes[p].z, views[plane_view].angle,
                                    views[place.view_index].angle));
           }
-          place.plane_index = p;
+          place.plane_index   = p;
+          place.plane_along_z = planes[p].along_z;
         }
       }
       for (const auto& w : stat.wires) {
@@ -323,6 +333,25 @@ namespace sand {
         p.wire_index    = next_wire++;
       }
     }
+    // The planes do not move any more: their addresses are stable
+    m_planes_along_z.reserve(next_plane);
+    for (const auto& planes : m_planes) {
+      for (const auto& p : planes) {
+        m_planes_along_z.push_back(&p);
+      }
+    }
+  }
+
+  const geoinfo::tracker_info::plane* geoinfo::tracker_info::get_plane_by_z_order(std::size_t index) const {
+    UFW_ASSERT(m_order_along_z.size() == m_stations.size(),
+               "sand::geoinfo::tracker_info: the tracker did not call index_stations() after its last station.");
+    if (index >= m_planes_along_z.size()) {
+      UFW_EXCEPT(std::out_of_range,
+                 fmt::format("sand::geoinfo::tracker_info::get_plane_by_z_order: no plane at position {} along z, the "
+                             "tracker has {} planes.",
+                             index, m_planes_along_z.size()));
+    }
+    return m_planes_along_z[index];
   }
 
   const geoinfo::tracker_info::station* geoinfo::tracker_info::get_station_by_z_order(std::size_t index) const {

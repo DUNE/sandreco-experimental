@@ -91,6 +91,8 @@ A plane of a station is the group of its wires that are at the same z. `planes(s
 |---|---|
 | `z` | global z of the plane [mm]: the smallest z of its wires |
 | `wires` | the wires of the plane, in the order of `station::wires` |
+| `station_index` | index along z of the station of the plane, `index_along_z()` |
+| `along_z` | position of the plane along z in the whole tracker, 0 to `plane_count() - 1` (below) |
 
 Every wire of the station is in exactly one plane. `planes()` throws `std::out_of_range` for a station that is not of
 this tracker.
@@ -130,6 +132,16 @@ What the test geometries give, with the z of the planes relative to `station::z(
 | | C3H6 | 2.70, 7.03, 12.03, 16.36 | X, X, Y, Y |
 | | carbon | -4.83, -0.50, 4.50, 8.83 | X, X, Y, Y |
 
+### Planes along z
+
+A plane has two numbers: its index in `planes()` of its station, and its position along z in the whole tracker,
+`plane::along_z`. The positions count the planes of the stations taken along z, each station in the order of
+`planes()`; stations without wires have no plane and take no position. By rule 5 this is the order of the planes by z
+over the tracker, so it needs no check of its own. `get_plane_by_z_order(k)` returns the plane at position `k`, the
+same object as in `planes()` of its station, and `plane_count()` is the number of planes of the tracker; both are
+lookups in a table built with the tracker, and `get_plane_by_z_order()` throws `std::out_of_range` for `k` not less
+than `plane_count()`. The test geometries have 242 planes (drift), 200 (generic drift) and 328 (STT).
+
 The index of a plane is not the plane number of the geometry or of the DAQ channels. In the STT a plane of straws
 (`planeXX`, `planeYY`) has two staggered layers, 4.33 mm apart: it has one DAQ plane number and two planes here, the
 even tubes in the first and the odd tubes in the second. In the drift geometries the two numbers are the same.
@@ -143,6 +155,7 @@ even tubes in the first and the odd tubes in the second. In the drift geometries
 | `station_index` | index along z of the station of the wire, `index_along_z()` |
 | `view_index` | index of the view of the wire in `views()` of its station |
 | `plane_index` | index of the plane of the wire in `planes()` of its station |
+| `plane_along_z` | position along z of the plane of the wire in the tracker, `plane::along_z` |
 | `wire_index` | identifier of the wire: its running index, 0 to `wire_count() - 1` |
 
 The identifier counts the wires of the stations along z and, inside a station, in the order of `station::wires` (the
@@ -151,8 +164,9 @@ same identifier. The place is looked up in a table built with the tracker; `plac
 wire that is not of this tracker. `wire_count()` is the number of wires of the tracker.
 
 For example, in the drift geometry, the wire of DAQ link 0, channel 0x10000 (station ID 0, plane U, first wire) is at
-`{station_index 71, view_index 0, plane_index 1, wire_index 37138}`: station ID 0 is the 72nd along z, its wires start after the
-37075 wires of the stations upstream of it, and its X plane (63 wires) comes before the U plane in `station::wires`.
+`{station_index 71, view_index 0, plane_index 1, wire_index 37138}` (`plane_along_z` omitted): station ID 0 is the
+72nd along z, its wires start after the 37075 wires of the stations upstream of it, and its X plane (63 wires) comes
+before the U plane in `station::wires`.
 
 ## Example
 
@@ -170,7 +184,11 @@ for (std::size_t k = 0; k != tracker.stations().size(); ++k) {
     // plane.z, plane.wires
   }
 }
+for (std::size_t k = 0; k != tracker.plane_count(); ++k) {
+  const auto& plane = *tracker.get_plane_by_z_order(k); // plane.along_z == k
+}
 const auto& place = tracker.place(tracker.wire_at(digit.channel()));
+// place.plane_along_z: the position of the plane of the wire along z
 ```
 
 ## Tests
@@ -180,12 +198,14 @@ const auto& place = tracker.place(tracker.wire_at(digit.channel()));
   equal z keep the order of `stations()`; vertical
   wires; directions closer than the tolerance in one view, farther in two; the order and the wires of the planes, and
   their tolerance; the geometry errors: antiparallel wires in a view, the ends of a wire at different z, a wire without length, planes not
-  separated, stations with planes not in order along z, a plane with wires of two views; the order of the identifiers;
-  `std::out_of_range` for a station or a wire of another tracker.
+  separated, stations with planes not in order along z, a plane with wires of two views; the positions of the planes
+  along z, over stations out of z order and a station without wires; the order of the identifiers;
+  `std::out_of_range` for a station or a wire of another tracker, and for a position beyond the last plane.
 - `tests/framework/021_geoinfo_generic_drift.json`, `034_geoinfo_tracker_drift.json`, `035_geoinfo_tracker_stt.json`
   (module in `tests/framework/030_modules`): on each geometry, each station found by its ID and the station of each ID;
   the stations strictly ordered along z, by `station::z()`, by their material layers and by their wires; the views
   (angles per station, each wire in one view within the tolerance, same orientation); the planes (z and DAQ plane number
   of their wires per station target, each wire in one plane with both ends at its z, one
-  direction per plane); the identifiers counted along z; the places of a
+  direction per plane); the positions of the planes along z, counted, in increasing z, and those of their wires; the
+  identifiers counted along z; the places of a
   few wires given by DAQ channel, derived by counting the wires of the planes.
