@@ -87,7 +87,8 @@ namespace sand::tracker::kalman {
    * @param trk      The track: hypothesis and sites are the input, fit is overwritten with the result. The sites are
    *                 strictly monotonic in z, in the order given by dir: along the motion of the particle (z
    *                 increasing for a seed with direction +1, decreasing for direction -1), or against it (the
-   *                 reverse).
+   *                 reverse). Precondition: the wires of the candidates of a site are on its plane (not checked: the
+   *                 planes of sand::geoinfo, from which the sites are built, guarantee it).
    * @param seed     Seed (prior) with its covariance, on any plane; it is the starting point of every filter pass,
    *                 usually on the first site of the given order. Its direction (the sign of p_z) gives the direction
    *                 of motion, whatever the direction of the fit.

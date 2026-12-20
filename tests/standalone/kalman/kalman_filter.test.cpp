@@ -365,27 +365,19 @@ BOOST_AUTO_TEST_CASE(time_derivatives_vs_finite_differences) {
                                                            << " derivatives close to zero, within the rounding bound");
 }
 
-// The constructor of wire_geometry checks that the wire is in a plane of constant z and has a length.
-BOOST_AUTO_TEST_CASE(wire_geometry_checks) {
-  double const tol = s_wire_plane_tolerance;
-  wire_geometry const ok({-100., 5., 300.}, {100., 5., 300. + 0.5 * tol});
-  BOOST_CHECK_CLOSE(ok.length(), 200., 1e-12);
-  BOOST_CHECK_CLOSE(ok.z(), 300. + 0.25 * tol, 1e-12);
+// The geometry of a wire from its two ends: length, direction, and z of the midpoint for ends at the same z up to
+// rounding. The ends of a wire at the same z and at a distance are a precondition, guaranteed by sand::geoinfo.
+BOOST_AUTO_TEST_CASE(wire_geometry_from_the_ends) {
+  double const dz = 1e-6;
+  wire_geometry const w({-100., 5., 300.}, {100., 5., 300. + dz});
+  BOOST_CHECK_EQUAL(w.length(), 200.);
+  BOOST_CHECK_CLOSE(w.z(), 300. + 0.5 * dz, 1e-12);
   double ux, uy;
-  ok.along(ux, uy);
-  BOOST_CHECK_CLOSE(ux, 1., 1e-12);
-  BOOST_CHECK_SMALL(uy, 1e-15);
-  BOOST_CHECK_EQUAL(ok.head()[0], -100.);
-  BOOST_CHECK_EQUAL(ok.tail()[0], 100.);
-  // Ends at different z, beyond the tolerance, in either order
-  BOOST_CHECK_THROW(wire_geometry({-100., 5., 300.}, {100., 5., 300. + 2. * tol}), std::invalid_argument);
-  BOOST_CHECK_THROW(wire_geometry({-100., 5., 300. + 2. * tol}, {100., 5., 300.}), std::invalid_argument);
-  BOOST_CHECK_THROW(wire_geometry({0., 0., 0.}, {0., 0., 10.}), std::invalid_argument);
-  // Zero length
-  BOOST_CHECK_THROW(wire_geometry({1., 2., 3.}, {1., 2., 3.}), std::invalid_argument);
-  // NaN coordinates are rejected
-  BOOST_CHECK_THROW(wire_geometry({0., 0., std::nan("")}, {1., 0., 0.}), std::invalid_argument);
-  BOOST_CHECK_THROW(wire_geometry({std::nan(""), 0., 0.}, {1., 0., 0.}), std::invalid_argument);
+  w.along(ux, uy);
+  BOOST_CHECK_EQUAL(ux, 1.);
+  BOOST_CHECK_EQUAL(uy, 0.);
+  BOOST_CHECK_EQUAL(w.head()[0], -100.);
+  BOOST_CHECK_EQUAL(w.tail()[0], 100.);
 }
 
 // wire_position is exactly linear in the state (docs/kalman/measurement_update.md, section "Measurement prediction

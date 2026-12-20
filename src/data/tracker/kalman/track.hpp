@@ -19,7 +19,7 @@ namespace sand::tracker::kalman {
 
   /// One competing measurement on a site: a wire, its TDC and a left-right hypothesis.
   struct measurement_candidate {
-    wire_geometry wire; ///< The wire; its plane must be the plane of the site
+    wire_geometry wire; ///< The wire; precondition: its plane is that of the site (not checked)
     double tdc{0};      ///< Measured TDC time [ns]
     int side{+1};       ///< Left-right hypothesis: +1 or -1, the sign of the distance of closest approach
     std::size_t id{0};  ///< Opaque identifier, not used by the fit (for example the index of the digit)

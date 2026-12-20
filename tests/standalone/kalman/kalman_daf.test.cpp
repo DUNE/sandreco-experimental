@@ -495,8 +495,6 @@ BOOST_AUTO_TEST_CASE(failures) {
   bad_inputs.push_back(c.sites);
   bad_inputs.back()[5].candidates[0].side = 0; // no side
   bad_inputs.push_back(c.sites);
-  bad_inputs.back()[5].z += 1.; // wire not on the plane of the site
-  bad_inputs.push_back(c.sites);
   bad_inputs.back()[5].z = bad_inputs.back()[4].z; // two sites on the same plane
   for (auto const& sites : bad_inputs) {
     auto const r = fit(c.prior, sites);

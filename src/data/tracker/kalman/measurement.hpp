@@ -5,8 +5,6 @@
 
 #include <common/timerange.h>
 
-#include <Geant4/CLHEP/Units/SystemOfUnits.h>
-
 #include <array>
 
 /**
@@ -43,19 +41,12 @@
 namespace sand::tracker::kalman {
 
   /**
-   * @brief Largest difference in z allowed between the two ends of a wire.
-   *
-   * A geometric sanity check of the wire description, not a physics or configuration value: the measurement models
-   * assume that the wire lies in a plane of constant z, and the geometry describes wires that do, up to rounding.
-   */
-  inline constexpr double s_wire_plane_tolerance = 1. * CLHEP::micrometer;
-
-  /**
    * @brief Geometry of one wire, as used by the measurement models.
    *
    * Filled by the reconstruction modules from the wire description of the geometry service; the library does not
-   * depend on it. The constructor checks that the wire lies in a plane of constant z and has a non-zero length, so a
-   * wire_geometry always describes a valid wire.
+   * depend on it. The measurement models assume that the wire lies in a plane of constant z and has a direction: the
+   * geometry service guarantees both when it is built (sand::geoinfo::tracker_info::plane), and they are preconditions
+   * here.
    */
   class wire_geometry {
    public:
@@ -65,7 +56,8 @@ namespace sand::tracker::kalman {
      * @brief Wire from its two ends.
      * @param head Readout end [mm]
      * @param tail Far end [mm]
-     * @throws std::invalid_argument if |head.z - tail.z| > s_wire_plane_tolerance, or if the wire has zero length
+     * @pre The two ends are at the same z, up to rounding, and differ in x or y (not checked: a wire along z or of zero
+     *      length has a NaN direction, and the difference in z of the ends of a tilted wire is ignored by the models)
      */
     wire_geometry(const point& head, const point& tail);
 

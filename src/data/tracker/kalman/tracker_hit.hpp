@@ -26,9 +26,9 @@ namespace sand::tracker::kalman {
    *
    * @param digit_index Position of the digit in its sand::tracker::digits collection
    * @param d           The digit
-   * @param w           The wire of the digit: sand::geoinfo::tracker_info::wire_at(d.channel())
+   * @param w           The wire of the digit: sand::geoinfo::tracker_info::wire_at(d.channel()). Precondition: it has a
+   *                    length, as every wire of sand::geoinfo
    * @param cal         Reconstruction calibration, the one of the engine (engine::calibration())
-   * @throws std::invalid_argument if the wire has zero length
    */
   sand::tracker::hit make_hit(std::size_t digit_index, const sand::tracker::digi& d,
                               const sand::geoinfo::tracker_info::wire& w, const reco_calibration& cal);

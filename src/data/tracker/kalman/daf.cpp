@@ -11,9 +11,6 @@ namespace sand::tracker::kalman {
 
   namespace {
 
-    /// Largest distance [mm] allowed between the plane of a site and the plane of one of its wires.
-    constexpr double s_plane_tolerance = 1e-3;
-
     /// Whether a symmetric matrix is positive definite, by Cholesky decomposition.
     bool positive_definite(const sym_matrix_t& c) {
       double l[s_dim][s_dim] = {};
@@ -268,12 +265,6 @@ namespace sand::tracker::kalman {
           if (c.side != +1 && c.side != -1) {
             return "a candidate of site " + std::to_string(k) + " has side " + std::to_string(c.side)
                  + ", not +1 or -1";
-          }
-          if (!(std::abs(c.wire.z() - s.z) <= s_plane_tolerance)) {
-            std::ostringstream m;
-            m << "a wire of site " << k << " is at z = " << c.wire.z() << " mm, not on the plane of the site (" << s.z
-              << " mm)";
-            return m.str();
           }
         }
         if (k > 0 && !((s.z - sites[k - 1].z) * order > 0.)) {

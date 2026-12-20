@@ -64,11 +64,4 @@ BOOST_AUTO_TEST_CASE(hit_of_a_known_wire) {
   BOOST_TEST(h.t().best() == 443.);
 }
 
-BOOST_AUTO_TEST_CASE(zero_length_wire_is_rejected) {
-  auto w = known_wire();
-  w.tail = w.head;
-  sand::tracker::digi const d(w.daq_channel, 500., 1.5);
-  BOOST_CHECK_THROW(sand::tracker::kalman::make_hit(0, d, w, cal), std::invalid_argument);
-}
-
 FIX_TEST_EXIT

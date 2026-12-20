@@ -240,7 +240,7 @@ key is an error that names it with its full path (for example `calibration.drift
 a misspelt key is an error and not a silent default. Code that builds the structs directly (tests, standalone tools)
 sets every member. The rule applies to configuration parameters, not to function arguments: the weight of `update()`
 defaults to 1 ([Gain K and update](measurement_update.md#gain-k-and-update)). Physical constants come from CLHEP ([Units, frame and field](conventions.md#units-frame-and-field)), masses and charges from the particle
-table (`hypothesis_from_pdg`). The only fixed numbers are `s_wire_plane_tolerance` ([Measurement prediction h](measurement_update.md#measurement-prediction-h)) and the empirical
+table (`hypothesis_from_pdg`). The only fixed numbers are the empirical
 constants of the Highland formula, `s_highland_e0` and `s_highland_log_coefficient` ([Process noise matrix Q](propagation.md#process-noise-matrix-q)).
 
 ## How a module uses it

@@ -42,11 +42,11 @@ its H is exact for any state, and the update with it is a true linear Kalman fil
 predicted state: the update with it is an extended Kalman filter ([Gain K and update](#gain-k-and-update)).
 
 **Wire geometry.** A wire is described by `wire_geometry`, built from its two ends in the global frame: `head` is the
-readout end W0 and `tail` the far end. The models assume that the wire lies in a plane of constant z, so the
-constructor checks it: it throws `std::invalid_argument` if `|head.z - tail.z|` exceeds `s_wire_plane_tolerance` =
-1 μm (`1 * CLHEP::micrometer`), or if the wire has zero length. The tolerance is a geometric sanity check (the
-geometry describes wires in planes of constant z, up to rounding), not a physics or configuration value. Any number
-of views and any stereo angle are handled in the same way.
+readout end W0 and `tail` the far end. The models assume that the wire lies in a plane of constant z and has
+a length in it. These are preconditions, not checked by the library: `sand::geoinfo` guarantees them for every wire of
+the tracker ([geoinfo_tracker_stations.md](../geoinfo_tracker_stations.md#planes)), and stops at the construction of the
+geometry otherwise. A wire built by hand must satisfy them: a tilted one gives wrong predictions, one of zero length
+NaN. Any number of views and any stereo angle are handled in the same way.
 
 The geometric quantities:
 

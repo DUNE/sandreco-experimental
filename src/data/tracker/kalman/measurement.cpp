@@ -1,30 +1,12 @@
 #include <kalman/measurement.hpp>
 
 #include <cmath>
-#include <sstream>
-#include <stdexcept>
-
-#include <ufw/utils.hpp>
 
 namespace sand::tracker::kalman {
 
   wire_geometry::wire_geometry(const point& head, const point& tail) : m_head(head), m_tail(tail) {
-    double const dz = tail[2] - head[2];
-    // Written as !(... <= ...) so that a NaN coordinate is rejected too
-    if (!(std::abs(dz) <= s_wire_plane_tolerance)) {
-      std::ostringstream msg;
-      msg << "sand::tracker::kalman::wire_geometry: the wire ends are not at the same z (head z = " << head[2]
-          << " mm, tail z = " << tail[2] << " mm, tolerance " << s_wire_plane_tolerance << " mm)";
-      UFW_EXCEPT(std::invalid_argument, msg.str());
-    }
     double const dx = tail[0] - head[0], dy = tail[1] - head[1];
     m_length = std::sqrt(dx * dx + dy * dy);
-    if (!(m_length > 0.)) {
-      std::ostringstream msg;
-      msg << "sand::tracker::kalman::wire_geometry: zero-length wire at (" << head[0] << ", " << head[1] << ", "
-          << head[2] << ") mm";
-      UFW_EXCEPT(std::invalid_argument, msg.str());
-    }
     m_ux = dx / m_length;
     m_uy = dy / m_length;
   }
