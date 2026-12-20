@@ -182,7 +182,8 @@ namespace sand {
      * @brief A plane of a station: the wires of the station at one z.
      *
      * Every wire lies in a plane perpendicular to z: its two ends are at the same z within
-     * @ref s_plane_z_tolerance, and its z is that of its midpoint. With the wires of the station in order of z, a wire
+     * @ref s_plane_z_tolerance, and its z is that of its midpoint. Its length in that plane is not zero, so it has a
+     * direction. With the wires of the station in order of z, a wire
      * is in the plane of the previous one if it is within the tolerance of the first wire of that plane, otherwise it
      * starts the next plane. Consecutive planes are separated by more than the tolerance, from the last wire of one
      * to the first wire of the next. All the wires of a plane are in one view, while a view can have several planes.
@@ -313,6 +314,7 @@ namespace sand {
      *   - two stations have the same ID (station::supermodule);
      *   - two wires of the tracker have the same DAQ channel (wire::daq_channel);
      *   - the two ends of a wire are not at the same z within @ref s_plane_z_tolerance, or their z is not finite;
+     *   - the two ends of a wire have the same x and y, or one of these is NaN;
      *   - two consecutive planes of a station, or the last plane of a station and the first one of the next station
      *     with wires along z, are not separated by more than @ref s_plane_z_tolerance;
      *   - two wires of a view are antiparallel, head to tail;
