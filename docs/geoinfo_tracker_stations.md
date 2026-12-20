@@ -97,7 +97,8 @@ this tracker.
 
 One tolerance, `tracker_info::s_plane_z_tolerance` = 1e-6 mm, defines the planes. When the tracker is built:
 
-1. the two ends of every wire must be at the same z within the tolerance; the z of the wire is that of its midpoint;
+1. the two ends of every wire must be at the same z within the tolerance; the z of the wire is that of its midpoint. Its
+   ends must differ in x or y: a wire without length has no direction;
 2. the wires of the station are taken in order of z. A wire within the tolerance of the first wire of the current
    plane is in that plane, otherwise it starts the next one: a plane is never wider than the tolerance;
 3. consecutive planes must be separated by more than the tolerance, from the last wire of one to the first wire of the
@@ -178,7 +179,7 @@ const auto& place = tracker.place(tracker.wire_at(digit.channel()));
   order found by ID, an unknown ID, duplicated IDs; stations sharing a DAQ link, duplicated DAQ channels;
   equal z keep the order of `stations()`; vertical
   wires; directions closer than the tolerance in one view, farther in two; the order and the wires of the planes, and
-  their tolerance; the geometry errors: antiparallel wires in a view, the ends of a wire at different z, planes not
+  their tolerance; the geometry errors: antiparallel wires in a view, the ends of a wire at different z, a wire without length, planes not
   separated, stations with planes not in order along z, a plane with wires of two views; the order of the identifiers;
   `std::out_of_range` for a station or a wire of another tracker.
 - `tests/framework/021_geoinfo_generic_drift.json`, `034_geoinfo_tracker_drift.json`, `035_geoinfo_tracker_stt.json`

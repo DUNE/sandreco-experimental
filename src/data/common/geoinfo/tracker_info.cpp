@@ -94,8 +94,8 @@ namespace sand {
 
     /**
      * @brief The planes of a station, ordered by z, see geoinfo::tracker_info::plane.
-     * @throws std::runtime_error if the ends of a wire are not at the same z, or if two consecutive planes are not
-     *         separated, within geoinfo::tracker_info::s_plane_z_tolerance.
+     * @throws std::runtime_error if the ends of a wire are not at the same z or coincide in x and y, or if two
+     *         consecutive planes are not separated, within geoinfo::tracker_info::s_plane_z_tolerance.
      */
     std::vector<geoinfo::tracker_info::plane> make_planes(const geoinfo::tracker_info::station& stat) {
       constexpr double tolerance = geoinfo::tracker_info::s_plane_z_tolerance;
@@ -108,6 +108,15 @@ namespace sand {
               fmt::format("sand::geoinfo::tracker_info: {}: the ends of {} are not at the same z: head z = {} mm, "
                           "tail z = {} mm, tolerance {} mm.",
                           describe(stat), describe_wire(stat, i), w.head.z(), w.tail.z(), tolerance));
+        }
+        const double length = std::hypot(w.tail.x() - w.head.x(), w.tail.y() - w.head.y());
+        // Written as !(... > ...) so that a NaN coordinate is rejected too
+        if (!(length > 0.)) {
+          UFW_EXCEPT(std::runtime_error,
+                     fmt::format("sand::geoinfo::tracker_info: {}: {} has no length in the xy plane: head ({}, {}) mm, "
+                                 "tail ({}, {}) mm.",
+                                 describe(stat), describe_wire(stat, i), w.head.x(), w.head.y(), w.tail.x(),
+                                 w.tail.y()));
         }
       }
       std::vector<std::size_t> by_z(stat.wires.size());

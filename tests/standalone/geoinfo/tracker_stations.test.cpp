@@ -21,7 +21,8 @@
 // The rules of sand::geoinfo::tracker_info::get_station_by_ID(), get_station_by_z_order(), views(), planes() and
 // place() on stations and wires built by hand: stations found by ID whatever their position, duplicated IDs, shared DAQ
 // links, duplicated DAQ channels, equal z, vertical wires, the rounding tolerances of the views and of the planes, the geometry errors (antiparallel wires of a view,
-// ends of a wire at different z, planes not separated, stations with planes not in order, a plane with two views), the order of the wire identifiers and the lookups of a station
+// ends of a wire at different z, a wire without length, planes not separated, stations with planes not in order, a plane
+// with two views), the order of the wire identifiers and the lookups of a station
 // or a wire of no tracker. The same interface on the drift, generic drift and STT geometries is checked by the geoinfo framework tests (021, 034, 035).
 //
 // tracker_info reads its path in the loaded geometry when it is built: the geometry of the sandreco data in the image
@@ -72,13 +73,13 @@ namespace {
 
     /**
      * Adds a station at @p z with ID (supermodule) @p id, by default the number of stations already added, and one wire
-     * 1 m long for each angle of @p angles [rad]: the direction of the wire, from head to tail. The ends of the wire i
-     * are moved along z by @p dz[i] (head, tail) [mm], if given. Its DAQ channel is @p first_channel + i on the link
-     * @p link, by default the station ID. Returns the wires in order.
+     * for each angle of @p angles [rad]: the direction of the wire, from head to tail. The wires are 1 m long, or
+     * @p lengths[i] [mm] if given. The ends of the wire i are moved along z by @p dz[i] (head, tail) [mm], if given. Its DAQ
+     * channel is @p first_channel + i on the link @p link, by default the station ID. Returns the wires in order.
      */
     std::vector<const wire*> add(double z, const std::vector<double>& angles, int id = -1,
                                  const std::vector<std::pair<double, double>>& dz = {}, int link = -1,
-                                 std::size_t first_channel = 0) {
+                                 std::size_t first_channel = 0, const std::vector<double>& lengths = {}) {
       auto stat          = std::make_unique<station>();
       stat->top_north    = pos_3d(-1000., 1000., z);
       stat->top_south    = pos_3d(1000., 1000., z);
@@ -91,7 +92,8 @@ namespace {
         auto w    = std::make_unique<wire>();
         w->parent = stat.get();
         w->head   = pos_3d(0., 10. * i, z);
-        w->tail   = w->head + 1000. * sand::dir_3d(std::cos(angles[i]), std::sin(angles[i]), 0.);
+        double const length = lengths.empty() ? 1000. : lengths.at(i);
+        w->tail             = w->head + length * sand::dir_3d(std::cos(angles[i]), std::sin(angles[i]), 0.);
         if (!dz.empty()) {
           w->head.SetZ(z + dz.at(i).first);
           w->tail.SetZ(z + dz.at(i).second);
@@ -442,6 +444,17 @@ BOOST_AUTO_TEST_CASE(ends_of_a_wire) {
     t.add(10., {0.}, 3);
     t.add(20., {0., 0., 0.}, 8, {{0., 0.}, bad, {0., 0.}});
     check_geometry_error(t, {"station ID 8 (z = 20 mm)", "wire 1 (DAQ channel 0x1)", "not at the same z"});
+  }
+}
+
+// A wire has a length in its plane: a direction that is zero in x and y, or NaN, is a geometry error naming the
+// station and the wire.
+BOOST_AUTO_TEST_CASE(length_of_a_wire) {
+  for (double length : {0., std::numeric_limits<double>::quiet_NaN()}) {
+    hand_made_tracker t;
+    t.add(10., {0.}, 3);
+    t.add(20., {0., 0., 0.}, 8, {{0., 0.}, {0., 0.}, {0., 0.}}, -1, 0, {1000., length, 1000.});
+    check_geometry_error(t, {"station ID 8 (z = 20 mm)", "wire 1 (DAQ channel 0x1)", "no length"});
   }
 }
 
