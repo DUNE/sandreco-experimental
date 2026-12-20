@@ -194,10 +194,16 @@ namespace sand {
      * The planes come from the z of the wires only. The index of a plane is neither the index of a view nor the
      * plane number of the geometry or of the DAQ channel: in stt_info each plane of straws of the geometry has two
      * staggered layers, which are two planes here.
+     *
+     * A plane has two numbers: its index in planes() of its station, and its position along z in the whole tracker,
+     * along_z, which counts the planes of the stations taken along z (get_plane_by_z_order()). Since the planes are in
+     * order of z over the stations, along_z is the order of the planes by z.
      */
     struct plane {
-      double z;        ///< Global z of the plane [mm]: the smallest z of its wires
-      wire_list wires; ///< The wires of the plane, in the order of station::wires
+      double z;                  ///< Global z of the plane [mm]: the smallest z of its wires
+      wire_list wires;           ///< The wires of the plane, in the order of station::wires
+      std::size_t station_index; ///< Position along z of the station of the plane, see index_along_z()
+      std::size_t along_z;       ///< Position of the plane along z in the tracker, 0 to plane_count() - 1
     };
 
     /// The place of a wire in the tracker, see place().
@@ -205,6 +211,7 @@ namespace sand {
       std::size_t station_index; ///< Position along z of the station of the wire, see index_along_z()
       std::size_t view_index;    ///< Index of the view of the wire in views() of its station
       std::size_t plane_index;   ///< Index of the plane of the wire in planes() of its station
+      std::size_t plane_along_z; ///< Position along z of the plane of the wire in the tracker, plane::along_z
       /// Identifier of the wire: its running index, 0 to wire_count() - 1, counting the wires of the stations along z
       /// and, inside a station, in the order of station::wires. Stable: the same geometry and configuration give the
       /// same identifier.
@@ -287,8 +294,19 @@ namespace sand {
     const std::vector<plane>& planes(const station& s) const;
 
     /**
-     * @brief The place of a wire: its station along z, its view, its plane and its identifier. A lookup in a table built with
-     * the tracker.
+     * @brief The plane at a position along z in the tracker: 0 is the most upstream, plane_count() - 1 the most
+     * downstream. The planes of the stations taken along z (get_station_by_z_order()), each station in the order of
+     * planes(); plane::along_z is the position. A lookup in a table built with the tracker.
+     * @throws std::out_of_range if @p index is not less than plane_count().
+     */
+    const plane* get_plane_by_z_order(std::size_t index) const;
+
+    /// The number of planes of the tracker, over all stations: plane::along_z is less than this.
+    std::size_t plane_count() const { return m_planes_along_z.size(); }
+
+    /**
+     * @brief The place of a wire: its station along z, its view, its plane (in its station and along z in the
+     * tracker) and its identifier. A lookup in a table built with the tracker.
      * @throws std::out_of_range if @p w is not a wire of this tracker.
      */
     const wire_place& place(const wire& w) const;
@@ -308,8 +326,8 @@ namespace sand {
 
     /**
      * @brief Builds the table of the stations by ID, the order of the stations along z, the views and the planes of
-     * each station and the place of each wire. Called once by the constructor of each tracker after its last
-     * add_station().
+     * each station, the order of the planes along z and the place of each wire. Called once by the constructor of each
+     * tracker after its last add_station().
      * @throws std::runtime_error for a geometry error, naming the station and the wire or the plane, if any:
      *   - two stations have the same ID (station::supermodule);
      *   - two wires of the tracker have the same DAQ channel (wire::daq_channel);
@@ -344,6 +362,7 @@ namespace sand {
     std::vector<std::size_t> m_index_along_z;                   ///< station::index to index along z
     std::vector<std::vector<view>> m_views;                     ///< The views of each station, by index along z
     std::vector<std::vector<plane>> m_planes;                   ///< The planes of each station, by index along z
+    std::vector<const plane*> m_planes_along_z;                 ///< The planes of m_planes, by plane::along_z
     std::unordered_map<const wire*, wire_place> m_places;       ///< See place()
   };
 
