@@ -126,8 +126,8 @@ namespace sand::tracker::seeding {
                 "\"field_model\" : {}.",
                 s_name, R"({ "type" : "uniform", "value" : [0.6, 0.0, 0.0] })");
     }
-    m_layout = station_layout(m_geo->tracker());
-    UFW_INFO("{}: {} stations; field of sand::geoinfo: {}.", s_name, m_layout.stations(), m_geo->field().description());
+    UFW_INFO("{}: {} stations; field of sand::geoinfo: {}.", s_name, m_geo->tracker().stations().size(),
+             m_geo->field().description());
   }
 
   build_result seed_builder::build(const tracker_hits& hits, const std::vector<tracker_hits_index>& keys,
@@ -136,8 +136,8 @@ namespace sand::tracker::seeding {
     build_result r;
     // A probe for this call only: the builder keeps no lookup state
     auto probe = m_geo->make_field_probe();
-    r.seeds    = triplets::build_triplet_seeds(hits, keys, window, range, m_geo->tracker(), m_layout, probe, kfs,
-                                               m_settings, r.counters);
+    r.seeds =
+        triplets::build_triplet_seeds(hits, keys, window, range, m_geo->tracker(), probe, kfs, m_settings, r.counters);
     return r;
   }
 

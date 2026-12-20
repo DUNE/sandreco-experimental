@@ -8,7 +8,6 @@
 #include <mc_truth/mc_truth.hpp>
 #include <particle_table/particle_table.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
-#include <seeding/seeding_utilities.hpp>
 #include <tracker/digi.h>
 #include <tracker/hit.h>
 #include <tracker/seed.h>
@@ -266,25 +265,19 @@ namespace sand::tracker {
     }
 
     /**
-     * The least number of views over the stations of the hits of a seed: the views of a station are the distinct
-     * directions of the wires of its hits. The seed does not keep its station points; this recomputes their views
-     * from its hits, which for sand::tracker::seed_finder are the wires of the groups of its points.
+     * The least number of views over the stations of the hits of a seed: the distinct views
+     * (sand::geoinfo::tracker_info::views()) of the wires of its hits in each station. The seed does not
+     * keep its station points; this recomputes their views from its hits, which for sand::tracker::seed_finder are the
+     * wires of the groups of its points.
      */
     int least_views(const seed& s, const tracker_hits& hits, const sand::geoinfo::tracker_info& tracker) {
-      // Wires of one view are parallel up to rounding: the tolerance of the seed building [rad]
-      constexpr double same_direction = sand::tracker::seeding::station_layout::s_same_direction;
-      std::map<const void*, std::vector<double>> angles; // per station, the directions of its views
+      std::map<std::size_t, std::set<std::size_t>> views; // per station along z, the indexes of its views
       for (auto const& key : s.hits) {
-        auto const& w  = tracker.wire_at(hits[key.get()].channel());
-        auto const d   = w.direction();
-        double const a = std::atan2(d.y(), d.x());
-        auto& v        = angles[w.parent];
-        if (std::none_of(v.begin(), v.end(), [&](double b) { return std::abs(a - b) < same_direction; })) {
-          v.push_back(a);
-        }
+        auto const& p = tracker.place(tracker.wire_at(hits[key.get()].channel()));
+        views[p.station_index].insert(p.view_index);
       }
       int least = 0;
-      for (auto const& [station, v] : angles) {
+      for (auto const& [station, v] : views) {
         least = least == 0 ? static_cast<int>(v.size()) : std::min(least, static_cast<int>(v.size()));
       }
       return least;

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <geoinfo/tracker_info.hpp>
 #include <kalman/measurement.hpp>
 #include <kalman/propagator.hpp>
 #include <kalman/session.hpp>
@@ -15,21 +14,20 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 /**
  * @file seeding_utilities.hpp
- * @brief The parts of the seed finder of the tracker that do not depend on how the seeds are found: the stations of
- *        the geometry in z order, the hits as the seeders see them, the groups of adjacent wires, the station points,
- *        the bending frame of the field, the time window, and the fit of the TDC of the wires of a seed that refines
- *        its state and gives its time.
+ * @brief The parts of the seed finder of the tracker that do not depend on how the seeds are found: the hits as the
+ *        seeders see them, the groups of adjacent wires, the station points, the bending frame of the field, the time
+ *        window, and the fit of the TDC of the wires of a seed that refines its state and gives its time.
  *
  * A seeder starts from these: the triplets of stations of sand::tracker::seeding::triplets (triplet_seeding.hpp) are
  * the seeder of the job, through the global sand::tracker::seeding::seed_builder (seed_builder.hpp). Nothing here
  * depends on triplets of stations: the fit of a seed starts from any state on the seed plane. The steps are checked
- * on their own by the standalone test tracker_seeding_utilities on constructed wires. Only station_layout reads
- * sand::geoinfo; nothing reads the Monte Carlo truth. See docs/tracker/pattern_recognition.md, section "Seeds".
+ * on their own by the standalone test tracker_seeding_utilities on constructed wires. Nothing here reads sand::geoinfo
+ * or the Monte Carlo truth: the seeder gives the place of each wire. See docs/tracker/pattern_recognition.md, section
+ * "Seeds".
  */
 
 /**
@@ -51,62 +49,18 @@ namespace sand::tracker::seeding {
   /// Value of a count setting (std::size_t) that is not set: 0, below the range of every count setting (all are >= 1)
   inline constexpr std::size_t s_unset_count = 0;
 
-  /// Where a wire is: its station in z order, its view, its identifier
-  struct wire_place {
-    std::size_t station; ///< Position of its station in the stations ordered by z
-    std::size_t view;    ///< View of the wire in its station
-    std::size_t id;      ///< Identifier of the wire, in the order of the stations by z then of the geometry
-  };
-
-  /**
-   * @brief The stations of the tracker ordered by z, the views of each station, and the place of each wire.
-   *
-   * The stations are ordered by the mean z of their wires (sand::geoinfo::tracker_info::stations() is not ordered by
-   * z), equal z by index; the views of a station are the distinct directions of its wires, ordered by angle (two wires
-   * are in the same view if their directions differ by less than s_same_direction).
-   */
-  class station_layout {
-   public:
-    /// Largest difference of the angles of two wires of the same view [rad]: wires of one view are parallel up to
-    /// rounding (a tolerance, not a setting)
-    static constexpr double s_same_direction = 1e-6;
-
-    /// Empty layout
-    station_layout() = default;
-
-    /**
-     * @brief The layout of a tracker.
-     * @param tracker The tracker of sand::geoinfo; the layout keeps pointers to its wires, so it must not outlive it
-     */
-    explicit station_layout(const sand::geoinfo::tracker_info& tracker);
-
-    /// Number of stations
-    std::size_t stations() const { return m_stations; }
-
-    /**
-     * @brief The place of a wire.
-     * @throws ufw::exception if the wire is not in a station of the tracker of the layout
-     */
-    const wire_place& place(const sand::geoinfo::tracker_info::wire& w) const;
-
-   private:
-    std::size_t m_stations{0};                                                         ///< Number of stations
-    std::unordered_map<const sand::geoinfo::tracker_info::wire*, wire_place> m_places; ///< Place of each wire
-  };
-
   /**
    * @brief One hit of a time window, as the seed finder sees it: its wire, its station and view, its TDC.
    *
-   * The view is the position of the direction of the wire among the distinct wire directions of its station, so that
-   * the wires of one view are parallel.
+   * The station, the view and the identifier of the wire are its sand::geoinfo::tracker_info::wire_place.
    */
   struct seed_hit {
     std::size_t hit;                           ///< Position of the hit in the store `tracker_hits`
     sand::tracker::kalman::wire_geometry wire; ///< Its wire
     double max_radius;                         ///< Maximum drift radius of the cell [mm]
     double tdc;                                ///< TDC [ns]
-    std::size_t station;                       ///< Position of the station of the wire in the stations ordered by z
-    std::size_t view;                          ///< View of the wire in its station
+    std::size_t station;                       ///< Position of the station of the wire along z
+    std::size_t view;                          ///< View of the wire in its station: the wires of one view are parallel
     std::size_t wire_id;                       ///< Identifier of the wire: hits with the same identifier share the wire
   };
 

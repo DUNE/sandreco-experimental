@@ -34,8 +34,8 @@ are written once, in the Configuration section of the Doxygen block of the modul
   key that it was meant to be, but a stale key left in a job (one that a module no longer reads) is not reported.
 - **Settings and constants.** A setting is a configuration key. The literals left in the code are mathematics
   (sqrt(12), midpoints, the three points of a triplet), rounding tolerances with their reason next to them (such as
-  `seeding::station_layout::s_same_direction`, the angle under which two wires are parallel) and choices that belong
-  to a later step (the pion hypothesis of the track finder, `tracker_track_finder::s_fit_hypothesis`).
+  the collinearity test of the circle of a triplet) and choices that belong to a later step (the pion hypothesis of
+  the track finder, `tracker_track_finder::s_fit_hypothesis`).
 - **Settings start not set.** The members of the settings structs and of the modules have no default value either:
   a floating member starts at quiet NaN, an integer member at a named sentinel below its range (`s_unset_int`, -1,
   or `s_unset_count`, 0), an enumeration at a named value outside its enumerators (such as
@@ -115,10 +115,10 @@ The seeds are built by the global complex data `sand::tracker::seeding::seed_bui
 }
 ```
 
-Its constructor reads the settings (`seeding::triplets::triplet_settings`) and builds the stations of the tracker in z
-order from `sand::geoinfo` (`seeding::station_layout`), so a job needs `sand::geoinfo` with a field in `globals`. Its
-one function, `build()`, is const: it builds the seeds of a window from the given hits with the caller's Kalman session
-and returns the seeds and the counters of that call. It has no mutable state, so several threads may share it.
+Its constructor reads the settings (`seeding::triplets::triplet_settings`) and gets the tracker and the field from
+`sand::geoinfo`, so a job needs `sand::geoinfo` with a field in `globals`. Its one function, `build()`, is const: it
+builds the seeds of a window from the given hits with the caller's Kalman session and returns the seeds and the
+counters of that call. It has no mutable state, so several threads may share it.
 
 Two modules use it:
 
@@ -144,8 +144,7 @@ terminate called after throwing an instance of 'ufw::exception'
 (one line in the log, cut here; with the track finder the task is `sand::tracker::tracker_track_finder`). This message
 comes from ufw, not from the global, so it does not follow the form of the messages above. An empty block (`{}`)
 reaches the global and fails on its first missing key, `points.max_chi2`. The validation of the seeds
-(`sand::tracker::seed_validation`) reads no setting of the seed building: it shares with it only the tolerance under
-which two wires are parallel (`seeding::station_layout::s_same_direction`).
+(`sand::tracker::seed_validation`) reads no setting of the seed building.
 
 ## Errors shown by ufw
 

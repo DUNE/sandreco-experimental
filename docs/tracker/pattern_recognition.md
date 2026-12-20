@@ -242,7 +242,7 @@ equal, bit for bit, to `seed_quality()` recomputed with a session of the engine.
 
 | File | Namespace | Content |
 |---|---|---|
-| `seeding_utilities.hpp` | `sand::tracker::seeding` | the parts common to any seeder: the stations in z order (`station_layout`), the hits (`seed_hit`), the groups of adjacent wires, the station points, the bending frame of the field, the time window and the fit of the TDC of the wires (`fit_seed()`, from any starting state) |
+| `seeding_utilities.hpp` | `sand::tracker::seeding` | the parts common to any seeder: the hits (`seed_hit`), the groups of adjacent wires, the station points, the bending frame of the field, the time window and the fit of the TDC of the wires (`fit_seed()`, from any starting state) |
 | `triplet_seeding.hpp` | `sand::tracker::seeding::triplets` | the triplet seeder: triplets of station points and their circle, its settings (`triplet_settings`) and `build_triplet_seeds()`, the chaining of the steps on the hits of one window |
 | `seed_builder.hpp` | `sand::tracker::seeding` | the global, which reads the settings and runs the triplet seeder |
 
@@ -260,8 +260,9 @@ Configuration section of the Doxygen block of the global
 (`src/data/tracker/seeding/seed_builder.hpp`).
 
 The literals left in the code are mathematics (the standard deviation of a uniform distribution, sqrt(12); midpoints;
-the three points of a triplet) and two rounding tolerances: the collinearity test of the circle (relative 1e-12) and
-the angle under which two wires are parallel, one view (1e-6 rad, `seeding::station_layout::s_same_direction`).
+the three points of a triplet) and one rounding tolerance, the collinearity test of the circle (relative 1e-12). The
+station and the view of each wire are those of `sand::geoinfo`
+([Tracker stations](../geoinfo_tracker_stations.md), `place()`).
 
 ```json
 "globals" : {
@@ -492,11 +493,10 @@ the values are in "Validation" and "Choice of the defaults" below.
 
 The only numeric literals of the finder that are not keys are the fit hypothesis, the pion (211,
 `tracker_track_finder::s_fit_hypothesis`: not a key, because choosing the hypothesis of a track is the particle
-identification, a later step) and, in the seed building, a midpoint (0.5), the three points of a triplet and the angle
-under which two wires are parallel (1e-6 rad).
+identification, a later step) and, in the seed building, a midpoint (0.5) and the three points of a triplet.
 
 **Seeds of the reseeding.** The reseeding builds its seeds with the global `sand::tracker::seeding::seed_builder`, the
-one of the seed finder: the same settings and the same station layout, configured once in `globals`. It builds the
+one of the seed finder: the same settings, configured once in `globals`. It builds the
 seeds that the seed finder would build on the same hits. The finder has no seed settings of its own, and gets the
 global in its `configure()`. A job with the track finder must therefore list `"sand::tracker::seeding::seed_builder"`
 in `globals`, with every key of the global ("Seeds", "Module"), even without the seed finder. Without it the track

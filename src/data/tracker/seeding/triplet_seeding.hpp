@@ -23,7 +23,7 @@
  *        settings, and build_triplet_seeds(), which chains the steps on the hits of a time window (groups, station
  *        points and the time fit of seeding_utilities.hpp, the triplets of this file, quality, covariance).
  *
- * The global sand::tracker::seeding::seed_builder (seed_builder.hpp) holds the settings and the layout of the job and
+ * The global sand::tracker::seeding::seed_builder (seed_builder.hpp) holds the settings of the job and
  * calls build_triplet_seeds(); the module sand::tracker::seed_finder and the reseeding of the track finder
  * (sand::tracker::tracker_track_finder) both use it: one code and one configuration for both, so that the seeds of the
  * reseeding are those that the seed finder would make on the same hits. The circle is checked on its own by the
@@ -161,7 +161,6 @@ namespace sand::tracker::seeding::triplets {
    * @param window   Index of the window, stored in the seeds
    * @param range    The window, for the time cut of the seeds
    * @param tracker  The tracker of sand::geoinfo
-   * @param layout   The stations of that tracker
    * @param probe    Field probe, for the bending frame of each triplet
    * @param kfs      Session of the Kalman engine: propagation and calibration of the time fit and of seed_quality()
    * @param settings Settings
@@ -169,12 +168,12 @@ namespace sand::tracker::seeding::triplets {
    *                 UFW_DEBUG and its reason)
    * @return The seeds, with their chi2 and ndf from kalman::seed_quality(), whose status is ok for every seed
    * @pre settings passes check(): its owner, the module or the global that reads the configuration, checks it there
-   * @throws ufw::exception if the wire of a hit is not in the stations of the layout
+   * @throws ufw::exception if the channel of a hit has no wire in the tracker
    */
   std::vector<seed> build_triplet_seeds(const tracker_hits& hits, const std::vector<tracker_hits_index>& keys,
                                         std::size_t window, const reco::timerange& range,
-                                        const sand::geoinfo::tracker_info& tracker, const station_layout& layout,
-                                        sand::field_probe& probe, sand::tracker::kalman::session& kfs,
-                                        const triplet_settings& settings, build_counters& counters);
+                                        const sand::geoinfo::tracker_info& tracker, sand::field_probe& probe,
+                                        sand::tracker::kalman::session& kfs, const triplet_settings& settings,
+                                        build_counters& counters);
 
 } // namespace sand::tracker::seeding::triplets

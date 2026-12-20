@@ -204,9 +204,8 @@ namespace sand::tracker::seeding::triplets {
 
   std::vector<seed> build_triplet_seeds(const tracker_hits& hits, const std::vector<tracker_hits_index>& keys,
                                         std::size_t window, const reco::timerange& range,
-                                        const sand::geoinfo::tracker_info& tracker, const station_layout& layout,
-                                        sand::field_probe& probe, kf::session& kfs, const triplet_settings& s,
-                                        build_counters& counters) {
+                                        const sand::geoinfo::tracker_info& tracker, sand::field_probe& probe,
+                                        kf::session& kfs, const triplet_settings& s, build_counters& counters) {
     std::vector<seed> output;
     // The hits, with their wires
     std::vector<seed_hit> in;
@@ -215,9 +214,9 @@ namespace sand::tracker::seeding::triplets {
     for (auto const& key : keys) {
       auto const& h = hits[key.get()];
       auto const& w = tracker.wire_at(h.channel());
-      auto const& p = layout.place(w);
+      auto const& p = tracker.place(w);
       auto const g  = kf::to_wire_geometry(w);
-      in.push_back(seed_hit{key.get(), g, w.max_radius, h.tdc(), p.station, p.view, p.id});
+      in.push_back(seed_hit{key.get(), g, w.max_radius, h.tdc(), p.station_index, p.view_index, p.wire_index});
       wire_of.push_back(&w);
       geometry_of.emplace(h.channel().raw, g);
     }

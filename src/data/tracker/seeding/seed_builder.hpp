@@ -52,7 +52,7 @@ namespace sand::tracker::seeding {
    *
    * \par Construction
    * The constructor reads the settings (triplet_seeding.hpp, triplets::triplet_settings), then gets sand::geoinfo from
-   * the context and builds the station layout of its tracker (station_layout, seeding_utilities.hpp). The job therefore
+   * the context, whose tracker gives the station, the view and the index of each wire (place()). The job therefore
    * needs sand::geoinfo in "globals" too, with a field (the bending plane of each triplet comes from the field). A
    * global is built at the first instance<>() of a module; sand::tracker::seed_finder and
    * sand::tracker::tracker_track_finder ask for the builder in their configure(), so that an error of its configuration
@@ -194,13 +194,10 @@ namespace sand::tracker::seeding {
     seed_builder(const seed_builder&)             = delete;
     seed_builder& operator= (const seed_builder&) = delete;
 
-    /// The stations and views of the tracker of sand::geoinfo, by z, and the place of each wire
-    const station_layout& layout() const { return m_layout; }
-
     /**
-     * @brief The seeds of a set of hits of one time window: triplets::build_triplet_seeds() with the settings and the
-     *        layout of the builder, a field probe of sand::geoinfo bound for this call, and the session of the
-     *        caller.
+     * @brief The seeds of a set of hits of one time window: triplets::build_triplet_seeds() with the settings of
+     *        the builder, the tracker of sand::geoinfo, a field probe of sand::geoinfo bound for this call, and the
+     *        session of the caller.
      *
      * @param hits   The `tracker_hits` store
      * @param keys   The hits to seed from: those of the window (sand::tracker::hits_per_window()), or a subset (the
@@ -218,7 +215,6 @@ namespace sand::tracker::seeding {
    private:
     triplets::triplet_settings m_settings; ///< The settings
     const sand::geoinfo* m_geo;            ///< sand::geoinfo of the job, not owned: its tracker and its field
-    station_layout m_layout;               ///< Stations of the tracker of m_geo
   };
 
 } // namespace sand::tracker::seeding

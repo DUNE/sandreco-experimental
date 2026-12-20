@@ -254,54 +254,6 @@ namespace sand::tracker::seeding {
     return f;
   }
 
-  station_layout::station_layout(const sand::geoinfo::tracker_info& tracker) {
-    auto const& stations = tracker.stations();
-    // Stations by the mean z of their wires, equal z by index
-    std::vector<std::pair<double, std::size_t>> by_z;
-    for (std::size_t s = 0; s < stations.size(); ++s) {
-      double z = 0.;
-      for (auto const& w : stations[s]->wires) {
-        z += 0.5 * (w->head.z() + w->tail.z());
-      }
-      by_z.emplace_back(stations[s]->wires.empty() ? HUGE_VAL : z / static_cast<double>(stations[s]->wires.size()), s);
-    }
-    std::sort(by_z.begin(), by_z.end());
-    std::size_t id = 0;
-    for (std::size_t k = 0; k < by_z.size(); ++k) {
-      auto const& st = *stations[by_z[k].second];
-      // Views: the distinct directions of the wires, ordered by angle
-      std::vector<double> angles;
-      auto const angle = [](const sand::geoinfo::tracker_info::wire& w) {
-        auto const d = w.direction();
-        return std::atan2(d.y(), d.x());
-      };
-      for (auto const& w : st.wires) {
-        double const a = angle(*w);
-        if (std::none_of(angles.begin(), angles.end(), [&](double b) { return std::abs(a - b) < s_same_direction; })) {
-          angles.push_back(a);
-        }
-      }
-      std::sort(angles.begin(), angles.end());
-      for (auto const& w : st.wires) {
-        double const a = angle(*w);
-        auto const v =
-            std::find_if(angles.begin(), angles.end(), [&](double b) { return std::abs(a - b) < s_same_direction; })
-            - angles.begin();
-        m_places[w.get()] = wire_place{k, static_cast<std::size_t>(v), id++};
-      }
-    }
-    m_stations = by_z.size();
-  }
-
-  const wire_place& station_layout::place(const sand::geoinfo::tracker_info::wire& w) const {
-    auto const it = m_places.find(&w);
-    if (it == m_places.end()) {
-      UFW_ERROR("sand::tracker::seeding::station_layout: the wire {} is not in the stations of the tracker.",
-                static_cast<const void*>(&w));
-    }
-    return it->second;
-  }
-
   bool time_in_window(double t, double earliest, double latest, double tolerance) {
     return t >= earliest - tolerance && t < latest + tolerance;
   }
