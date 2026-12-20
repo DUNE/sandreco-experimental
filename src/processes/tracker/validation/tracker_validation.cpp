@@ -4,6 +4,7 @@
 #include <genie_reader/genie_reader.hpp>
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
+#include <kalman/hypothesis.hpp>
 #include <kalman/measurement.hpp>
 #include <kalman/track_conversion.hpp>
 #include <mc_truth/mc_truth.hpp>
@@ -784,7 +785,7 @@ namespace sand::tracker {
           m_h1["chi2_ndf"]->Fill(r.chi2 / r.ndf);
         }
         m_h2["dp_over_p_vs_p"]->Fill(r.p_start, r.dp_over_p);
-        if (std::abs(r.pdg) == 11) {
+        if (sand::tracker::kalman::is_electron(r.pdg)) {
           m_h2["electron_dp_over_p_vs_photon_fraction"]->Fill(r.photon_fraction, r.dp_over_p);
           m_h2["electron_dp_over_p_vs_loss_fraction"]->Fill(r.loss_fraction, r.dp_over_p);
         }
@@ -875,7 +876,7 @@ namespace sand::tracker {
         m_eff["efficiency_p"]->Fill(q.found, q.p_production);
         m_eff["efficiency_theta"]->Fill(q.found, q.theta_production);
       }
-      if (std::abs(q.pdg) == 11) {
+      if (sand::tracker::kalman::is_electron(q.pdg)) {
         m_h1["electron_photon_fraction"]->Fill(q.photon_fraction);
         m_h1["electron_loss_fraction"]->Fill(q.loss_fraction);
       }
@@ -1059,7 +1060,7 @@ namespace sand::tracker {
     // Electrons and positrons
     std::vector<const particle_row*> e_particles;
     for (auto const& q : m_particle_rows) {
-      if (std::abs(q.pdg) == 11) {
+      if (sand::tracker::kalman::is_electron(q.pdg)) {
         e_particles.push_back(&q);
       }
     }
@@ -1076,7 +1077,7 @@ namespace sand::tracker {
       return static_cast<int>((f - rf.min) / (rf.max - rf.min) * rf.bins);
     };
     for (auto const& r : m_track_rows) {
-      if (std::abs(r.pdg) != 11 || r.track_class == static_cast<int>(val::track_class::fake)) {
+      if (!sand::tracker::kalman::is_electron(r.pdg) || r.track_class == static_cast<int>(val::track_class::fake)) {
         continue;
       }
       ++e_tracks;

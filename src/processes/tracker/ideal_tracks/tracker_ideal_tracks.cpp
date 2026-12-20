@@ -252,7 +252,7 @@ namespace sand::tracker {
                    fmt::format("{}: 'hypotheses' must hold non-zero integer PDG codes, got 0.", s_name));
       }
       code = std::abs(code);
-      if (code == 11) {
+      if (sand::tracker::kalman::is_electron(code)) {
         UFW_EXCEPT(std::invalid_argument,
                    fmt::format("{}: 'hypotheses' holds {}: electron and positron hypotheses are not supported until "
                                "the electron energy-loss model exists (issue 174).",
@@ -367,7 +367,7 @@ namespace sand::tracker {
 
       int const code = m_hypotheses.empty() ? std::abs(p.pdg) : m_hypotheses.front();
       ++m_tracks;
-      if (code == 11) {
+      if (sand::tracker::kalman::is_electron(code)) {
         auto t   = kf::to_tracker_track(trk, code, z_direction, direction, hits);
         t.reason = s_electron_reason;
         out.push_back(std::move(t));

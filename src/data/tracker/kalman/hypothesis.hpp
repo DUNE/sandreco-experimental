@@ -13,6 +13,14 @@
 namespace sand::tracker::kalman {
 
   /**
+   * @brief Whether a PDG code is an electron or a positron, |pdg| = 11: the one test of the chain for "this is an
+   *        electron". Electrons and positrons are not a fit hypothesis until their energy-loss model exists (issue
+   *        174), and the validation reports them apart.
+   * @param pdg PDG code, with or without sign
+   */
+  bool is_electron(int pdg);
+
+  /**
    * @brief Particle hypothesis of a species, from the particle table of the job.
    *
    * The mass is particle_table::mass() (CLHEP units: MeV) and the absolute charge is the absolute value of
@@ -29,10 +37,10 @@ namespace sand::tracker::kalman {
    * @param table Particle table of the job
    * @param pdg   PDG code; the sign is irrelevant for mass and |q|, but is passed to the table as given
    * @return Mass [MeV] and |q| [e]
-   * @throws std::invalid_argument if |pdg| = 11: electrons and positrons are not supported until their energy-loss
-   *         model exists (issue 174; the core rejects them by mass too, see s_min_heavy_particle_mass in material.hpp);
-   *         if the code is not in the table, if the particle is neutral (the fit needs a charged track), or if the
-   *         table gives a negative or NaN mass
+   * @throws std::invalid_argument if is_electron(pdg): electrons and positrons are not supported until their
+   *         energy-loss model exists (issue 174; the core rejects them by mass too, see s_min_heavy_particle_mass in
+   *         material.hpp); if the code is not in the table, if the particle is neutral (the fit needs a charged
+   *         track), or if the table gives a negative or NaN mass
    */
   particle_hypothesis hypothesis_from_pdg(const sand::particle_table& table, int pdg);
 

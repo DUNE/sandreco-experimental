@@ -1,6 +1,7 @@
 #include <kalman/hypothesis.hpp>
 
 #include <cmath>
+#include <cstdlib>
 #include <stdexcept>
 #include <string>
 
@@ -8,9 +9,11 @@
 
 namespace sand::tracker::kalman {
 
+  bool is_electron(int pdg) { return std::abs(pdg) == 11; }
+
   particle_hypothesis hypothesis_from_pdg(const sand::particle_table& table, int pdg) {
     // Before the table: the code is rejected whatever the table holds. Issue 174 removes this check.
-    if (std::abs(pdg) == 11) {
+    if (is_electron(pdg)) {
       UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::hypothesis_from_pdg: PDG code " + std::to_string(pdg)
                                             + " (electron or positron) is not supported: the electron energy-loss "
                                               "model is not implemented yet (issue 174)");
