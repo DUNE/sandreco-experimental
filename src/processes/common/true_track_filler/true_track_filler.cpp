@@ -2,6 +2,7 @@
 #include <true_track_filler_details.hpp>
 
 #include <edep_reader/edep_reader.hpp>
+#include <geoinfo/geoinfo.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
 
 #include <ufw/factory.hpp>
@@ -21,11 +22,17 @@ namespace sand::common {
    * Port of the per-primary truth of `sand tree` (sand-analyses, `src/produce/tree.cpp`). One context is one entry
    * of `EDepSimEvents`, that is one neutrino interaction.
    *
-   * Each hit is attributed to its first contributor (hit map of EDEPTrajectory); the family of a primary is the
-   * primary plus all its descendants through the ParentId chain. TG4HitSegment::PrimaryId is not used. Hits of the
-   * particle itself give the hit keys, n_tracker_hits, n_layers, n_modules and dE_primaries; hits of the family give
-   * dE and n_tracker_segments. A tracker hit is the STT or drift hit collection; its layer and module are found by
-   * navigating the geometry at the midpoint of the hit, then at its start and stop.
+   * Each hit is attributed to Contrib[0] (hit map of EDEPTrajectory). edep-sim sorts the contributors of a hit by track
+   * id and a descendant always has a larger id than its ancestors, so a hit shared by a particle and one of its
+   * descendants goes to the particle. The family of a primary is the primary plus all its descendants through the
+   * ParentId chain. TG4HitSegment::PrimaryId is not used. The detector of a hit (tracker, ECAL, GRAIN) is its hit
+   * collection: STT or drift, EMCalSci, LArHit. For each detector, the hits of the particle itself give the hit keys,
+   * n_<detector>_hits and the distinct layers and modules; the hits of the family give n_<detector>_segments and the
+   * visible energy (sum of EDEPHit::GetEnergyDeposit), split into dE_vis_<detector>_primary (hits of the primary) and
+   * dE_vis_<detector>_secondary (hits of its descendants); dE_vis is the total. The layer and module of a hit are found
+   * by navigating the geometry at the midpoint of the hit, then at its start and stop: for the tracker from the volume
+   * names (as in sand tree), for the ECAL from the sand::geo_id of geoinfo (module and plane). GRAIN is one volume of
+   * LAr, with no layers or modules.
    *
    * Each segment of the track lies in one region of SAND (sand::mc::region_t, active or passive volume), with the
    * region roots and the classification of `sand tree` (sand-analyses). The straight line between two consecutive
@@ -40,10 +47,11 @@ namespace sand::common {
    * None: the process has no parameters.
    *
    * \subsection Dependencies
-   * | Type                     | Comment                                                                |
-   * |--------------------------|------------------------------------------------------------------------|
-   * | `sand::edep_reader`      | Trajectories and hits of the context                                   |
-   * | `sand::root_tgeomanager` | Geometry navigation: tracker layer of each hit, region of each segment |
+   * | Type                     | Comment                                                                         |
+   * |--------------------------|---------------------------------------------------------------------------------|
+   * | `sand::edep_reader`      | Trajectories and hits of the context                                            |
+   * | `sand::root_tgeomanager` | Geometry navigation: layer of each tracker and ECAL hit, region of each segment |
+   * | `sand::geoinfo`          | ECAL module and plane of a geometry path (geoinfo::ecal_info::id)               |
    *
    * \subsection Requirements
    * None: the process reads only complex data.
@@ -60,6 +68,7 @@ namespace sand::common {
 
   void true_track_filler::run() {
     const auto& edep = instance<edep_reader>();
+    const auto& gi   = instance<geoinfo>();
     auto& tgm        = instance<root_tgeomanager>();
     auto& tracks     = set<mc::true_tracks>("tracks");
 
@@ -72,7 +81,7 @@ namespace sand::common {
       }
 
       true_track_details::hit_summary summary;
-      true_track_details::add_own_hits(primary, *navigator, summary);
+      true_track_details::add_own_hits(primary, *navigator, gi, summary);
       true_track_details::add_family_hits(primary, summary);
 
       mc::true_track track = true_track_details::make_true_track(primary, *navigator);

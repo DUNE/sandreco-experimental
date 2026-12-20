@@ -59,15 +59,27 @@ namespace sand::mc {
    * begin() plus the sum of the segments.
    *
    * The true quantities of the particle are public members, as in sand::grain::photon: they are written directly and
-   * read in ROOT as simple branches (`true_tracks.pdg`, `true_tracks.dE`, ...). Segments and hit keys are read with a
-   * loop over the vectors of each track.
+   * read in ROOT as simple branches (`true_tracks.pdg`, `true_tracks.dE_vis`, ...). Segments and hit keys are read with
+   * a loop over the vectors of each track.
    *
    * A hit key is the id of the hit in the edep-sim event. It is resolved to the EDEPHit (`*key`) through the
    * sand::edep_reader of the current context, so only inside a ufw job: in a ROOT file it is a plain number.
    *
    * Each segment lies in one region of SAND (region_t). The filler cuts the straight line between two trajectory
    * points where it crosses from one region to another; at a cut the time and the momentum are interpolated linearly
-   * and the Geant4 process is -1, because there is no trajectory point there.
+   * and the Geant4 process is -1, because there is no trajectory point there. Segments exist in all the regions,
+   * passive ones included: a loop over the segments of one region selects them by segment::region, and
+   * length(region_t) is the length inside one region.
+   *
+   * Hits exist only in the sensitive volumes, where edep-sim records them: the tracker (DriftVolume or Straw), the
+   * active slabs of the ECAL (EMCalSci) and the LAr of GRAIN (LArHit). Each of the three detectors has the same set of
+   * members, named n_<detector>_... and dE_vis_<detector>_...: the hit segments of the family, the hits of the particle
+   * itself whose layer is found in the geometry, the distinct layers and modules among them (not for GRAIN, one volume
+   * of LAr), and the visible energy of the particle itself (_primary) and of its descendants (_secondary). dE_vis is
+   * the visible energy of the family in all the sensitive volumes: the sum of the energy deposits
+   * (EDEPHit::GetEnergyDeposit), with no quenching; the passive material (e.g. the lead of the ECAL) records nothing. A
+   * hit with several contributors counts whole for Contrib[0], the contributor with the smallest track id: when the
+   * particle and one of its descendants share a hit, the hit is the particle's.
    *
    * Units: mm, ns, MeV. A floating point value that is not defined is NaN. The uncertainties are 0: a Monte Carlo
    * trajectory is exact.
@@ -148,6 +160,12 @@ namespace sand::mc {
       return accumulate_on_segments([](double a, const segment& b) { return a + std::sqrt(b.ds.Mag2()); }, 0.0);
     }
 
+    /// Length of the trajectory inside region \p r: sum of |ds| over the segments of that region [mm]
+    double length(region_t r) const {
+      return accumulate_on_segments(
+          [r](double a, const segment& b) { return b.region == r ? a + std::sqrt(b.ds.Mag2()) : a; }, 0.0);
+    }
+
     void push(const grain_truth_index& i) { m_grain_hits.push_back(i); }
 
     void push(const tracker_truth_index& i) { m_tracker_hits.push_back(i); }
@@ -166,13 +184,26 @@ namespace sand::mc {
     mom_4d p_start; ///< 4-momentum at the vertex [MeV]
     mom_4d p_end;   ///< 4-momentum at the last trajectory point, with the mass of the primary [MeV]
 
-    int n_tracker_segments = 0; ///< Tracker hits of the particle and of all its descendants
-    int n_tracker_hits     = 0; ///< Tracker hits of the particle itself that lie in a tracker layer
-    int n_layers           = 0; ///< Distinct tracker layers (views) among those hits
-    int n_modules          = 0; ///< Distinct tracker modules (stations) among those hits
+    double dE_vis = 0; ///< Visible energy of the particle and its descendants, all sensitive detectors [MeV]
 
-    double dE           = 0; ///< Energy deposited by the particle and its descendants, all sensitive detectors [MeV]
-    double dE_primaries = 0; ///< Energy deposited in the tracker by the particle itself [MeV]
+    int n_tracker_segments          = 0; ///< Tracker hit segments of the particle and of all its descendants
+    int n_tracker_hits              = 0; ///< Tracker hits of the particle itself that lie in a tracker layer (view)
+    int n_tracker_layers            = 0; ///< Distinct tracker layers (views) among those hits
+    int n_tracker_modules           = 0; ///< Distinct tracker modules (stations) among those hits
+    double dE_vis_tracker_primary   = 0; ///< Visible energy in the tracker, particle itself [MeV]
+    double dE_vis_tracker_secondary = 0; ///< Visible energy in the tracker, descendants of the particle [MeV]
+
+    int n_ecal_segments          = 0; ///< ECAL hit segments of the particle and of all its descendants
+    int n_ecal_hits              = 0; ///< ECAL hits of the particle itself that lie in an ECAL plane (active slab)
+    int n_ecal_layers            = 0; ///< Distinct ECAL planes among those hits (module and plane of sand::geo_id)
+    int n_ecal_modules           = 0; ///< Distinct ECAL modules (barrel or endcap) among those hits
+    double dE_vis_ecal_primary   = 0; ///< Visible energy in the ECAL, particle itself [MeV]
+    double dE_vis_ecal_secondary = 0; ///< Visible energy in the ECAL, descendants of the particle [MeV]
+
+    int n_grain_segments          = 0; ///< GRAIN hit segments of the particle and of all its descendants
+    int n_grain_hits              = 0; ///< GRAIN hits of the particle itself (GRAIN has no layers or modules)
+    double dE_vis_grain_primary   = 0; ///< Visible energy in GRAIN, particle itself [MeV]
+    double dE_vis_grain_secondary = 0; ///< Visible energy in GRAIN, descendants of the particle [MeV]
 
    private:
     std::vector<grain_truth_index> m_grain_hits;
