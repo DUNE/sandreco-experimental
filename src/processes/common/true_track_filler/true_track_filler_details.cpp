@@ -244,11 +244,25 @@ namespace sand::common::true_track_details {
     // Momentum at a fraction of the way from `a` to `b`: linear interpolation, as momentumAt of sand-analyses.
     mom_3d interpolate(const mom_3d& a, const mom_3d& b, double fraction) { return a + (b - a) * fraction; }
 
+    // Geant4 process type and subtype of the end point of a particle killed in flight (killedInFlight of
+    // sand-analyses): hadronic inelastic (type 4, subtype 121) or decay (type 6).
+    constexpr int hadronic_process   = 4;
+    constexpr int hadronic_inelastic = 121;
+    constexpr int decay_process      = 6;
+
+    bool killed_in_flight(const EDEPTrajectoryPoint& point) {
+      return (point.GetProcess() == hadronic_process && point.GetSubprocess() == hadronic_inelastic)
+          || point.GetProcess() == decay_process;
+    }
+
     // The segments between two consecutive trajectory points. If the straight line between them stays in one region
     // there is one segment; if it crosses from one region to another, it is cut at each crossing. At a cut the time
     // and the momentum are interpolated linearly along the line, and the process is -1: there is no trajectory point.
+    // `killed_at_to`: `to` is the last point of a particle killed in flight, where edep-sim stores |p| = 0 although
+    // the particle still had its momentum. The momentum at a cut is then the one of `from`, not an interpolation
+    // toward 0 (as momentumAt of sand-analyses); the last piece still ends with the stored momentum of `to`.
     std::vector<mc::true_track::segment> make_segments(const EDEPTrajectoryPoint& from, const EDEPTrajectoryPoint& to,
-                                                       root_tgeomanager::tgeonav& navigator) {
+                                                       bool killed_at_to, root_tgeomanager::tgeonav& navigator) {
       const vec_4d& start = from.GetPosition();
       const vec_4d& stop  = to.GetPosition();
       const pos_3d start_point(start.X(), start.Y(), start.Z());
@@ -261,6 +275,9 @@ namespace sand::common::true_track_details {
         // the two points coincide
         pieces.push_back({0, region_of(start_point, navigator)});
       }
+
+      // momentum toward which the cuts are interpolated
+      const mom_3d& p_toward = killed_at_to ? from.GetMomentum() : to.GetMomentum();
 
       std::vector<mc::true_track::segment> segments;
       double fraction_done = 0; // fraction of the line already used, from the start
@@ -278,8 +295,8 @@ namespace sand::common::true_track_details {
         s.q_r        = dir_3d(undefined, undefined, undefined);
         s.dE         = undefined;
         s.dT         = reco::timerange(0.5 * (time_start + time_end), time_start, time_end);
-        s.p_start    = interpolate(from.GetMomentum(), to.GetMomentum(), fraction_done);
-        s.p          = is_last ? to.GetMomentum() : interpolate(from.GetMomentum(), to.GetMomentum(), fraction_end);
+        s.p_start    = interpolate(from.GetMomentum(), p_toward, fraction_done);
+        s.p          = is_last ? to.GetMomentum() : interpolate(from.GetMomentum(), p_toward, fraction_end);
         s.process    = is_last ? to.GetProcess() : -1;
         s.subprocess = is_last ? to.GetSubprocess() : -1;
         s.region     = pieces[i].region;
@@ -462,7 +479,9 @@ namespace sand::common::true_track_details {
     // Segments from each pair of consecutive trajectory points, in step order: one segment if the straight line
     // between the two points stays in one region of SAND, more if it crosses from one region to another.
     for (std::size_t k = 1; k < points.size(); ++k) {
-      for (const auto& s : make_segments(points[k - 1], points[k], navigator)) {
+      const bool killed_at_k =
+          k + 1 == points.size() && points[k].GetMomentum().Mag2() == 0 && killed_in_flight(points[k]);
+      for (const auto& s : make_segments(points[k - 1], points[k], killed_at_k, navigator)) {
         track.push(s);
       }
     }

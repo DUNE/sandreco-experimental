@@ -38,7 +38,12 @@ namespace sand::common {
    * region roots and the classification of `sand tree` (sand-analyses). The straight line between two consecutive
    * trajectory points is walked with exact geometry navigation, as `trackerLengthBetween` of `sand tree` does: if it
    * stays in one region it gives one segment; where it crosses from one region to another it is cut, with time and
-   * momentum interpolated linearly at the cut and the process set to -1.
+   * momentum interpolated linearly at the cut and the process set to -1. edep-sim stores |p| = 0 at the last point of
+   * a particle killed in flight (hadronic inelastic, Geant4 process 4/121, or decay, process 6), although the particle
+   * still had its momentum there: a cut in that last step takes the momentum of the previous point instead of an
+   * interpolation toward 0, as momentumAt of `sand tree` does. These cuts give the entry into and the exit from each
+   * region (sand::mc::true_track::first_entry and last_exit); with /edep/db/set/trajectoryBoundary in the simulation
+   * the cuts fall on saved trajectory points and the values are exact.
    *
    * Trajectories attached to the root of the trajectory tree whose parent was not saved (ParentId != -1) are not
    * primaries and are skipped.

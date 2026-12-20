@@ -5,6 +5,7 @@
 #include <common/timerange.h>
 
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <type_traits>
 #include <vector>
@@ -68,8 +69,11 @@ namespace sand::mc {
    * Each segment lies in one region of SAND (region_t). The filler cuts the straight line between two trajectory
    * points where it crosses from one region to another; at a cut the time and the momentum are interpolated linearly
    * and the Geant4 process is -1, because there is no trajectory point there. Segments exist in all the regions,
-   * passive ones included: a loop over the segments of one region selects them by segment::region, and
-   * length(region_t) is the length inside one region.
+   * passive ones included: a loop over the segments of one region selects them by segment::region,
+   * length(region_t) is the length inside one region, and first_entry(region_t) and last_exit(region_t) give the
+   * position, time and momentum where the track first enters and last leaves it. A crossing is exact when it is a
+   * trajectory point (e.g. a boundary point saved by edep-sim with /edep/db/set/trajectoryBoundary), interpolated
+   * when it is a cut between two trajectory points.
    *
    * Hits exist only in the sensitive volumes, where edep-sim records them: the tracker (DriftVolume or Straw), the
    * active slabs of the ECAL (EMCalSci) and the LAr of GRAIN (LArHit). Each of the three detectors has the same set of
@@ -99,6 +103,13 @@ namespace sand::mc {
       int process     = -1;     ///< Geant4 process type at the end of the segment; -1 at a cut on a region boundary
       int subprocess  = -1;     ///< Geant4 process subtype at the end of the segment; -1 at a cut on a region boundary
       region_t region = kOther; ///< Region of SAND in which the whole segment lies
+    };
+
+    /// \brief Point where the track enters or leaves a region of SAND.
+    struct crossing {
+      vec_4d position;           ///< Position [mm] and time [ns] at the crossing
+      mom_3d p;                  ///< True momentum at the crossing [MeV]
+      bool interpolated = false; ///< true: cut between two trajectory points; false: a trajectory point
     };
 
     /// Default constructor required by ROOT
@@ -166,6 +177,41 @@ namespace sand::mc {
           [r](double a, const segment& b) { return b.region == r ? a + std::sqrt(b.ds.Mag2()) : a; }, 0.0);
     }
 
+    /**
+     * First entry into region \p r: position, time and momentum at the start of the first segment of that region.
+     * It is the vertex, begin(), if the track starts inside \p r; all NaN if the track never enters \p r.
+     */
+    crossing first_entry(region_t r) const {
+      vec_4d position = m_begin;
+      for (std::size_t i = 0; i < m_segments.size(); ++i) {
+        const segment& s = m_segments[i];
+        if (s.region == r) {
+          // the start of a segment is the end of the previous one: a cut if that one has no trajectory point
+          const bool interpolated = i > 0 && m_segments[i - 1].process == -1;
+          return {position, s.p_start, interpolated};
+        }
+        position += vec_4d(s.ds.x(), s.ds.y(), s.ds.z(), s.dT.span());
+      }
+      return undefined_crossing();
+    }
+
+    /**
+     * Last exit from region \p r: position, time and momentum at the end of the last segment of that region.
+     * It is end() if the track ends inside \p r; all NaN if the track never enters \p r.
+     */
+    crossing last_exit(region_t r) const {
+      crossing result = undefined_crossing();
+      vec_4d position = m_begin;
+      for (const segment& s : m_segments) {
+        // the same sum as push(), so that the exit from the last region is exactly end()
+        position += vec_4d(s.ds.x(), s.ds.y(), s.ds.z(), s.dT.span());
+        if (s.region == r) {
+          result = {position, s.p, s.process == -1};
+        }
+      }
+      return result;
+    }
+
     void push(const grain_truth_index& i) { m_grain_hits.push_back(i); }
 
     void push(const tracker_truth_index& i) { m_tracker_hits.push_back(i); }
@@ -206,6 +252,11 @@ namespace sand::mc {
     double dE_vis_grain_secondary = 0; ///< Visible energy in GRAIN, descendants of the particle [MeV]
 
    private:
+    static crossing undefined_crossing() {
+      const double nan = std::numeric_limits<double>::quiet_NaN();
+      return {vec_4d(nan, nan, nan, nan), mom_3d(nan, nan, nan), false};
+    }
+
     std::vector<grain_truth_index> m_grain_hits;
     std::vector<tracker_truth_index> m_tracker_hits;
     std::vector<ecal_truth_index> m_ecal_hits;
