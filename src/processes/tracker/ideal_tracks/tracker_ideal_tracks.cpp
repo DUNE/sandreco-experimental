@@ -312,7 +312,7 @@ namespace sand::tracker {
 
       // Sites along the motion: consecutive digits on the same plane, until the particle turns back in z
       struct site_digits {
-        double z;                        // plane
+        double z;                        // plane: the z of sand::geoinfo::tracker_info::plane, one value per plane
         std::size_t first;               // position in p.digits of its first digit along the motion
         std::vector<std::size_t> digits; // positions in the digit collection
       };
@@ -320,8 +320,9 @@ namespace sand::tracker {
       int z_direction = 0;
       for (std::size_t k = 0; k < p.digits.size(); ++k) {
         std::size_t const i = p.digits[k];
-        double const z      = kf::to_wire_geometry(tracker.wire_at(hits[i].channel())).z();
-        if (!sites.empty() && std::abs(z - sites.back().z) <= mc_truth::s_plane_tolerance) {
+        auto const& w       = tracker.wire_at(hits[i].channel());
+        double const z      = tracker.planes(*w.parent)[tracker.place(w).plane_index].z;
+        if (!sites.empty() && z == sites.back().z) {
           sites.back().digits.push_back(i);
           continue;
         }
