@@ -17,14 +17,11 @@
 #include <ufw/context.hpp>
 #include <ufw/factory.hpp>
 
-#include <algorithm>
-#include <cmath>
 #include <initializer_list>
 #include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <utility>
 
 namespace sand::tracker {
@@ -313,34 +310,14 @@ namespace sand::tracker {
 
   void tracker_track_finder::prepare() {
     namespace kf        = sand::tracker::kalman;
-    auto const& geo     = instance<sand::geoinfo>();
-    auto const& tracker = geo.tracker();
-    // The stations by z of the seed building, so that the reseeding and the planes agree on them
-    auto const& layout = instance<seeding::seed_builder>().layout();
-    // Planes: the wires of a station grouped by z, within the tolerance of a wire plane
-    std::vector<std::tuple<std::size_t, double, const sand::geoinfo::tracker_info::wire*>> wires;
-    for (auto const& st : tracker.stations()) {
-      for (auto const& w : st->wires) {
-        wires.emplace_back(layout.place(*w).station, kf::to_wire_geometry(*w).z(), w.get());
-      }
-    }
-    std::stable_sort(wires.begin(), wires.end(), [](const auto& a, const auto& b) {
-      return std::get<0>(a) != std::get<0>(b) ? std::get<0>(a) < std::get<0>(b) : std::get<1>(a) < std::get<1>(b);
-    });
+    auto const& tracker = instance<sand::geoinfo>().tracker();
+    // The planes of the stations taken along z are in order of z, see sand::geoinfo::tracker_info::plane
     m_planes.clear();
-    m_plane_of.clear();
-    for (auto const& [station, z, w] : wires) {
-      if (m_planes.empty() || m_planes.back().station != station
-          || !(std::abs(z - m_planes.back().z) <= kf::s_wire_plane_tolerance)) {
-        m_planes.push_back({z, station});
-      }
-      m_plane_of[w] = m_planes.size() - 1;
-    }
-    for (std::size_t p = 1; p < m_planes.size(); ++p) {
-      if (!(m_planes[p].z > m_planes[p - 1].z)) {
-        UFW_ERROR("{}: the wire planes of the tracker are not ordered in z by station: plane {} at z = {} mm (station "
-                  "{}) follows z = {} mm (station {}).",
-                  s_name, p, m_planes[p].z, m_planes[p].station, m_planes[p - 1].z, m_planes[p - 1].station);
+    m_first_plane.clear();
+    for (std::size_t k = 0; k < tracker.stations().size(); ++k) {
+      m_first_plane.push_back(m_planes.size());
+      for (auto const& p : tracker.planes(*tracker.get_station_by_z_order(k))) {
+        m_planes.push_back({p.z, k});
       }
     }
     m_session  = instance<kf::engine>().make_session();
@@ -381,12 +358,9 @@ namespace sand::tracker {
       for (auto const& key : keys[iw]) {
         auto const& h = hits[key.get()];
         auto const& w = tracker.wire_at(h.channel());
-        auto const it = m_plane_of.find(&w);
-        if (it == m_plane_of.end()) {
-          UFW_ERROR("{}: the wire of channel {} is not in the stations of the tracker.", s_name, h.channel());
-        }
-        wh.add({key.get(), kf::to_wire_geometry(w), w.max_radius, h.tdc(), h.t().earliest(), h.t().latest(), it->second,
-                builder.layout().place(w).id});
+        auto const& p = tracker.place(w);
+        wh.add({key.get(), kf::to_wire_geometry(w), w.max_radius, h.tdc(), h.t().earliest(), h.t().latest(),
+                m_first_plane[p.station_index] + p.plane_index, p.wire_index});
       }
       finding::reseeder const reseed = [&](const std::vector<std::size_t>& free) {
         std::vector<tracker_hits_index> free_keys;

@@ -3,7 +3,6 @@
 #include "finding.hpp"
 #include "road_daf.hpp"
 
-#include <geoinfo/tracker_info.hpp>
 #include <kalman/particle.hpp>
 #include <kalman/session.hpp>
 #include <kalman/track.hpp>
@@ -14,7 +13,6 @@
 #include <cstddef>
 #include <optional>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace sand::tracker {
@@ -86,7 +84,7 @@ namespace sand::tracker {
     settings m_settings;                  ///< The configuration
     bool m_prepared{false};               ///< Whether prepare() ran
     std::vector<finding::plane> m_planes; ///< Wire planes ordered by z
-    std::unordered_map<const sand::geoinfo::tracker_info::wire*, std::size_t> m_plane_of; ///< Plane of each wire
+    std::vector<std::size_t> m_first_plane; ///< Position in m_planes of the first plane of each station along z
     sand::tracker::kalman::session m_session;           ///< Propagations, fits and reseeding of the engine
     sand::tracker::kalman::particle_hypothesis m_hyp{}; ///< The hypothesis of the fits, s_fit_hypothesis
     finding::finder_counters m_counters;                ///< Totals of the job, logged at each event

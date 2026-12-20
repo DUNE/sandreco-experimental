@@ -32,10 +32,10 @@
 
 namespace sand::tracker::finding {
 
-  /// A wire plane of the tracker: one view of one station, at constant z
+  /// A wire plane of the tracker: a sand::geoinfo::tracker_info::plane, with its station
   struct plane {
     double z;            ///< Plane [mm]
-    std::size_t station; ///< Position of its station in the stations ordered by z
+    std::size_t station; ///< Position of its station along z
   };
 
   /// One hit of a time window, as the track finder sees it
