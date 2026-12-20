@@ -21,6 +21,7 @@
 #include <map>
 #include <numeric>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace sand {
 
@@ -54,7 +55,7 @@ namespace sand {
 
     /// The name of a station in the geometry errors.
     std::string describe(const geoinfo::tracker_info::station& s) {
-      return fmt::format("station ID {} (z = {} mm)", s.daq_link, s.z());
+      return fmt::format("station ID {} (z = {} mm)", s.supermodule, s.z());
     }
 
     /// The name of the wire station::wires[@p i] in the geometry errors.
@@ -140,6 +141,32 @@ namespace sand {
       return planes;
     }
 
+    /**
+     * @brief Checks that every wire of the tracker has its own DAQ channel, the key of
+     * geoinfo::tracker_info::wire_at().
+     * @throws std::runtime_error if two wires have the same DAQ channel.
+     */
+    void check_channels(const std::vector<std::unique_ptr<const geoinfo::tracker_info::station>>& stations) {
+      struct owner {
+        const geoinfo::tracker_info::station* station;
+        std::size_t wire;
+      };
+      std::unordered_map<std::uint64_t, owner> owners;
+      for (const auto& s : stations) {
+        for (std::size_t i = 0; i != s->wires.size(); ++i) {
+          const auto [it, inserted] = owners.emplace(s->wires[i]->daq_channel.raw, owner{s.get(), i});
+          if (!inserted) {
+            const auto& first = it->second;
+            UFW_EXCEPT(std::runtime_error,
+                       fmt::format("sand::geoinfo::tracker_info: {} of {} and {} of {} have the same DAQ channel, on "
+                                   "link {}.",
+                                   describe_wire(*first.station, first.wire), describe(*first.station),
+                                   describe_wire(*s, i), describe(*s), s->wires[i]->daq_channel.link));
+          }
+        }
+      }
+    }
+
   } // namespace
 
   /**
@@ -190,54 +217,55 @@ namespace sand {
   geoinfo::tracker_info::~tracker_info() = default;
 
   /**
-   * @brief Appends a station to the tracker, taking ownership of it.
+   * @brief Appends a station to the tracker, taking ownership of it, and sets its station::index.
    * @param p The station to move in.
    */
-  void geoinfo::tracker_info::add_station(station_ptr&& p) {
-    UFW_ASSERT(m_places.empty() && m_stations_along_z.empty(),
+  void geoinfo::tracker_info::add_station(std::unique_ptr<station> p) {
+    UFW_ASSERT(m_places.empty() && m_order_along_z.empty(),
                "sand::geoinfo::tracker_info::add_station: a station added after index_stations().");
+    p->index = m_stations.size();
     m_stations.emplace_back(std::move(p));
   }
 
   /**
-   * @brief Builds the table of the stations by ID, the stations along z, the views and the planes of each station and
-   * the place of each wire.
+   * @brief Builds the table of the stations by ID, the order of the stations along z, the views and the planes of each
+   * station and the place of each wire.
    *
-   * The ID of a station is its station::daq_link; two stations with the same ID are a geometry error. The stations
+   * The ID of a station is its station::supermodule; two stations with the same ID are a geometry error, and so are
+   * two wires with the same DAQ channel: stations can share a DAQ link only if their channels differ. The stations
    * are sorted by station::z() with a stable sort, so that equal z keep the order of stations(). The wires of each
    * station are grouped by direction (see @ref view) and by z (see @ref plane); the geometry is checked there, once.
-   * A plane with wires of more than one view is a geometry error too. The wire identifiers count the wires of the stations along z, each station in the order of station::wires.
+   * A plane with wires of more than one view is a geometry error too. The wire identifiers count the wires of the
+   * stations along z, each station in the order of station::wires.
    */
   void geoinfo::tracker_info::index_stations() {
-    UFW_ASSERT(m_places.empty() && m_stations_along_z.empty() && m_station_by_id.empty(),
+    UFW_ASSERT(m_places.empty() && m_order_along_z.empty() && m_index_by_id.empty(),
                "sand::geoinfo::tracker_info::index_stations: called more than once.");
-    for (std::size_t i = 0; i != m_stations.size(); ++i) {
-      const station* s          = m_stations[i].get();
-      const auto [it, inserted] = m_station_by_id.emplace(s->daq_link, s);
+    for (const auto& s : m_stations) {
+      const auto [it, inserted] = m_index_by_id.emplace(s->supermodule, s->index);
       if (!inserted) {
-        std::size_t first = 0;
-        while (m_stations[first].get() != it->second) {
-          ++first;
-        }
         UFW_EXCEPT(std::runtime_error,
                    fmt::format("sand::geoinfo::tracker_info: stations {} (z = {} mm) and {} (z = {} mm) of the "
                                "geometry have the same station ID {}.",
-                               first, it->second->z(), i, s->z(), s->daq_link));
+                               it->second, m_stations[it->second]->z(), s->index, s->z(), s->supermodule));
       }
     }
-    m_stations_along_z.reserve(m_stations.size());
-    for (const auto& s : m_stations) {
-      m_stations_along_z.push_back(s.get());
-    }
-    std::stable_sort(m_stations_along_z.begin(), m_stations_along_z.end(),
-                     [](const station* a, const station* b) { return a->z() < b->z(); });
+    check_channels(m_stations);
 
-    m_views.resize(m_stations_along_z.size());
-    m_planes.resize(m_stations_along_z.size());
+    m_order_along_z.resize(m_stations.size());
+    std::iota(m_order_along_z.begin(), m_order_along_z.end(), std::size_t(0));
+    std::stable_sort(m_order_along_z.begin(), m_order_along_z.end(),
+                     [this](std::size_t a, std::size_t b) { return m_stations[a]->z() < m_stations[b]->z(); });
+    m_index_along_z.resize(m_stations.size());
+    for (std::size_t k = 0; k != m_order_along_z.size(); ++k) {
+      m_index_along_z[m_order_along_z[k]] = k;
+    }
+
+    m_views.resize(m_stations.size());
+    m_planes.resize(m_stations.size());
     std::size_t next_wire = 0;
-    for (std::size_t k = 0; k != m_stations_along_z.size(); ++k) {
-      const station& stat = *m_stations_along_z[k];
-      m_index_along_z.emplace(&stat, k);
+    for (std::size_t k = 0; k != m_order_along_z.size(); ++k) {
+      const station& stat = *m_stations[m_order_along_z[k]];
       m_planes[k]        = make_planes(stat);
       m_views[k]         = make_views(stat);
       const auto& views  = m_views[k];
@@ -269,43 +297,35 @@ namespace sand {
     }
   }
 
-  const std::vector<const geoinfo::tracker_info::station*>& geoinfo::tracker_info::stations_along_z() const {
-    UFW_ASSERT(m_stations_along_z.size() == m_stations.size(),
+  const std::vector<std::size_t>& geoinfo::tracker_info::order_along_z() const {
+    UFW_ASSERT(m_order_along_z.size() == m_stations.size(),
                "sand::geoinfo::tracker_info: the tracker did not call index_stations() after its last station.");
-    return m_stations_along_z;
+    return m_order_along_z;
   }
 
   const geoinfo::tracker_info::station* geoinfo::tracker_info::get_station_by_ID(std::size_t id) const {
-    const auto it = m_station_by_id.find(id);
-    if (it == m_station_by_id.end()) {
+    const auto it = m_index_by_id.find(id);
+    if (it == m_index_by_id.end()) {
       UFW_EXCEPT(std::out_of_range,
                  fmt::format("sand::geoinfo::tracker_info::get_station_by_ID: no station has the ID {}.", id));
     }
-    return it->second;
+    return m_stations[it->second].get();
   }
 
   std::size_t geoinfo::tracker_info::index_along_z(const station& s) const {
-    const auto it = m_index_along_z.find(&s);
-    if (it == m_index_along_z.end()) {
-      UFW_EXCEPT(std::out_of_range, "sand::geoinfo::tracker_info::index_along_z: not a station of this tracker.");
+    // The index alone is not enough: a station of another tracker can have the index of a station of this one
+    if (s.index >= m_index_along_z.size() || m_stations[s.index].get() != &s) {
+      UFW_EXCEPT(std::out_of_range, "sand::geoinfo::tracker_info: not a station of this tracker.");
     }
-    return it->second;
+    return m_index_along_z[s.index];
   }
 
   const std::vector<geoinfo::tracker_info::view>& geoinfo::tracker_info::views(const station& s) const {
-    const auto it = m_index_along_z.find(&s);
-    if (it == m_index_along_z.end()) {
-      UFW_EXCEPT(std::out_of_range, "sand::geoinfo::tracker_info::views: not a station of this tracker.");
-    }
-    return m_views[it->second];
+    return m_views[index_along_z(s)];
   }
 
   const std::vector<geoinfo::tracker_info::plane>& geoinfo::tracker_info::planes(const station& s) const {
-    const auto it = m_index_along_z.find(&s);
-    if (it == m_index_along_z.end()) {
-      UFW_EXCEPT(std::out_of_range, "sand::geoinfo::tracker_info::planes: not a station of this tracker.");
-    }
-    return m_planes[it->second];
+    return m_planes[index_along_z(s)];
   }
 
   const geoinfo::tracker_info::wire_place& geoinfo::tracker_info::place(const wire& w) const {

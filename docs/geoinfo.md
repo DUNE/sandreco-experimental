@@ -19,7 +19,7 @@ Units: lengths in mm in the global frame of the loaded geometry, as written by e
 `tracker()` describes the tracker stations and their wires (`geoinfo/tracker_info.hpp`):
 
 - [Tracker stations: IDs, order along z, views, planes and wire places](geoinfo_tracker_stations.md): the
-  station IDs and `get_station_by_ID()`, `stations_along_z()`, `views()`, `planes()` and `place()`;
+  station IDs and `get_station_by_ID()`, `order_along_z()`, `views()`, `planes()` and `place()`;
 - [Material description of the tracker stations](geoinfo_tracker_materials.md): the material layers of each station.
 
 ## Magnetic field

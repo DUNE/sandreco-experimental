@@ -353,8 +353,8 @@ namespace sand::test {
   /**
    * @brief Checks the stations by ID, the stations along z, the views and the place of the wires.
    *
-   * Always: get_station_by_ID() of the daq_link of each station gives the station, and the channels of its wires
-   * have that link; stations_along_z() has every station once, at index_along_z(); the z of the
+   * Always: get_station_by_ID() of the supermodule of each station gives the station, at its index in stations(); the
+   * channels of its wires have its DAQ link; order_along_z() has every station once, at index_along_z(); the z of the
    * stations, their material layers and their wires are strictly ordered along z; the views of each station are
    * sorted by angle in [-pi/2, pi/2), distinct beyond the rounding tolerance, and hold every wire of the station
    * once, each within the tolerance of the view angle (modulo pi) and with the orientation head to tail of the others;
@@ -376,19 +376,23 @@ namespace sand::test {
     constexpr double z_tol = tracker_info::s_plane_z_tolerance;
     const auto& stations = tracker.stations();
 
-    // Stations by ID: the ID of a station is its daq_link, the link of the DAQ channels of its wires.
+    // Stations by ID: the ID of a station is its supermodule.
     for (std::size_t i = 0; i != stations.size(); ++i) {
       const tracker_info::station& stat = *stations[i];
-      UFW_ASSERT(tracker.get_station_by_ID(stat.daq_link) == &stat, "get_station_by_ID({}) is not stations()[{}]",
-                 stat.daq_link, i);
+      UFW_ASSERT(tracker.get_station_by_ID(stat.supermodule) == &stat, "get_station_by_ID({}) is not stations()[{}]",
+                 stat.supermodule, i);
+      UFW_ASSERT(stat.index == i, "stations()[{}] has index {}", i, stat.index);
       for (const auto& w : stat.wires) {
-        UFW_ASSERT(w->daq_channel.link == stat.daq_link, "A wire of station ID {} has DAQ link {}", stat.daq_link,
-                   w->daq_channel.link);
+        UFW_ASSERT(w->daq_channel.link == stat.daq_link, "A wire of station ID {} has DAQ link {}, the station {}",
+                   stat.supermodule, w->daq_channel.link, stat.daq_link);
       }
     }
 
     // Stations along z.
-    const auto& along_z = tracker.stations_along_z();
+    std::vector<const tracker_info::station*> along_z;
+    for (std::size_t i : tracker.order_along_z()) {
+      along_z.push_back(stations.at(i).get());
+    }
     UFW_ASSERT(along_z.size() == stations.size(), "{} stations along z, {} stations", along_z.size(), stations.size());
     std::set<const tracker_info::station*> seen;
     std::size_t next_wire = 0;
@@ -554,14 +558,14 @@ namespace sand::test {
       const auto daq_planes = expected.at("daq_planes").get<std::vector<std::uint32_t>>();
       const auto& planes    = tracker.planes(*s);
       UFW_ASSERT(planes.size() == offsets.size() && planes.size() == daq_planes.size(),
-                 "Station ID {} has {} planes, expected {}", s->daq_link, planes.size(), offsets.size());
+                 "Station ID {} has {} planes, expected {}", s->supermodule, planes.size(), offsets.size());
       for (std::size_t p = 0; p != planes.size(); ++p) {
         UFW_ASSERT(std::abs(planes[p].z - (s->z() + offsets[p])) <= z_tol,
-                   "Plane {} of station ID {} is at z {} mm, expected {} mm", p, s->daq_link, planes[p].z,
+                   "Plane {} of station ID {} is at z {} mm, expected {} mm", p, s->supermodule, planes[p].z,
                    s->z() + offsets[p]);
         for (const auto* w : planes[p].wires) {
           UFW_ASSERT(w->daq_channel.channel >> 16 == daq_planes[p],
-                     "Plane {} of station ID {} has a wire of DAQ plane {}, expected {}", p, s->daq_link,
+                     "Plane {} of station ID {} has a wire of DAQ plane {}, expected {}", p, s->supermodule,
                      w->daq_channel.channel >> 16, daq_planes[p]);
         }
       }

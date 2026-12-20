@@ -18,8 +18,9 @@
 #include <utility>
 #include <vector>
 
-// The rules of sand::geoinfo::tracker_info::get_station_by_ID(), stations_along_z(), views(), planes() and place() on
-// stations and wires built by hand: stations found by ID whatever their position, duplicated IDs, equal z, vertical
+// The rules of sand::geoinfo::tracker_info::get_station_by_ID(), order_along_z(), views(), planes() and place() on
+// stations and wires built by hand: stations found by ID whatever their position, duplicated IDs, shared DAQ links,
+// duplicated DAQ channels, equal z, vertical
 // wires, the rounding tolerances of the views and of the planes, the geometry errors (antiparallel wires of a view,
 // ends of a wire at different z, planes not separated, a plane with two views), the order of the wire identifiers and the lookups of a station
 // or a wire of no tracker. The same interface on the drift, generic drift and STT geometries is checked by the geoinfo framework tests (021, 034, 035).
@@ -71,18 +72,21 @@ namespace {
     sand::geo_path path(sand::geo_id) const override { return {}; }
 
     /**
-     * Adds a station at @p z with ID (daq_link) @p id, by default the number of stations already added, and one wire
+     * Adds a station at @p z with ID (supermodule) @p id, by default the number of stations already added, and one wire
      * 1 m long for each angle of @p angles [rad]: the direction of the wire, from head to tail. The ends of the wire i
-     * are moved along z by @p dz[i] (head, tail) [mm], if given. Its DAQ channel is i. Returns the wires in order.
+     * are moved along z by @p dz[i] (head, tail) [mm], if given. Its DAQ channel is @p first_channel + i on the link
+     * @p link, by default the station ID. Returns the wires in order.
      */
     std::vector<const wire*> add(double z, const std::vector<double>& angles, int id = -1,
-                                 const std::vector<std::pair<double, double>>& dz = {}) {
+                                 const std::vector<std::pair<double, double>>& dz = {}, int link = -1,
+                                 std::size_t first_channel = 0) {
       auto stat          = std::make_unique<station>();
       stat->top_north    = pos_3d(-1000., 1000., z);
       stat->top_south    = pos_3d(1000., 1000., z);
       stat->bottom_south = pos_3d(1000., -1000., z);
       stat->bottom_north = pos_3d(-1000., -1000., z);
-      stat->daq_link     = static_cast<sand::channel_id::link_t>(id < 0 ? stations().size() : id);
+      stat->supermodule  = static_cast<sand::geo_id::supermodule_t>(id < 0 ? stations().size() : id);
+      stat->daq_link     = static_cast<sand::channel_id::link_t>(link < 0 ? stat->supermodule : link);
       std::vector<const wire*> out;
       for (std::size_t i = 0; i != angles.size(); ++i) {
         auto w    = std::make_unique<wire>();
@@ -94,7 +98,7 @@ namespace {
           w->tail.SetZ(z + dz.at(i).second);
         }
         w->daq_channel.link    = stat->daq_link;
-        w->daq_channel.channel = static_cast<sand::channel_id::channel_t>(i);
+        w->daq_channel.channel = static_cast<sand::channel_id::channel_t>(first_channel + i);
         out.push_back(w.get());
         stat->wires.emplace_back(std::move(w));
       }
@@ -108,8 +112,8 @@ namespace {
   /// The stations of @p t along z, as their station IDs.
   std::vector<std::size_t> ids_along_z(const tracker_info& t) {
     std::vector<std::size_t> ids;
-    for (const auto* s : t.stations_along_z()) {
-      ids.push_back(s->daq_link);
+    for (std::size_t i : t.order_along_z()) {
+      ids.push_back(t.stations()[i]->supermodule);
     }
     return ids;
   }
@@ -128,10 +132,10 @@ namespace {
   }
 } // namespace
 
-BOOST_AUTO_TEST_SUITE(stations_along_z)
+BOOST_AUTO_TEST_SUITE(order_along_z)
 
-// The stations are ordered by z; equal z keep the order of stations(), the station ID.
-BOOST_AUTO_TEST_CASE(order_by_z_and_ties_by_id) {
+// The stations are ordered by z; equal z keep the order of stations(), whatever the station IDs.
+BOOST_AUTO_TEST_CASE(order_by_z_and_ties) {
   hand_made_tracker t;
   t.add(30., {0.});
   t.add(10., {0.});
@@ -141,13 +145,21 @@ BOOST_AUTO_TEST_CASE(order_by_z_and_ties_by_id) {
   std::vector<std::size_t> const expected = {1, 3, 2, 0};
   auto const ids                          = ids_along_z(t);
   BOOST_CHECK_EQUAL_COLLECTIONS(ids.begin(), ids.end(), expected.begin(), expected.end());
-  for (std::size_t k = 0; k != t.stations_along_z().size(); ++k) {
-    BOOST_CHECK_EQUAL(t.index_along_z(*t.stations_along_z()[k]), k);
+  for (std::size_t k = 0; k != t.order_along_z().size(); ++k) {
+    BOOST_CHECK_EQUAL(t.index_along_z(*t.stations()[t.order_along_z()[k]]), k);
   }
+  hand_made_tracker u;
+  u.add(10., {0.}, 9);
+  u.add(10., {0.}, 4);
+  u.done();
+  std::vector<std::size_t> const expected_ties = {0, 1};
+  BOOST_CHECK_EQUAL_COLLECTIONS(u.order_along_z().begin(), u.order_along_z().end(), expected_ties.begin(),
+                                expected_ties.end());
   // with the default IDs, the ID of each station is its position
   for (std::size_t i = 0; i != t.stations().size(); ++i) {
     BOOST_CHECK_EQUAL(t.get_station_by_ID(i), t.stations()[i].get());
-    BOOST_CHECK_EQUAL(t.stations()[i]->daq_link, i);
+    BOOST_CHECK_EQUAL(t.stations()[i]->supermodule, i);
+    BOOST_CHECK_EQUAL(t.stations()[i]->index, i);
   }
   BOOST_CHECK_THROW(t.get_station_by_ID(t.stations().size()), std::out_of_range);
 }
@@ -156,7 +168,7 @@ BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE(station_ids)
 
-// The ID of a station is its daq_link, not its position in stations(): stations out of ID order, with gaps, are
+// The ID of a station is its supermodule, not its position in stations(): stations out of ID order, with gaps, are
 // found by ID; an ID of no station throws std::out_of_range.
 BOOST_AUTO_TEST_CASE(stations_out_of_id_order) {
   hand_made_tracker t;
@@ -189,11 +201,48 @@ BOOST_AUTO_TEST_CASE(duplicated_ids) {
   }
 }
 
+// Stations can share a DAQ link: each one is found by its ID, and each wire by its channel.
+BOOST_AUTO_TEST_CASE(shared_daq_link) {
+  hand_made_tracker t;
+  auto const a = t.add(10., {0., 0.}, 3, {}, 7);
+  auto const b = t.add(20., {0., 0.}, 5, {}, 7, 2);
+  t.done();
+  BOOST_CHECK_EQUAL(t.get_station_by_ID(3), t.stations()[0].get());
+  BOOST_CHECK_EQUAL(t.get_station_by_ID(5), t.stations()[1].get());
+  BOOST_CHECK_THROW(t.get_station_by_ID(7), std::out_of_range);
+  for (const auto* w : {a[0], a[1], b[0], b[1]}) {
+    BOOST_CHECK_EQUAL(&t.wire_at(w->daq_channel), w);
+  }
+}
+
+// Two wires with the same DAQ channel are a geometry error, naming both: in two stations on the same link, and in one
+// station. The same channel number on another link is another channel.
+BOOST_AUTO_TEST_CASE(duplicated_channels) {
+  {
+    hand_made_tracker t;
+    t.add(10., {0., 0., 0.}, 3, {}, 7);
+    t.add(20., {0., 0.}, 5, {}, 7, 2);
+    check_geometry_error(t, {"wire 2 (DAQ channel 0x2) of station ID 3 (z = 10 mm)",
+                             "wire 0 (DAQ channel 0x2) of station ID 5 (z = 20 mm)", "same DAQ channel, on link 7"});
+  }
+  {
+    hand_made_tracker t;
+    auto const w                         = t.add(10., {0., 0.}, 3);
+    const_cast<wire*>(w[1])->daq_channel = w[0]->daq_channel;
+    check_geometry_error(t, {"wire 0 (DAQ channel 0x0) of station ID 3", "wire 1 (DAQ channel 0x0) of station ID 3",
+                             "same DAQ channel"});
+  }
+  hand_made_tracker t;
+  t.add(10., {0.}, 3, {}, 7);
+  t.add(20., {0.}, 5, {}, 8);
+  BOOST_CHECK_NO_THROW(t.done());
+}
+
 // A tracker without stations has nothing along z and no wires.
 BOOST_AUTO_TEST_CASE(empty_tracker) {
   hand_made_tracker t;
   t.done();
-  BOOST_CHECK(t.stations_along_z().empty());
+  BOOST_CHECK(t.order_along_z().empty());
   BOOST_CHECK_EQUAL(t.wire_count(), 0u);
 }
 
@@ -395,7 +444,8 @@ BOOST_AUTO_TEST_CASE(identifiers_along_z) {
   }
 }
 
-// A station or a wire of another tracker, or of none, is rejected with std::out_of_range.
+// A station or a wire of another tracker, or of none, is rejected with std::out_of_range: also a station that has the
+// index and the ID of a station of the tracker, as here.
 BOOST_AUTO_TEST_CASE(foreign_station_and_wire) {
   hand_made_tracker t;
   t.add(0., {0.});

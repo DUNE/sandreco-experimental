@@ -8,28 +8,35 @@ the tracker is built (`geoinfo::tracker()`), and do not change afterwards. They 
 
 ## Station ID
 
-`stations()` lists the stations in the order of the geometry. The position of a station in this list is not its ID:
-a station is found by its ID with `get_station_by_ID(id)`.
+`stations()` lists the stations in the order of the geometry. The position of a station in this list,
+`station::index`, is not its ID: a station is found by its ID with `get_station_by_ID(id)`.
 
 The ID of a station is the supermodule of the `geo_id` of its wires (`geo_id::drift.supermodule`,
 `geo_id::stt.supermodule`), computed by `id(path)` of the tracker while the station is built and stored in
-`station::daq_link`, the link of the DAQ channels of its wires. When the tracker is built, `tracker_info` makes a
-table from the ID to the station; `get_station_by_ID()` and `path(geo_id)` of the three trackers look the station up
-in it, and `wire_at()` selects the stations by `daq_link` too. The drift digitizations (`drift_fast_digi`,
-`drift_fast_generic_digi`) find the station of a hit with `get_station_by_ID(geo_id.drift.supermodule)`.
+`station::supermodule`. When the tracker is built, `tracker_info` makes a table from the ID to the station;
+`get_station_by_ID()` and `path(geo_id)` of the three trackers look the station up in it. The drift
+digitizations (`drift_fast_digi`, `drift_fast_generic_digi`) find the station of a hit with
+`get_station_by_ID(geo_id.drift.supermodule)`.
 
 - An ID of no station throws `std::out_of_range`.
 - Two stations with the same ID are a geometry error: building the tracker throws `std::runtime_error`, naming the ID
   and the two stations (position in `stations()` and z).
 
+The ID is not the DAQ link. `station::daq_link` is the link of the DAQ channels of the wires of the station, and several
+stations can share one. The three trackers set it to the supermodule, but no code may rely on that: to find a station
+use its ID, to find a wire use `wire_at(channel)`. Every wire must have its own DAQ channel (link and channel number
+together): two wires with the same one are a geometry error, and building the tracker throws `std::runtime_error`,
+naming both wires and their stations.
+
 In the test geometries the IDs happen to be 0 to N-1 in the order of `stations()`; the code does not rely on it.
 
 ## Stations along z
 
-`stations_along_z()` returns the same stations ordered by `station::z()`, upstream first. `station::z()` is the z of
+`order_along_z()` returns the order of the stations by `station::z()`, upstream first, as indices in `stations()`: the
+station `k` along z is `stations()[order_along_z()[k]]`. `station::z()` is the z of
 the corners of the station, which the three trackers set to the centre of the station box along z. Stations with the
-same z keep the order of `stations()`. `index_along_z(station)` gives the index of a station in
-this list; it throws `std::out_of_range` for a station that is not of this tracker.
+same z keep the order of `stations()`. `index_along_z(station)` is the inverse: the
+position of a station along z; it throws `std::out_of_range` for a station that is not of this tracker.
 
 In the drift geometry the order along z is not the order of the IDs: the first station along z is the tracker-only
 station, ID 40, followed by IDs 30-39, 51-60, 71-80, 61-70, 41-50, 20-29, 10-19 and 0-9. In the generic drift and STT
@@ -129,7 +136,7 @@ even tubes in the first and the odd tubes in the second. In the drift geometries
 
 | Member | Content |
 |---|---|
-| `station_index` | index of the station of the wire in `stations_along_z()` |
+| `station_index` | index along z of the station of the wire, `index_along_z()` |
 | `view_index` | index of the view of the wire in `views()` of its station |
 | `plane_index` | index of the plane of the wire in `planes()` of its station |
 | `wire_index` | identifier of the wire: its running index, 0 to `wire_count() - 1` |
@@ -150,11 +157,12 @@ For example, in the drift geometry, the wire of DAQ link 0, channel 0x10000 (sta
 #include <geoinfo/tracker_info.hpp>
 
 const auto& tracker = instance<sand::geoinfo>().tracker();
-for (const auto* station : tracker.stations_along_z()) {
-  for (const auto& view : tracker.views(*station)) {
+for (std::size_t i : tracker.order_along_z()) {
+  const auto& station = *tracker.stations()[i];
+  for (const auto& view : tracker.views(station)) {
     // view.angle, view.wires
   }
-  for (const auto& plane : tracker.planes(*station)) {
+  for (const auto& plane : tracker.planes(station)) {
     // plane.z, plane.wires
   }
 }
@@ -164,7 +172,8 @@ const auto& place = tracker.place(tracker.wire_at(digit.channel()));
 ## Tests
 
 - `tests/standalone/geoinfo/tracker_stations`: the rules on stations and wires built by hand: stations out of ID
-  order found by ID, an unknown ID, duplicated IDs; equal z keep the order of `stations()`; vertical
+  order found by ID, an unknown ID, duplicated IDs; stations sharing a DAQ link, duplicated DAQ channels;
+  equal z keep the order of `stations()`; vertical
   wires; directions closer than the tolerance in one view, farther in two; the order and the wires of the planes, and
   their tolerance; the geometry errors: antiparallel wires in a view, the ends of a wire at different z, planes not
   separated, a plane with wires of two views; the order of the identifiers;

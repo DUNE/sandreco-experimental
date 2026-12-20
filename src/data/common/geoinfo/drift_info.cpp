@@ -85,8 +85,9 @@ namespace sand {
             std::string driftmodname = driftmod->GetName();
             geo_path full_path       = driftpath / smodname / modname / driftmodname;
             nav->cd(full_path);
-            auto ID        = id(partial_path(full_path, gi));
-            stat->daq_link = ID.drift.supermodule;
+            auto ID           = id(partial_path(full_path, gi));
+            stat->supermodule = ID.drift.supermodule;
+            stat->daq_link    = ID.drift.supermodule;
             stat->generate_drift_view(full_path, ID);
           });
         } else {
@@ -101,8 +102,9 @@ namespace sand {
                 std::string driftmodname = driftmodule->GetName();
                 geo_path full_path       = driftpath / smodname / modname / componentname / driftmodname;
                 nav->cd(full_path);
-                auto ID        = id(partial_path(full_path, gi));
-                stat->daq_link = ID.drift.supermodule;
+                auto ID           = id(partial_path(full_path, gi));
+                stat->supermodule = ID.drift.supermodule;
+                stat->daq_link    = ID.drift.supermodule;
                 stat->generate_drift_view(full_path, ID);
               });
             }
@@ -111,7 +113,7 @@ namespace sand {
 
         stat->layers = sample_material_layers(*nav, driftpath / smodname / modname);
         stat->set_wire_adjacency();
-        add_station(station_ptr(std::move(stat)));
+        add_station(std::move(stat));
       });
     });
     index_stations();

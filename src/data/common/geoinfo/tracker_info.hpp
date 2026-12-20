@@ -3,6 +3,7 @@
 #include <geoinfo/subdetector_info.hpp>
 
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <utility>
 #include <string>
@@ -134,7 +135,14 @@ namespace sand {
       double target_density; ///< Density of the target material [g/cm3]
       std::vector<material_layer> layers; ///< Material crossed along z at the station centre, ordered by z
       tracker_info* parent;
-      channel_id::link_t daq_link; ///< the daq link number for this station (not 1-1)
+      /// The ID of the station, see get_station_by_ID(): the supermodule of the geo_id of its wires
+      /// (geo_id::drift.supermodule, geo_id::stt.supermodule). Unique in the tracker.
+      geo_id::supermodule_t supermodule;
+      /// The DAQ link of the channels of the wires of this station. Not an identifier of the station: several stations
+      /// can share a link.
+      channel_id::link_t daq_link;
+      /// Index of the station in stations(), set by add_station(); the largest std::size_t for a station of no tracker
+      std::size_t index = std::numeric_limits<std::size_t>::max();
       template <typename Func>
       wire_list select(Func&& f) const {
         wire_list wl;
@@ -151,7 +159,7 @@ namespace sand {
       double radiation_lengths() const;
 
       /// Global z of the station [mm]: the z of its corners, which drift_info, generic_drift_info and stt_info set
-      /// to the centre of the station box. The key of stations_along_z().
+      /// to the centre of the station box. The key of order_along_z().
       double z() const { return top_north.z(); }
     };
 
@@ -191,7 +199,7 @@ namespace sand {
 
     /// The place of a wire in the tracker, see place().
     struct wire_place {
-      std::size_t station_index; ///< Index of the station of the wire in stations_along_z()
+      std::size_t station_index; ///< Index along z of the station of the wire, see order_along_z()
       std::size_t view_index;    ///< Index of the view of the wire in views() of its station
       std::size_t plane_index;   ///< Index of the plane of the wire in planes() of its station
       /// Identifier of the wire: its running index, 0 to wire_count() - 1, counting the wires of the stations along z
@@ -216,7 +224,7 @@ namespace sand {
     using target_mass_t = std::map<target_material, double>; ///< Target mass [kg] per target material
 
    protected:
-    using station_ptr = std::unique_ptr<const station>;
+    using station_ptr = std::unique_ptr<const station>; ///< The tracker owns its stations
 
     struct gas_volume {
       const wire* w = nullptr;
@@ -235,29 +243,29 @@ namespace sand {
     /**
      * @brief The stations, in the order of the geometry.
      *
-     * The position of a station in this list is not its ID: find a station by its ID with get_station_by_ID(). This
-     * is not the order along z either: see stations_along_z().
+     * The position of a station in this list is station::index. It is not its ID: find a station by its ID with
+     * get_station_by_ID(). This is not the order along z either: see order_along_z().
      */
     const std::vector<station_ptr>& stations() const { return m_stations; }
 
     /**
-     * @brief The station with a station ID: the supermodule of the geo_id of its wires (geo_id::drift.supermodule,
-     * geo_id::stt.supermodule), stored in station::daq_link, the link of their DAQ channels. A lookup in a table built
-     * with the tracker.
+     * @brief The station with a station ID, station::supermodule: the supermodule of the geo_id of its wires
+     * (geo_id::drift.supermodule, geo_id::stt.supermodule). It is not the DAQ link of the station. A lookup in a table
+     * built with the tracker.
      * @throws std::out_of_range if no station has the ID @p id.
      */
     const station* get_station_by_ID(std::size_t id) const;
 
     /**
-     * @brief The stations ordered along z, upstream first.
+     * @brief The order of the stations along z, upstream first, as indices in stations().
      *
-     * Ordered by station::z(); stations with the same z keep the order of stations() (their station ID). Same
-     * stations as stations(), built once with the tracker.
+     * The station k along z is stations()[order_along_z()[k]]. Ordered by station::z(); stations with the same z keep the order of stations(). Every station is in the list
+     * once. Built once with the tracker.
      */
-    const std::vector<const station*>& stations_along_z() const;
+    const std::vector<std::size_t>& order_along_z() const;
 
     /**
-     * @brief The index of a station in stations_along_z().
+     * @brief The position of a station along z: the inverse of order_along_z().
      * @throws std::out_of_range if @p s is not a station of this tracker.
      */
     std::size_t index_along_z(const station& s) const;
@@ -291,13 +299,16 @@ namespace sand {
     std::pair<const wire*, size_t> closest_wire_in_list(wire_list, pos_3d) const;
 
    protected:
-    void add_station(station_ptr&&);
+    /// Adds a station after the last one of stations() and sets its station::index.
+    void add_station(std::unique_ptr<station>);
 
     /**
-     * @brief Builds the table of the stations by ID, stations_along_z(), the views and the planes of each station and
-     * the place of each wire. Called once by the constructor of each tracker after its last add_station().
+     * @brief Builds the table of the stations by ID, the order of the stations along z, the views and the planes of
+     * each station and the place of each wire. Called once by the constructor of each tracker after its last
+     * add_station().
      * @throws std::runtime_error for a geometry error, naming the station and the wire or the plane, if any:
-     *   - two stations have the same ID (station::daq_link);
+     *   - two stations have the same ID (station::supermodule);
+     *   - two wires of the tracker have the same DAQ channel (wire::daq_channel);
      *   - the two ends of a wire are not at the same z within @ref s_plane_z_tolerance, or their z is not finite;
      *   - two consecutive planes of a station are not separated by more than @ref s_plane_z_tolerance;
      *   - two wires of a view are antiparallel, head to tail;
@@ -322,12 +333,12 @@ namespace sand {
    private:
     std::vector<station_ptr> m_stations;
     std::map<geo_path, gas_volume> m_volumes;
-    std::unordered_map<std::size_t, const station*> m_station_by_id; ///< See get_station_by_ID()
-    std::vector<const station*> m_stations_along_z;                  ///< See stations_along_z()
-    std::unordered_map<const station*, std::size_t> m_index_along_z; ///< See index_along_z()
-    std::vector<std::vector<view>> m_views;                          ///< The views of each station, by index along z
-    std::vector<std::vector<plane>> m_planes;                        ///< The planes of each station, by index along z
-    std::unordered_map<const wire*, wire_place> m_places;            ///< See place()
+    std::unordered_map<std::size_t, std::size_t> m_index_by_id; ///< Station ID to station::index
+    std::vector<std::size_t> m_order_along_z;                   ///< Index along z to station::index
+    std::vector<std::size_t> m_index_along_z;                   ///< station::index to index along z
+    std::vector<std::vector<view>> m_views;                     ///< The views of each station, by index along z
+    std::vector<std::vector<plane>> m_planes;                   ///< The planes of each station, by index along z
+    std::unordered_map<const wire*, wire_place> m_places;       ///< See place()
   };
 
 } // namespace sand
