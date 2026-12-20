@@ -5,6 +5,7 @@
 #include <kalman/session.hpp>
 #include <kalman/state.hpp>
 #include <kalman/track.hpp>
+#include <kalman_bridge/kalman_wire.hpp>
 
 #include <tracker/seed.h>
 
@@ -38,27 +39,17 @@ namespace sand::tracker::finding {
     std::size_t station; ///< Position of its station along z
   };
 
-  /// One hit of a time window, as the track finder sees it
-  struct finder_hit {
-    std::size_t hit;                           ///< Position of the hit in the `tracker_hits` store
-    sand::tracker::kalman::wire_geometry wire; ///< Its wire
-    double max_radius;                         ///< Maximum drift radius of the cell [mm]
-    double tdc;                                ///< TDC [ns]
-    double earliest;                           ///< Start of the crossing-time interval of the hit [ns]
-    double latest;                             ///< End of the crossing-time interval of the hit [ns]
-    std::size_t plane;                         ///< Position of the plane of its wire in the planes ordered by z
-    std::size_t wire_id;                       ///< Identifier of its wire: hits with the same identifier share it
-  };
-
-  /// The hits of one time window
+  /// The hits of one time window: kalman::wire_hit, whose place.plane_along_z is the position of the plane of the
+  /// wire in the planes ordered by z (sand::geoinfo::tracker_info::get_plane_by_z_order()) and place.wire_index the
+  /// identifier of the wire (hits with the same identifier share it)
   struct window_hits {
-    std::vector<finder_hit> hits; ///< The hits, in the order of the window (by time)
+    std::vector<sand::tracker::kalman::wire_hit> hits; ///< The hits, in the order of the window (by time)
 
     /// Position in hits of the hit at a position of the store, or nullopt if the hit is not in the window
     std::optional<std::size_t> find(std::size_t store_position) const;
 
     /// Add a hit (its store position must not be in the window already)
-    void add(const finder_hit& h);
+    void add(const sand::tracker::kalman::wire_hit& h);
 
    private:
     std::unordered_map<std::size_t, std::size_t> m_by_store; ///< Store position -> position in hits

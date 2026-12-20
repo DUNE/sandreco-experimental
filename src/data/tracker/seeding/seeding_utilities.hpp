@@ -4,6 +4,7 @@
 #include <kalman/propagator.hpp>
 #include <kalman/session.hpp>
 #include <kalman/state.hpp>
+#include <kalman_bridge/kalman_wire.hpp>
 #include <magnetic_field/magnetic_field.hpp>
 
 #include <array>
@@ -50,21 +51,6 @@ namespace sand::tracker::seeding {
   inline constexpr std::size_t s_unset_count = 0;
 
   /**
-   * @brief One hit of a time window, as the seed finder sees it: its wire, its station and view, its TDC.
-   *
-   * The station, the view and the identifier of the wire are its sand::geoinfo::tracker_info::wire_place.
-   */
-  struct seed_hit {
-    std::size_t hit;                           ///< Position of the hit in the store `tracker_hits`
-    sand::tracker::kalman::wire_geometry wire; ///< Its wire
-    double max_radius;                         ///< Maximum drift radius of the cell [mm]
-    double tdc;                                ///< TDC [ns]
-    std::size_t station;                       ///< Position of the station of the wire along z
-    std::size_t view;                          ///< View of the wire in its station: the wires of one view are parallel
-    std::size_t wire_id;                       ///< Identifier of the wire: hits with the same identifier share the wire
-  };
-
-  /**
    * @brief A group of hits of one view of one station whose wires are adjacent: the wires a particle lights crossing
    *        the view.
    *
@@ -96,7 +82,7 @@ namespace sand::tracker::seeding {
    *                 same station and view on different wires
    * @return The groups
    */
-  std::vector<wire_group> make_groups(const std::vector<seed_hit>& hits,
+  std::vector<wire_group> make_groups(const std::vector<sand::tracker::kalman::wire_hit>& hits,
                                       const std::function<bool(std::size_t, std::size_t)>& adjacent);
 
   /// Settings of the station points (keys `points.*` of sand::tracker::seeding::seed_builder); NaN until set.
@@ -264,8 +250,9 @@ namespace sand::tracker::seeding {
    *         convergence in cfg.max_iterations), with the reason of the first
    * @pre cfg passes check(): its owner, the module or the global that reads the configuration, checks it there
    */
-  fit_result fit_seed(const sand::tracker::kalman::state& initial, const std::vector<seed_hit>& wires,
-                      sand::tracker::kalman::session& kfs, const fit_config& cfg, const std::array<double, 2>& shift);
+  fit_result fit_seed(const sand::tracker::kalman::state& initial,
+                      const std::vector<sand::tracker::kalman::wire_hit>& wires, sand::tracker::kalman::session& kfs,
+                      const fit_config& cfg, const std::array<double, 2>& shift);
 
   /**
    * @brief Helpers of the check() functions of the settings of the seed library: internal to the library

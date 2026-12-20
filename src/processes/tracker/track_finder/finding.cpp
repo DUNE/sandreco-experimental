@@ -24,7 +24,7 @@ namespace sand::tracker::finding {
     return it->second;
   }
 
-  void window_hits::add(const finder_hit& h) {
+  void window_hits::add(const sand::tracker::kalman::wire_hit& h) {
     if (!m_by_store.emplace(h.hit, hits.size()).second) {
       UFW_EXCEPT(std::invalid_argument,
                  fmt::format("sand::tracker::finding::window_hits: the hit {} is in the window twice.", h.hit));
@@ -118,7 +118,7 @@ namespace sand::tracker::finding {
         UFW_EXCEPT(std::invalid_argument,
                    fmt::format("sand::tracker::finding::distinct_wires: the hit {} is not in the window.", p));
       }
-      wires.insert(hits.hits[*k].wire_id);
+      wires.insert(hits.hits[*k].place.wire_index);
     }
     return wires.size();
   }

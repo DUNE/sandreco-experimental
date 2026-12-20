@@ -209,21 +209,15 @@ namespace sand::tracker::seeding::triplets {
                                         kf::session& kfs, const triplet_settings& s, build_counters& counters) {
     std::vector<seed> output;
     // The hits, with their wires
-    std::vector<seed_hit> in;
-    std::vector<const sand::geoinfo::tracker_info::wire*> wire_of;
+    std::vector<kf::wire_hit> in;
     std::unordered_map<std::uint64_t, kf::wire_geometry> geometry_of; // channel -> wire, for seed_quality()
     for (auto const& key : keys) {
-      auto const& h = hits[key.get()];
-      auto const& w = tracker.wire_at(h.channel());
-      auto const& p = tracker.place(w);
-      auto const g  = kf::to_wire_geometry(w);
-      in.push_back(seed_hit{key.get(), g, w.max_radius, h.tdc(), p.station_index, p.view_index, p.wire_index});
-      wire_of.push_back(&w);
-      geometry_of.emplace(h.channel().raw, g);
+      in.push_back(kf::make_wire_hit(key, hits, tracker));
+      geometry_of.emplace(hits[key.get()].channel().raw, in.back().wire);
     }
     wire_lookup const lookup = [&](const hit& h) { return geometry_of.at(h.channel().raw); };
     auto const groups =
-        make_groups(in, [&](std::size_t a, std::size_t b) { return wire_of[a]->is_adjacent(wire_of[b]); });
+        make_groups(in, [&](std::size_t a, std::size_t b) { return in[a].geometry->is_adjacent(in[b].geometry); });
     // Points, station by station; their groups as positions in groups
     std::vector<station_point> points;
     for (std::size_t begin = 0; begin < groups.size();) {
@@ -248,7 +242,7 @@ namespace sand::tracker::seeding::triplets {
       for (auto ip : tri) {
         for (auto ig : points[ip].groups) {
           for (auto m : groups[ig].members) {
-            auto const [it, fresh] = best.emplace(in[m].wire_id, m);
+            auto const [it, fresh] = best.emplace(in[m].place.wire_index, m);
             if (!fresh && std::make_pair(in[m].tdc, m) < std::make_pair(in[it->second].tdc, it->second)) {
               it->second = m;
             }
@@ -300,7 +294,7 @@ namespace sand::tracker::seeding::triplets {
           if (wires.size() < s.min_wires) {
             continue;
           }
-          std::vector<seed_hit> fit_in;
+          std::vector<kf::wire_hit> fit_in;
           for (auto m : wires) {
             fit_in.push_back(in[m]);
           }

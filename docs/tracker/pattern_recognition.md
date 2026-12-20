@@ -242,12 +242,18 @@ equal, bit for bit, to `seed_quality()` recomputed with a session of the engine.
 
 | File | Namespace | Content |
 |---|---|---|
-| `seeding_utilities.hpp` | `sand::tracker::seeding` | the parts common to any seeder: the hits (`seed_hit`), the groups of adjacent wires, the station points, the bending frame of the field, the time window and the fit of the TDC of the wires (`fit_seed()`, from any starting state) |
+| `seeding_utilities.hpp` | `sand::tracker::seeding` | the parts common to any seeder: the groups of adjacent wires, the station points, the bending frame of the field, the time window and the fit of the TDC of the wires (`fit_seed()`, from any starting state) |
 | `triplet_seeding.hpp` | `sand::tracker::seeding::triplets` | the triplet seeder: triplets of station points and their circle, its settings (`triplet_settings`) and `build_triplet_seeds()`, the chaining of the steps on the hits of one window |
 | `seed_builder.hpp` | `sand::tracker::seeding` | the global, which reads the settings and runs the triplet seeder |
 | `seed_fit_interface.hpp` | `sand::tracker::seeding` | the seed as the Kalman fit takes it: `to_kalman_state(seed)`, `set_seed_state()`, `s_seed_time_hypothesis` and `seed_quality()`, used by every seeder, the track finding and the validation |
 
 Another seeder goes in its own pair of files and namespace, next to the triplets, and uses the utilities only.
+
+The hits, for the seeders as for the track finding, are `sand::tracker::kalman::wire_hit` of the bridge
+(`kalman_bridge/kalman_wire.hpp`, `make_wire_hit()`): a hit of the store with its wire as a Kalman wire and as the
+wire of the geometry, the TDC and crossing interval of the hit, and the place of the wire in `sand::geoinfo`
+(station and view, plane in its station and along z in the tracker, identifier of the wire). The track finding
+numbers its planes as `get_plane_by_z_order()` of the tracker, so the plane of a hit is its `place.plane_along_z`.
 
 A job with the seed finder must therefore list `"sand::tracker::seeding::seed_builder"` in `globals`, with every key of
 the global. Without it the seed finder fails at configuration with the message of ufw

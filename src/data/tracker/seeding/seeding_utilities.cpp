@@ -75,7 +75,7 @@ namespace sand::tracker::seeding {
 
   } // namespace
 
-  std::vector<wire_group> make_groups(const std::vector<seed_hit>& hits,
+  std::vector<wire_group> make_groups(const std::vector<kf::wire_hit>& hits,
                                       const std::function<bool(std::size_t, std::size_t)>& adjacent) {
     std::size_t const n = hits.size();
     std::vector<double> nx(n), ny(n), c(n);
@@ -85,22 +85,23 @@ namespace sand::tracker::seeding {
     std::vector<std::size_t> order(n);
     std::iota(order.begin(), order.end(), 0);
     std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
-      return std::tie(hits[a].station, hits[a].view, c[a], a) < std::tie(hits[b].station, hits[b].view, c[b], b);
+      return std::tie(hits[a].place.station_index, hits[a].place.view_index, c[a], a)
+           < std::tie(hits[b].place.station_index, hits[b].place.view_index, c[b], b);
     });
     std::vector<std::size_t> parent(n);
     std::iota(parent.begin(), parent.end(), 0);
     // Blocks of one station and view, contiguous in order
     for (std::size_t begin = 0; begin < n;) {
       std::size_t end = begin + 1;
-      while (end < n && hits[order[end]].station == hits[order[begin]].station
-             && hits[order[end]].view == hits[order[begin]].view) {
+      while (end < n && hits[order[end]].place.station_index == hits[order[begin]].place.station_index
+             && hits[order[end]].place.view_index == hits[order[begin]].place.view_index) {
         ++end;
       }
       for (std::size_t i = begin; i < end; ++i) {
         for (std::size_t j = i + 1; j < end; ++j) {
           auto const a = order[i];
           auto const b = order[j];
-          if (hits[a].wire_id == hits[b].wire_id || adjacent(a, b)) {
+          if (hits[a].place.wire_index == hits[b].place.wire_index || adjacent(a, b)) {
             auto const ra = find_root(parent, a);
             auto const rb = find_root(parent, b);
             if (ra != rb) {
@@ -122,20 +123,20 @@ namespace sand::tracker::seeding {
         continue;
       }
       wire_group g;
-      g.station = hits[r].station;
-      g.view    = hits[r].view;
+      g.station = hits[r].place.station_index;
+      g.view    = hits[r].place.view_index;
       g.members = sets[r];
       // Distinct wires: the first hit of each wire identifier
       std::vector<std::size_t> wires;
       for (auto m : g.members) {
         if (std::none_of(wires.begin(), wires.end(),
-                         [&](std::size_t k) { return hits[k].wire_id == hits[m].wire_id; })) {
+                         [&](std::size_t k) { return hits[k].place.wire_index == hits[m].place.wire_index; })) {
           wires.push_back(m);
         }
       }
       // Sums in the order of the coordinates, so that they do not depend on the order of the input
       std::sort(wires.begin(), wires.end(), [&](std::size_t a, std::size_t b) {
-        return std::tie(c[a], hits[a].wire_id) < std::tie(c[b], hits[b].wire_id);
+        return std::tie(c[a], hits[a].place.wire_index) < std::tie(c[b], hits[b].place.wire_index);
       });
       g.nx       = nx[wires.front()];
       g.ny       = ny[wires.front()];
@@ -266,7 +267,7 @@ namespace sand::tracker::seeding {
       std::vector<int> sides;        ///< Sign of the distance of closest approach
     };
 
-    std::optional<evaluation> evaluate(const kf::state& s, const std::vector<seed_hit>& wires, kf::session& kfs) {
+    std::optional<evaluation> evaluate(const kf::state& s, const std::vector<kf::wire_hit>& wires, kf::session& kfs) {
       auto const& cal = kfs.calibration();
       evaluation e;
       e.residuals.reserve(wires.size());
@@ -291,7 +292,7 @@ namespace sand::tracker::seeding {
   namespace {
 
     /// One Gauss-Newton fit from the state start, with the prior centred on initial
-    fit_result fit_from(const kf::state& initial, const kf::state& start, const std::vector<seed_hit>& wires,
+    fit_result fit_from(const kf::state& initial, const kf::state& start, const std::vector<kf::wire_hit>& wires,
                         kf::session& kfs, const fit_config& cfg) {
       fit_result r;
       if (wires.empty()) {
@@ -384,7 +385,7 @@ namespace sand::tracker::seeding {
 
   } // namespace
 
-  fit_result fit_seed(const kf::state& initial, const std::vector<seed_hit>& wires, kf::session& kfs,
+  fit_result fit_seed(const kf::state& initial, const std::vector<kf::wire_hit>& wires, kf::session& kfs,
                       const fit_config& cfg, const std::array<double, 2>& shift) {
     std::vector<fit_result> fits;
     std::string reason;

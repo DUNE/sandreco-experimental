@@ -312,14 +312,11 @@ namespace sand::tracker {
   void tracker_track_finder::prepare() {
     namespace kf        = sand::tracker::kalman;
     auto const& tracker = instance<sand::geoinfo>().tracker();
-    // The planes of the stations taken along z are in order of z, see sand::geoinfo::tracker_info::plane
+    // The planes along z: the position of a plane in m_planes is wire_place::plane_along_z of its wires
     m_planes.clear();
-    m_first_plane.clear();
-    for (std::size_t k = 0; k < tracker.stations().size(); ++k) {
-      m_first_plane.push_back(m_planes.size());
-      for (auto const& p : tracker.planes(*tracker.get_station_by_z_order(k))) {
-        m_planes.push_back({p.z, k});
-      }
+    for (std::size_t k = 0; k < tracker.plane_count(); ++k) {
+      auto const* p = tracker.get_plane_by_z_order(k);
+      m_planes.push_back({p->z, p->station_index});
     }
     m_session  = instance<kf::engine>().make_session();
     m_hyp      = kf::hypothesis_from_pdg(instance<sand::particle_table>(), s_fit_hypothesis);
@@ -357,11 +354,7 @@ namespace sand::tracker {
     for (std::size_t iw = 0; iw < windows.size(); ++iw) {
       finding::window_hits wh;
       for (auto const& key : keys[iw]) {
-        auto const& h = hits[key.get()];
-        auto const& w = tracker.wire_at(h.channel());
-        auto const& p = tracker.place(w);
-        wh.add({key.get(), kf::to_wire_geometry(w), w.max_radius, h.tdc(), h.t().earliest(), h.t().latest(),
-                m_first_plane[p.station_index] + p.plane_index, p.wire_index});
+        wh.add(kf::make_wire_hit(key, hits, tracker));
       }
       finding::reseeder const reseed = [&](const std::vector<std::size_t>& free) {
         std::vector<tracker_hits_index> free_keys;

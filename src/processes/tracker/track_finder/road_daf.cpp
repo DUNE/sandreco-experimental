@@ -40,12 +40,13 @@ namespace sand::tracker::finding {
         if (!available[k]) {
           continue;
         }
-        if (hits.hits[k].plane >= planes) {
+        auto const plane = hits.hits[k].place.plane_along_z;
+        if (plane >= planes) {
           UFW_EXCEPT(std::invalid_argument,
                      fmt::format("sand::tracker::finding::build_road: the hit {} is on plane {}, there are {} planes.",
-                                 hits.hits[k].hit, hits.hits[k].plane, planes));
+                                 hits.hits[k].hit, plane, planes));
         }
-        by[hits.hits[k].plane].push_back(k);
+        by[plane].push_back(k);
       }
       return by;
     }

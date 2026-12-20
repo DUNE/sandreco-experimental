@@ -49,22 +49,26 @@ namespace {
   /// Coordinate n . p of a point for the view angle alpha
   double coordinate(double alpha, double x, double y) { return -std::sin(alpha) * x + std::cos(alpha) * y; }
 
+  /// A hit on a constructed wire of no geometry: station, view and wire identifier as given; each view of a station
+  /// is its own plane, three views per station, as in the constructed tracks of these tests. The crossing interval is
+  /// not used by the seeding: NaN.
+  kf::wire_hit hand_hit(std::size_t hit, const kf::wire_geometry& wire, double tdc, std::size_t station,
+                        std::size_t view, std::size_t wire_id) {
+    double const nan = std::numeric_limits<double>::quiet_NaN();
+    return kf::wire_hit{hit, wire, nullptr, s_radius,
+                        tdc, nan,  nan,     {station, view, view, 3 * station + view, wire_id}};
+  }
+
   /// The hit of the wire of the grid of pitch s_pitch nearest to the coordinate c (wire k at c = k pitch)
-  sk::seed_hit grid_hit(std::size_t hit, std::size_t station, std::size_t view, double c, double z, double tdc = 0.) {
+  kf::wire_hit grid_hit(std::size_t hit, std::size_t station, std::size_t view, double c, double z, double tdc = 0.) {
     long const k = std::lround(c / s_pitch);
-    return sk::seed_hit{
-        hit,
-        make_wire(s_angles[view], static_cast<double>(k) * s_pitch, z),
-        s_radius,
-        tdc,
-        station,
-        view,
-        static_cast<std::size_t>(1000000 * station + 10000 * view + static_cast<std::size_t>(k + 5000))};
+    return hand_hit(hit, make_wire(s_angles[view], static_cast<double>(k) * s_pitch, z), tdc, station, view,
+                    static_cast<std::size_t>(1000000 * station + 10000 * view + static_cast<std::size_t>(k + 5000)));
   }
 
   /// Adjacency of wires of a pitch s_pitch grid: the next wire of the same view
   struct grid_adjacency {
-    const std::vector<sk::seed_hit>* hits;
+    const std::vector<kf::wire_hit>* hits;
     bool operator() (std::size_t a, std::size_t b) const {
       auto const& ha = (*hits)[a];
       auto const& hb = (*hits)[b];
@@ -73,26 +77,27 @@ namespace {
       double const ca = -uy * ha.wire.head()[0] + ux * ha.wire.head()[1];
       hb.wire.along(ux, uy);
       double const cb = -uy * hb.wire.head()[0] + ux * hb.wire.head()[1];
-      return ha.view == hb.view && std::abs(ca - cb) < 1.5 * s_pitch;
+      return ha.place.view_index == hb.place.view_index && std::abs(ca - cb) < 1.5 * s_pitch;
     }
   };
 
   const sk::point_config s_points{9., 0.05};
 
   /// The hits of one particle crossing one station at (x, y), one wire per view, the view through the point exactly
-  std::vector<sk::seed_hit> through(double x, double y, std::size_t station, std::vector<std::size_t> views,
+  std::vector<kf::wire_hit> through(double x, double y, std::size_t station, std::vector<std::size_t> views,
                                     std::size_t first_hit) {
-    std::vector<sk::seed_hit> h;
+    std::vector<kf::wire_hit> h;
     for (auto v : views) {
       double const c = coordinate(s_angles[v], x, y);
-      h.push_back(sk::seed_hit{first_hit++, make_wire(s_angles[v], c, s_view_step * static_cast<double>(v)), s_radius,
-                               0., station, v, 100 * v + first_hit});
+      std::size_t const hit = first_hit++;
+      h.push_back(hand_hit(hit, make_wire(s_angles[v], c, s_view_step * static_cast<double>(v)), 0., station, v,
+                           100 * v + first_hit));
     }
     return h;
   }
 
   /// Points of the hits of one station, each its own group
-  std::vector<sk::station_point> points_of(const std::vector<sk::seed_hit>& hits) {
+  std::vector<sk::station_point> points_of(const std::vector<kf::wire_hit>& hits) {
     auto const groups = sk::make_groups(hits, grid_adjacency{&hits});
     return sk::make_station_points(groups, s_points);
   }
@@ -101,7 +106,7 @@ namespace {
 
 BOOST_AUTO_TEST_CASE(groups_of_adjacent_wires) {
   // View 0 of station 0: wires at 0 and 20 (adjacent, with a second hit on the wire at 0) and at 100, alone
-  std::vector<sk::seed_hit> hits{grid_hit(0, 0, 0, 0., 0.), grid_hit(1, 0, 0, 100., 0.), grid_hit(2, 0, 0, 20., 0.),
+  std::vector<kf::wire_hit> hits{grid_hit(0, 0, 0, 0., 0.), grid_hit(1, 0, 0, 100., 0.), grid_hit(2, 0, 0, 20., 0.),
                                  grid_hit(3, 0, 0, 0., 0.)};
   auto const groups = sk::make_groups(hits, grid_adjacency{&hits});
   BOOST_TEST_REQUIRE(groups.size() == 2u);
@@ -112,7 +117,7 @@ BOOST_AUTO_TEST_CASE(groups_of_adjacent_wires) {
   BOOST_TEST(groups[1].coordinate == 100.);
   BOOST_TEST(groups[1].sigma == 2. * s_radius / std::sqrt(12.));
   // Wires of different views are never in one group, even where they cross
-  std::vector<sk::seed_hit> two{grid_hit(0, 0, 0, 0., 0.), grid_hit(1, 0, 1, 0., 10.)};
+  std::vector<kf::wire_hit> two{grid_hit(0, 0, 0, 0., 0.), grid_hit(1, 0, 1, 0., 10.)};
   BOOST_TEST(sk::make_groups(two, [](std::size_t, std::size_t) { return true; }).size() == 2u);
 }
 
@@ -162,10 +167,10 @@ BOOST_AUTO_TEST_CASE(ghost_rejected_by_the_third_view) {
   auto a = through(x1, y1, 0, {0, 1, 2}, 0);
   auto b = through(x2, y2, 0, {0, 1, 2}, 3);
   // With two views (0 and 1) every crossing is a point: the two particles and two ghosts
-  std::vector<sk::seed_hit> two{a[0], a[1], b[0], b[1]};
+  std::vector<kf::wire_hit> two{a[0], a[1], b[0], b[1]};
   BOOST_TEST(points_of(two).size() == 4u);
   // The third view removes the ghosts
-  std::vector<sk::seed_hit> three(a);
+  std::vector<kf::wire_hit> three(a);
   three.insert(three.end(), b.begin(), b.end());
   auto const points = points_of(three);
   BOOST_TEST_REQUIRE(points.size() == 2u);
@@ -177,7 +182,7 @@ BOOST_AUTO_TEST_CASE(ghost_rejected_by_the_third_view) {
   BOOST_TEST((found == std::set<std::pair<long, long>>{{-400, 0}, {-300, 100}}));
   // A particle without the third view gives a flagged point of two views; its groups do not cross the groups of the
   // point of three views of the other particle
-  std::vector<sk::seed_hit> missing(a);
+  std::vector<kf::wire_hit> missing(a);
   missing.push_back(b[0]);
   missing.push_back(b[1]);
   auto const mixed = points_of(missing);
@@ -193,7 +198,7 @@ BOOST_AUTO_TEST_CASE(ghost_rejected_by_the_third_view) {
   double const yg = y1, xg = (std::cos(s_angles[1]) * yg - coordinate(s_angles[1], x2, y2)) / std::sin(s_angles[1]);
   double const along = -1200., x3 = xg + along * std::cos(s_angles[2]), y3 = yg + along * std::sin(s_angles[2]);
   auto c = through(x3, y3, 0, {0, 1, 2}, 6);
-  std::vector<sk::seed_hit> crowded(three);
+  std::vector<kf::wire_hit> crowded(three);
   crowded.insert(crowded.end(), c.begin(), c.end());
   auto const with_ghost = points_of(crowded);
   BOOST_TEST_MESSAGE("points of three particles in one station: " << with_ghost.size());
@@ -236,9 +241,9 @@ namespace {
 
   /// The wires of three stations (z = 0, 35, 70, views 10 mm apart) crossed by a state on the seed plane, the wire of
   /// each view nearest to the track, with the TDC of the measurement model, exact (no smearing) or smeared
-  std::vector<sk::seed_hit> constructed_track(const kf::state& seed, sand::field_probe& probe, std::mt19937_64* rng,
+  std::vector<kf::wire_hit> constructed_track(const kf::state& seed, sand::field_probe& probe, std::mt19937_64* rng,
                                               std::vector<int>* sides) {
-    std::vector<sk::seed_hit> hits;
+    std::vector<kf::wire_hit> hits;
     std::normal_distribution<double> gauss(0., s_cal.time_resolution);
     for (std::size_t st = 0; st < 3; ++st) {
       for (std::size_t v = 0; v < 3; ++v) {
@@ -336,7 +341,7 @@ BOOST_AUTO_TEST_CASE(time_window) {
 
 BOOST_AUTO_TEST_CASE(order_does_not_depend_on_the_input) {
   // Two particles in two stations, with adjacent wires lit in some views
-  std::vector<sk::seed_hit> hits;
+  std::vector<kf::wire_hit> hits;
   for (std::size_t st = 0; st < 2; ++st) {
     for (auto const& [x, y] : {std::pair{-400., 3.}, std::pair{400., 151.}}) {
       for (std::size_t v = 0; v < 3; ++v) {
@@ -347,7 +352,7 @@ BOOST_AUTO_TEST_CASE(order_does_not_depend_on_the_input) {
       }
     }
   }
-  auto const reference = [&](const std::vector<sk::seed_hit>& in) {
+  auto const reference = [&](const std::vector<kf::wire_hit>& in) {
     auto const groups = sk::make_groups(in, grid_adjacency{&in});
     std::vector<std::vector<std::size_t>> members; // as hit ids
     std::vector<double> values;
