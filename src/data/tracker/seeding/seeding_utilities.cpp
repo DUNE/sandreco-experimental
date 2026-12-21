@@ -3,6 +3,8 @@
 
 #include <ufw/utils.hpp>
 
+#include <TMath.h>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -302,14 +304,9 @@ namespace sand::tracker::seeding {
         r.reason = "propagation failed";
         return r;
       }
-      {
-        std::vector<double> t = e->residuals;
-        std::sort(t.begin(), t.end());
-        std::size_t const m = t.size() / 2;
-        p.par[kf::T]        = t.size() % 2 ? t[m] : 0.5 * (t[m - 1] + t[m]);
-        for (auto& x : e->residuals) {
-          x -= p.par[kf::T];
-        }
+      p.par[kf::T] = TMath::Median(static_cast<Long64_t>(e->residuals.size()), e->residuals.data());
+      for (auto& x : e->residuals) {
+        x -= p.par[kf::T];
       }
       kf::vector_t prior_inv;
       prior_inv[kf::X] = prior_inv[kf::Y] = 1. / (cfg.prior_position * cfg.prior_position);
