@@ -242,7 +242,7 @@ BOOST_AUTO_TEST_CASE(gates_on_a_track) {
   auto far       = track[7];
   far.hit        = 101;
   auto const a   = s_angles[7 % 3];
-  double const c = -std::sin(a) * far.wire.head()[0] + std::cos(a) * far.wire.head()[1];
+  double const c = -std::sin(a) * far.wire.head().x() + std::cos(a) * far.wire.head().y();
   far.wire       = make_wire(a, c + 2. * s_pitch, far.wire.z());
   far.place.wire_index += 2;
   auto const hits = make_window({track, {late, far}});
@@ -608,13 +608,13 @@ BOOST_AUTO_TEST_CASE(shared_hits) {
   BOOST_TEST_REQUIRE(at.has_value());
   auto const& sa     = at->out;
   auto const& wa     = t.a[15].wire;
-  double const c_a   = sa.par[kf::Y] - wa.head()[1]; // n = (0, 1): the coordinate across the wire
+  double const c_a   = sa.par[kf::Y] - wa.head().y(); // n = (0, 1): the coordinate across the wire
   kf::state cross    = sa;
   cross.par[kf::TY]  = sa.par[kf::TY] + 1.;
   cross.par[kf::QOP] = -1. / 900.;
   double const rho_a = std::sqrt(1. + sa.par[kf::TY] * sa.par[kf::TY]);
   double const rho_b = std::sqrt(1. + cross.par[kf::TY] * cross.par[kf::TY]);
-  cross.par[kf::Y]   = wa.head()[1] - c_a * rho_b / rho_a; // the same distance of closest approach, other side
+  cross.par[kf::Y]   = wa.head().y() - c_a * rho_b / rho_a; // the same distance of closest approach, other side
   auto const b_all   = particle_hits(cross, planes, t.probe, 100, true);
   BOOST_TEST_REQUIRE(b_all.size() == planes.size());
   // The hit of a on plane 15 fits b: the same drift distance and time; the closest point along the wire moves by

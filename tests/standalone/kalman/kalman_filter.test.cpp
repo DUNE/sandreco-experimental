@@ -321,14 +321,14 @@ BOOST_AUTO_TEST_CASE(time_derivatives_vs_finite_differences) {
     double const nx = -uy, ny = ux;
     double const length = 2500. + 1500. * uni(rng);
     double const z      = 1000. * uni(rng);
-    wire_geometry::point const head{2000. * uni(rng), 2000. * uni(rng), z};
-    wire_geometry const w(head, {head[0] + length * ux, head[1] + length * uy, z});
+    sand::pos_3d const head(2000. * uni(rng), 2000. * uni(rng), z);
+    wire_geometry const w(head, {head.x() + length * ux, head.y() + length * uy, z});
     // Track within a drift cell of the wire, anywhere along it, with slopes up to 45 degrees
     double const a = 0.5 * length * (1. + uni(rng)), b = 6. * uni(rng);
     state s;
     s.z        = z;
-    s.par[X]   = head[0] + a * ux + b * nx;
-    s.par[Y]   = head[1] + a * uy + b * ny;
+    s.par[X]   = head.x() + a * ux + b * nx;
+    s.par[Y]   = head.y() + a * uy + b * ny;
     s.par[TX]  = uni(rng);
     s.par[TY]  = uni(rng);
     s.par[QOP] = uni(rng) / 500.;
@@ -376,8 +376,8 @@ BOOST_AUTO_TEST_CASE(wire_geometry_from_the_ends) {
   w.along(ux, uy);
   BOOST_CHECK_EQUAL(ux, 1.);
   BOOST_CHECK_EQUAL(uy, 0.);
-  BOOST_CHECK_EQUAL(w.head()[0], -100.);
-  BOOST_CHECK_EQUAL(w.tail()[0], 100.);
+  BOOST_CHECK_EQUAL(w.head().x(), -100.);
+  BOOST_CHECK_EQUAL(w.tail().x(), 100.);
 }
 
 // wire_position is exactly linear in the state (docs/kalman/measurement_update.md, section "Measurement prediction

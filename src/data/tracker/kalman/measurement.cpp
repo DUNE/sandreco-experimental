@@ -4,18 +4,19 @@
 
 namespace sand::tracker::kalman {
 
-  wire_geometry::wire_geometry(const point& head, const point& tail) : m_head(head), m_tail(tail) {
-    double const dx = tail[0] - head[0], dy = tail[1] - head[1];
-    m_length = std::sqrt(dx * dx + dy * dy);
-    m_ux = dx / m_length;
-    m_uy = dy / m_length;
+  wire_geometry::wire_geometry(const sand::pos_3d& head, const sand::pos_3d& tail) : m_head(head), m_tail(tail) {
+    sand::dir_3d const d = tail - head;
+    m_length             = d.Rho();
+    // Divided component by component: dir_3d / a multiplies by 1 / a, which rounds differently
+    m_ux = d.x() / m_length;
+    m_uy = d.y() / m_length;
   }
 
   prediction wire_position(const state& s, const wire_geometry& w) {
     double nx, ny;
     w.normal(nx, ny);
     prediction p;
-    p.value = nx * (s.par[X] - w.head()[0]) + ny * (s.par[Y] - w.head()[1]);
+    p.value = nx * (s.par[X] - w.head().x()) + ny * (s.par[Y] - w.head().y());
     p.H[X]  = nx;
     p.H[Y]  = ny;
     return p;
@@ -29,7 +30,7 @@ namespace sand::tracker::kalman {
       double ux, uy, nx, ny;
       w.along(ux, uy);
       w.normal(nx, ny);
-      double const dx = par[X] - w.head()[0], dy = par[Y] - w.head()[1];
+      double const dx = par[X] - w.head().x(), dy = par[Y] - w.head().y();
       double const tn = nx * par[TX] + ny * par[TY]; // t_n = n . (tx, ty), slope across the wire
       d               = (nx * dx + ny * dy) / std::sqrt(1. + tn * tn);
 
@@ -57,7 +58,7 @@ namespace sand::tracker::kalman {
     double ux, uy, nx, ny;
     w.along(ux, uy);
     w.normal(nx, ny);
-    double const b    = nx * (s.par[X] - w.head()[0]) + ny * (s.par[Y] - w.head()[1]);
+    double const b    = nx * (s.par[X] - w.head().x()) + ny * (s.par[Y] - w.head().y());
     double const tu   = ux * s.par[TX] + uy * s.par[TY];
     double const tn   = nx * s.par[TX] + ny * s.par[TY];
     double const rho2 = 1. + tn * tn;

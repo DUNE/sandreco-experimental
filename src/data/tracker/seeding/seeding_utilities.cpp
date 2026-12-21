@@ -30,7 +30,7 @@ namespace sand::tracker::seeding {
     /// Normal n to a wire and its coordinate n . W0
     void wire_coordinate(const kf::wire_geometry& w, double& nx, double& ny, double& c) {
       w.normal(nx, ny);
-      c = nx * w.head()[0] + ny * w.head()[1];
+      c = nx * w.head().x() + ny * w.head().y();
     }
 
     double dot(const std::array<double, 3>& a, const std::array<double, 3>& b) {

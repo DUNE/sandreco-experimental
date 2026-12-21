@@ -63,12 +63,12 @@ BOOST_AUTO_TEST_CASE(kalman_wire_has_the_ends_of_the_wire) {
   for (std::size_t k = 0; k != t.stations().size(); ++k) {
     for (auto const& w : t.get_station_by_z_order(k)->wires) {
       auto const g = kf::to_wire_geometry(*w);
-      BOOST_TEST(g.head()[0] == w->head.x());
-      BOOST_TEST(g.head()[1] == w->head.y());
-      BOOST_TEST(g.head()[2] == w->head.z());
-      BOOST_TEST(g.tail()[0] == w->tail.x());
-      BOOST_TEST(g.tail()[1] == w->tail.y());
-      BOOST_TEST(g.tail()[2] == w->tail.z());
+      BOOST_TEST(g.head().x() == w->head.x());
+      BOOST_TEST(g.head().y() == w->head.y());
+      BOOST_TEST(g.head().z() == w->head.z());
+      BOOST_TEST(g.tail().x() == w->tail.x());
+      BOOST_TEST(g.tail().y() == w->tail.y());
+      BOOST_TEST(g.tail().z() == w->tail.z());
     }
   }
 }

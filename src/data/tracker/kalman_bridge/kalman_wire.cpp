@@ -3,9 +3,7 @@
 
 namespace sand::tracker::kalman {
 
-  wire_geometry to_wire_geometry(const sand::geoinfo::tracker_info::wire& w) {
-    return wire_geometry({w.head.x(), w.head.y(), w.head.z()}, {w.tail.x(), w.tail.y(), w.tail.z()});
-  }
+  wire_geometry to_wire_geometry(const sand::geoinfo::tracker_info::wire& w) { return wire_geometry(w.head, w.tail); }
 
   wire_hit make_wire_hit(sand::tracker::tracker_hits_index key, const sand::tracker::tracker_hits& hits,
                          const sand::geoinfo::tracker_info& tracker) {

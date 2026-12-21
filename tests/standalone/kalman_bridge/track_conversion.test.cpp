@@ -64,10 +64,8 @@ namespace {
           if (it == hit_of_digit.end()) {
             sand::channel_id ch;
             ch.raw         = hits.size();
-            auto const& hd = c.wire.head();
-            auto const& tl = c.wire.tail();
-            sand::pos_3d const head(hd[0], hd[1], hd[2]);
-            sand::dir_3d const along(tl[0] - hd[0], tl[1] - hd[1], tl[2] - hd[2]);
+            sand::pos_3d const head  = c.wire.head();
+            sand::dir_3d const along = c.wire.tail() - c.wire.head();
             double const radius = 0.5 * wire_pitch;
             auto const key =
                 hits.push_back(sand::tracker::hit(digit, ch, head + 0.5 * along, along / c.wire.length(),

@@ -3,9 +3,8 @@
 #include <kalman/drift_model.hpp>
 #include <kalman/state.hpp>
 
+#include <common/sand.h>
 #include <common/timerange.h>
-
-#include <array>
 
 /**
  * @file measurement.hpp
@@ -50,8 +49,6 @@ namespace sand::tracker::kalman {
    */
   class wire_geometry {
    public:
-    using point = std::array<double, 3>; ///< Global position (x, y, z) [mm]
-
     /**
      * @brief Wire from its two ends.
      * @param head Readout end [mm]
@@ -59,14 +56,14 @@ namespace sand::tracker::kalman {
      * @pre The two ends are at the same z, up to rounding, and differ in x or y (not checked: a wire along z or of zero
      *      length has a NaN direction, and the difference in z of the ends of a tilted wire is ignored by the models)
      */
-    wire_geometry(const point& head, const point& tail);
+    wire_geometry(const sand::pos_3d& head, const sand::pos_3d& tail);
 
     /// Readout end [mm]
-    const point& head() const { return m_head; }
+    const sand::pos_3d& head() const { return m_head; }
     /// Far end [mm]
-    const point& tail() const { return m_tail; }
+    const sand::pos_3d& tail() const { return m_tail; }
     /// Plane of the wire [mm]
-    double z() const { return 0.5 * (m_head[2] + m_tail[2]); }
+    double z() const { return 0.5 * (m_head.z() + m_tail.z()); }
     /// Length of the wire [mm]
     double length() const { return m_length; }
     /// Unit vector along the wire, from head to tail (in the xy plane)
@@ -85,8 +82,8 @@ namespace sand::tracker::kalman {
     }
 
    private:
-    point m_head;
-    point m_tail;
+    sand::pos_3d m_head;
+    sand::pos_3d m_tail;
     double m_length;
     double m_ux;
     double m_uy;

@@ -105,8 +105,8 @@ namespace {
         auto const& w = wires[i];
         sand::channel_id ch;
         ch.raw = i;
-        sand::pos_3d const head(w.head()[0], w.head()[1], w.head()[2]);
-        sand::dir_3d const along(w.tail()[0] - w.head()[0], w.tail()[1] - w.head()[1], w.tail()[2] - w.head()[2]);
+        sand::pos_3d const head  = w.head();
+        sand::dir_3d const along = w.tail() - w.head();
         double const radius = 10.;
         hits.push_back(sand::tracker::hit(i, ch, head + 0.5 * along, along / w.length(),
                                           kf::crossing_time(t[i], radius, w.length(), s_cal), radius, recorded[i]));

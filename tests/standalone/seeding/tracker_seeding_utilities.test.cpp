@@ -74,9 +74,9 @@ namespace {
       auto const& hb = (*hits)[b];
       double ux, uy;
       ha.wire.along(ux, uy);
-      double const ca = -uy * ha.wire.head()[0] + ux * ha.wire.head()[1];
+      double const ca = -uy * ha.wire.head().x() + ux * ha.wire.head().y();
       hb.wire.along(ux, uy);
-      double const cb = -uy * hb.wire.head()[0] + ux * hb.wire.head()[1];
+      double const cb = -uy * hb.wire.head().x() + ux * hb.wire.head().y();
       return ha.place.view_index == hb.place.view_index && std::abs(ca - cb) < 1.5 * s_pitch;
     }
   };
