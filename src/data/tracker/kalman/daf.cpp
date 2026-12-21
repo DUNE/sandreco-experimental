@@ -1,6 +1,8 @@
 #include <kalman/daf.hpp>
 #include <kalman/filter.hpp>
 
+#include <Math/CholeskyDecomp.h>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -11,27 +13,12 @@ namespace sand::tracker::kalman {
 
   namespace {
 
-    /// Whether a symmetric matrix is positive definite, by Cholesky decomposition.
+    /// Whether a symmetric matrix is positive definite: all its elements finite, and its Cholesky decomposition by ROOT
+    /// succeeds. The finiteness is checked first: CholeskyDecomp rejects a pivot only when it is <= 0, so a NaN would
+    /// pass it.
     bool positive_definite(const sym_matrix_t& c) {
-      double l[s_dim][s_dim] = {};
-      for (unsigned int j = 0; j < s_dim; ++j) {
-        double d = c(j, j);
-        for (unsigned int k = 0; k < j; ++k) {
-          d -= l[j][k] * l[j][k];
-        }
-        if (!(d > 0.)) {
-          return false;
-        }
-        l[j][j] = std::sqrt(d);
-        for (unsigned int i = j + 1; i < s_dim; ++i) {
-          double s = c(i, j);
-          for (unsigned int k = 0; k < j; ++k) {
-            s -= l[i][k] * l[j][k];
-          }
-          l[i][j] = s / l[j][j];
-        }
-      }
-      return true;
+      return std::all_of(c.begin(), c.end(), [](double x) { return std::isfinite(x); })
+          && ROOT::Math::CholeskyDecomp<double, s_dim>(c).ok();
     }
 
     /// Fixed inputs of a fit, shared by all passes.
