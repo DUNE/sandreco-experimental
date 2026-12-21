@@ -68,12 +68,12 @@ BOOST_AUTO_TEST_CASE(values_are_read) {
   BOOST_TEST(s.road.max_missing_stations == 2);
   BOOST_TEST(s.road.passes == 2);
   BOOST_TEST(s.road.first_stations == 6);
-  BOOST_TEST(s.used_weight == 0.5);
-  BOOST_TEST(s.min_wires == 7u);
-  BOOST_TEST(s.max_chi2_ndf == 5.);
-  BOOST_TEST(s.max_used_fraction == 0.2);
-  BOOST_TEST(s.max_iterations == 2);
-  BOOST_TEST(!s.allow_shared_hits);
+  BOOST_TEST(s.finder.used_weight == 0.5);
+  BOOST_TEST(s.finder.min_wires == 7u);
+  BOOST_TEST(s.finder.max_chi2_ndf == 5.);
+  BOOST_TEST(s.finder.max_used_fraction == 0.2);
+  BOOST_TEST(s.finder.max_iterations == 2);
+  BOOST_TEST(!s.finder.allow_shared_hits);
 }
 
 BOOST_AUTO_TEST_CASE(other_values_are_read) {
@@ -99,12 +99,12 @@ BOOST_AUTO_TEST_CASE(other_values_are_read) {
   BOOST_TEST(s.road.max_missing_stations == 0);
   BOOST_TEST(s.road.passes == 3);
   BOOST_TEST(s.road.first_stations == 8);
-  BOOST_TEST(s.used_weight == 0.);
-  BOOST_TEST(s.min_wires == 12u);
-  BOOST_TEST(s.max_chi2_ndf == 2.5);
-  BOOST_TEST(s.max_used_fraction == 1.);
-  BOOST_TEST(s.max_iterations == 4);
-  BOOST_TEST(s.allow_shared_hits);
+  BOOST_TEST(s.finder.used_weight == 0.);
+  BOOST_TEST(s.finder.min_wires == 12u);
+  BOOST_TEST(s.finder.max_chi2_ndf == 2.5);
+  BOOST_TEST(s.finder.max_used_fraction == 1.);
+  BOOST_TEST(s.finder.max_iterations == 4);
+  BOOST_TEST(s.finder.allow_shared_hits);
 }
 
 BOOST_AUTO_TEST_CASE(missing_keys_are_rejected) {

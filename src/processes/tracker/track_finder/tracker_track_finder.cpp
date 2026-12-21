@@ -256,17 +256,6 @@ namespace sand::tracker {
 
   } // namespace
 
-  finding::finder_config tracker_track_finder::finder(const settings& s) {
-    finding::finder_config c;
-    c.used_weight       = s.used_weight;
-    c.min_wires         = s.min_wires;
-    c.max_chi2_ndf      = s.max_chi2_ndf;
-    c.max_used_fraction = s.max_used_fraction;
-    c.max_iterations    = s.max_iterations;
-    c.allow_shared_hits = s.allow_shared_hits;
-    return c;
-  }
-
   std::optional<std::string> tracker_track_finder::check(const settings& s) {
     namespace kf = sand::tracker::kalman;
     if (s.algorithm != algorithm_kind::road_daf) {
@@ -278,7 +267,7 @@ namespace sand::tracker {
     if (auto p = finding::check(s.road)) {
       return p;
     }
-    return finding::check(finder(s));
+    return finding::check(s.finder);
   }
 
   void tracker_track_finder::configure(const ufw::config& cfg) {
@@ -294,13 +283,13 @@ namespace sand::tracker {
     s.road.max_missing_stations = integer(cfg, "max_missing_stations");
     s.road.passes               = integer(cfg, "road_passes");
     s.road.first_stations       = integer(cfg, "road_first_stations");
-    s.used_weight               = number(cfg, "used_weight");
+    s.finder.used_weight        = number(cfg, "used_weight");
     // Non-negative, so that the conversion keeps the value
-    s.min_wires         = static_cast<std::size_t>(integer(cfg, "min_wires", 0));
-    s.max_chi2_ndf      = number(cfg, "max_chi2_ndf");
-    s.max_used_fraction = number(cfg, "max_used_fraction");
-    s.max_iterations    = integer(cfg, "max_iterations");
-    s.allow_shared_hits = boolean(cfg, "allow_shared_hits");
+    s.finder.min_wires         = static_cast<std::size_t>(integer(cfg, "min_wires", 0));
+    s.finder.max_chi2_ndf      = number(cfg, "max_chi2_ndf");
+    s.finder.max_used_fraction = number(cfg, "max_used_fraction");
+    s.finder.max_iterations    = integer(cfg, "max_iterations");
+    s.finder.allow_shared_hits = boolean(cfg, "allow_shared_hits");
     if (auto const problem = check(s)) {
       UFW_EXCEPT(std::invalid_argument, fmt::format("{}: {}", s_name, *problem));
     }
@@ -345,7 +334,6 @@ namespace sand::tracker {
       }
       seeds_of[sd.window].push_back(sd);
     }
-    finding::finder_config const cfg   = finder(s);
     finding::algorithm_step const step = [&](const seed& sd, const finding::window_hits& wh,
                                              const std::vector<bool>& available, kf::session& kfs) {
       return finding::road_daf(sd, m_planes, wh, available, kfs, m_hyp, s.direction, s.road);
@@ -366,7 +354,7 @@ namespace sand::tracker {
         m_reseed_counters.quality_failed += r.counters.quality_failed;
         return std::move(r.seeds);
       };
-      for (auto& a : finding::find_tracks(seeds_of[iw], wh, step, reseed, m_session, cfg, m_counters)) {
+      for (auto& a : finding::find_tracks(seeds_of[iw], wh, step, reseed, m_session, s.finder, m_counters)) {
         auto const& c         = a.track;
         int const z_direction = c.prior.direction;
         output.push_back(kf::to_tracker_track(c.track, c.outcome, s_fit_hypothesis, z_direction, c.direction, hits,
