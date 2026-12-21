@@ -112,13 +112,15 @@ namespace sand::ecal {
 	    
 	    //Calculate the width of the saturation plateau 
 		//TODO value capped to 1e5 samples, check the value for production and the exponential function 
-	    int nflat = std::min(m_p1Sat * std::exp(m_p2Sat * maxwf) / timeStep, 1.e5);
+	    int nflat = std::min(m_p1Sat * std::exp(m_p2Sat * maxwf) / timeStep, 1.e4);
+	    //UFW_DEBUG("Aggiunti, Tolti: {}, {}", nflat, nAboveSat);
 	    
 	    auto is = std::find_if(waveform.begin(), waveform.end(), [this](double value) {
 	      return value > m_saturation_level;});
 	    int startSat = std::distance(waveform.begin(), is);
 	    waveform.erase(waveform.begin() + startSat, waveform.begin() + startSat + nAboveSat);
 	    waveform.insert(waveform.begin() + startSat, nflat, m_saturation_level);
+	    waveform.erase(waveform.end() - (nflat - nAboveSat), waveform.end());
 	    //Update area calculation
 	    areawf = std::accumulate(waveform.begin(), waveform.end(), 0.) * timeStep;
 	  }
