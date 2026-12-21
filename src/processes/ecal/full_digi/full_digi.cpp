@@ -111,9 +111,9 @@ namespace sand::ecal {
 	      return value > m_saturation_level;});
 	    
 	    //Calculate the width of the saturation plateau 
-		//TODO value capped to 1e5 samples, check the value for production and the exponential function 
+		//TODO value capped to 1e4 samples, check the value for production and the exponential function 
 	    int nflat = std::min(m_p1Sat * std::exp(m_p2Sat * maxwf) / timeStep, 1.e4);
-	    //UFW_DEBUG("Aggiunti, Tolti: {}, {}", nflat, nAboveSat);
+	    UFW_DEBUG("Aggiunti, Tolti: {}, {}", nflat, nAboveSat);
 	    
 	    auto is = std::find_if(waveform.begin(), waveform.end(), [this](double value) {
 	      return value > m_saturation_level;});
@@ -183,7 +183,7 @@ namespace sand::ecal {
   }
   
   double full_digi::single_pe_response(double act_time, double pe_time, double t0){
-    double signal = exp(-0.5 * pow((act_time - pe_time) / m_pmt_sigma, 2)) * exp(-(act_time - pe_time)/m_pmt_tau);
+    double signal = exp(-0.5 * pow((act_time - pe_time) / m_pmt_sigma, 2)) * exp(-(act_time - t0)/m_pmt_tau);
     
     return signal;
   }
