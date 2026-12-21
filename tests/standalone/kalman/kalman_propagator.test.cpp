@@ -118,7 +118,8 @@ BOOST_AUTO_TEST_CASE(derivatives_vs_finite_differences) {
     s[TY]  = u(rng);
     s[QOP] = u(rng) / 200.; // |p| down to 200 MeV for |q| = 1
     s[T]   = 10. * u(rng);
-    detail::field_vector const b{0.6 + 0.2 * u(rng), 0.2 * u(rng), 0.2 * u(rng)};
+    // Braces: the three draws in this order
+    sand::dir_3d const b{0.6 + 0.2 * u(rng), 0.2 * u(rng), 0.2 * u(rng)};
     int const sigma = n % 2 ? +1 : -1;
     auto const& hyp = hyps[n % 3];
     vector_t f;

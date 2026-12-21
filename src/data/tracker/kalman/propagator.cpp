@@ -16,9 +16,8 @@ namespace sand::tracker::kalman {
     constexpr double kappa = CLHEP::c_light * CLHEP::tesla;
 
     /// Field [T] at the global position (x, y, z) [mm], read through the probe
-    detail::field_vector field_at(sand::field_probe& probe, double x, double y, double z) {
-      sand::dir_3d const b = probe.field_at(sand::pos_3d(x, y, z));
-      return {b.X(), b.Y(), b.Z()};
+    sand::dir_3d field_at(sand::field_probe& probe, double x, double y, double z) {
+      return probe.field_at(sand::pos_3d(x, y, z));
     }
 
     /// |q| divides the mass in the time of flight; written with ! so that NaN is rejected too
@@ -33,12 +32,12 @@ namespace sand::tracker::kalman {
 
   namespace detail {
 
-    void derivatives(const vector_t& s, int sigma, const particle_hypothesis& hyp, const field_vector& b, vector_t& f,
+    void derivatives(const vector_t& s, int sigma, const particle_hypothesis& hyp, const sand::dir_3d& b, vector_t& f,
                      matrix_t& A) {
       double const tx = s[TX], ty = s[TY], q = s[QOP];
       double const nv = std::sqrt(1. + tx * tx + ty * ty); // |v|, v = (tx, ty, 1)
-      double const ax = tx * ty * b[0] - (1. + tx * tx) * b[1] + ty * b[2];
-      double const ay = (1. + ty * ty) * b[0] - tx * ty * b[1] - tx * b[2];
+      double const ax = tx * ty * b.x() - (1. + tx * tx) * b.y() + ty * b.z();
+      double const ay = (1. + ty * ty) * b.x() - tx * ty * b.y() - tx * b.z();
       double const mq = hyp.mass / hyp.abs_charge;       // m/|q|: 1/beta = sqrt(1 + m^2/p^2), p = |q|/|q/p|
       double const g  = std::sqrt(1. + mq * mq * q * q); // 1/beta
       double const kq = sigma * kappa * q;
@@ -50,10 +49,10 @@ namespace sand::tracker::kalman {
       f[QOP] = 0.;
       f[T]   = sigma * nv * g / CLHEP::c_light; // q/p = 0 gives 1/beta = 1: no dependence on the hypothesis
 
-      double const dax_dtx = ty * b[0] - 2. * tx * b[1];
-      double const dax_dty = tx * b[0] + b[2];
-      double const day_dtx = -ty * b[1] - b[2];
-      double const day_dty = 2. * ty * b[0] - tx * b[1];
+      double const dax_dtx = ty * b.x() - 2. * tx * b.y();
+      double const dax_dty = tx * b.x() + b.z();
+      double const day_dtx = -ty * b.y() - b.z();
+      double const day_dty = 2. * ty * b.x() - tx * b.y();
 
       A          = matrix_t();
       A(X, TX)   = 1.;

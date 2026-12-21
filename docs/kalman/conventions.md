@@ -61,7 +61,7 @@ the others are defined where they appear.
 | m | mass of the particle hypothesis | MeV | | `particle_hypothesis::mass`; argument `hyp` of `propagate()`, from `hypothesis_from_pdg()` (bridge) |
 | beta, E | velocity over c; energy | MeV (E) | | 1/beta: `g` (`detail::derivatives()`) |
 | c, kappa | `CLHEP::c_light`; curvature constant `CLHEP::c_light * CLHEP::tesla` | mm/ns, MeV/(mm T) | | `CLHEP::c_light`; `kappa` (`propagator.cpp`) |
-| B = (Bx, By, Bz) | magnetic field | T | 3 | `sand::field_probe::field_at()`; `detail::field_vector` in `detail::derivatives()` |
+| B = (Bx, By, Bz) | magnetic field | T | 3 | `sand::dir_3d`, from `sand::field_probe::field_at()` to `detail::derivatives()` |
 | sigma | sign of p_z: the `direction` of the state | | | `state::direction` |
 | x(z), x_{k\|j} | state vector (x, y, tx, ty, q/p, t) at z; on plane k, using the measurements up to plane j | | 6 | `state::par` (`vector_t`) |
 | C, C_{k\|j} | covariance of the state vector | | 6 x 6 | `state::cov` (`sym_matrix_t`) |

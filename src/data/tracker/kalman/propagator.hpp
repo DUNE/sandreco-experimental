@@ -7,7 +7,6 @@
 #include <magnetic_field/magnetic_field.hpp>
 #include <material/material_budget.hpp>
 
-#include <array>
 #include <optional>
 
 /**
@@ -68,8 +67,6 @@ namespace sand::tracker::kalman {
 
   namespace detail {
 
-    using field_vector = std::array<double, 3>; ///< (Bx, By, Bz) [T], the field as used by derivatives()
-
     /**
      * @brief Right-hand side phi (f in the code) and its Jacobian A = dphi/dx for the equations above.
      *
@@ -81,7 +78,7 @@ namespace sand::tracker::kalman {
      * @param f     Output: phi = d(state)/dz
      * @param A     Output: A = dphi/d(state)
      */
-    void derivatives(const vector_t& s, int sigma, const particle_hypothesis& hyp, const field_vector& b, vector_t& f,
+    void derivatives(const vector_t& s, int sigma, const particle_hypothesis& hyp, const sand::dir_3d& b, vector_t& f,
                      matrix_t& A);
 
   } // namespace detail
