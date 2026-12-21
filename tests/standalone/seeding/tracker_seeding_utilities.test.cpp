@@ -135,11 +135,11 @@ BOOST_AUTO_TEST_CASE(point_of_two_views_and_its_stereo_uncertainty) {
   // Covariance of views at 0 and alpha with the same sigma: sigma^2 / sin^2 [[1 + cos^2, sin cos], [sin cos, sin^2]]
   double const sigma = 2. * s_radius / std::sqrt(12.), s = std::sin(s_stereo), c = std::cos(s_stereo);
   double const v = sigma * sigma;
-  BOOST_TEST(p.cov[0] == v * (1. + c * c) / (s * s), boost::test_tools::tolerance(1e-12));
-  BOOST_TEST(p.cov[1] == v * c / s, boost::test_tools::tolerance(1e-12));
-  BOOST_TEST(p.cov[2] == v, boost::test_tools::tolerance(1e-12));
+  BOOST_TEST(p.cov(0, 0) == v * (1. + c * c) / (s * s), boost::test_tools::tolerance(1e-12));
+  BOOST_TEST(p.cov(0, 1) == v * c / s, boost::test_tools::tolerance(1e-12));
+  BOOST_TEST(p.cov(1, 1) == v, boost::test_tools::tolerance(1e-12));
   // The coordinate along the wires is known 16 times worse than the one across them
-  BOOST_TEST(std::sqrt(p.cov[0] / p.cov[2]) > 16.);
+  BOOST_TEST(std::sqrt(p.cov(0, 0) / p.cov(1, 1)) > 16.);
 }
 
 BOOST_AUTO_TEST_CASE(point_of_three_views) {
@@ -154,9 +154,9 @@ BOOST_AUTO_TEST_CASE(point_of_three_views) {
   BOOST_TEST(std::abs(p.position.y() - y) < 1e-9);
   // Views at 0 and +-alpha: A = [[2 s^2, 0], [0, 1 + 2 c^2]] / sigma^2
   double const sigma = 2. * s_radius / std::sqrt(12.), s = std::sin(s_stereo), c = std::cos(s_stereo);
-  BOOST_TEST(p.cov[0] == sigma * sigma / (2. * s * s), boost::test_tools::tolerance(1e-12));
-  BOOST_TEST(std::abs(p.cov[1]) < 1e-12 * p.cov[0]);
-  BOOST_TEST(p.cov[2] == sigma * sigma / (1. + 2. * c * c), boost::test_tools::tolerance(1e-12));
+  BOOST_TEST(p.cov(0, 0) == sigma * sigma / (2. * s * s), boost::test_tools::tolerance(1e-12));
+  BOOST_TEST(std::abs(p.cov(0, 1)) < 1e-12 * p.cov(0, 0));
+  BOOST_TEST(p.cov(1, 1) == sigma * sigma / (1. + 2. * c * c), boost::test_tools::tolerance(1e-12));
 }
 
 BOOST_AUTO_TEST_CASE(ghost_rejected_by_the_third_view) {
@@ -374,7 +374,7 @@ BOOST_AUTO_TEST_CASE(order_does_not_depend_on_the_input) {
       }
       for (auto const& p : sk::make_station_points(one, s_points)) {
         values.insert(values.end(),
-                      {p.position.x(), p.position.y(), p.position.z(), p.cov[0], p.cov[1], p.cov[2], p.chi2});
+                      {p.position.x(), p.position.y(), p.position.z(), p.cov(0, 0), p.cov(0, 1), p.cov(1, 1), p.chi2});
       }
     }
     return std::make_pair(members, values);

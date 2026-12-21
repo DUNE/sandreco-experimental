@@ -28,7 +28,7 @@ namespace {
     sk::station_point p;
     p.station = station;
     p.position = sand::pos_3d(x, y, z);
-    p.cov     = {1., 0., 1.};
+    p.cov      = sk::xy_covariance(ROOT::Math::SMatrixIdentity());
     return p;
   }
 

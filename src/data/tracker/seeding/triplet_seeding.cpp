@@ -33,8 +33,8 @@ namespace sand::tracker::seeding::triplets {
       u[k]          = frame.b.Dot(P);
       w[k]          = frame.w.Dot(P);
       v[k]          = frame.v.Dot(P);
-      su2[k]        = frame.b.x() * frame.b.x() * p[k]->cov[0] + 2. * frame.b.x() * frame.b.y() * p[k]->cov[1]
-                    + frame.b.y() * frame.b.y() * p[k]->cov[2];
+      su2[k]        = frame.b.x() * frame.b.x() * p[k]->cov(0, 0) + 2. * frame.b.x() * frame.b.y() * p[k]->cov(0, 1)
+                    + frame.b.y() * frame.b.y() * p[k]->cov(1, 1);
     }
     // Circle in (w, v)
     double const ax = w[1] - w[0], ay = v[1] - v[0], bx = w[2] - w[0], by = v[2] - v[0];

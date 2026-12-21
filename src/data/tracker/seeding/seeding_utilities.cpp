@@ -51,7 +51,9 @@ namespace sand::tracker::seeding {
         return false;
       }
       p.position.SetXYZ((a11 * b0 - a01 * b1) / det, (a00 * b1 - a01 * b0) / det, z / static_cast<double>(set.size()));
-      p.cov  = {a11 / det, -a01 / det, a00 / det};
+      p.cov(0, 0) = a11 / det;
+      p.cov(0, 1) = -a01 / det;
+      p.cov(1, 1) = a00 / det;
       p.chi2 = 0.;
       for (auto k : set) {
         auto const& g  = groups[k];

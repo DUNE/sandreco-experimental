@@ -100,6 +100,16 @@ namespace sand::tracker::seeding {
    */
   std::optional<std::string> check(const point_config& cfg);
 
+  /// Covariance of a position in the xy plane [mm^2]: symmetric, (0, 0) for x, (1, 1) for y
+  using xy_covariance = ROOT::Math::SMatrix<double, 2, 2, ROOT::Math::MatRepSym<double, 2>>;
+
+  /// An xy_covariance with every element NaN: one not computed yet
+  inline xy_covariance unset_xy_covariance() {
+    xy_covariance c;
+    c(0, 0) = c(0, 1) = c(1, 1) = s_nan;
+    return c;
+  }
+
   /**
    * @brief A point of a station: where the groups of two or three views cross, with its uncertainty.
    *
@@ -112,7 +122,7 @@ namespace sand::tracker::seeding {
     std::size_t station{0};                         ///< Station, by position in z order
     std::vector<std::size_t> groups;                ///< Its groups, by position in the input of make_station_points()
     sand::pos_3d position{s_nan, s_nan, s_nan};     ///< Position [mm]: x and y from its groups, z their mean z
-    std::array<double, 3> cov{s_nan, s_nan, s_nan}; ///< Covariance of (x, y): xx, xy, yy [mm^2]
+    xy_covariance cov{unset_xy_covariance()};       ///< Covariance of the x and y of the position [mm^2]
     double chi2{0.};                                ///< chi2 of the views (1 degree of freedom with three, 0 with two)
 
     /// Number of views of the point: 2 (flagged, no third view) or 3
