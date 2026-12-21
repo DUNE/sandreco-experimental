@@ -27,9 +27,7 @@ namespace {
   sk::station_point exact_point(std::size_t station, double x, double y, double z) {
     sk::station_point p;
     p.station = station;
-    p.x       = x;
-    p.y       = y;
-    p.z       = z;
+    p.position = sand::pos_3d(x, y, z);
     p.cov     = {1., 0., 1.};
     return p;
   }

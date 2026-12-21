@@ -129,9 +129,9 @@ BOOST_AUTO_TEST_CASE(point_of_two_views_and_its_stereo_uncertainty) {
   BOOST_TEST(p.views() == 2);
   BOOST_TEST(p.chi2 < 1e-20); // two lines cross exactly: zero up to rounding
   // The two lines cross at (x, y): exact up to rounding, amplified by 1 / sin(5 deg) along x
-  BOOST_TEST(std::abs(p.x - x) < 1e-9);
-  BOOST_TEST(std::abs(p.y - y) < 1e-9);
-  BOOST_TEST(p.z == 0.5 * (0. + 2. * s_view_step));
+  BOOST_TEST(std::abs(p.position.x() - x) < 1e-9);
+  BOOST_TEST(std::abs(p.position.y() - y) < 1e-9);
+  BOOST_TEST(p.position.z() == 0.5 * (0. + 2. * s_view_step));
   // Covariance of views at 0 and alpha with the same sigma: sigma^2 / sin^2 [[1 + cos^2, sin cos], [sin cos, sin^2]]
   double const sigma = 2. * s_radius / std::sqrt(12.), s = std::sin(s_stereo), c = std::cos(s_stereo);
   double const v = sigma * sigma;
@@ -150,8 +150,8 @@ BOOST_AUTO_TEST_CASE(point_of_three_views) {
   BOOST_TEST(p.views() == 3);
   BOOST_TEST(p.station == 3u);
   BOOST_TEST(p.chi2 < 1e-20);
-  BOOST_TEST(std::abs(p.x - x) < 1e-9);
-  BOOST_TEST(std::abs(p.y - y) < 1e-9);
+  BOOST_TEST(std::abs(p.position.x() - x) < 1e-9);
+  BOOST_TEST(std::abs(p.position.y() - y) < 1e-9);
   // Views at 0 and +-alpha: A = [[2 s^2, 0], [0, 1 + 2 c^2]] / sigma^2
   double const sigma = 2. * s_radius / std::sqrt(12.), s = std::sin(s_stereo), c = std::cos(s_stereo);
   BOOST_TEST(p.cov[0] == sigma * sigma / (2. * s * s), boost::test_tools::tolerance(1e-12));
@@ -177,7 +177,7 @@ BOOST_AUTO_TEST_CASE(ghost_rejected_by_the_third_view) {
   std::set<std::pair<long, long>> found;
   for (auto const& p : points) {
     BOOST_TEST(p.views() == 3);
-    found.emplace(std::lround(p.x), std::lround(p.y));
+    found.emplace(std::lround(p.position.x()), std::lround(p.position.y()));
   }
   BOOST_TEST((found == std::set<std::pair<long, long>>{{-400, 0}, {-300, 100}}));
   // A particle without the third view gives a flagged point of two views; its groups do not cross the groups of the
@@ -189,8 +189,8 @@ BOOST_AUTO_TEST_CASE(ghost_rejected_by_the_third_view) {
   BOOST_TEST_REQUIRE(mixed.size() == 2u);
   BOOST_TEST(mixed[0].views() == 3);
   BOOST_TEST(mixed[1].views() == 2);
-  BOOST_TEST(std::abs(mixed[1].x - x2) < 1e-9);
-  BOOST_TEST(std::abs(mixed[1].y - y2) < 1e-9);
+  BOOST_TEST(std::abs(mixed[1].position.x() - x2) < 1e-9);
+  BOOST_TEST(std::abs(mixed[1].position.y() - y2) < 1e-9);
   // The limit of the stereo views: two particles cannot make a ghost of three views (it would need one of their
   // wires to be shared), three can. The third particle crosses the line of view 2 through the crossing G of view 0 of
   // the first and view 1 of the second, far from G: G has three views, zero chi2, and no view tells it from a particle.
@@ -206,7 +206,7 @@ BOOST_AUTO_TEST_CASE(ghost_rejected_by_the_third_view) {
   for (auto const& p : with_ghost) {
     BOOST_TEST(p.views() == 3);
     if (p.chi2 < 1e-20) {
-      exact.emplace(std::lround(p.x), std::lround(p.y));
+      exact.emplace(std::lround(p.position.x()), std::lround(p.position.y()));
     }
   }
   BOOST_TEST((exact
@@ -220,12 +220,12 @@ constexpr double s_min_sin = 0.1;
 BOOST_AUTO_TEST_CASE(bending_frame_of_the_field) {
   auto const f = sk::make_bending_frame({0.6, 0., 0.}, s_min_sin);
   BOOST_TEST(f.field == 0.6);
-  BOOST_TEST((f.b == std::array<double, 3>{1., 0., 0.}));
-  BOOST_TEST((f.w == std::array<double, 3>{0., 0., 1.}));
-  BOOST_TEST((f.v == std::array<double, 3>{0., -1., 0.}));
+  BOOST_TEST((f.b == sand::dir_3d(1., 0., 0.)));
+  BOOST_TEST((f.w == sand::dir_3d(0., 0., 1.)));
+  BOOST_TEST((f.v == sand::dir_3d(0., -1., 0.)));
   auto const g = sk::make_bending_frame({0., -0.5, 0.}, s_min_sin);
-  BOOST_TEST((g.b == std::array<double, 3>{0., -1., 0.}));
-  BOOST_TEST((g.v == std::array<double, 3>{-1., 0., 0.}));
+  BOOST_TEST((g.b == sand::dir_3d(0., -1., 0.)));
+  BOOST_TEST((g.v == sand::dir_3d(-1., 0., 0.)));
   BOOST_CHECK_THROW(sk::make_bending_frame({0., 0., 0.}, s_min_sin), std::invalid_argument);
   BOOST_CHECK_THROW(sk::make_bending_frame({0., 0., 0.6}, s_min_sin), std::invalid_argument);
   // The limit is the argument: sine 0.6 / hypot(0.6, 0.8) = 0.6 passes below and fails above
@@ -292,7 +292,7 @@ BOOST_AUTO_TEST_CASE(time_of_a_constructed_track) {
   initial.par[kf::T] = 0.;
   // A negligible prior and a convergence of 1e-9 ns: with exact TDC the fit gives the true state, to the convergence
   sk::fit_config const cfg{50, 1e-9, 1e6, 1e6, 1e6, {0.}, 4.};
-  auto const fit = sk::fit_seed(initial, hits, kfs, cfg, {0., 1.});
+  auto const fit = sk::fit_seed(initial, hits, kfs, cfg, sand::dir_3d(0., 1., 0.));
   BOOST_TEST_REQUIRE(fit.ok, fit.reason);
   BOOST_TEST(std::abs(fit.state.par[kf::T] - truth.par[kf::T]) < 1e-6);
   BOOST_TEST(std::abs(fit.state.par[kf::X] - truth.par[kf::X]) < 1e-6);
@@ -310,7 +310,7 @@ BOOST_AUTO_TEST_CASE(time_of_a_constructed_track) {
   std::vector<double> pulls;
   for (int i = 0; i < 500; ++i) {
     auto const smeared = constructed_track(truth, probe, &rng, nullptr);
-    auto const f       = sk::fit_seed(initial, smeared, kfs, usual, {0., 1.});
+    auto const f       = sk::fit_seed(initial, smeared, kfs, usual, sand::dir_3d(0., 1., 0.));
     if (f.ok) {
       double const var = f.state.cov(kf::T, kf::T) + f.ambiguity * f.ambiguity;
       pulls.push_back((f.state.par[kf::T] - truth.par[kf::T]) / std::sqrt(var));
@@ -373,7 +373,8 @@ BOOST_AUTO_TEST_CASE(order_does_not_depend_on_the_input) {
         }
       }
       for (auto const& p : sk::make_station_points(one, s_points)) {
-        values.insert(values.end(), {p.x, p.y, p.z, p.cov[0], p.cov[1], p.cov[2], p.chi2});
+        values.insert(values.end(),
+                      {p.position.x(), p.position.y(), p.position.z(), p.cov[0], p.cov[1], p.cov[2], p.chi2});
       }
     }
     return std::make_pair(members, values);

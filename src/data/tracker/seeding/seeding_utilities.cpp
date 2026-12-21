@@ -33,14 +33,6 @@ namespace sand::tracker::seeding {
       c = nx * w.head().x() + ny * w.head().y();
     }
 
-    double dot(const std::array<double, 3>& a, const std::array<double, 3>& b) {
-      return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    }
-
-    std::array<double, 3> cross(const std::array<double, 3>& a, const std::array<double, 3>& b) {
-      return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
-    }
-
     /// Least-squares point of a set of groups; false if the normal matrix is singular
     bool solve_point(const std::vector<wire_group>& groups, const std::vector<std::size_t>& set, station_point& p) {
       double a00 = 0., a01 = 0., a11 = 0., b0 = 0., b1 = 0., z = 0.;
@@ -58,14 +50,12 @@ namespace sand::tracker::seeding {
       if (!(det > 0.) || !std::isfinite(det)) {
         return false;
       }
-      p.x    = (a11 * b0 - a01 * b1) / det;
-      p.y    = (a00 * b1 - a01 * b0) / det;
-      p.z    = z / static_cast<double>(set.size());
+      p.position.SetXYZ((a11 * b0 - a01 * b1) / det, (a00 * b1 - a01 * b0) / det, z / static_cast<double>(set.size()));
       p.cov  = {a11 / det, -a01 / det, a00 / det};
       p.chi2 = 0.;
       for (auto k : set) {
         auto const& g  = groups[k];
-        double const r = (g.nx * p.x + g.ny * p.y - g.coordinate) / g.sigma;
+        double const r = (g.nx * p.position.x() + g.ny * p.position.y() - g.coordinate) / g.sigma;
         p.chi2 += r * r;
       }
       p.groups  = set;
@@ -230,27 +220,28 @@ namespace sand::tracker::seeding {
     return points;
   }
 
-  bending_frame make_bending_frame(const std::array<double, 3>& field, double min_sin) {
-    double const mag = std::sqrt(dot(field, field));
+  bending_frame make_bending_frame(const sand::dir_3d& field, double min_sin) {
+    double const mag = field.R();
     if (!(mag > 0.) || !std::isfinite(mag)) {
       UFW_EXCEPT(std::invalid_argument,
                  fmt::format("sand::tracker::seeding::make_bending_frame: the field ({}, {}, {}) T has no direction",
-                             field[0], field[1], field[2]));
+                             field.x(), field.y(), field.z()));
     }
     bending_frame f;
     f.field          = mag;
-    f.b              = {field[0] / mag, field[1] / mag, field[2] / mag};
-    double const sin = std::hypot(f.b[0], f.b[1]);
+    // The unit vectors divided component by component: dir_3d / a multiplies by 1 / a, which rounds differently
+    f.b              = sand::dir_3d(field.x() / mag, field.y() / mag, field.z() / mag);
+    double const sin = std::hypot(f.b.x(), f.b.y());
     if (!(sin >= min_sin)) {
       UFW_EXCEPT(std::invalid_argument,
                  fmt::format("sand::tracker::seeding::make_bending_frame: the field ({}, {}, {}) T is too close to z "
                              "(sine of the angle {}, at least {} needed): the stations do not measure its curvature",
-                             field[0], field[1], field[2], sin, min_sin));
+                             field.x(), field.y(), field.z(), sin, min_sin));
     }
-    std::array<double, 3> w{-f.b[2] * f.b[0], -f.b[2] * f.b[1], 1. - f.b[2] * f.b[2]};
-    double const wn = std::sqrt(dot(w, w));
-    f.w             = {w[0] / wn, w[1] / wn, w[2] / wn};
-    f.v             = cross(f.b, f.w);
+    sand::dir_3d const w(-f.b.z() * f.b.x(), -f.b.z() * f.b.y(), 1. - f.b.z() * f.b.z());
+    double const wn = w.R();
+    f.w             = sand::dir_3d(w.x() / wn, w.y() / wn, w.z() / wn);
+    f.v             = f.b.Cross(f.w);
     return f;
   }
 
@@ -386,13 +377,13 @@ namespace sand::tracker::seeding {
   } // namespace
 
   fit_result fit_seed(const kf::state& initial, const std::vector<kf::wire_hit>& wires, kf::session& kfs,
-                      const fit_config& cfg, const std::array<double, 2>& shift) {
+                      const fit_config& cfg, const sand::dir_3d& shift) {
     std::vector<fit_result> fits;
     std::string reason;
     for (double off : cfg.start_offsets) {
       kf::state start = initial;
-      start.par[kf::X] += off * shift[0];
-      start.par[kf::Y] += off * shift[1];
+      start.par[kf::X] += off * shift.x();
+      start.par[kf::Y] += off * shift.y();
       auto f = fit_from(initial, start, wires, kfs, cfg);
       if (f.ok) {
         fits.push_back(std::move(f));

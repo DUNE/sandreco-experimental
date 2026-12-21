@@ -7,6 +7,8 @@
 #include <kalman_bridge/kalman_wire.hpp>
 #include <magnetic_field/magnetic_field.hpp>
 
+#include <common/sand.h>
+
 #include <array>
 #include <cstddef>
 #include <functional>
@@ -109,9 +111,7 @@ namespace sand::tracker::seeding {
   struct station_point {
     std::size_t station{0};                         ///< Station, by position in z order
     std::vector<std::size_t> groups;                ///< Its groups, by position in the input of make_station_points()
-    double x{s_nan};                                ///< Position [mm]
-    double y{s_nan};                                ///< Position [mm]
-    double z{s_nan};                                ///< Mean z of its groups [mm]
+    sand::pos_3d position{s_nan, s_nan, s_nan};     ///< Position [mm]: x and y from its groups, z their mean z
     std::array<double, 3> cov{s_nan, s_nan, s_nan}; ///< Covariance of (x, y): xx, xy, yy [mm^2]
     double chi2{0.};                                ///< chi2 of the views (1 degree of freedom with three, 0 with two)
 
@@ -148,10 +148,10 @@ namespace sand::tracker::seeding {
    * In the uniform field of SAND, along x, b = x, w = z and v = -y.
    */
   struct bending_frame {
-    std::array<double, 3> b; ///< Along the field
-    std::array<double, 3> w; ///< In the bending plane, closest to +z
-    std::array<double, 3> v; ///< In the bending plane, b x w
-    double field;            ///< |B| [T]
+    sand::dir_3d b; ///< Along the field, unit
+    sand::dir_3d w; ///< In the bending plane, closest to +z, unit
+    sand::dir_3d v; ///< In the bending plane, b x w
+    double field;   ///< |B| [T]
   };
 
   /**
@@ -161,7 +161,7 @@ namespace sand::tracker::seeding {
    *                different z do not measure that curvature
    * @throws std::invalid_argument if the field is zero or its angle with z has a sine below min_sin
    */
-  bending_frame make_bending_frame(const std::array<double, 3>& field, double min_sin);
+  bending_frame make_bending_frame(const sand::dir_3d& field, double min_sin);
 
   /**
    * @brief Whether the time of a seed is compatible with its time window [earliest, latest): t >= earliest - tolerance
@@ -244,7 +244,8 @@ namespace sand::tracker::seeding {
    *                s_seed_time_hypothesis of seed_fit_interface.hpp) and the calibration (velocities, offset, and the
    *                time resolution, the error of a TDC)
    * @param cfg     Settings
-   * @param shift   Unit vector (x, y) of the starting offsets: the bending coordinate, across the wires
+   * @param shift   Unit vector of the starting offsets, in the xy plane (its z is not used): the bending coordinate,
+   *                across the wires
    * @return The fit, with the covariance of the parameters, the inverse of the normal matrix at the fitted state; not
    *         ok if the fits from all the starts failed (a propagation fails, the normal matrix cannot be inverted, no
    *         convergence in cfg.max_iterations), with the reason of the first
@@ -252,7 +253,7 @@ namespace sand::tracker::seeding {
    */
   fit_result fit_seed(const sand::tracker::kalman::state& initial,
                       const std::vector<sand::tracker::kalman::wire_hit>& wires, sand::tracker::kalman::session& kfs,
-                      const fit_config& cfg, const std::array<double, 2>& shift);
+                      const fit_config& cfg, const sand::dir_3d& shift);
 
   /**
    * @brief Helpers of the check() functions of the settings of the seed library: internal to the library

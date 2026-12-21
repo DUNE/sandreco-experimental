@@ -23,30 +23,18 @@ namespace sand::tracker::seeding::triplets {
 
   namespace kf = sand::tracker::kalman;
 
-  namespace {
-
-    double dot(const std::array<double, 3>& a, const std::array<double, 3>& b) {
-      return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    }
-
-    std::array<double, 3> cross(const std::array<double, 3>& a, const std::array<double, 3>& b) {
-      return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
-    }
-
-  } // namespace
-
   std::optional<kf::state> circle_state(const station_point& p1, const station_point& p2, const station_point& p3,
                                         const bending_frame& frame, double z_seed, double& line_chi2) {
     line_chi2 = s_nan;
     std::array<const station_point*, 3> p{&p1, &p2, &p3};
     std::array<double, 3> u{}, w{}, v{}, su2{};
     for (std::size_t k = 0; k < 3; ++k) {
-      std::array<double, 3> const P{p[k]->x, p[k]->y, p[k]->z};
-      u[k]   = dot(frame.b, P);
-      w[k]   = dot(frame.w, P);
-      v[k]   = dot(frame.v, P);
-      su2[k] = frame.b[0] * frame.b[0] * p[k]->cov[0] + 2. * frame.b[0] * frame.b[1] * p[k]->cov[1]
-             + frame.b[1] * frame.b[1] * p[k]->cov[2];
+      auto const& P = p[k]->position;
+      u[k]          = frame.b.Dot(P);
+      w[k]          = frame.w.Dot(P);
+      v[k]          = frame.v.Dot(P);
+      su2[k]        = frame.b.x() * frame.b.x() * p[k]->cov[0] + 2. * frame.b.x() * frame.b.y() * p[k]->cov[1]
+                    + frame.b.y() * frame.b.y() * p[k]->cov[2];
     }
     // Circle in (w, v)
     double const ax = w[1] - w[0], ay = v[1] - v[0], bx = w[2] - w[0], by = v[2] - v[0];
@@ -114,32 +102,29 @@ namespace sand::tracker::seeding::triplets {
     }
     // Direction of motion and position at the last point
     double const norm = std::sqrt(1. + slope * slope);
-    std::array<double, 3> d{};
-    for (std::size_t i = 0; i < 3; ++i) {
-      d[i] = (tw * frame.w[i] + tv * frame.v[i] + slope * frame.b[i]) / norm;
-    }
-    if (!(d[2] > 0.)) {
+    // Divided component by component: dir_3d / a multiplies by 1 / a, which rounds differently
+    sand::dir_3d const e = tw * frame.w + tv * frame.v + slope * frame.b;
+    sand::dir_3d const d(e.x() / norm, e.y() / norm, e.z() / norm);
+    if (!(d.z() > 0.)) {
       return std::nullopt;
     }
     double const du = icept + slope * s[2] - u[2];
-    std::array<double, 3> P3{p3.x + du * frame.b[0], p3.y + du * frame.b[1], p3.z + du * frame.b[2]};
+    sand::pos_3d const P3 = p3.position + du * frame.b;
     kf::state st;
     st.z            = z_seed;
     st.direction    = +1;
-    st.par[kf::TX]  = d[0] / d[2];
-    st.par[kf::TY]  = d[1] / d[2];
-    st.par[kf::X]   = P3[0] + st.par[kf::TX] * (z_seed - P3[2]);
-    st.par[kf::Y]   = P3[1] + st.par[kf::TY] * (z_seed - P3[2]);
+    st.par[kf::TX]  = d.x() / d.z();
+    st.par[kf::TY]  = d.y() / d.z();
+    st.par[kf::X]   = P3.x() + st.par[kf::TX] * (z_seed - P3.z());
+    st.par[kf::Y]   = P3.y() + st.par[kf::TY] * (z_seed - P3.z());
     st.par[kf::T]   = 0.;
     st.par[kf::QOP] = 0.;
     if (!straight) {
       double const p_t = CLHEP::c_light * CLHEP::tesla * frame.field * R;
       double const p   = p_t * norm;
       // The centre is on the side of v x B for a positive charge
-      std::array<double, 3> const toc{(cw - w[2]) * frame.w[0] + (cv - v[2]) * frame.v[0],
-                                      (cw - w[2]) * frame.w[1] + (cv - v[2]) * frame.v[1],
-                                      (cw - w[2]) * frame.w[2] + (cv - v[2]) * frame.v[2]};
-      double const side = dot(toc, cross(d, frame.b));
+      sand::dir_3d const toc = (cw - w[2]) * frame.w + (cv - v[2]) * frame.v;
+      double const side      = toc.Dot(d.Cross(frame.b));
       st.par[kf::QOP]   = (side > 0. ? 1. : -1.) / p;
     }
     return st;
@@ -153,9 +138,8 @@ namespace sand::tracker::seeding::triplets {
     auto const& p3       = points[last];
     std::size_t const s3 = p3.station;
     auto const vw        = [&](const station_point& p, double& w, double& v) {
-      std::array<double, 3> const P{p.x, p.y, p.z};
-      w = dot(frame.w, P);
-      v = dot(frame.v, P);
+      w = frame.w.Dot(p.position);
+      v = frame.v.Dot(p.position);
     };
     auto const slope_ok = [&](const station_point& a, const station_point& b) {
       double wa, va, wb, vb;
@@ -283,11 +267,10 @@ namespace sand::tracker::seeding::triplets {
           continue;
         }
         auto const& p3   = points[last];
-        auto const b     = probe.field_at(sand::pos_3d(p3.x, p3.y, p3.z));
-        auto const frame = make_bending_frame({b.x(), b.y(), b.z()}, s.bending_min_sin);
+        auto const frame = make_bending_frame(probe.field_at(p3.position), s.bending_min_sin);
         // The starts of the fit are moved along the bending coordinate, across the wires
-        double const vn = std::hypot(frame.v[0], frame.v[1]);
-        std::array<double, 2> const shift{frame.v[0] / vn, frame.v[1] / vn};
+        double const vn = std::hypot(frame.v.x(), frame.v.y());
+        sand::dir_3d const shift(frame.v.x() / vn, frame.v.y() / vn, 0.);
         std::optional<candidate> best;
         for (auto& t : make_triplets(points, last, used, frame, z_seed, s.triplets)) {
           auto wires = wires_of(t.points);
