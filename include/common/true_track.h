@@ -75,13 +75,16 @@ namespace sand::mc {
    * trajectory point (e.g. a boundary point saved by edep-sim with /edep/db/set/trajectoryBoundary), interpolated
    * when it is a cut between two trajectory points.
    *
-   * Hits exist only in the sensitive volumes, where edep-sim records them: the tracker (DriftVolume or Straw), the
-   * active slabs of the ECAL (EMCalSci) and the LAr of GRAIN (LArHit). Each of the three detectors has the same set of
-   * members, named n_<detector>_... and dE_vis_<detector>_...: the hit segments of the family, the hits of the particle
-   * itself whose layer is found in the geometry, the distinct layers and modules among them (not for GRAIN, one volume
-   * of LAr), and the visible energy of the particle itself (_primary) and of its descendants (_secondary). dE_vis is
-   * the visible energy of the family in all the sensitive volumes: the sum of the energy deposits
-   * (EDEPHit::GetEnergyDeposit), with no quenching; the passive material (e.g. the lead of the ECAL) records nothing. A
+   * Hits exist only in the sensitive volumes, where edep-sim records them. In SAND these are the tracker (DriftVolume
+   * or Straw), the active slabs of the ECAL (EMCalSci) and the LAr of GRAIN (LArHit). Each of the three detectors has
+   * the same set of members, named n_<detector>_... and dE_vis_<detector>_...: the hit segments of the family, the
+   * hits of the particle itself whose layer is found in the geometry, the distinct layers and modules among them (not
+   * for GRAIN, one volume of LAr), and the visible energy of the particle itself (_primary) and of its descendants
+   * (_secondary). dE_vis is the visible energy of the family in all the sensitive volumes of the geometry: the sum of
+   * the energy deposits (EDEPHit::GetEnergyDeposit), with no quenching; the passive material (e.g. the lead of the
+   * ECAL) records nothing. It also counts the sensitive volumes outside SAND, e.g. those of the MPD in the hall of the
+   * DRIFT geometries (BarrelECal_vol, EndcapECal_vol, MuID_vol), reached by particles that leave SAND: so dE_vis can
+   * be larger than the sum of the six dE_vis_<detector>_... members. A
    * hit with several contributors counts whole for Contrib[0], the contributor with the smallest track id: when the
    * particle and one of its descendants share a hit, the hit is the particle's.
    *

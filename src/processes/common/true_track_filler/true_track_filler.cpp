@@ -29,10 +29,11 @@ namespace sand::common {
    * collection: STT or drift, EMCalSci, LArHit. For each detector, the hits of the particle itself give the hit keys,
    * n_<detector>_hits and the distinct layers and modules; the hits of the family give n_<detector>_segments and the
    * visible energy (sum of EDEPHit::GetEnergyDeposit), split into dE_vis_<detector>_primary (hits of the primary) and
-   * dE_vis_<detector>_secondary (hits of its descendants); dE_vis is the total. The layer and module of a hit are found
-   * by navigating the geometry at the midpoint of the hit, then at its start and stop: for the tracker from the volume
-   * names (as in sand tree), for the ECAL from the sand::geo_id of geoinfo (module and plane). GRAIN is one volume of
-   * LAr, with no layers or modules.
+   * dE_vis_<detector>_secondary (hits of its descendants). dE_vis is the total over every hit collection, as edep of
+   * sand tree: it also counts the sensitive volumes outside SAND (e.g. the MPD in the hall of the DRIFT geometries).
+   * The layer and module of a hit are found by navigating the geometry at the midpoint of the hit, then at its start
+   * and stop: for the tracker from the volume names (as in sand tree), for the ECAL from the sand::geo_id of geoinfo
+   * (module and plane). GRAIN is one volume of LAr, with no layers or modules.
    *
    * Each segment of the track lies in one region of SAND (sand::mc::region_t, active or passive volume), with the
    * region roots and the classification of `sand tree` (sand-analyses). The straight line between two consecutive

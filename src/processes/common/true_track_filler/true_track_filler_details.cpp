@@ -308,8 +308,8 @@ namespace sand::common::true_track_details {
       return segments;
     }
 
-    // Summary of the detector of a hit collection; nullptr for a collection that is not tracker, ECAL or GRAIN (none
-    // in the sandreco geometries): its hits count only in dE_vis.
+    // Summary of the detector of a hit collection; nullptr for a collection that is not tracker, ECAL or GRAIN (e.g.
+    // the sensitive volumes of the MPD in the hall of the DRIFT geometries): its hits count only in dE_vis.
     detector_summary* detector_of(hit_summary& summary, subdetector_t component) {
       if (is_tracker(component)) {
         return &summary.tracker;
