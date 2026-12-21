@@ -6,6 +6,8 @@
 
 #include <ufw/utils.hpp>
 
+#include <TMath.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -31,7 +33,8 @@ namespace sand::tracker {
    * 3. Each window is a sand::reco::timerange with earliest the start of its first hit, latest the smallest double
    *    above the largest end of its hits (the windows are half-open, [earliest, latest), as those of the ECAL slicer:
    *    the hits are selected by the start of their interval, and the bound must include the last of them), and best
-   *    the median of the best times of its hits (the midpoint of the two central values for an even number of hits).
+   *    the median of the best times of its hits, TMath::Median (the midpoint of the two central values for an even
+   *    number of hits).
    *
    * The windows are ordered and disjoint by construction: a window starts more than `margin` after the end of the
    * previous one. Each hit has the start of its interval in exactly one window, unless its window has fewer than
@@ -65,10 +68,8 @@ namespace sand::tracker {
     // Close the window of the hits in bests, from earliest to the end `end`
     auto const close = [&](double earliest, double end) {
       if (bests.size() >= min_hits) {
-        std::sort(bests.begin(), bests.end());
-        std::size_t const n = bests.size();
-        // Both central values are in [earliest, end]: so is their midpoint, computed as a + (b - a) / 2
-        double const best = n % 2 == 1 ? bests[n / 2] : bests[n / 2 - 1] + (bests[n / 2] - bests[n / 2 - 1]) * 0.5;
+        // Both central values are in [earliest, end]: so is their midpoint 0.5 * (a + b), the rounding being monotonic
+        double const best = TMath::Median(static_cast<Long64_t>(bests.size()), bests.data());
         windows.emplace_back(best, earliest, std::nextafter(end, std::numeric_limits<double>::infinity()));
       }
       bests.clear();
