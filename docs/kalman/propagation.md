@@ -566,10 +566,12 @@ it is applied to every component. Today the model is one component of weight 1 a
 electrons and positrons issue 174 returns the components of the bremsstrahlung, each with the ionisation. There is no
 other discrete process, so there is no combination of mixtures.
 
-**Capacity.** The mixtures (`energy_loss_mixture`, `material_mixture`) are `fixed_capacity_vector` of capacity
-`max_energy_loss_components` = 6, with the storage inside the object: a layer crossed allocates nothing on the heap.
-6 is the largest Bethe-Heitler mixture issue 174 needs (the Gaussian-mixture approximations of the Bethe-Heitler
-distribution used by Gaussian-sum filters have up to 6 components). A seventh component throws `std::length_error`.
+**Capacity.** The mixtures (`energy_loss_mixture`, `material_mixture`) are `boost::container::static_vector` of
+capacity `max_energy_loss_components` = 6, with the storage inside the object: a layer crossed allocates nothing on
+the heap. 6 is the largest Bethe-Heitler mixture issue 174 needs (the Gaussian-mixture approximations of the
+Bethe-Heitler distribution used by Gaussian-sum filters have up to 6 components). A component is added with
+`add_component()`: a seventh throws `std::length_error`. Past the capacity, `push_back()` and the construction from a
+list throw the `std::bad_alloc` of Boost.
 
 **Reduction.** `reduce_material_mixture()` collapses the effects of the components to one, by moment matching. The
 components that stop in the layer are dropped and the weights w_k of the others renormalised to sum to 1; if all stop,
@@ -602,7 +604,7 @@ filter, the smoother and the DAF, use the reduced effects. A Gaussian-sum filter
 call `material_step_mixture()` and keep one Kalman filter per component, with the weights of the components.
 
 **Implementation.** `material.hpp`, `material.cpp`: `energy_loss_component`, `energy_loss_mixture`,
-`max_energy_loss_components`, `fixed_capacity_vector`, `energy_loss_model()`, `material_step_mixture(par, layer, hyp,
+`max_energy_loss_components`, `add_component()`, `energy_loss_model()`, `material_step_mixture(par, layer, hyp,
 eta, model, traversed_radiation_lengths)`, whose output is a `material_mixture` of `material_component` (`weight`, and
 `effects`, empty if the component stops), and `reduce_material_mixture()`. `material_step(par, layer, hyp, eta,
 traversed_radiation_lengths)` is the reduction of `material_step_mixture()` with `energy_loss_model()`. Electrons and

@@ -111,9 +111,9 @@ namespace sand::tracker::kalman {
     return {bethe_bloch(p, hyp, l), bohr_energy_variance(p, hyp, l, length)};
   }
 
-  void fixed_capacity_exceeded(std::size_t capacity) {
+  void mixture_capacity_exceeded(std::size_t capacity) {
     UFW_EXCEPT(std::length_error,
-               fmt::format("sand::tracker::kalman::fixed_capacity_vector: more than {} elements", capacity));
+               fmt::format("sand::tracker::kalman::add_component: the mixture has already {} components", capacity));
   }
 
   void check_energy_loss_hypothesis(const particle_hypothesis& hyp, const char* caller) {

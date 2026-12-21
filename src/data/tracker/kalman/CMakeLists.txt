@@ -19,4 +19,8 @@ target_sources(sand_tracker_kalman PRIVATE propagator.cpp material.cpp measureme
 find_package(Geant4 REQUIRED)
 target_include_directories(sand_tracker_kalman SYSTEM PUBLIC ${Geant4_INCLUDE_DIRS})
 
-target_link_libraries(sand_tracker_kalman PUBLIC ROOT::MathCore sand_magnetic_field sand_material)
+# The mixtures of material.hpp, a public header, are boost::container::static_vector (header only): Boost is a
+# dependency of the users of the core too.
+find_package(Boost REQUIRED)
+
+target_link_libraries(sand_tracker_kalman PUBLIC ROOT::MathCore Boost::headers sand_magnetic_field sand_material)

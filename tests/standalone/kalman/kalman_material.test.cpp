@@ -1225,7 +1225,8 @@ BOOST_AUTO_TEST_CASE(material_step_mixture_checks_model) {
 }
 
 // The mixtures hold up to max_energy_loss_components components, with no heap allocation: a full mixture goes through
-// the step and the reduction, and one more component is an error.
+// the step and the reduction, and one more component is an error: std::length_error from add_component(), the
+// std::bad_alloc of boost::container::static_vector from the construction from a list.
 BOOST_AUTO_TEST_CASE(mixture_capacity) {
   BOOST_CHECK_EQUAL(max_energy_loss_components, 6u);
   BOOST_CHECK_EQUAL(energy_loss_mixture::capacity(), max_energy_loss_components);
@@ -1235,7 +1236,7 @@ BOOST_AUTO_TEST_CASE(mixture_capacity) {
   par[QOP] = -1. / 500.;
   energy_loss_mixture full;
   for (std::size_t k = 0; k < max_energy_loss_components; ++k) {
-    full.push_back({1. / max_energy_loss_components, 1. - 0.05 * k, 1e-3});
+    add_component(full, {1. / max_energy_loss_components, 1. - 0.05 * k, 1e-3});
   }
   BOOST_CHECK_EQUAL(full.size(), max_energy_loss_components);
   auto const mix = material_step_mixture(par, l, mu, +1, full, t_tracker);
@@ -1244,13 +1245,13 @@ BOOST_AUTO_TEST_CASE(mixture_capacity) {
     BOOST_CHECK(c.effects);
   }
   BOOST_CHECK(reduce_material_mixture(mix));
-  BOOST_CHECK_THROW(full.push_back({0.1}), std::length_error);
+  BOOST_CHECK_THROW(add_component(full, {0.1}), std::length_error);
   BOOST_CHECK_EQUAL(full.size(), max_energy_loss_components);
-  BOOST_CHECK_THROW((energy_loss_mixture{{0.1}, {0.1}, {0.1}, {0.1}, {0.1}, {0.1}, {0.1}}), std::length_error);
+  BOOST_CHECK_THROW((energy_loss_mixture{{0.1}, {0.1}, {0.1}, {0.1}, {0.1}, {0.1}, {0.1}}), std::bad_alloc);
   material_effects const a = synthetic_effects(-1. / 500., 1.);
   BOOST_CHECK_THROW(
       (sand::tracker::kalman::material_mixture{{0.1, a}, {0.1, a}, {0.1, a}, {0.1, a}, {0.1, a}, {0.1, a}, {0.1, a}}),
-      std::length_error);
+      std::bad_alloc);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

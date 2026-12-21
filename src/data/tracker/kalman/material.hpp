@@ -9,12 +9,11 @@
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
+#include <boost/container/static_vector.hpp>
+
 #include <array>
 #include <cstddef>
-#include <initializer_list>
-#include <new>
 #include <optional>
-#include <type_traits>
 #include <vector>
 
 /**
@@ -202,124 +201,11 @@ namespace sand::tracker::kalman {
    * Every particle supported today has one component. The bremsstrahlung of e+- (issue 174) replaces it with a
    * Bethe-Heitler mixture of at most 6 components (the Gaussian-mixture approximations of the Bethe-Heitler
    * distribution used by Gaussian-sum filters have up to 6 components), each with the ionisation: 6 is enough. The
-   * mixtures are fixed_capacity_vector of this capacity, so that a layer crossed needs no heap allocation.
+   * mixtures are boost::container::static_vector of this capacity, so that a layer crossed needs no heap allocation.
+   * Add a component with add_component(), which checks the capacity; past it, push_back() and the construction from a
+   * list throw the std::bad_alloc of Boost.
    */
   inline constexpr std::size_t max_energy_loss_components = 6;
-
-  /**
-   * @brief Throws std::length_error, through UFW_EXCEPT: a fixed_capacity_vector of capacity `capacity` is full.
-   * @param capacity Capacity of the vector
-   * @throws std::length_error always
-   */
-  [[noreturn]] void fixed_capacity_exceeded(std::size_t capacity);
-
-  /**
-   * @brief Vector with the storage of N elements inside the object: no heap allocation.
-   * @tparam T Element type, trivially destructible and copy constructible
-   * @tparam N Capacity
-   *
-   * The storage is not initialised: an element is constructed only when it is added. Adding an element to a full
-   * vector throws std::length_error.
-   */
-  template <class T, std::size_t N>
-  class fixed_capacity_vector {
-    static_assert(std::is_trivially_destructible_v<T>, "fixed_capacity_vector never destroys its elements");
-
-   public:
-    /// Empty vector
-    fixed_capacity_vector() {}
-
-    /// @brief Vector of the given elements
-    /// @param init Elements
-    /// @throws std::length_error if there are more than N
-    fixed_capacity_vector(std::initializer_list<T> init) {
-      for (auto const& x : init) {
-        push_back(x);
-      }
-    }
-
-    /// @brief Copy of the elements of other
-    /// @param other Vector to copy
-    fixed_capacity_vector(const fixed_capacity_vector& other) {
-      for (auto const& x : other) {
-        push_back(x);
-      }
-    }
-
-    /// @brief Replaces the elements with copies of those of other
-    /// @param other Vector to copy
-    /// @return This vector
-    fixed_capacity_vector& operator= (const fixed_capacity_vector& other) {
-      if (this != &other) {
-        m_size = 0;
-        for (auto const& x : other) {
-          push_back(x);
-        }
-      }
-      return *this;
-    }
-
-    /// @brief Appends a copy of x
-    /// @param x Element
-    /// @throws std::length_error if the vector is full
-    void push_back(const T& x) {
-      check_room();
-      new (&m_storage.items[m_size]) T(x);
-      ++m_size;
-    }
-
-    /// @brief Appends a value-initialised element
-    /// @return The new element
-    /// @throws std::length_error if the vector is full
-    T& emplace_back() {
-      check_room();
-      T* const p = new (&m_storage.items[m_size]) T{};
-      ++m_size;
-      return *p;
-    }
-
-    /// @return Number of elements
-    std::size_t size() const { return m_size; }
-    /// @return Whether there are no elements
-    bool empty() const { return m_size == 0; }
-    /// @return Largest number of elements, N
-    static constexpr std::size_t capacity() { return N; }
-
-    /// @param i Index, i < size()
-    /// @return Element i
-    T& operator[] (std::size_t i) { return m_storage.items[i]; }
-    /// @param i Index, i < size()
-    /// @return Element i
-    const T& operator[] (std::size_t i) const { return m_storage.items[i]; }
-    /// @return Last element; the vector must not be empty
-    T& back() { return m_storage.items[m_size - 1]; }
-    /// @return Last element; the vector must not be empty
-    const T& back() const { return m_storage.items[m_size - 1]; }
-
-    /// @return Pointer to the first element
-    T* begin() { return m_storage.items; }
-    /// @return Pointer past the last element
-    T* end() { return m_storage.items + m_size; }
-    /// @return Pointer to the first element
-    const T* begin() const { return m_storage.items; }
-    /// @return Pointer past the last element
-    const T* end() const { return m_storage.items + m_size; }
-
-   private:
-    /// Throws std::length_error if the vector is full
-    void check_room() const {
-      if (m_size == N) {
-        fixed_capacity_exceeded(N);
-      }
-    }
-
-    /// Storage of N elements that are not constructed until added
-    union storage {
-      storage() {}
-      T items[N]; ///< The first m_size are in use
-    } m_storage;
-    std::size_t m_size{0}; ///< Number of elements
-  };
 
   /**
    * @brief One component of the energy-loss model of a layer: the ionisation and a discrete fraction of the energy.
@@ -340,7 +226,7 @@ namespace sand::tracker::kalman {
   };
 
   /// Energy-loss model of a layer: a mixture of at most max_energy_loss_components components.
-  using energy_loss_mixture = fixed_capacity_vector<energy_loss_component, max_energy_loss_components>;
+  using energy_loss_mixture = boost::container::static_vector<energy_loss_component, max_energy_loss_components>;
 
   /**
    * @brief Smallest mass of a particle hypothesis that the material effects support, 10 MeV.
@@ -474,7 +360,28 @@ namespace sand::tracker::kalman {
   };
 
   /// Effect of a layer as a mixture: one material_component for each component of the energy-loss model.
-  using material_mixture = fixed_capacity_vector<material_component, max_energy_loss_components>;
+  using material_mixture = boost::container::static_vector<material_component, max_energy_loss_components>;
+
+  /**
+   * @brief Throws std::length_error, through UFW_EXCEPT: a mixture of capacity `capacity` is full.
+   * @param capacity Capacity of the mixture
+   * @throws std::length_error always
+   */
+  [[noreturn]] void mixture_capacity_exceeded(std::size_t capacity);
+
+  /**
+   * @brief Appends a component to a mixture (energy_loss_mixture or material_mixture), checking its capacity.
+   * @param mixture   The mixture
+   * @param component The component
+   * @throws std::length_error if the mixture already has max_energy_loss_components components
+   */
+  template <class Mixture>
+  void add_component(Mixture& mixture, const typename Mixture::value_type& component) {
+    if (mixture.size() == mixture.capacity()) {
+      mixture_capacity_exceeded(mixture.capacity());
+    }
+    mixture.push_back(component);
+  }
 
   /**
    * @brief Effect of one thin layer on the state, for each component of an energy-loss model: energy loss on q/p,
