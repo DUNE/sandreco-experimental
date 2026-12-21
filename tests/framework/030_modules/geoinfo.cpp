@@ -360,8 +360,10 @@ namespace sand::test {
    * once, each within the tolerance of the view angle (modulo pi) and with the orientation head to tail of the others;
    * the planes of each station are separated by more than the rounding tolerance and hold every wire of the station
    * once, both ends at the z of the plane within the tolerance, all in the same direction modulo pi; place() gives the station along z, the view, the plane
-   * and a running identifier counting the wires of the stations along z; the lookups throw std::out_of_range for a station
-   * or a wire of no tracker.
+   * and a running identifier counting the wires of the stations along z; get_plane_by_z_order() counts the planes of
+   * the stations along z in the same way, each plane with its position (plane::along_z, wire_place::plane_along_z)
+   * and its station, in increasing z, up to plane_count(); the lookups throw std::out_of_range for a station, a wire
+   * of no tracker or a position beyond the last station or plane.
    *
    * With the "tracker_stations" configuration object: "stations_by_id", for each station ID the exact z, the target
    * and the number of wires of the station that get_station_by_ID() returns (references of main before issue 203);
@@ -396,6 +398,7 @@ namespace sand::test {
     UFW_ASSERT(along_z.size() == stations.size(), "{} stations along z, {} stations", along_z.size(), stations.size());
     std::set<const tracker_info::station*> seen;
     std::size_t next_wire = 0;
+    std::size_t next_plane = 0;
     for (std::size_t k = 0; k != along_z.size(); ++k) {
       const tracker_info::station& stat = *along_z[k];
       UFW_ASSERT(seen.insert(&stat).second, "Station {} along z appears twice", k);
@@ -462,11 +465,24 @@ namespace sand::test {
                      w->head.z(), w->tail.z(), plane.z);
           UFW_ASSERT(tracker.place(*w).plane_index == p, "A wire of plane {} of station {} has plane index {}", p, k,
                      tracker.place(*w).plane_index);
+          UFW_ASSERT(tracker.place(*w).plane_along_z == next_plane,
+                     "A wire of plane {} along z (plane {} of station {}) has plane_along_z {}", next_plane, p, k,
+                     tracker.place(*w).plane_along_z);
           UFW_ASSERT(std::abs(std::remainder(w->angle() - plane.wires.front()->angle(), M_PI)) < tol,
                      "Plane {} of station {} has wires at {} rad and {} rad", p, k, plane.wires.front()->angle(),
                      w->angle());
         }
         n_plane_wires += plane.wires.size();
+        // The position of the plane along z in the tracker: the planes of the stations along z, counted
+        UFW_ASSERT(plane.station_index == k && plane.along_z == next_plane,
+                   "Plane {} of station {} has station_index {} and along_z {}, expected {} and {}", p, k,
+                   plane.station_index, plane.along_z, k, next_plane);
+        UFW_ASSERT(tracker.get_plane_by_z_order(next_plane) == &plane,
+                   "get_plane_by_z_order({}) is not plane {} of station {}", next_plane, p, k);
+        UFW_ASSERT(next_plane == 0 || plane.z > tracker.get_plane_by_z_order(next_plane - 1)->z,
+                   "Planes {} and {} along z: z {} mm and {} mm", next_plane - 1, next_plane,
+                   tracker.get_plane_by_z_order(next_plane - 1)->z, plane.z);
+        ++next_plane;
       }
       UFW_ASSERT(n_plane_wires == stat.wires.size(), "Station {} along z: {} wires, {} in its planes", k,
                  stat.wires.size(), n_plane_wires);
@@ -481,6 +497,8 @@ namespace sand::test {
     }
     UFW_ASSERT(tracker.wire_count() == next_wire, "wire_count() {}, {} wires in the stations", tracker.wire_count(),
                next_wire);
+    UFW_ASSERT(tracker.plane_count() == next_plane, "plane_count() {}, {} planes in the stations",
+               tracker.plane_count(), next_plane);
 
     // The lookups reject a station and a wire of no tracker.
     const tracker_info::station foreign_station{};
@@ -495,6 +513,8 @@ namespace sand::test {
     };
     UFW_ASSERT(throws_out_of_range([&] { tracker.get_station_by_z_order(stations.size()); }),
                "get_station_by_z_order() beyond the last station does not throw std::out_of_range");
+    UFW_ASSERT(throws_out_of_range([&] { tracker.get_plane_by_z_order(tracker.plane_count()); }),
+               "get_plane_by_z_order() beyond the last plane does not throw std::out_of_range");
     UFW_ASSERT(throws_out_of_range([&] { tracker.index_along_z(foreign_station); }),
                "index_along_z() of a foreign station does not throw std::out_of_range");
     UFW_ASSERT(throws_out_of_range([&] { tracker.views(foreign_station); }),
