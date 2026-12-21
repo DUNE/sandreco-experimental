@@ -1,4 +1,5 @@
 #include "road_daf.hpp"
+#include "check_helpers.hpp"
 
 #include <kalman/measurement.hpp>
 #include <seeding/seed_fit_interface.hpp>
@@ -14,6 +15,23 @@
 namespace sand::tracker::finding {
 
   namespace kf = sand::tracker::kalman;
+
+  std::optional<std::string> check(const road_config& cfg) {
+    if (auto p = detail::first({detail::number("road_sigmas", cfg.sigmas, 0., false),
+                                detail::number("road_time_tolerance", cfg.time_tolerance, 0., true),
+                                detail::integer("max_missing_stations", cfg.max_missing_stations, 0),
+                                detail::integer("road_passes", cfg.passes, 1),
+                                detail::integer("road_first_stations", cfg.first_stations, 0)})) {
+      return p;
+    }
+    // A limited first road needs a second one to reach the whole tracker
+    if (cfg.first_stations > 0 && cfg.passes < 2) {
+      return fmt::format("'road_first_stations' {} limits the first road, 'road_passes' must then be at least 2 (or "
+                         "'road_first_stations' 0), got {}.",
+                         cfg.first_stations, cfg.passes);
+    }
+    return std::nullopt;
+  }
 
   bool in_distance_gate(const kf::state& s, const kf::wire_geometry& w, double max_radius, double sigmas) {
     auto const p = kf::wire_position(s, w);
