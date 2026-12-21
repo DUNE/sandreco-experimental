@@ -119,7 +119,7 @@ void test_tracker_clustering::log_clusters_distribution()
                 const auto& wire =
                     gi.tracker().wire_at(d.channel());
 
-                stations.insert(wire.parent->daq_link);
+                stations.insert(wire.parent->supermodule);
 
                 int plane = static_cast<int>(wire.daq_channel.channel >> 16);
                 planes.insert(plane);
