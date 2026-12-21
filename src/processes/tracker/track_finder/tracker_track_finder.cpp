@@ -18,6 +18,8 @@
 #include <ufw/context.hpp>
 #include <ufw/factory.hpp>
 
+#include <fmt/format.h>
+
 #include <initializer_list>
 #include <limits>
 #include <stdexcept>
@@ -242,16 +244,14 @@ namespace sand::tracker {
     std::size_t choice(const ufw::json& cfg, const char* key, std::initializer_list<const char*> names) {
       auto const& j = cfg.at(key);
       std::size_t k = 0;
-      std::string list;
       for (auto const* n : names) {
         if (j.is_string() && j.get<std::string>() == n) {
           return k;
         }
-        list += fmt::format("{}\"{}\"", list.empty() ? "" : ", ", n);
         ++k;
       }
-      UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: '{}' must be one of {}, got {}.", s_name, key, list, j.dump()));
+      UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be one of \"{}\", got {}.", s_name, key,
+                                                    fmt::join(names, "\", \""), j.dump()));
     }
 
   } // namespace
@@ -374,20 +374,13 @@ namespace sand::tracker {
         ++m_tracks;
       }
     }
-    auto const list = [](const std::vector<std::size_t>& v) {
-      std::string out;
-      for (auto n : v) {
-        out += fmt::format("{}{}", out.empty() ? "" : ", ", n);
-      }
-      return "[" + out + "]";
-    };
     UFW_INFO("{}: {} tracks in this event; in the job {} tracks from {} seeds tried: {} skipped for their used hits, "
              "{} without a candidate, {} fits failed, {} with too few wires, {} above the chi2 cut; accepted per "
-             "iteration {}, seeds per iteration {}; {} fitted triplets of the reseeding dropped because "
+             "iteration [{}], seeds per iteration [{}]; {} fitted triplets of the reseeding dropped because "
              "seed_quality() failed.",
              s_name, m_tracks - before, m_tracks, m_counters.seeds, m_counters.skipped_used, m_counters.no_candidate,
-             m_counters.fit_failed, m_counters.few_wires, m_counters.bad_chi2, list(m_counters.accepted),
-             list(m_counters.new_seeds), m_reseed_counters.quality_failed);
+             m_counters.fit_failed, m_counters.few_wires, m_counters.bad_chi2, fmt::join(m_counters.accepted, ", "),
+             fmt::join(m_counters.new_seeds, ", "), m_reseed_counters.quality_failed);
   }
 
 } // namespace sand::tracker

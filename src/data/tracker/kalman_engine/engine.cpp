@@ -7,6 +7,8 @@
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>
 
+#include <fmt/format.h>
+
 #include <initializer_list>
 #include <memory>
 #include <string>
@@ -204,16 +206,12 @@ namespace sand::tracker::kalman {
              m_field->description(), m_material ? m_material->description() : "none", m_calibration.drift.velocity,
              m_calibration.wire_velocity, m_calibration.time_resolution, m_calibration.t0_offset, m_propagator.max_step,
              m_propagator.max_slope);
-    std::string schedule;
-    for (double t : m_daf.temperatures) {
-      schedule += (schedule.empty() ? "" : ", ") + fmt::format("{}", t);
-    }
     UFW_INFO(
         "sand::tracker::kalman::engine: DAF with temperatures [{}], chi2 cut {}, at most {} extra passes, "
         "convergence threshold {}, minimum weight {}, variance annealing {}, {} initial weights, final prior scale "
         "{}.",
-        schedule, m_daf.chi2_cut, m_daf.max_iterations, m_daf.convergence_threshold, m_daf.min_weight,
-        m_daf.anneal_variance ? "on" : "off",
+        fmt::join(m_daf.temperatures, ", "), m_daf.chi2_cut, m_daf.max_iterations, m_daf.convergence_threshold,
+        m_daf.min_weight, m_daf.anneal_variance ? "on" : "off",
         m_daf.initial_weights == daf_initial_weights::prediction ? "prediction" : "equal", m_daf.final_prior_scale);
   }
 
