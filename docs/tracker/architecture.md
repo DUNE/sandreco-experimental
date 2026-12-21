@@ -327,7 +327,8 @@ Where step 3 departs from this page as it was, and why:
   owner of a stored state checks its own direction.
 - `make_wire_hit` does not check the key: the keys come from the store (`hits_per_window`, `key()`), which is their
   source. An unknown channel is refused by `wire_at()`.
-- The track finder keeps its `finding::plane` (z and station) until step 5, built from `get_plane_by_z_order()`.
+- The track finder kept its own `finding::plane` (z and station) until step 5. Since step 5 the road walks the planes
+  of geoinfo (`finding::plane_list`, see layer 5).
 
 ### Layer 4: seeding
 
@@ -364,8 +365,8 @@ utilities and `seed_fit_interface`, and the comments of those files name step 36
 
 ### Layer 5: track finding
 
-Target `sand_tracker_finding`, folder `src/data/tracker/finding`, namespace `sand::tracker::finding`. New library:
-today the code is inside the track finder module folder.
+Target `sand_tracker_finding`, folder `src/data/tracker/finding`, namespace `sand::tracker::finding`. A library since
+step 5; before, the code was inside the track finder module folder.
 
 | File | Purpose |
 |---|---|
@@ -377,6 +378,28 @@ Each settings struct is checked in the file that defines it, as in the seed libr
 reads its keys straight into `finder_config` and `road_config`, with no field-by-field copy (inventory D18). The
 algorithm step that `find_tracks` calls is the extension point of the combinatorial Kalman (18b), and its comment
 says so.
+
+The library links the Kalman core, the bridge (`wire_hit`), the seed library (`to_kalman_state(seed)`) and
+`sand_geoinfo` (the plane type of the road), each as a public dependency. It needs neither the fit service, since the
+session it uses is a core type made by the module, nor a time windows library, which does not exist yet. The module
+links the library; no library links the module, and the library tests (`tracker_finding`) do not link it.
+
+Where step 5 departs from this page as it was, and why:
+
+- `settings_checks.h` does not exist yet: step 7 creates it for every owner of settings. Until then the checks of
+  `finding.cpp` and `road_daf.cpp` use `check_helpers.hpp`, internal to the library and not installed, which holds the
+  helpers of the former `settings_check.cpp` (they differ from those of the seed library by a bound that can be
+  exclusive, needed for `used_weight` < 1). The helpers of the seed library are internal to it by their documentation.
+  The sentinels stay in `finding.hpp` until step 7 too.
+- The road takes the planes as `plane_list`, the pointers to the planes of geoinfo in the order of
+  `get_plane_by_z_order()`, filled once by the module, rather than the tracker itself: the tests build planes by hand
+  (`tracker_info::plane` is a plain structure), which a `tracker_info` would not allow without a geometry. The road
+  reads `z` and `station_index` of the same planes, in the same order, so the outputs stay the same.
+- The module keeps its `settings`, which now holds `finder_config` and `road_config` with the algorithm and the
+  direction, and `configuration()`: the copy of D18 is gone, the removal of the two is step 7.
+- `in_time_gate` stays in `road_daf.hpp`: the time windows library it moves to does not exist yet.
+- The standalone test of the library is `tracker_finding` in `tests/standalone/finding`: it tests the library, not the
+  module, and gains the checks of the two settings structures with their messages.
 
 ### Layer 6: modules
 
@@ -529,10 +552,10 @@ used only by tests are step 7.
 | `spill_slicer/spill_slicer.hpp/.cpp` | unchanged role; the range checks of its settings stay here only |
 | `spill_slicer/make_time_windows.hpp` | time windows library, `time_windows.hpp/.cpp`; its checks of the settings and of the hits removed (spill slicer and hit builder check them) |
 | `seed_finder/seed_finder.hpp/.cpp` | unchanged role; `counters()` removed (no user); stale "default" text of its Doxygen fixed (inventory C9) |
-| `track_finder/tracker_track_finder.hpp/.cpp` (`tracker_track_finder`) | `track_finder/track_finder.hpp/.cpp` (`track_finder`); `settings`, its copy into `finder_config` and `configuration()` removed; planes from geoinfo |
-| `track_finder/finding.hpp/.cpp` | finding library; `finder_hit` replaced by `wire_hit` (step 3); sentinels from `settings_checks.h` |
-| `track_finder/road_daf.hpp/.cpp` | finding library; `in_time_gate` moves to the time windows library |
-| `track_finder/settings_check.cpp` | removed: the checks move to `finding.cpp` and `road_daf.cpp`, the helpers to `settings_checks.h` |
+| `track_finder/tracker_track_finder.hpp/.cpp` (`tracker_track_finder`) | `track_finder/track_finder.hpp/.cpp` (`track_finder`); `settings`, its copy into `finder_config` (removed, step 5) and `configuration()` removed; planes from geoinfo (step 5) |
+| `track_finder/finding.hpp/.cpp` | finding library (step 5); `finder_hit` replaced by `wire_hit` (step 3); sentinels from `settings_checks.h` |
+| `track_finder/road_daf.hpp/.cpp` | finding library (step 5); `in_time_gate` moves to the time windows library |
+| `track_finder/settings_check.cpp` | removed: the checks move to `finding.cpp` and `road_daf.cpp` (step 5), the helpers to `settings_checks.h` (step 7) |
 | `ideal_tracks/tracker_ideal_tracks.hpp/.cpp` (`tracker_ideal_tracks`) | under `validation/` (`ideal_tracks`); sites from geoinfo planes |
 | `validation/tracker_validation.hpp/.cpp` (`tracker_validation`) | under `validation/` (`track_validation`), split by role at step 6; `stations_with_digits` branch removed |
 | `validation/validation_metrics.hpp/.cpp` | validation library, `association` and `comparison` |

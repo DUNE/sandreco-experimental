@@ -63,6 +63,10 @@ namespace sand::tracker::finding {
    * Returns a candidate (the Kalman track and the outcome of its fit), or nothing if the algorithm finds no track to
    * fit. It may use only the hits whose flag in `available` is true (the free hits, or every hit of the window with
    * allow_shared_hits).
+   *
+   * The extension point of the track finding: road_daf() (road_daf.hpp) is the step of today, and the combinatorial
+   * Kalman filter of issue 18b will be a second step given to find_tracks(), chosen by the key `algorithm` of the
+   * module, with the same common part (seed order, used hits, acceptance, reseeding).
    */
   using algorithm_step =
       std::function<std::optional<candidate>(const sand::tracker::seed&, const window_hits&,
