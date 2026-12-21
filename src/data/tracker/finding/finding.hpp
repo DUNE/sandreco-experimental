@@ -27,17 +27,12 @@
  * (algorithm_step): the road around the seed plus the DAF of road_daf.hpp today, the combinatorial Kalman filter of
  * issue 18b later. Used by the module sand::tracker::tracker_track_finder, which fills the inputs from the hits, the
  * windows, the seeds and sand::geoinfo, and checked by the standalone test tracker_track_finder on constructed wires.
- * Nothing here reads sand::geoinfo or the Monte Carlo truth. See docs/tracker/pattern_recognition.md, section "Track
+ * Nothing here reads sand::geoinfo (the planes of the road are given by the caller, road_daf.hpp) or the Monte Carlo
+ * truth. See docs/tracker/pattern_recognition.md, section "Track
  * finding".
  */
 
 namespace sand::tracker::finding {
-
-  /// A wire plane of the tracker: a sand::geoinfo::tracker_info::plane, with its station
-  struct plane {
-    double z;            ///< Plane [mm]
-    std::size_t station; ///< Position of its station along z
-  };
 
   /// The hits of one time window: kalman::wire_hit, whose place.plane_along_z is the position of the plane of the
   /// wire in the planes ordered by z (sand::geoinfo::tracker_info::get_plane_by_z_order()) and place.wire_index the

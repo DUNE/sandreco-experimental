@@ -58,15 +58,37 @@ namespace {
     return {3., 10., missing, passes, first_stations};
   }
 
+  /**
+   * The wire planes of a constructed tracker: planes of sand::geoinfo built by hand (z, station; no wires), and the list
+   * of them that a road takes (fd::plane_list). Not copyable: the list points into the planes, which a move keeps.
+   */
+  struct plane_set {
+    std::vector<sand::geoinfo::tracker_info::plane> planes; ///< The planes, by z
+    fd::plane_list list;                                    ///< Pointers to planes, in the same order
+
+    plane_set()                 = default;
+    plane_set(const plane_set&) = delete;
+    plane_set(plane_set&&)      = default;
+
+    const sand::geoinfo::tracker_info::plane& operator[] (std::size_t k) const { return planes[k]; }
+    const sand::geoinfo::tracker_info::plane& back() const { return planes.back(); }
+    std::size_t size() const { return planes.size(); }
+    operator const fd::plane_list&() const { return list; }
+  };
+
   /// The planes of n stations of three views
-  std::vector<fd::plane> make_planes(std::size_t stations) {
-    std::vector<fd::plane> planes;
+  plane_set make_planes(std::size_t stations) {
+    plane_set out;
     for (std::size_t st = 0; st < stations; ++st) {
       for (std::size_t v = 0; v < 3; ++v) {
-        planes.push_back({s_station * static_cast<double>(st) + s_view_step * static_cast<double>(v), st});
+        out.planes.push_back(
+            {s_station * static_cast<double>(st) + s_view_step * static_cast<double>(v), {}, st, out.planes.size()});
       }
     }
-    return planes;
+    for (auto const& p : out.planes) {
+      out.list.push_back(&p);
+    }
+    return out;
   }
 
   /// The wire of a view with coordinate c across it (n . P, n = (-u_y, u_x)) at z
@@ -98,13 +120,12 @@ namespace {
    * offsets s_offsets in turn (a fraction of the time resolution, so that every hit has a large weight and the fit a
    * chi2 above 0, deterministically). Planes whose station is in skip have no hit. Store positions from first_store.
    */
-  std::vector<kf::wire_hit> particle_hits(const kf::state& truth, const std::vector<fd::plane>& planes,
-                                          sand::field_probe& probe, std::size_t first_store, bool smear,
-                                          const std::set<std::size_t>& skip = {}) {
+  std::vector<kf::wire_hit> particle_hits(const kf::state& truth, const plane_set& planes, sand::field_probe& probe,
+                                          std::size_t first_store, bool smear, const std::set<std::size_t>& skip = {}) {
     constexpr double s_offsets[4] = {1., -1., 0.5, -0.5}; // [ns], below 1/3 of the 3.5 ns resolution
     std::vector<kf::wire_hit> out;
     for (std::size_t p = 0; p < planes.size(); ++p) {
-      if (skip.count(planes[p].station) != 0) {
+      if (skip.count(planes[p].station_index) != 0) {
         continue;
       }
       auto const at = kf::propagate(truth, planes[p].z, s_pion, probe, s_prop);
@@ -501,7 +522,7 @@ namespace {
     sand::uniform_field field{sand::dir_3d(0.6, 0., 0.)};
     sand::field_probe probe{field};
     kf::session kfs{sand::field_probe(field), s_prop, s_cal, kf::test::standard_daf()};
-    std::vector<fd::plane> planes = make_planes(10);
+    plane_set planes              = make_planes(10);
     kf::state truth_a             = true_state(0., 0., 0., 0.02, -0.05, 1. / 800., 20.);
     kf::state truth_b             = true_state(0., -300., 400., -0.03, 0.08, -1. / 600., 25.);
     std::vector<kf::wire_hit> a   = particle_hits(truth_a, planes, probe, 0, true);

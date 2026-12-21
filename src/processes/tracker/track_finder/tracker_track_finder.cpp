@@ -304,8 +304,7 @@ namespace sand::tracker {
     // The planes along z: the position of a plane in m_planes is wire_place::plane_along_z of its wires
     m_planes.clear();
     for (std::size_t k = 0; k < tracker.plane_count(); ++k) {
-      auto const* p = tracker.get_plane_by_z_order(k);
-      m_planes.push_back({p->z, p->station_index});
+      m_planes.push_back(tracker.get_plane_by_z_order(k));
     }
     m_session  = instance<kf::engine>().make_session();
     m_hyp      = kf::hypothesis_from_pdg(instance<sand::particle_table>(), s_fit_hypothesis);

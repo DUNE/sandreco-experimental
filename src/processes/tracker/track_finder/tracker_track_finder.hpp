@@ -74,7 +74,7 @@ namespace sand::tracker {
 
     settings m_settings;                  ///< The configuration
     bool m_prepared{false};               ///< Whether prepare() ran
-    std::vector<finding::plane> m_planes; ///< Wire planes ordered by z, as get_plane_by_z_order() of the tracker
+    finding::plane_list m_planes; ///< Wire planes of geoinfo ordered by z, get_plane_by_z_order() of the tracker
     sand::tracker::kalman::session m_session;           ///< Propagations, fits and reseeding of the engine
     sand::tracker::kalman::particle_hypothesis m_hyp{}; ///< The hypothesis of the fits, s_fit_hypothesis
     finding::finder_counters m_counters;                ///< Totals of the job, logged at each event

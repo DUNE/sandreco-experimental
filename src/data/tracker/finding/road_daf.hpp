@@ -2,6 +2,7 @@
 
 #include "finding.hpp"
 
+#include <geoinfo/tracker_info.hpp>
 #include <kalman/particle.hpp>
 #include <kalman/session.hpp>
 #include <kalman/state.hpp>
@@ -22,6 +23,13 @@
  */
 
 namespace sand::tracker::finding {
+
+  /**
+   * @brief The wire planes of the tracker that a road walks: the planes of sand::geoinfo, ordered by z, the k-th being
+   *        sand::geoinfo::tracker_info::get_plane_by_z_order(k), so that a hit is on planes[place.plane_along_z]. A
+   *        road reads the z of a plane and the position of its station along z (plane::station_index).
+   */
+  using plane_list = std::vector<const sand::geoinfo::tracker_info::plane*>;
 
   /**
    * @brief Settings of the road (keys of sand::tracker::tracker_track_finder).
@@ -109,7 +117,7 @@ namespace sand::tracker::finding {
    * the station of the start included.
    *
    * @param anchors   States to start from, at least one; their direction is the direction of motion
-   * @param planes    The wire planes, ordered by increasing z
+   * @param planes    The wire planes, ordered by increasing z (plane_list)
    * @param hits      The hits of the window
    * @param available Flag of each hit of the window: whether the road may use it
    * @param kfs       Session
@@ -120,7 +128,7 @@ namespace sand::tracker::finding {
    * @throws std::invalid_argument if there is no anchor, max_stations is negative, or a hit is on a plane that is not
    *         in planes
    */
-  road build_road(const std::vector<sand::tracker::kalman::state>& anchors, const std::vector<plane>& planes,
+  road build_road(const std::vector<sand::tracker::kalman::state>& anchors, const plane_list& planes,
                   const window_hits& hits, const std::vector<bool>& available, sand::tracker::kalman::session& kfs,
                   const sand::tracker::kalman::particle_hypothesis& hyp, const road_config& cfg, int max_stations = 0);
 
@@ -153,9 +161,8 @@ namespace sand::tracker::finding {
    * @throws std::invalid_argument as seeding::to_kalman_state() for a seed with a direction other than +1 or -1, and
    *         as build_road()
    */
-  std::optional<candidate> road_daf(const sand::tracker::seed& seed, const std::vector<plane>& planes,
-                                    const window_hits& hits, const std::vector<bool>& available,
-                                    sand::tracker::kalman::session& kfs,
+  std::optional<candidate> road_daf(const sand::tracker::seed& seed, const plane_list& planes, const window_hits& hits,
+                                    const std::vector<bool>& available, sand::tracker::kalman::session& kfs,
                                     const sand::tracker::kalman::particle_hypothesis& hyp,
                                     sand::tracker::kalman::fit_direction dir, const road_config& cfg);
 

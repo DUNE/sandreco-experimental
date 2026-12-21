@@ -74,7 +74,7 @@ namespace sand::tracker::finding {
      * of the walk (the walk takes each one when it reaches its z). Returns why it stopped and appends the sites.
      */
     road_stop walk(const kf::state& start, const std::vector<std::size_t>& order, const std::vector<kf::state>& ahead,
-                   int sense, const std::vector<plane>& planes, const window_hits& hits,
+                   int sense, const plane_list& planes, const window_hits& hits,
                    const std::vector<std::vector<std::size_t>>& by_plane, kf::session& kfs,
                    const kf::particle_hypothesis& hyp, const road_config& cfg, int max_stations,
                    std::vector<kf::site>& sites) {
@@ -87,13 +87,13 @@ namespace sand::tracker::finding {
       // Whether the walk reached z (sense +1: z increasing)
       auto const reached = [&](double z_anchor, double z_plane) { return sense * (z_plane - z_anchor) >= 0.; };
       for (auto p : order) {
-        auto const& pl = planes[p];
+        auto const& pl = *planes[p];
         while (next_anchor < ahead.size() && reached(ahead[next_anchor].z, pl.z)) {
           current = ahead[next_anchor++];
           missing = 0;
         }
         bool const anchor_ahead = next_anchor < ahead.size();
-        if (!station || pl.station != *station) {
+        if (!station || pl.station_index != *station) {
           // Consecutive stations: a station with a gated hit starts the count again
           if (station && station_has_hit) {
             missing = 0;
@@ -103,7 +103,7 @@ namespace sand::tracker::finding {
               return road_stop::missing_stations;
             }
           }
-          station         = pl.station;
+          station         = pl.station_index;
           station_has_hit = false;
           if (max_stations > 0 && ++walked > max_stations) {
             return road_stop::station_limit;
@@ -141,7 +141,7 @@ namespace sand::tracker::finding {
 
   } // namespace
 
-  road build_road(const std::vector<kf::state>& anchors, const std::vector<plane>& planes, const window_hits& hits,
+  road build_road(const std::vector<kf::state>& anchors, const plane_list& planes, const window_hits& hits,
                   const std::vector<bool>& available, kf::session& kfs, const kf::particle_hypothesis& hyp,
                   const road_config& cfg, int max_stations) {
     if (anchors.empty()) {
@@ -150,9 +150,9 @@ namespace sand::tracker::finding {
     auto sorted = anchors;
     std::stable_sort(sorted.begin(), sorted.end(), [](const kf::state& a, const kf::state& b) { return a.z < b.z; });
     auto const by_plane = hits_by_plane(hits, available, planes.size());
-    auto const first    = std::lower_bound(planes.begin(), planes.end(), sorted.front().z,
-                                           [](const plane& p, double z) { return p.z < z; })
-                        - planes.begin();
+    auto const first = std::lower_bound(planes.begin(), planes.end(), sorted.front().z,
+                                        [](const sand::geoinfo::tracker_info::plane* p, double z) { return p->z < z; })
+                     - planes.begin();
     std::vector<std::size_t> down, up;
     for (auto p = static_cast<std::size_t>(first); p < planes.size(); ++p) {
       down.push_back(p);
@@ -189,7 +189,7 @@ namespace sand::tracker::finding {
 
   } // namespace
 
-  std::optional<candidate> road_daf(const seed& sd, const std::vector<plane>& planes, const window_hits& hits,
+  std::optional<candidate> road_daf(const seed& sd, const plane_list& planes, const window_hits& hits,
                                     const std::vector<bool>& available, kf::session& kfs,
                                     const kf::particle_hypothesis& hyp, kf::fit_direction dir, const road_config& cfg) {
     auto const seed_state = seeding::to_kalman_state(sd);
