@@ -240,8 +240,9 @@ keeps no plane tolerance.
 
 It owns the only measurement model: the wire time model and its inverses (earliest crossing time, drift radius from
 a time, the side), the wire normal and the measurement variance. Every current copy (inventory D1, D2, D3) calls
-these. Its interfaces use `pos_3d` and `dir_3d`. The RK4 inner loop may keep components inside if a timing
-measurement justifies it. `daf_fit` and `propagate` no longer re-check their configurations on every call: their
+these. Its interfaces use `pos_3d` and `dir_3d`. The RK4 inner loop takes the field as the `dir_3d` of the probe: the
+timing measurement of step 4 found no cost (the numbers are in the commit), so it keeps no components of its own.
+`daf_fit` and `propagate` no longer re-check their configurations on every call: their
 preconditions are stated in their headers, and the owner (the fit service) checks the settings at configuration.
 The DAF states "the candidates of a site lie on the plane of the site" as a precondition and has no plane check.
 
@@ -260,9 +261,30 @@ The DAF states "the candidates of a site lie on the plane of the site" as a prec
 
 **Boost.** The hand-written `fixed_capacity_vector` is replaced by `boost::container::static_vector` (rule 5). The
 development image has the Boost headers (1.75), which the tests already need. `material.hpp` is a public header, so
-the CMake of `sand_tracker_kalman` declares Boost as a dependency of the core, visible to its users. Today Boost is
-declared only for the tests (`tools/cmake/standalone_test.cmake`). `sand_geoinfo` already uses Boost
-(`boost::combine` in `ecal_info.cpp`) without declaring it: to be reported to the geoinfo maintainers.
+the CMake of `sand_tracker_kalman` declares Boost (`Boost::headers`) as a public dependency of the core, visible to
+its users; before step 4 Boost was declared only for the tests (`tools/cmake/standalone_test.cmake`). The package
+configuration of sandreco (`Config.cmake.in`) finds none of the dependencies of its targets, ROOT included, and step 4
+leaves it so. `sand_geoinfo` already uses Boost (`boost::combine` in `ecal_info.cpp`) without declaring it: to be
+reported to the geoinfo maintainers.
+
+Where step 4 departs from this page as it was, and why:
+
+- The products in the plane of a wire (the coordinate across the wire n . (x, y), the slopes along and across it)
+  stay written with the two components of `wire_geometry::along()` and `normal()`. They are products of two
+  components, not of 3-vectors: a `dir_3d` would add a z term 0 · dz, which changes the sign of a zero result and
+  turns an infinite dz into a NaN. "No hand-written dot or cross" holds for the 3-vectors.
+- The unit vectors (the direction of a wire, the bending frame, the direction of a triplet) are divided component by
+  component: `dir_3d / a` and `Unit()` multiply by 1 / a, which rounds differently, and the outputs must stay the same.
+- A mixture is filled with `add_component()`, which throws `std::length_error` through `UFW_EXCEPT` past the
+  capacity. The construction from a list and `push_back()` past it throw the `std::bad_alloc` of Boost: a container
+  of Boost cannot report through ufw, and both cases are tested.
+- The positive-definite check of the DAF checks first that every element is finite: `CholeskyDecomp` rejects a pivot
+  only when it is <= 0, so a matrix with a NaN would pass it. On the 30 Release samples the old and the new check
+  agree on all 3.0 · 10^8 calls.
+- The covariance of a station point is a 2 x 2 symmetric `SMatrix` (`xy_covariance`), and its position a `pos_3d`.
+- The median of the best times of a time window is `TMath::Median`, 0.5 (a + b) instead of a + (b - a) / 2. The two
+  can differ by one rounding; on the 30 Release samples they give the same value in all 30 194 windows (14 921 with an
+  even number of hits). The window times are not in the outputs, and no stage of the tracker reads `best`.
 
 ### Layer 3: bridge between the tracker types and the Kalman
 
@@ -450,12 +472,12 @@ Every file and main type of the inventory (section 1), and where it goes. "Remov
 |---|---|
 | `state.hpp` | core; `state::charge()`, `state::direction_cosines()` removed (no user); `momentum(state, hyp)` removed (used only by a test of the DAF) |
 | `particle.hpp` | core, unchanged |
-| `propagator.hpp/.cpp` | core; field as `dir_3d` at the interface; no per-call settings check; `propagation_result::path_length` removed (computed, used by nobody) |
-| `material.hpp/.cpp` | core; `fixed_capacity_vector` replaced by `boost::container::static_vector`; Boost declared in the CMake of the core |
-| `measurement.hpp/.cpp` | core; ends as `pos_3d`; gains the inverses, the normal and the variance; the drift relation in its own `drift_model.hpp`; `s_wire_plane_tolerance` removed, the same-z check of the wire ends becomes a precondition |
+| `propagator.hpp/.cpp` | core; field as `dir_3d` at the interface (step 4); no per-call settings check; `propagation_result::path_length` removed (computed, used by nobody) |
+| `material.hpp/.cpp` | core; `fixed_capacity_vector` replaced by `boost::container::static_vector` (step 4, with `add_component()`); Boost declared in the CMake of the core |
+| `measurement.hpp/.cpp` | core; ends as `pos_3d` (step 4); gains the inverses, the normal and the variance; the drift relation in its own `drift_model.hpp`; `s_wire_plane_tolerance` removed, the same-z check of the wire ends becomes a precondition |
 | `filter.hpp/.cpp` | core, unchanged |
 | `track.hpp` | core, unchanged |
-| `daf.hpp/.cpp` | core; ROOT Cholesky; the same-plane check and its `s_plane_tolerance` removed (a precondition); no per-call settings check; variance from the model |
+| `daf.hpp/.cpp` | core; ROOT Cholesky (step 4, after a finiteness check); the same-plane check and its `s_plane_tolerance` removed (a precondition); no per-call settings check; variance from the model |
 | `session.hpp/.cpp` | core; `session::wire_time` removed (used only by tests) |
 
 ### Engine library (`src/data/tracker/kalman`, target `sand_tracker_kalman_engine`)
@@ -484,12 +506,12 @@ used only by tests are step 7.
 | `seeding_utilities`: `seed_hit` | removed (step 3): bridge `wire_hit` |
 | `seeding_utilities`: `wire_group`, `make_groups` | `utilities/wire_groups.hpp/.cpp` |
 | `seeding_utilities`: `station_point`, `point_config`, `make_station_points` | `utilities/station_points.hpp/.cpp` |
-| `seeding_utilities`: `bending_frame`, `make_bending_frame` | `utilities/bending_frame.hpp/.cpp`, on `dir_3d` |
+| `seeding_utilities`: `bending_frame`, `make_bending_frame` | `utilities/bending_frame.hpp/.cpp`, on `dir_3d` (step 4) |
 | `seeding_utilities`: `fit_config`, `fit_seed` | `utilities/seed_time_fit.hpp/.cpp` |
 | `seeding_utilities`: `time_in_window` | time windows library, `time_windows.hpp`, next to the gate of the track finding |
-| `seeding_utilities`: `dot`, `cross` | removed: `dir_3d::Dot`, `dir_3d::Cross` |
+| `seeding_utilities`: `dot`, `cross` | removed (step 4): `dir_3d::Dot`, `dir_3d::Cross` |
 | `seeding_utilities`: `detail::number`, `integer`, `first`, sentinels | `include/common/utils/settings_checks.h` |
-| `triplet_seeding.hpp/.cpp` | unchanged role; on geoinfo places and `dir_3d`; its `dot`, `cross` removed |
+| `triplet_seeding.hpp/.cpp` | unchanged role; on geoinfo places and `dir_3d`; its `dot`, `cross` removed (step 4) |
 | `seed_builder.hpp/.cpp` | unchanged role; `layout()` removed; reads with `cfg.at`, its JSON helpers removed |
 
 ### MC truth (`src/data/tracker/mc_truth`)
