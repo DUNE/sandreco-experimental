@@ -1,4 +1,4 @@
-#define BOOST_TEST_MODULE tracker_track_finder
+#define BOOST_TEST_MODULE tracker_finding
 #include <boost/test/included/unit_test.hpp>
 
 #include <finding/finding.hpp>
@@ -22,10 +22,10 @@
 #include <stdexcept>
 #include <vector>
 
-// The track finder on constructed wires (finding.hpp, road_daf.hpp): the distance and time gates just inside and just
-// outside, the stop conditions of the road, the order of the seeds, the bookkeeping of the used hits, the acceptance,
-// and the iteration on a hand-made case of two tracks, the second of which has a seed only once the first has taken its
-// hits.
+// The track finding library on constructed wires and planes (finding.hpp, road_daf.hpp), without the module: the checks
+// of the settings, the distance and time gates just inside and just outside, the stop conditions of the road, the order
+// of the seeds, the bookkeeping of the used hits, the acceptance, and the iteration on a hand-made case of two tracks,
+// the second of which has a seed only once the first has taken its hits.
 
 namespace kf = sand::tracker::kalman;
 namespace fd = sand::tracker::finding;
@@ -203,7 +203,77 @@ namespace {
         std::count_if(r.sites.begin(), r.sites.end(), [&](const kf::site& s) { return s.z >= z0 && s.z <= z1; }));
   }
 
+  /// The finder settings of the reference configuration of the module
+  fd::finder_config finder_settings() {
+    fd::finder_config c;
+    c.used_weight       = 0.5;
+    c.min_wires         = 7;
+    c.max_chi2_ndf      = 5.;
+    c.max_used_fraction = 0.2;
+    c.max_iterations    = 2;
+    c.allow_shared_hits = false;
+    return c;
+  }
+
 } // namespace
+
+BOOST_AUTO_TEST_CASE(finder_settings_check) {
+  double const nan = std::numeric_limits<double>::quiet_NaN();
+  BOOST_TEST(!fd::check(finder_settings()).has_value());
+  // Not set: the first member checked, used_weight, is NaN
+  BOOST_TEST(fd::check(fd::finder_config{}).value() == "'used_weight' must be a finite number >= 0 and < 1, got nan.");
+  // used_weight in [0, 1): a weight of 1 would assign no hit
+  auto c        = finder_settings();
+  c.used_weight = 1.;
+  BOOST_TEST(fd::check(c).value() == "'used_weight' must be a finite number >= 0 and < 1, got 1.");
+  c.used_weight = std::nextafter(1., 0.);
+  BOOST_TEST(!fd::check(c).has_value());
+  c.used_weight = 0.;
+  BOOST_TEST(!fd::check(c).has_value());
+  // min_wires: 6 parameters + 1
+  c           = finder_settings();
+  c.min_wires = 6;
+  BOOST_TEST(fd::check(c).value() == "'min_wires' must be an integer in [7, 2147483647], got 6.");
+  c.min_wires = fd::s_unset_count;
+  BOOST_TEST(fd::check(c).has_value());
+  c              = finder_settings();
+  c.max_chi2_ndf = 0.;
+  BOOST_TEST(fd::check(c).value() == "'max_chi2_ndf' must be a finite number > 0, got 0.");
+  c                   = finder_settings();
+  c.max_used_fraction = 1.;
+  BOOST_TEST(!fd::check(c).has_value());
+  c.max_used_fraction = std::nextafter(1., 2.);
+  BOOST_TEST(fd::check(c).has_value());
+  c.max_used_fraction = nan;
+  BOOST_TEST(fd::check(c).has_value());
+  c                = finder_settings();
+  c.max_iterations = fd::s_unset_int;
+  BOOST_TEST(fd::check(c).value() == "'max_iterations' must be an integer in [1, 2147483647], got -1.");
+}
+
+BOOST_AUTO_TEST_CASE(road_settings_check) {
+  double const inf = std::numeric_limits<double>::infinity();
+  BOOST_TEST(!fd::check(road_settings()).has_value());
+  BOOST_TEST(!fd::check(road_settings(2, 2, 6)).has_value());
+  // Not set: the first member checked, sigmas, is NaN
+  BOOST_TEST(fd::check(fd::road_config{}).value() == "'road_sigmas' must be a finite number > 0, got nan.");
+  auto c   = road_settings();
+  c.sigmas = inf;
+  BOOST_TEST(fd::check(c).has_value());
+  c                = road_settings();
+  c.time_tolerance = 0.;
+  BOOST_TEST(!fd::check(c).has_value());
+  c.time_tolerance = std::nextafter(0., -1.);
+  BOOST_TEST(fd::check(c).has_value());
+  BOOST_TEST(fd::check(road_settings(1, -1)).value()
+             == "'max_missing_stations' must be an integer in [0, 2147483647], got -1.");
+  BOOST_TEST(fd::check(road_settings(0)).value() == "'road_passes' must be an integer in [1, 2147483647], got 0.");
+  BOOST_TEST(fd::check(road_settings(2, 2, -1)).has_value());
+  // A limited first road needs a second one
+  BOOST_TEST(fd::check(road_settings(1, 2, 1)).value()
+             == "'road_first_stations' 1 limits the first road, 'road_passes' must then be at least 2 (or "
+                "'road_first_stations' 0), got 1.");
+}
 
 BOOST_AUTO_TEST_CASE(distance_gate_just_inside_and_outside) {
   // A wire along x at y = 0 measures y: c = y, H = (0, 1, 0, ...), so that the error across the wire is sigma_y

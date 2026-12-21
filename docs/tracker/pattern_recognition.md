@@ -476,7 +476,8 @@ will plug into the same `algorithm` key.
 
 `sand::tracker::tracker_track_finder` (`src/processes/tracker/track_finder/`) reads the hits, the windows of
 `sand::tracker::spill_slicer` and the seeds of `sand::tracker::seed_finder`, and produces the tracks. The common part
-is in `finding.hpp`, the step "road_daf" in `road_daf.hpp`, both usable without the framework; the propagations and
+is in `finding.hpp`, the step "road_daf" in `road_daf.hpp`, both in the library `sand_tracker_finding`
+(`src/data/tracker/finding/`) and usable without the framework; the propagations and
 the fits use a session of `sand::tracker::kalman::engine` (field, material model, calibration, DAF settings: the
 finder has no copy of them).
 
@@ -989,19 +990,21 @@ The efficiencies of the guns change by at most 0.5 points (µ 100% in all; π 95
 
 ### Tests
 
-- `tracker_track_finder` (standalone, `tests/standalone/track_finder`): the distance and time gates just inside and
-  just outside (exact, with `std::nextafter`), and on a track (a late hit and a wire two cells away excluded); the road
-  stops at the end of the tracker, after more than `max_missing_stations` consecutive stations (and not before), at
-  the station limit of the first road, and when the propagation fails; the road and the DAF fit a track along and
-  against the motion, with one and two passes; a long track (52 stations) with a seed of q/p a quarter of the true
-  one, known to 100%, is fitted from a short first road with every hit assigned and the q/p within 3 sigma, the second
-  fit starting from the first; the order of the seeds (chi2 / ndf, ndf, keys, position, NaN and ndf < 1 last); the
-  bookkeeping of used hits (sum of the side weights); the acceptance (fit failed, too few wires, chi2 cut); the
-  iterations on two tracks where the second gets a seed only after the first frees its hits (one iteration finds one
+- `tracker_finding` (standalone, `tests/standalone/finding`, the library `sand_tracker_finding` without the module): the
+  checks of `finder_config` and `road_config` (every range edge, the settings not set, the messages); the distance and
+  time gates just inside and just outside (exact, with `std::nextafter`), and on a track (a late hit and a wire two
+  cells away excluded); the road stops at the end of the tracker, after more than `max_missing_stations` consecutive
+  stations (and not before), at the station limit of the first road, and when the propagation fails; the road and the
+  DAF fit a track along and against the motion, with one and two passes; a long track (52 stations) with a seed of q/p a
+  quarter of the true one, known to 100%, is fitted from a short first road with every hit assigned and the q/p within 3
+  sigma, the second fit starting from the first; the order of the seeds (chi2 / ndf, ndf, keys, position, NaN and
+  ndf < 1 last); the bookkeeping of used hits (sum of the side weights); the acceptance (fit failed, too few wires, chi2 cut);
+  the iterations on two tracks where the second gets a seed only after the first frees its hits (one iteration finds one
   track, three find both); shared hits.
-- `tracker_track_finder_config` (same folder): the values of a configuration read into the settings, other values, a
-  missing key, invalid values, `min_wires` 6 refused and 7 accepted, `road_first_stations` above 0 with `road_passes`
-  1 refused; `configure()` gets the global of the seeds, so the test runs in a context with it.
+- `tracker_track_finder_config` (standalone, `tests/standalone/track_finder`): the values of a configuration read into
+  the settings, other values, a missing key, invalid values, `min_wires` 6 refused and 7 accepted, `road_first_stations`
+  above 0 with `road_passes` 1 refused; `configure()` gets the global of the seeds, so the test runs in a context with
+  it.
 - `414_tracker_track_finder` (framework): digitization, hit builder, slicer, seed finder and track finder on four
   events of the test sample of the image, checked by an independent module (`tests/framework/414_modules`): every
   track fitted with the pion hypothesis along the motion, valid, with ndf >= 1 and chi2 / ndf within `max_chi2_ndf`,

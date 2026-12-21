@@ -26,10 +26,9 @@
  * The algorithm-specific step, which turns a seed into a candidate track, is a function given to find_tracks()
  * (algorithm_step): the road around the seed plus the DAF of road_daf.hpp today, the combinatorial Kalman filter of
  * issue 18b later. Used by the module sand::tracker::tracker_track_finder, which fills the inputs from the hits, the
- * windows, the seeds and sand::geoinfo, and checked by the standalone test tracker_track_finder on constructed wires.
+ * windows, the seeds and sand::geoinfo, and checked by the standalone test tracker_finding on constructed wires.
  * Nothing here reads sand::geoinfo (the planes of the road are given by the caller, road_daf.hpp) or the Monte Carlo
- * truth. See docs/tracker/pattern_recognition.md, section "Track
- * finding".
+ * truth. See docs/tracker/pattern_recognition.md, section "Track finding".
  */
 
 namespace sand::tracker::finding {
