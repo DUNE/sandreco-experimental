@@ -32,7 +32,7 @@ namespace sand::tracker {
    *    directions; the coordinate across the wires is measured by every view, the one along them only through the
    *    stereo angle, and the covariance of each point says so.
    * 2. **Triplets.** From the most downstream station, each unused point with points of two stations upstream, at most
-   *    `triplets.max_gap` stations skipped (default 1, the design choice; values above 1 have not been studied): a
+   *    `triplets.max_gap` stations skipped (reference value 1, the design choice; values above 1 have not been studied): a
    *    straight line in the non-bending coordinate (cut `max_line_chi2`), a circle in the bending plane, the plane
    *    orthogonal to the field of sand::geoinfo at the last point, for the slopes and q/p
    *    (seeding::triplets::circle_state()). The motion is assumed downstream (+z).

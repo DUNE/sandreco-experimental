@@ -137,7 +137,7 @@ namespace sand::tracker {
    * by 6.6 points in the single interactions and 2.5 in the spills. 2 and 3 stations do not measure q/p well enough; 8
    * and 10 lose the particles that scatter or curl in the first stations; 0, the whole tracker from the seed, loses 11
    * points: the q/p of a seed is known to about 100% (docs/tracker/pattern_recognition.md, section "Track finding",
-   * "Choice of the defaults").
+   * "Choice of the reference values").
    *
    * (8) The weight of a hit (the sum of the DAF weights of its two sides) is the probability that it belongs to the
    * track; above 0.5 it is more likely on the track than not.

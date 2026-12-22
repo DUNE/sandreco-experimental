@@ -339,7 +339,7 @@ on the hits only.
 
 ### Validation
 
-Measured with `sand::tracker::seed_validation` (`docs/tracker/validation.md`, section "Seeds"), the default
+Measured with `sand::tracker::seed_validation` (`docs/tracker/validation.md`, section "Seeds"), the reference
 configuration, on the local integration of the tracker chain (tracking-integration with issues 181, 188 and 189):
 digitization (`drift_fast_digi`, seed 189), `tracker_hit_builder` (engine calibration with t0 offset 0), the slicer
 (margin 10 ns), the seed finder. Geometry `nd_hall_with_lar_tms_sand_drift1_v2026.03.06`, uniform field 0.6 T along x.
@@ -348,11 +348,11 @@ owner of most of its digits. Residuals are seed minus truth on the seed plane, f
 several). The requirements are those of the fit studies: every reconstructable particle with a seed, q/p within 20%
 (issue 169), t within 2 to 5 ns (DAF).
 
-The numbers below are those of the default configuration, `max_chi2_ndf` 5. The seed contract was checked first at
+The numbers below are those of the reference configuration, `max_chi2_ndf` 5. The seed contract was checked first at
 the earlier default 10, before and after the change, on the same samples: the seeds were the same, with the same state
 and time bit for bit, and the chi2 of `seed_quality()` equals the chi2 of the time fit within 7e-16 relative; the only
 change was the hits of a seed, now exactly the wires of its fit (0.1 to 2% of the seeds lost a second hit on a wire).
-The covariance per coordinate (issue 190, "Choice of the defaults") changes only the covariance of x, y, tx and ty
+The covariance per coordinate (issue 190, "Choice of the reference values") changes only the covariance of x, y, tx and ty
 of the seeds, set after their fit: the summaries of the seed validation are the same as with single values, apart from
 the pulls of these four (10 samples compared, every value), so the numbers below hold. On the 30 samples no stored
 seed fails `seed_quality()` (`seeds.quality_failures` 0).
@@ -418,7 +418,7 @@ interaction (39,994): median difference 3.6 ns, 20% above 3 standard deviations.
 - *t within 2 to 5 ns*: met for the core (sigma 1.4 to 2.1 ns, pulls 1.0 to 1.2); 1 to 22% of the seeds are more than
   5 ns off, about half of them with a standard deviation that says so.
 
-**Choice of the defaults.** Three starts of the time fit (`fit.start_offsets` [0, -4, 4]): seven starts (0, ±3, ±6, ±9
+**Choice of the reference values.** Three starts of the time fit (`fit.start_offsets` [0, -4, 4]): seven starts (0, ±3, ±6, ±9
 mm) change the fraction within 5 ns by at most 1.4 points and the core sigma by at most 0.06 ns on 16 of the gun
 samples, with more than twice the fits (measured with `max_chi2_ndf` 10). Covariance, one value per coordinate (issue
 190): `covariance.sigma_x` 2 mm, `sigma_y` 0.2 mm, `sigma_tx` 0.03 and `sigma_ty` 0.01 give pulls of the matched seeds
@@ -426,7 +426,7 @@ of core sigma 0.76 to 1.25 in the four coordinates (28 of the 30 samples; e- of 
 MeV 1.41 in ty, the multiple scattering of low momenta), against 0.03 to 0.4 with the earlier single values of 5 mm for
 x and y and 0.1 for tx and ty. x and tx are about ten times less precise than y and ty: the field is along x, the wires
 measure mainly y, and x comes only from the stereo views at ±5° (the table of the pulls is in "Track finding", "Choice
-of the defaults"). `covariance.sigma_qop_relative` 0.5 gives q/p pulls of core sigma 0.5 to 0.9 above 250 MeV.
+of the reference values"). `covariance.sigma_qop_relative` 0.5 gives q/p pulls of core sigma 0.5 to 0.9 above 250 MeV.
 `max_chi2_ndf` 5 is close to the 99.73% quantile of chi2 / ndf at the typical ndf = 3 (4.7). Without the cut, the chi2 /
 ndf of `seed_quality()` has a long tail (spills: median 5.3, 45% above 10), and the matched seeds within 5 ns of the
 true time fall from 92 - 98% at chi2 / ndf below 3 to 77 - 87% between 3 and 5 and 55 - 60% between 8 and 10, while the
@@ -499,7 +499,7 @@ Every key is required; a missing key, a wrong type or a value out of range stops
 `std::invalid_argument`. The keys, with their type, unit, range, reference value and justification, are in the
 Configuration section of the Doxygen block of the module
 (`src/processes/tracker/track_finder/tracker_track_finder.cpp`); the measurements behind
-the values are in "Validation" and "Choice of the defaults" below.
+the values are in "Validation" and "Choice of the reference values" below.
 
 The only numeric literals of the finder that are not keys are the fit hypothesis, the pion (211,
 `tracker_track_finder::s_fit_hypothesis`: not a key, because choosing the hypothesis of a track is the particle
@@ -607,7 +607,7 @@ so the hits of the first fit are not counted twice. The development steps, on th
 | the same, and the fit as prior of the second fit (the code) | 74.2% | 36.5% | 96.3% | 24.3% |
 | first road 8 stations, then the whole tracker, seed as prior | 71.8% | 28.0% | 95.6% | 20.1% |
 
-The scan of `road_first_stations` with the final code is in "Choice of the defaults".
+The scan of `road_first_stations` with the final code is in "Choice of the reference values".
 
 ### Validation
 
@@ -620,9 +620,9 @@ reconstructable primaries) and 250 spills (565 reconstructable primaries). The r
 `tracker_ideal_tracks` (issue 181: the DAF on the true hits of each particle, with its true hypothesis) on the same
 events.
 
-Every number of this section is measured with the defaults, now the reference values of the modules: the seed covariance
-per coordinate, `road_first_stations` 6 and `max_used_fraction` 0.2. The exceptions are the scans of "Choice of the
-defaults", which compare configurations, and the profile of the reseeding, both marked.
+Every number of this section is measured with the reference values of the modules: the seed covariance per
+coordinate, `road_first_stations` 6 and `max_used_fraction` 0.2. The exceptions are the scans of "Choice of the
+reference values", which compare configurations, and the profile of the reseeding, both marked.
 
 **Efficiency and rates.** Efficiency of the primaries (a primary match with hit purity at least 0.5), clone and fake
 rates over the tracks, mean hit purity; ranges over the guns of each species; the last column is the efficiency and
@@ -806,7 +806,7 @@ agree within 6%, the spills with A within 12%); A is set by its keys on the same
 
 In the single interactions the second pass (the reseeding) costs most of the time, although it tries few seeds: it runs
 the same `build_triplet_seeds` as the seed finder on every triplet of the free hits. The reseeding finds 3 points of
-efficiency (`max_iterations`, below). Against A, the defaults take 11% less in the single interactions and the same in
+efficiency (`max_iterations`, below). Against A, the reference values take 11% less in the single interactions and the same in
 the guns; in the spills 15% more here, but 2% less in an earlier session of the same comparison (53 against 55 ms), so
 the difference there is within the spread of the measurement.
 
@@ -838,13 +838,13 @@ finder and in the reseeding alike, and changes the seeds of the seed finder. The
 a larger gain needs fewer fits (fewer triplets of the free hits, or fewer starts and iterations per fit), a change of
 the seeding left to a later issue.
 
-### Choice of the defaults
+### Choice of the reference values
 
-The defaults, now the reference values of the modules (their Doxygen blocks), were chosen on scans of configurations.
+The reference values of the modules (their Doxygen blocks) were chosen on scans of configurations.
 Three configurations appear: **A**, the earlier defaults (seed covariance 5 mm for x and y and 0.1 for tx and ty,
 `road_first_stations` 4, `max_used_fraction` 0.5); **B**, A with the seed covariance 1 mm and 0.02, closer to the true
 errors of the seeds (see "Why the first road is short"); **PC**, A with the seed covariance per coordinate (2 mm, 0.2
-mm, 0.03, 0.01), now the default. The numbers of the defaults are those of "Validation".
+mm, 0.03, 0.01), now the reference. The numbers of the reference values are those of "Validation".
 
 **Scans** (configuration B, one key changed; single interactions: primary efficiency, clone rate, fake rate; spills:
 primary efficiency, clone rate):
@@ -878,14 +878,14 @@ primary efficiency, clone rate):
   and lower the clones (π+ 1 GeV 25.2% at 4, 21.5% at 5, 20.6% at 6; µ- 1.5 GeV 15.9%, 12.4%, 13.8%). With B, 6
   trades 0.3 points of efficiency in the single interactions (4 primaries of 1124, 2 of 565 in the spills) for 6
   points fewer clones; with the per-coordinate seed covariance it loses no primary of the single interactions (the
-  cuts of the acceptance, below): 6 is the default.
+  cuts of the acceptance, below): 6 is the reference value.
 - `road_sigmas` 2 and `max_missing_stations` 3 change the efficiency by less than 0.3 points. Kept.
 - `allow_shared_hits`: on the single interactions the shared hits give more tracks (2245 against 2149), more clones
   and fakes, and 0.5 points less efficiency (the first track takes the hits, the later candidates of the same particle
   pass the cuts with them). Kept false.
 - Seed covariance 1 mm and 0.02 (B) against A: +2.0 points of efficiency in the single interactions, +0.2 to +1.1
   for pions, fewer µ clones (µ- 1.5 GeV 15.9% against 22.8%), the same in the spills. The seed pulls (below) do not
-  support 1 mm and 0.02 either: the default is one value per coordinate.
+  support 1 mm and 0.02 either: the reference is one value per coordinate.
 
 **Seed covariance.** The pulls of the seeds (seed finder alone, its validation of issue 189, 28 guns, single
 interactions and spills; core sigma of a Gaussian fit, ranges over the samples) show whether a covariance matches the
@@ -896,7 +896,7 @@ tx (0.037), 0.0076 - 0.016 in ty (0.011).
 
 | covariance (x, y, tx, ty) | pull x | pull y | pull tx | pull ty |
 |---|---|---|---|---|
-| A, defaults: 5 mm, 5 mm, 0.1, 0.1 | 0.32 - 0.41 | 0.03 - 0.04 | 0.24 - 0.37 | 0.08 - 0.11 |
+| A, earlier defaults: 5 mm, 5 mm, 0.1, 0.1 | 0.32 - 0.41 | 0.03 - 0.04 | 0.24 - 0.37 | 0.08 - 0.11 |
 | B: 1 mm, 1 mm, 0.02, 0.02 | 1.58 - 2.07 | 0.16 - 0.20 | 1.22 - 1.84 | 0.38 - 0.54 |
 | PC, per coordinate: 2 mm, 0.2 mm, 0.03, 0.01 | 0.79 - 1.03 | 0.79 - 1.19 | 0.81 - 1.23 | 0.76 - 1.41 |
 
@@ -918,7 +918,7 @@ is 0.92 - 0.99 in all three, that of the single interactions and spills is the f
 | spills | 95.6% / 29.1% / 0 / 0.987 | 95.6% / 28.6% / 0 / 0.988 | 95.6% / 29.3% / 0 / 0.987 |
 
 PC and B give the same rates within the differences between samples (single interactions: 849 against 852 primaries
-of 1124), both better than A. PC is the default: the keys `covariance.sigma_x` 2 mm, `sigma_y` 0.2 mm, `sigma_tx`
+of 1124), both better than A. PC is the reference: the keys `covariance.sigma_x` 2 mm, `sigma_y` 0.2 mm, `sigma_tx`
 0.03 and `sigma_ty` 0.01 of the seed finder and of the reseeding replace `sigma_position` and `sigma_slope`, the values
 with pulls near 1. The seeds are the same except their covariance.
 
@@ -956,12 +956,12 @@ The efficiencies of the guns change by at most 0.5 points (µ 100% in all; π 95
 - `max_used_fraction`: below 0.5 a seed with a few hits of an accepted track is no longer tried, and its candidate was
   mostly a clone (the clones fall, the efficiency does not): 0.2 lowers the clones by 3.5 points in the single
   interactions and 3.0 in the spills, with the same efficiency; below 0.2 the gain is small and the efficiency starts to
-  fall (0: -0.4 points). The default is 0.2.
-- `road_first_stations` 6 against 4: with the default covariance it costs 1.4 points of efficiency in the single
-  interactions (16 primaries), with PC none (849 primaries in both) and one primary of 565 in the spills; the clones
-  fall by 6.6 points (single interactions) and 2.5 (spills). Likely, not checked: the longer first road needs the
-  narrower prior in y and ty of PC. The default is 6, with PC.
-- Together (PC, `road_first_stations` 6, `max_used_fraction` 0.2, the defaults) against A: +1.6 points of efficiency in
+  fall (0: -0.4 points). The reference value is 0.2.
+- `road_first_stations` 6 against 4: with the earlier default covariance (A) it costs 1.4 points of efficiency in the
+  single interactions (16 primaries), with PC none (849 primaries in both) and one primary of 565 in the spills; the
+  clones fall by 6.6 points (single interactions) and 2.5 (spills). Likely, not checked: the longer first road needs
+  the narrower prior in y and ty of PC. The reference value is 6, with PC.
+- Together (PC, `road_first_stations` 6, `max_used_fraction` 0.2, the reference values) against A: +1.6 points of efficiency in
   the single interactions (847 against 830 primaries), one primary fewer in the spills (539 against 540), clones from
   35.1% to 24.6% (single interactions) and from 29.1% to 22.6% (spills), fakes from 0.2% to 0.1%, µ- clones from 22.8%
   to 9.6%. The clones stay above 10% except for the muons: what remains is described in "Clones" (Validation), which
@@ -969,7 +969,7 @@ The efficiencies of the guns change by at most 0.5 points (µ 100% in all; π 95
 
 ### Limits
 
-- **Clones are a known limit of this version.** With the defaults the clone rate is 24.6% of the tracks in the single
+- **Clones are a known limit of this version.** With the reference values the clone rate is 24.6% of the tracks in the single
   interactions, 22.6% in the spills, 1.2 - 11.6% for the muon guns, 16 - 21% for the pions, 11 - 34% for the protons
   and 28 - 46% for the electrons ("Clones" in Validation). They are not merged. What they are, and where each kind
   goes: the electrons (issue 174); hadronic scatterings above 400 MeV/c, a third of the clones of the hadrons (kinks,

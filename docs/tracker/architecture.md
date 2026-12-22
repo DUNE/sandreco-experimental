@@ -681,8 +681,27 @@ Step 7 is done in three parts, each with its own "done":
   interval in `make_time_windows` and `time_ordered_hits` removed and written as preconditions, the crossing interval
   checked by the hit builder, `std::invalid_argument` for every configuration error. Outputs identical. The
   departures are in section "Below the chain: settings checks".
-- **7b**: the time windows library, dead code and test-only accessors, the remaining duplicates, the named accessors
-  of `kalman::state`, `track::reason`, the chain tests in framework group 500.
+- **7b** (done): issue 209 merged (`tracker::hit` became `wire_hit`, and the bridge type `kalman::wire_hit` became
+  `located_hit`); the time windows library `sand_tracker_time_windows` with `in_half_open_interval` and
+  `in_closed_interval`, linked privately by the seed and finding libraries; the unused and test-only members removed
+  with their tests (`state::charge()`, `state::direction_cosines()`, `momentum()`, `propagation_result::path_length`,
+  `session::wire_time()`, `session::has_material()`, `engine::material()`, `station_material_budget::layers()`,
+  `seed_finder::counters()`, the settings struct, `check()` and `configuration()` of the track finder); the named
+  accessors `x()`, `y()`, `tx()`, `ty()`, `qop()`, `t()` and `position()` of `kalman::state`; `s_kappa`,
+  `s_min_measurements` and `check_common_settings()` written once; tests of the contracts of `energy_loss_sign()`,
+  `add_component()`, `to_tracker_status()` and the stored state; `seeding_utilities` split into `seeding/utilities/`;
+  `track::reason` renamed `status_reason` (a change of the file format, declared); the chain tests in framework
+  group 500 (504-506, 509-514). Outputs identical apart from the declared changes. The departures from the plan:
+  - the track finder reads and checks the key `algorithm` but keeps no member for it: it has one value and selects
+    nothing;
+  - `s_min_measurements` also gives the lower bound of `min_wires` in the checks of the finding library;
+  - the shared check of the validations is `validation::check_common_settings()`, next to `check(reconstructable_cut)`;
+  - the capacity check of `add_component()` was already tested on the energy-loss mixture: the test adds the mixture
+    of material effects;
+  - the random seeds of the renumbered jobs keep their old values (410, 412, 414), so that their samples stay the same;
+  - `sandreco_add_complex_data` installs an exported header in its subfolder (`seeding/utilities/`);
+  - the dictionaries have no read rule from `reason` to `status_reason`: a file with tracks written before 7b reads
+    with `status_reason` empty.
 - **7c**: the renames of classes, targets and module keys.
 
 ## Open items
