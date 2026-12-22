@@ -70,7 +70,6 @@ namespace sand::tracker::kalman {
   /// Outcome of daf_fit().
   enum class daf_status {
     ok,                    ///< The fit succeeded
-    invalid_config,        ///< The daf_config (see check()), the calibration or the propagator settings are not valid
     invalid_input,         ///< Invalid hypothesis, no sites, a site without candidates, sites not ordered, initial
                            ///< weights of the track not matching its candidates, ...
     propagation_failed,    ///< A propagation failed (track too steep, or stopped in the material along the motion)
@@ -102,6 +101,8 @@ namespace sand::tracker::kalman {
    * @param cal      Reconstruction calibration (drift and wire velocity, time resolution, offset)
    * @param prop_cfg Runge-Kutta settings
    * @param cfg      Annealing settings
+   * @pre cal, prop_cfg and cfg pass their checks, check(const reco_calibration&), check(const propagator_config&) and
+   *      check(const daf_config&): not checked here, their owner (the engine) checks them on its configuration
    * @param dir      Direction of the fit: whether the sites are given along the motion (the default) or against it.
    *                 It must match the order of the sites and the direction of the seed, otherwise the input is
    *                 invalid.

@@ -106,7 +106,8 @@ namespace sand::tracker::kalman {
      * @param probe Field probe, moved into the session; it must be bound
      * @param prop  Runge-Kutta settings
      * @param cal   Reconstruction calibration
-     * @param daf   Settings of the deterministic annealing filter, used by fit(); checked by fit(), not here
+     * @param daf   Settings of the deterministic annealing filter, used by fit(); not checked: the settings pass their checks (the engine checks them on its configuration), as
+     *              daf_fit() requires
      * @throws std::invalid_argument if the probe is unbound
      */
     session(sand::field_probe probe, const propagator_config& prop, const reco_calibration& cal, const daf_config& daf);
@@ -117,7 +118,8 @@ namespace sand::tracker::kalman {
      * @param material Material probe, moved into the session; it must be bound
      * @param prop     Runge-Kutta settings
      * @param cal      Reconstruction calibration
-     * @param daf      Settings of the deterministic annealing filter, used by fit(); checked by fit(), not here
+     * @param daf      Settings of the deterministic annealing filter, used by fit(); not checked: the settings pass their checks (the engine checks them on its configuration), as
+     *                 daf_fit() requires
      * @throws std::invalid_argument if either probe is unbound
      */
     session(sand::field_probe probe, sand::material_probe material, const propagator_config& prop,

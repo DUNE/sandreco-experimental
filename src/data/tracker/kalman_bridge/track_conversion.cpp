@@ -118,8 +118,6 @@ namespace sand::tracker::kalman {
     switch (status) {
     case daf_status::ok:
       return tracker_track::fit_status::ok;
-    case daf_status::invalid_config:
-      return tracker_track::fit_status::invalid_config;
     case daf_status::invalid_input:
       return tracker_track::fit_status::invalid_input;
     case daf_status::propagation_failed:

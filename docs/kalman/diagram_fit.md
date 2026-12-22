@@ -15,8 +15,8 @@ flowchart TD
         MORE -->|yes| PROP
         MORE -->|no| SMO[Smoother over the pass]
     end
-    IN[Track with its sites and candidates, seed state with covariance] --> CHK{Settings, input and seed covariance valid}
-    CHK -->|no| BAD[daf_status invalid_config, invalid_input or not_positive_definite]
+    IN[Track with its sites and candidates, seed state with covariance] --> CHK{Input and seed covariance valid}
+    CHK -->|no| BAD[daf_status invalid_input or not_positive_definite]
     CHK -->|yes| W0[Initial weights, equal or from the prediction of the seed]
     W0 --> PROP
     SMO --> NEXT{More temperatures in the schedule}

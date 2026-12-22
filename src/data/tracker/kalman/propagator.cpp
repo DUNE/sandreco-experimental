@@ -78,12 +78,6 @@ namespace sand::tracker::kalman {
 
   std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
                                               sand::field_probe& probe, const propagator_config& cfg) {
-    // The settings have no defaults: a value-initialised config (zeros) would divide by zero below
-    if (!(cfg.max_step > 0.) || !(cfg.max_slope > 0.)) {
-      UFW_EXCEPT(std::invalid_argument,
-                 "sand::tracker::kalman::propagate: max_step and max_slope must be positive (set them "
-                 "from the configuration)");
-    }
     check_hypothesis(hyp);
     propagation_result res;
     res.F           = ROOT::Math::SMatrixIdentity();

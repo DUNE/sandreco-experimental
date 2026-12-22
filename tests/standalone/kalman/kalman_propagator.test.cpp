@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -330,16 +331,16 @@ BOOST_AUTO_TEST_CASE(hypothesis_is_checked) {
   BOOST_CHECK(propagate(in, 100., particle_hypothesis{0., 1.}, bf, cfg));
 }
 
-// The settings have no defaults: a value-initialised config, or a non-positive value, is rejected.
+// The settings have no defaults: a value-initialised config, or a non-positive value, fails the check of their owner
+// (propagate() does not check them, its precondition).
 BOOST_AUTO_TEST_CASE(settings_are_required) {
-  uniform_probe ub(0.6, 0., 0.);
-  auto& bf      = ub.probe;
-  auto const in = make_state(0., 0., 0.1, 0.1, -1. / 1000., 0.);
-  BOOST_CHECK_THROW(propagate(in, 100., mu, bf, propagator_config{}), std::invalid_argument);
-  BOOST_CHECK_THROW(propagate(in, 100., mu, bf, {0., 1e3}), std::invalid_argument);
-  BOOST_CHECK_THROW(propagate(in, 100., mu, bf, {10., -1.}), std::invalid_argument);
-  BOOST_CHECK_THROW(propagate(in, 100., mu, bf, {std::nan(""), 1e3}), std::invalid_argument);
-  BOOST_CHECK(propagate(in, 100., mu, bf, cfg));
+  BOOST_CHECK(check(propagator_config{}));
+  BOOST_CHECK(check(propagator_config{0., 1e3}));
+  BOOST_CHECK(check(propagator_config{10., -1.}));
+  BOOST_CHECK(check(propagator_config{std::nan(""), 1e3}));
+  BOOST_CHECK(check(propagator_config{std::numeric_limits<double>::infinity(), 1e3}));
+  BOOST_CHECK(*check(propagator_config{10., 0.}) == "'propagator.max_slope' must be a finite number > 0, got 0.");
+  BOOST_CHECK(!check(cfg));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

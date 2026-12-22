@@ -241,10 +241,12 @@ offset) are what the reconstruction assumes. They are kept separate from the par
 they have the same values.
 
 **No defaults in the code.** The structs that carry the parameters (`reco_calibration`, `propagator_config`,
-`daf_config`) have no default member values, `propagate()` has no default settings argument (it throws if `max_step` or `max_slope` is not
-positive, as in a value-initialised `propagator_config`), and every key of the configuration is required: a missing
-key is an error that names it with its full path (for example `calibration.drift_velocity`), and unknown keys are rejected, so
-a misspelt key is an error and not a silent default. Code that builds the structs directly (tests, standalone tools)
+`daf_config`) have no default values: their members start not set (NaN, `s_unset_int`, no temperature), which their
+`check()` rejects. `propagate()` has no default settings argument. The settings are checked once, by their owner: the
+engine reads every key (`common/utils/settings_reader.h`) and checks the structs with `check()`; `propagate()` and
+`daf_fit()` do not check them again (their precondition). Every key of the configuration is required: a missing key
+is a `std::invalid_argument` that names it with its full path (for example `calibration.drift_velocity`), and unknown
+keys are rejected, so a misspelt key is an error and not a silent default. Code that builds the structs directly (tests, standalone tools)
 sets every member. The rule applies to configuration parameters, not to function arguments: the weight of `update()`
 defaults to 1 ([Gain K and update](measurement_update.md#gain-k-and-update)). Physical constants come from CLHEP ([Units, frame and field](conventions.md#units-frame-and-field)), masses and charges from the particle
 table (`hypothesis_from_pdg`). The only fixed numbers are the empirical

@@ -119,10 +119,14 @@ values of chi2/ndf in the toy are in the [toy results](validation.md#determinist
 pass and the site. Failures do not throw. The result is valid only if the outcome is `ok()`; after a failure
 `track::fit` is empty.
 
+The settings are not checked here: they must pass `check()` of each struct (`daf_config`, `reco_calibration`,
+`propagator_config`), which their owner, the engine, runs on its configuration (precondition of `daf_fit()`). There
+is therefore no status for invalid settings; the value `invalid_config` of `sand::tracker::track::fit_status` stays in
+the file format and is not produced.
+
 | `status` | When |
 |----------|------|
 | `ok` | the fit succeeded |
-| `invalid_config` | the `daf_config` is not valid (`check()` explains why), or the calibration or the propagation settings are not positive (a value-initialised struct) |
 | `invalid_input` | a particle hypothesis with \|q\| <= 0 or a negative mass, a seed direction other than ±1, a fit direction other than the two values, no sites, a site without candidates, a side other than ±1, sites not strictly monotonic in z in the order that the fit direction and the seed direction require ([Fit direction](#fit-direction)), initial weights of the track (`track::initial_weights`) not one per candidate or not in [0, 1] |
 | `propagation_failed` | a propagation failed (track too steep; along the motion, particle stopped in the material), in a pass or when propagating the seed for the initial weights |
 | `not_positive_definite` | the seed, a filtered or a smoothed covariance is not positive definite, or the smoother could not invert a predicted covariance |

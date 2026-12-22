@@ -288,18 +288,6 @@ namespace sand::tracker::kalman {
       return std::nullopt;
     }
 
-    /// Explanation of the first problem in the calibration and propagator settings, if any. They have no default
-    /// values: a value-initialised struct is zero, which the fit would divide by or propagate() would reject.
-    std::optional<std::string> check_settings(const reco_calibration& cal, const propagator_config& prop_cfg) {
-      if (!(cal.drift.velocity > 0.) || !(cal.wire_velocity > 0.) || !(cal.time_resolution > 0.)) {
-        return "the drift velocity, wire velocity and time resolution of the calibration must be positive";
-      }
-      if (!(prop_cfg.max_step > 0.) || !(prop_cfg.max_slope > 0.)) {
-        return "max_step and max_slope of the propagator settings must be positive";
-      }
-      return std::nullopt;
-    }
-
   } // namespace
 
   std::optional<std::string> check(const daf_config& cfg) {
@@ -374,12 +362,6 @@ namespace sand::tracker::kalman {
       return daf_outcome{s, std::move(reason)};
     };
 
-    if (auto const problem = check(cfg)) {
-      return fail(daf_status::invalid_config, *problem);
-    }
-    if (auto const problem = check_settings(cal, prop_cfg)) {
-      return fail(daf_status::invalid_config, *problem);
-    }
     if (auto const problem = check_input(seed, trk, dir)) {
       return fail(daf_status::invalid_input, *problem);
     }

@@ -100,11 +100,12 @@ namespace sand::tracker {
       against_motion = 1, ///< The filter ran against the motion, from the last site the particle crosses
     };
 
-    /// Outcome of the fit: the values of sand::tracker::kalman::daf_status, and not_fitted
+    /// Outcome of the fit: the values of sand::tracker::kalman::daf_status, not_fitted and invalid_config
     enum class fit_status : int {
-      not_fitted            = 0, ///< No fit yet (track from the finder): no fit quantities
-      ok                    = 1, ///< The fit succeeded
-      invalid_config        = 2, ///< The fit settings are not valid
+      not_fitted     = 0,        ///< No fit yet (track from the finder): no fit quantities
+      ok             = 1,        ///< The fit succeeded
+      invalid_config = 2,        ///< Not produced: the fit settings are checked by their owner, the engine, at
+                                 ///< configuration (issue 204, step 7a); the value stays in the file format
       invalid_input         = 3, ///< Invalid input: hypothesis, sites, candidates, initial weights
       propagation_failed    = 4, ///< A propagation failed
       not_positive_definite = 5, ///< A covariance matrix lost positive definiteness

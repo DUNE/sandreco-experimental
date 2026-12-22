@@ -456,34 +456,32 @@ BOOST_AUTO_TEST_CASE(failures) {
   BOOST_CHECK(good.outcome.reason.empty());
   BOOST_CHECK(good.fit.skipped_sites.empty());
 
-  // Invalid configuration
+  // Invalid configuration: the check of the owner of the settings (the engine) rejects it, naming the key; daf_fit()
+  // does not check it (its precondition)
   for (auto change : std::vector<void (*)(daf_config&)>{
            [](daf_config& d) { d.temperatures.clear(); }, [](daf_config& d) { d.temperatures = {9., 0.}; },
            [](daf_config& d) { d.chi2_cut = 0.; }, [](daf_config& d) { d.max_iterations = -1; },
            [](daf_config& d) { d.convergence_threshold = 0.; }, [](daf_config& d) { d.min_weight = 1.; },
+           [](daf_config& d) { d.initial_weights = s_unset_initial_weights; },
            [](daf_config& d) { d.final_prior_scale = 0.5; }}) {
     daf_config cfg = standard_daf();
     change(cfg);
-    BOOST_CHECK(check(cfg));
-    auto const r = fit(c.prior, c.sites, cfg);
-    BOOST_CHECK(!r.ok());
-    BOOST_CHECK(r.outcome.status == daf_status::invalid_config);
-    BOOST_TEST_MESSAGE("invalid config: " << r.outcome.reason);
+    auto const problem = check(cfg);
+    BOOST_REQUIRE(problem);
+    BOOST_CHECK(problem->rfind("'daf.", 0) == 0);
+    BOOST_TEST_MESSAGE("invalid config: " << *problem);
   }
   BOOST_CHECK(!check(standard_daf()));
-  // No default values: a value-initialised configuration has no temperatures and is invalid
+  // No cutoff: an infinite chi2_cut is valid
+  daf_config no_cut = standard_daf();
+  no_cut.chi2_cut   = std::numeric_limits<double>::infinity();
+  BOOST_CHECK(!check(no_cut));
+  // No default values: a configuration that is not set has no temperatures and is invalid, and so are a calibration
+  // and propagator settings that are not set (NaN)
   BOOST_CHECK(check(daf_config{}));
-  // Calibration and propagator settings without values (value-initialised, zero) are an invalid configuration too,
-  // reported in the outcome
-  for (auto const& r : {fit_sites(c.prior, c.sites, c.bf.probe, c.mb.probe, standard_daf(), propagator_config{}), [&] {
-                          track trk{mu, c.sites, {}};
-                          auto out =
-                              daf_fit(trk, c.prior, c.bf.probe, c.mb.probe, reco_calibration{}, prop, standard_daf());
-                          return fitted{std::move(out), std::move(trk.fit)};
-                        }()}) {
-    BOOST_CHECK(r.outcome.status == daf_status::invalid_config);
-    BOOST_TEST_MESSAGE("invalid settings: " << r.outcome.reason);
-  }
+  BOOST_CHECK(check(reco_calibration{}));
+  BOOST_CHECK(check(propagator_config{}));
+  BOOST_CHECK(!check(prop));
 
   // Invalid input
   std::vector<std::vector<site>> bad_inputs;
