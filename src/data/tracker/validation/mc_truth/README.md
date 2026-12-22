@@ -16,7 +16,7 @@ simulation and could not be reproduced on data. Only these may use it:
 
 - the module `tracker_ideal_tracks` (`src/processes/tracker/ideal_tracks`);
 - the module `tracker_validation` (`src/processes/tracker/validation`), the validation of the tracks against the
-  truth ([docs/tracker/validation.md](../../../../docs/tracker/validation.md));
+  truth ([docs/tracker/validation.md](../../../../../docs/tracker/validation.md));
 - tests: standalone tests and framework test modules (`tests/`).
 
 The ctest `mc_truth_boundary` enforces it. It fails, naming the target and its link path, when a target outside the
@@ -94,7 +94,7 @@ for (auto const& p : truth.particles) {     // charged particles that own a digi
 - **Particles.** Only the charged particles of the particle table: a particle missing from it (a nucleus without the
   extra table of light nuclei) or neutral is left out, and its digits keep it as owner.
 - **Planes.** The wire planes are those of `sand::geoinfo::tracker_info` (`planes()` of each station,
-  [docs/geoinfo_tracker_stations.md](../../../../docs/geoinfo_tracker_stations.md)); the z of a digit is that of the
+  [docs/geoinfo_tracker_stations.md](../../../../../docs/geoinfo_tracker_stations.md)); the z of a digit is that of the
   plane of its wire.
 
 ## Tests

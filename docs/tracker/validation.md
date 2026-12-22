@@ -49,9 +49,10 @@ after `tracker_ideal_tracks` on the test sample of the image, and `409_tracker_v
 ## Truth of the digits
 
 From `sand::tracker::mc_truth::make_event_truth()` (the
-[README](../../src/data/tracker/mc_truth/README.md) of the library): each digit has an **owner**, the particle that set
-its TDC (the particle of its earliest signal). A digit with signals of other particles is **shared**: it still belongs
-to its owner only. The true particles are the charged particles of the particle table that own at least one digit.
+[README](../../src/data/tracker/validation/mc_truth/README.md) of the library): each digit has an **owner**, the
+particle that set its TDC (the particle of its earliest signal). A digit with signals of other particles is
+**shared**: it still belongs to its owner only. The true particles are the charged particles of the particle table that
+own at least one digit.
 
 ## Association
 

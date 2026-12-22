@@ -14,10 +14,10 @@
 #include <string>
 #include <vector>
 
-// The truth helper of the tracker (src/data/tracker/mc_truth) on constructed cases, without geometry and without an
-// edep-sim tree: the owner of a digit and the shared digits, the order of the digits along the motion, the crossings
-// of the wire planes and the true momentum at an inelastic end. make_event_truth(), which reads the tree and the
-// geometry, is exercised by the framework test 406_tracker_ideal_tracks.
+// The truth helper of the tracker (src/data/tracker/validation/mc_truth) on constructed cases, without geometry and
+// without an edep-sim tree: the owner of a digit and the shared digits, the order of the digits along the motion, the
+// crossings of the wire planes and the true momentum at an inelastic end. make_event_truth(), which reads the tree and
+// the geometry, is exercised by the framework test 406_tracker_ideal_tracks.
 
 using namespace sand::tracker::mc_truth;
 namespace tt = boost::test_tools;

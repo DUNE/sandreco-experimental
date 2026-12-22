@@ -25,7 +25,7 @@ class TGeoNavigator;
  * @brief Monte Carlo truth of the tracker digits and of the charged particles that made them: the owner of each
  *        digit, the hits of each particle along its motion, and its true state on each wire plane it crosses.
  *
- * Library sand_tracker_mc_truth, next to the Kalman library in src/data/tracker. It is the truth of the "ideal
+ * Library sand_tracker_mc_truth, with the validation in src/data/tracker/validation. It is the truth of the "ideal
  * pattern recognition" (module sand::tracker::tracker_ideal_tracks) and of the validation of the fitted tracks. It
  * depends on the edep-sim reader, the geometry and the particle table, and not on the Kalman library; the Kalman
  * library does not depend on it.

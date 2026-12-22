@@ -39,7 +39,7 @@ SCOPE = [
     "src/data/tracker/kalman_bridge",
     "src/data/tracker/kalman_engine",
     "src/data/tracker/finding",
-    "src/data/tracker/mc_truth",
+    "src/data/tracker/validation",
     "src/data/tracker/seeding",
     "src/processes/tracker",
 ]
