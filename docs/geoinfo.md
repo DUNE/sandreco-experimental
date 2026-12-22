@@ -14,6 +14,14 @@ job:
 
 Units: lengths in mm in the global frame of the loaded geometry, as written by edep-sim.
 
+## Tracker
+
+`tracker()` describes the tracker stations and their wires (`geoinfo/tracker_info.hpp`):
+
+- [Tracker stations: IDs, order along z, views, planes and wire places](geoinfo_tracker_stations.md): the
+  station IDs and `get_station_by_ID()`, `get_station_by_z_order()`, `views()`, `planes()` and `place()`;
+- [Material description of the tracker stations](geoinfo_tracker_materials.md): the material layers of each station.
+
 ## Magnetic field
 
 `geoinfo` owns the magnetic field of the job, built from its `"field_model"` key. The field types

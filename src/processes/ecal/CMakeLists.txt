@@ -1,5 +1,6 @@
 add_subdirectory(optical_simulation)
 add_subdirectory(fast_digi)
+add_subdirectory(full_digi)
 add_subdirectory(spill_slicer)
 add_subdirectory(cell_pair_builder)
 add_subdirectory(reco_cell_builder)
