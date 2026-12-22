@@ -90,12 +90,14 @@ namespace sand::tracker::kalman {
    * equals their `sigma_tdc`. See reco_calibration::time_resolution.
    *
    * Every key is required: every tunable parameter comes from the configuration, and neither the engine nor the
-   * structs reco_calibration, propagator_config and daf_config have default values. A missing key is an error that
-   * names it. Velocities, resolution, step, slope, temperatures, cutoff, convergence threshold and final prior scale
-   * must be positive, max_iterations a non-negative integer and anneal_variance a boolean; the DAF settings must also
-   * pass check() (min_weight in [0, 1), final_prior_scale at least 1); material_model.type must be one of the types
-   * above. Unknown keys are rejected, so that a misspelt key is not silently ignored. A `"field"` key is unknown too:
-   * the field is configured by the `"field_model"` key of sand::geoinfo.
+   * structs reco_calibration, propagator_config and daf_config have default values (their members start not set).
+   * Velocities, resolution, step, slope, temperatures, cutoff, convergence threshold must be positive,
+   * max_iterations a non-negative integer, min_weight in [0, 1), final_prior_scale at least 1 and anneal_variance a
+   * boolean (check(const reco_calibration&), check(const propagator_config&), check(const daf_config&));
+   * material_model.type must be one of the types above. Unknown keys are rejected, so that a misspelt key is not
+   * silently ignored. A `"field"` key is unknown too: the field is configured by the `"field_model"` key of
+   * sand::geoinfo. A missing key, a value of the wrong type or out of its range, an unknown key and a sand::geoinfo
+   * without field throw std::invalid_argument, with a message that names the engine and the key.
    *
    * Example:
    * \code{.json}
@@ -124,8 +126,9 @@ namespace sand::tracker::kalman {
    public:
     /**
      * @brief Build the engine from its configuration (see the table above), with the field of sand::geoinfo.
-     * @throws ufw::exception on an invalid configuration, if sand::geoinfo has no field, or if the material cannot be
-     *         built (for "stations", a material of the stations that is not in sand::material_table)
+     * @throws std::invalid_argument on an invalid configuration, or if sand::geoinfo has no field
+     * @throws ufw::exception if the material cannot be built (for "stations", a material of the stations that is not
+     *         in sand::material_table)
      */
     explicit engine(const ufw::config&);
     ~engine();

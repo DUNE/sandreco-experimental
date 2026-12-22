@@ -3,6 +3,8 @@
 
 #include <Math/CholeskyDecomp.h>
 
+#include <fmt/format.h>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -301,28 +303,38 @@ namespace sand::tracker::kalman {
   } // namespace
 
   std::optional<std::string> check(const daf_config& cfg) {
+    // The ranges of the library: an infinite chi2_cut (no cutoff) or final_prior_scale is valid, so the comparisons are
+    // written here and not with the finite numbers of settings_checks.h. NaN fails each of them
+    auto const problem = [](const char* key, const char* range, double v) {
+      return fmt::format("'daf.{}' must be {}, got {}.", key, range, v);
+    };
+    // Empty: not set
     if (cfg.temperatures.empty()) {
-      return "the annealing schedule has no temperatures";
+      return std::string("'daf.temperatures' must be a nonempty array of numbers > 0, got [].");
     }
     for (double t : cfg.temperatures) {
       if (!(t > 0.)) {
-        return "temperatures must be positive, got " + std::to_string(t);
+        return problem("temperatures", "a nonempty array of numbers > 0", t);
       }
     }
     if (!(cfg.chi2_cut > 0.)) {
-      return "chi2_cut must be positive, got " + std::to_string(cfg.chi2_cut);
+      return problem("chi2_cut", "a number > 0", cfg.chi2_cut);
     }
-    if (cfg.max_iterations < 0) {
-      return "max_iterations must not be negative, got " + std::to_string(cfg.max_iterations);
+    if (auto p = sand::utils::integer("daf.max_iterations", cfg.max_iterations, 0)) {
+      return p;
     }
     if (!(cfg.convergence_threshold > 0.)) {
-      return "convergence_threshold must be positive, got " + std::to_string(cfg.convergence_threshold);
+      return problem("convergence_threshold", "a number > 0", cfg.convergence_threshold);
     }
     if (!(cfg.min_weight >= 0. && cfg.min_weight < 1.)) {
-      return "min_weight must be in [0, 1), got " + std::to_string(cfg.min_weight);
+      return problem("min_weight", "a number >= 0 and < 1", cfg.min_weight);
+    }
+    if (cfg.initial_weights != daf_initial_weights::equal && cfg.initial_weights != daf_initial_weights::prediction) {
+      return fmt::format("'daf.initial_weights' must be equal or prediction, got {}.",
+                         static_cast<int>(cfg.initial_weights));
     }
     if (!(cfg.final_prior_scale >= 1.)) {
-      return "final_prior_scale must be at least 1, got " + std::to_string(cfg.final_prior_scale);
+      return problem("final_prior_scale", "a number >= 1", cfg.final_prior_scale);
     }
     return std::nullopt;
   }

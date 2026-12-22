@@ -7,7 +7,10 @@
 #include <magnetic_field/magnetic_field.hpp>
 #include <material/material_budget.hpp>
 
+#include <common/utils/settings_checks.h>
+
 #include <optional>
+#include <string>
 
 /**
  * @file propagator.hpp
@@ -50,12 +53,21 @@ namespace sand::tracker::kalman {
    * @brief Settings of the Runge-Kutta propagation.
    *
    * No default values: every tunable parameter comes from the configuration (keys `propagator.max_step` and
-   * `propagator.max_slope` of the engine). Code that builds the struct directly sets both members.
+   * `propagator.max_slope` of the engine). The members start at NaN (not set), which check(const propagator_config&)
+   * rejects; code that builds the struct directly sets both members.
    */
   struct propagator_config {
-    double max_step;  ///< Maximum Runge-Kutta step [mm]
-    double max_slope; ///< Propagation fails if |tx| or |ty| exceed this
+    double max_step{sand::utils::s_nan};  ///< Maximum Runge-Kutta step [mm]
+    double max_slope{sand::utils::s_nan}; ///< Propagation fails if |tx| or |ty| exceed this
   };
+
+  /**
+   * @brief Check the settings of the propagation: the check of their owner, the engine, on its configuration.
+   * @param cfg The settings
+   * @return The first problem, naming the key of the engine (propagator.max_step, propagator.max_slope: finite and
+   *         positive), or nothing; NaN (not set) is a problem
+   */
+  std::optional<std::string> check(const propagator_config& cfg);
 
   /// Output of propagate().
   struct propagation_result {

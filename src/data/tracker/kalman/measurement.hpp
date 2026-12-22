@@ -6,6 +6,9 @@
 #include <common/sand.h>
 #include <common/timerange.h>
 
+#include <optional>
+#include <string>
+
 /**
  * @file measurement.hpp
  * @brief Measurement models for a single tracker wire.
@@ -92,12 +95,13 @@ namespace sand::tracker::kalman {
   /**
    * @brief What the reconstruction assumes about the detector response. Distinct from the simulation parameters.
    *
-   * No default values: every tunable parameter comes from the configuration (keys `calibration.*` of the engine).
-   * Code that builds the struct directly sets every member.
+   * No default values: every tunable parameter comes from the configuration (keys `calibration.*` of the engine). The
+   * members start at NaN (not set), which check(const reco_calibration&) rejects; code that builds the struct directly
+   * sets every member.
    */
   struct reco_calibration {
-    drift_model drift;    ///< Relation between drift distance and drift time, with the drift velocity v_d
-    double wire_velocity; ///< v_w, signal propagation along the wire [mm/ns]
+    drift_model drift;                        ///< Relation between drift distance and drift time, with v_d
+    double wire_velocity{sand::utils::s_nan}; ///< v_w, signal propagation along the wire [mm/ns]
     /**
      * @brief Total resolution on the measured time [ns]: its square is the measurement variance of the time update.
      *
@@ -107,12 +111,21 @@ namespace sand::tracker::kalman {
      * digitization models it. See docs/kalman/measurement_update.md, section
      * "Measurement noise V".
      */
-    double time_resolution;
-    double t0_offset; ///< Fixed electronics offset [ns]
+    double time_resolution{sand::utils::s_nan};
+    double t0_offset{sand::utils::s_nan}; ///< Fixed electronics offset [ns]
 
     /// Variance V = time_resolution^2 of a measured time [ns^2]
     double time_variance() const { return time_resolution * time_resolution; }
   };
+
+  /**
+   * @brief Check a calibration: the check of its owner, the engine, on its configuration.
+   * @param cal The calibration
+   * @return The first problem, naming the key of the engine (calibration.drift_velocity, calibration.wire_velocity,
+   *         calibration.time_resolution: finite and positive; calibration.t0_offset: finite), or nothing; NaN (not
+   *         set) is a problem
+   */
+  std::optional<std::string> check(const reco_calibration& cal);
 
   /// Predicted measurement and its derivative with respect to the state.
   struct prediction {

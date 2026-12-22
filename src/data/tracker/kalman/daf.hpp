@@ -32,33 +32,38 @@ namespace sand::tracker::kalman {
     prediction, ///< From the prediction of the seed, propagated without updates, at the first temperature
   };
 
+  /// The value of daf_config::initial_weights that is not set: neither equal nor prediction
+  inline constexpr daf_initial_weights s_unset_initial_weights = static_cast<daf_initial_weights>(-1);
+
   /**
    * @brief Settings of the deterministic annealing filter.
    *
-   * No default values: every member comes from the configuration (key `daf` of the engine). Code that builds the
-   * struct directly sets every member. check() tells whether the values are valid.
+   * No default values: every member comes from the configuration (key `daf` of the engine). The members start not
+   * set (no temperature, NaN, s_unset_int, s_unset_initial_weights), which check() rejects; anneal_variance, a
+   * boolean, has no value that is not set. Code that builds the struct directly sets every member.
    */
   struct daf_config {
     /// Annealing schedule, one pass per temperature. The first pass uses the initial weights, so the first
     /// temperature is repeated for a pass with weights computed from a track.
     std::vector<double> temperatures;
-    double chi2_cut;                     ///< Cutoff chi2: a candidate with chi2 above it is suppressed (9: 3 sigma)
-    int max_iterations;                  ///< Maximum number of extra passes at T = 1 after the schedule
-    double convergence_threshold;        ///< Converged when no weight changes by more than this in a pass
-    double min_weight;                   ///< Candidates with a weight not above this are left out of the update
-    bool anneal_variance;                ///< Measurement variance T V / w in the update (false: V / w)
-    daf_initial_weights initial_weights; ///< Weights of the first pass
+    double chi2_cut{sand::utils::s_nan}; ///< Cutoff chi2: a candidate with chi2 above it is suppressed (9: 3 sigma)
+    int max_iterations{sand::utils::s_unset_int};     ///< Maximum number of extra passes at T = 1 after the schedule
+    double convergence_threshold{sand::utils::s_nan}; ///< Converged when no weight changes by more than this in a pass
+    double min_weight{sand::utils::s_nan}; ///< Candidates with a weight not above this are left out of the update
+    bool anneal_variance{false};           ///< Measurement variance T V / w in the update (false: V / w)
+    daf_initial_weights initial_weights{s_unset_initial_weights}; ///< Weights of the first pass
     /// Factor on the seed covariance in the final pass at T = 1 with the converged weights fixed, which gives the
     /// result; 1: no final pass, the result is the last pass of the annealing
-    double final_prior_scale;
+    double final_prior_scale{sand::utils::s_nan};
   };
 
   /**
-   * @brief Check a DAF configuration.
+   * @brief Check a DAF configuration: the check of its owner, the engine, on its configuration.
    * @param cfg The configuration
-   * @return An explanation of the first problem found, or nothing if the configuration is valid: temperatures not
-   *         empty and all positive, chi2_cut positive, max_iterations not negative, convergence_threshold positive,
-   *         min_weight in [0, 1), final_prior_scale at least 1.
+   * @return The first problem, naming the key of the engine, or nothing if the configuration is valid: daf.temperatures
+   *         not empty and all positive, daf.chi2_cut positive (infinite: no cutoff), daf.max_iterations not negative,
+   *         daf.convergence_threshold positive, daf.min_weight in [0, 1), daf.initial_weights equal or prediction,
+   *         daf.final_prior_scale at least 1. NaN and the values that are not set are problems.
    */
   std::optional<std::string> check(const daf_config& cfg);
 

@@ -1,8 +1,18 @@
 #include <kalman/measurement.hpp>
 
 #include <cmath>
+#include <limits>
 
 namespace sand::tracker::kalman {
+
+  std::optional<std::string> check(const reco_calibration& cal) {
+    namespace su = sand::utils;
+    return su::first(
+        {su::number("calibration.drift_velocity", cal.drift.velocity, 0., false),
+         su::number("calibration.wire_velocity", cal.wire_velocity, 0., false),
+         su::number("calibration.time_resolution", cal.time_resolution, 0., false),
+         su::number("calibration.t0_offset", cal.t0_offset, -std::numeric_limits<double>::infinity(), false)});
+  }
 
   wire_geometry::wire_geometry(const sand::pos_3d& head, const sand::pos_3d& tail) : m_head(head), m_tail(tail) {
     sand::dir_3d const d = tail - head;

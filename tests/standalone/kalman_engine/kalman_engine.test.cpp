@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <exception>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -102,11 +103,12 @@ namespace {
     return cfg;
   }
 
-  /// The message of the exception thrown by building an engine from cfg; empty if nothing is thrown
+  /// The message of the std::invalid_argument (the exception of a configuration error) thrown by building an engine
+  /// from cfg; empty if nothing is thrown
   std::string error_of(const ufw::config& cfg) {
     try {
       engine const kf(cfg);
-    } catch (const std::exception& e) {
+    } catch (const std::invalid_argument& e) {
       return e.what();
     }
     return {};
@@ -117,8 +119,8 @@ namespace {
 
 BOOST_AUTO_TEST_SUITE(engine_tests)
 
-// Every calibration, propagator and DAF key is required: removing any one of them, or a whole section, is an error
-// that names the missing key.
+// Every calibration, propagator and DAF key is required: removing any one of them, or a whole section, is a
+// std::invalid_argument that names the engine and the missing key.
 BOOST_AUTO_TEST_CASE(missing_keys) {
   struct missing {
     const char* section;
@@ -155,15 +157,10 @@ BOOST_AUTO_TEST_CASE(missing_keys) {
     } else {
       cfg.erase(c.section);
     }
-    bool thrown = false;
-    try {
-      engine const kf(cfg);
-    } catch (const std::exception& e) {
-      thrown = true;
-      BOOST_CHECK_MESSAGE(std::string(e.what()).find("'" + std::string(c.name) + "'") != std::string::npos,
-                          "the error for a missing '" << c.name << "' does not name it: " << e.what());
-    }
-    BOOST_CHECK_MESSAGE(thrown, "no error for a missing '" << c.name << "'");
+    auto const what = error_of(cfg);
+    BOOST_CHECK_MESSAGE(
+        contains(what, "sand::tracker::kalman::engine: missing required key '" + std::string(c.name) + "'"),
+        "the error for a missing '" << c.name << "' does not name it: '" << what << "'");
   }
 }
 
@@ -221,11 +218,11 @@ BOOST_AUTO_TEST_CASE(configured_values) {
 }
 
 BOOST_AUTO_TEST_CASE(invalid_configurations) {
-  BOOST_CHECK_THROW(engine(ufw::json::parse(R"({})")), std::exception);
+  BOOST_CHECK_THROW(engine(ufw::json::parse(R"({})")), std::invalid_argument);
   // The field is not a key of the engine any more, in any form
-  BOOST_CHECK_THROW(engine(ufw::json::parse(R"({ "field" : [0.6, 0.0] })")), std::exception);
-  BOOST_CHECK_THROW(engine(ufw::json::parse(R"({ "field" : 0.6 })")), std::exception);
-  BOOST_CHECK_THROW(engine(ufw::json::parse(R"({ "field" : [0.6, 0.0, 0.0] })")), std::exception);
+  BOOST_CHECK_THROW(engine(ufw::json::parse(R"({ "field" : [0.6, 0.0] })")), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(ufw::json::parse(R"({ "field" : 0.6 })")), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(ufw::json::parse(R"({ "field" : [0.6, 0.0, 0.0] })")), std::invalid_argument);
   // Each of the following is the full configuration with one change
   auto with = [](const char* section, const char* key, const ufw::json& value) {
     ufw::config cfg = full_config();
@@ -236,32 +233,78 @@ BOOST_AUTO_TEST_CASE(invalid_configurations) {
     }
     return cfg;
   };
-  BOOST_CHECK_THROW(engine(with("fields", nullptr, 1)), std::exception);
-  BOOST_CHECK_THROW(engine(with("calibration", "drift_vel", 1)), std::exception);
+  BOOST_CHECK_THROW(engine(with("fields", nullptr, 1)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("calibration", "drift_vel", 1)), std::invalid_argument);
   // The old name of the time resolution is an unknown key, so a configuration that still uses it fails
-  BOOST_CHECK_THROW(engine(with("calibration", "tdc_resolution", 3.5)), std::exception);
-  BOOST_CHECK_THROW(engine(with("calibration", "drift_velocity", 0)), std::exception);
-  BOOST_CHECK_THROW(engine(with("calibration", "wire_velocity", "fast")), std::exception);
-  BOOST_CHECK_THROW(engine(with("calibration", "t0_offset", nullptr)), std::exception);
-  BOOST_CHECK_THROW(engine(with("propagator", "max_step", -1)), std::exception);
-  BOOST_CHECK_THROW(engine(with("propagator", nullptr, 3)), std::exception);
+  BOOST_CHECK_THROW(engine(with("calibration", "tdc_resolution", 3.5)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("calibration", "drift_velocity", 0)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("calibration", "wire_velocity", "fast")), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("calibration", "t0_offset", nullptr)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("propagator", "max_step", -1)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("propagator", nullptr, 3)), std::invalid_argument);
   // DAF settings: the section must be an object, with valid values
-  BOOST_CHECK_THROW(engine(with("daf", nullptr, 3)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "temperatures", ufw::json::array())), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "temperatures", 4)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "temperatures", ufw::json::parse(R"([9, "1"])"))), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "temperatures", ufw::json::parse("[9, -1]"))), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "chi2_cut", 0)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "max_iterations", -1)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "max_iterations", 2.5)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "convergence_threshold", -0.1)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "min_weight", 1.0)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "min_weight", -0.1)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "anneal_variance", 1)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "initial_weights", "none")), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "initial_weights", 1)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "final_prior_scale", 0.5)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "final_prior_scale", "big")), std::exception);
+  BOOST_CHECK_THROW(engine(with("daf", nullptr, 3)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "temperatures", ufw::json::array())), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "temperatures", 4)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "temperatures", ufw::json::parse(R"([9, "1"])"))), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "temperatures", ufw::json::parse("[9, -1]"))), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "chi2_cut", 0)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "max_iterations", -1)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "max_iterations", 2.5)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "convergence_threshold", -0.1)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "min_weight", 1.0)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "min_weight", -0.1)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "anneal_variance", 1)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "initial_weights", "none")), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "initial_weights", 1)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "final_prior_scale", 0.5)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "final_prior_scale", "big")), std::invalid_argument);
+}
+
+// A value of the wrong type or out of its range, for each key: a std::invalid_argument that names the engine and the
+// key. Integers are not converted: 2.5, true and 4294967297 (which ufw::json::get<int>() reads as 1) are rejected.
+BOOST_AUTO_TEST_CASE(wrong_type_and_out_of_range) {
+  struct bad {
+    const char* section;
+    const char* key;
+    ufw::json wrong;   ///< A value of the wrong type
+    ufw::json invalid; ///< A value of the right type out of the range (null for none)
+  };
+  bad const cases[] = {
+      {"calibration", "drift_velocity", "0.05", 0.},
+      {"calibration", "wire_velocity", true, -1.},
+      {"calibration", "time_resolution", nullptr, 0.},
+      {"calibration", "t0_offset", "0", nullptr},
+      {"propagator", "max_step", "50", 0.},
+      {"propagator", "max_slope", ufw::json::array(), -1.},
+      {"daf", "temperatures", 9., ufw::json::parse("[9, 0]")},
+      {"daf", "chi2_cut", "9", 0.},
+      {"daf", "max_iterations", 2.5, -1},
+      {"daf", "convergence_threshold", false, 0.},
+      {"daf", "min_weight", "0", 1.},
+      {"daf", "anneal_variance", 1, nullptr},
+      {"daf", "initial_weights", 1, "none"},
+      {"daf", "final_prior_scale", "1e4", 0.5},
+  };
+  for (auto const& c : cases) {
+    std::string const name = std::string(c.section) + "." + c.key;
+    BOOST_TEST_CONTEXT(name) {
+      ufw::config cfg          = full_config();
+      cfg.at(c.section)[c.key] = c.wrong;
+      auto const wrong         = error_of(cfg);
+      BOOST_CHECK_MESSAGE(contains(wrong, "sand::tracker::kalman::engine: '" + name + "'"), "unexpected: " << wrong);
+      if (!c.invalid.is_null()) {
+        cfg.at(c.section)[c.key] = c.invalid;
+        auto const range         = error_of(cfg);
+        BOOST_CHECK_MESSAGE(contains(range, "sand::tracker::kalman::engine: '" + name + "'"), "unexpected: " << range);
+      }
+    }
+  }
+  for (auto const& v : {ufw::json(2.5), ufw::json(true), ufw::json(4294967297LL)}) {
+    ufw::config cfg                 = full_config();
+    cfg.at("daf")["max_iterations"] = v;
+    BOOST_CHECK_MESSAGE(contains(error_of(cfg), "'daf.max_iterations' must be an integer"), v.dump());
+  }
 }
 
 // An unknown key in the "daf" section is rejected and named, so that a misspelt key is not silently ignored.
@@ -295,9 +338,9 @@ BOOST_AUTO_TEST_CASE(material_model_errors) {
     const char* expected;
   };
   bad const cases[] = {
-      {ufw::json::parse(R"({ "type" : "geometry" })"), R"('material_model.type' must be "stations" or "none")"},
-      {ufw::json::parse(R"({ "type" : "Stations" })"), R"('material_model.type' must be "stations" or "none")"},
-      {ufw::json::parse(R"({ "type" : 3 })"), R"('material_model.type' must be "stations" or "none")"},
+      {ufw::json::parse(R"({ "type" : "geometry" })"), R"('material_model.type' must be one of "stations", "none")"},
+      {ufw::json::parse(R"({ "type" : "Stations" })"), R"('material_model.type' must be one of "stations", "none")"},
+      {ufw::json::parse(R"({ "type" : 3 })"), R"('material_model.type' must be one of "stations", "none")"},
       {ufw::json::parse(R"({ "type" : "stations", "merge" : true })"),
        "Unknown key 'merge' in the material_model configuration"},
       {ufw::json::parse(R"({ "type" : "none", "file" : "x" })"),

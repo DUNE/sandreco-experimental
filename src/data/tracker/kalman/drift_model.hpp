@@ -1,5 +1,7 @@
 #pragma once
 
+#include <common/utils/settings_checks.h>
+
 /**
  * @file drift_model.hpp
  * @brief Relation between drift distance and drift time in a cell (x-t relation).
@@ -18,11 +20,11 @@ namespace sand::tracker::kalman {
    * is side * time(d) with d the signed distance, equal to time(|d|) with the right left-right hypothesis and to
    * -time(|d|) with the wrong one.
    *
-   * Precondition of every function: velocity > 0 (not checked here: the engine checks its configuration, and daf_fit()
-   * its calibration). No function fails or bounds its result to the size of a cell.
+   * Precondition of every function: velocity > 0 (not checked here: the owner of the settings, the engine, checks them
+   * with check(const reco_calibration&)). No function fails or bounds its result to the size of a cell.
    */
   struct drift_model {
-    double velocity; ///< Drift velocity v_d [mm/ns]. No default value: it comes from the configuration
+    double velocity{sand::utils::s_nan}; ///< Drift velocity v_d [mm/ns]; NaN (not set) until the configuration sets it
 
     /**
      * @brief Drift time for a drift radius.

@@ -11,6 +11,12 @@
 
 namespace sand::tracker::kalman {
 
+  std::optional<std::string> check(const propagator_config& cfg) {
+    namespace su = sand::utils;
+    return su::first({su::number("propagator.max_step", cfg.max_step, 0., false),
+                      su::number("propagator.max_slope", cfg.max_slope, 0., false)});
+  }
+
   namespace {
     /// p [MeV] = kappa * B [T] * R [mm] for a unit charge: the field is a number in tesla, see state.hpp
     constexpr double kappa = CLHEP::c_light * CLHEP::tesla;
