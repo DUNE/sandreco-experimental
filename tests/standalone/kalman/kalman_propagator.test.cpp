@@ -318,16 +318,12 @@ BOOST_AUTO_TEST_CASE(helix_parametrisation) {
   }
 }
 
-// The particle hypothesis must have a positive |q| (it divides the mass) and a mass that is not negative.
-BOOST_AUTO_TEST_CASE(hypothesis_is_checked) {
+// A massless hypothesis is valid (time of flight at beta = 1). abs_charge > 0 and mass >= 0 are a precondition, not
+// checked by propagate(): hypothesis_from_pdg() guarantees them (framework test 042).
+BOOST_AUTO_TEST_CASE(massless_hypothesis) {
   uniform_probe ub(0.6, 0., 0.);
   auto& bf      = ub.probe;
   auto const in = make_state(0., 0., 0.1, 0.1, -1. / 1000., 0.);
-  BOOST_CHECK_THROW(propagate(in, 100., particle_hypothesis{mu.mass, 0.}, bf, cfg), std::invalid_argument);
-  BOOST_CHECK_THROW(propagate(in, 100., particle_hypothesis{mu.mass, -1.}, bf, cfg), std::invalid_argument);
-  BOOST_CHECK_THROW(propagate(in, 100., particle_hypothesis{-1., 1.}, bf, cfg), std::invalid_argument);
-  BOOST_CHECK_THROW(propagate(in, 100., particle_hypothesis{std::nan(""), 1.}, bf, cfg), std::invalid_argument);
-  BOOST_CHECK_THROW(propagate(in, 100., particle_hypothesis{mu.mass, std::nan("")}, bf, cfg), std::invalid_argument);
   BOOST_CHECK(propagate(in, 100., particle_hypothesis{0., 1.}, bf, cfg));
 }
 

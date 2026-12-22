@@ -117,7 +117,7 @@ namespace sand::tracker::kalman {
   }
 
   void check_energy_loss_hypothesis(const particle_hypothesis& hyp, const char* caller) {
-    // Not written with !: a NaN mass is left to the checks of the validity of the hypothesis
+    // Not written with !: the mass of a hypothesis is never NaN, hypothesis_from_pdg() makes every hypothesis
     if (hyp.mass < s_min_heavy_particle_mass) {
       UFW_EXCEPT(
           std::invalid_argument,
@@ -293,16 +293,6 @@ namespace sand::tracker::kalman {
 
     bool positive_finite(double x) { return x > 0. && std::isfinite(x); }
 
-    // Same check as propagate(): written with ! so that NaN is rejected too; then the hypotheses outside the model
-    void check_hypothesis(const particle_hypothesis& hyp) {
-      if (!(hyp.abs_charge > 0.) || !(hyp.mass >= 0.)) {
-        UFW_EXCEPT(std::invalid_argument,
-                   "sand::tracker::kalman::material_step: the particle hypothesis needs abs_charge > 0 "
-                   "and mass >= 0");
-      }
-      check_energy_loss_hypothesis(hyp, "sand::tracker::kalman::material_step");
-    }
-
     // material_step_mixture() for a hypothesis, a model and traversed radiation lengths already checked
     material_mixture checked_step_mixture(const vector_t& par, const sand::material_layer& l,
                                           const particle_hypothesis& hyp, int loss_sign,
@@ -364,7 +354,7 @@ namespace sand::tracker::kalman {
   material_mixture material_step_mixture(const vector_t& par, const sand::material_layer& l,
                                          const particle_hypothesis& hyp, int loss_sign,
                                          const energy_loss_mixture& model, double traversed_radiation_lengths) {
-    check_hypothesis(hyp);
+    check_energy_loss_hypothesis(hyp, "sand::tracker::kalman::material_step");
     check_traversed_radiation_lengths(traversed_radiation_lengths, "sand::tracker::kalman::material_step_mixture");
     if (model.empty()) {
       UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::material_step_mixture: the energy-loss model is empty");
@@ -448,14 +438,14 @@ namespace sand::tracker::kalman {
 
   midpoint_solution implicit_midpoint_energy(double energy, const particle_hypothesis& hyp,
                                              const sand::material_layer& l, double length, int loss_sign) {
-    check_hypothesis(hyp);
+    check_energy_loss_hypothesis(hyp, "sand::tracker::kalman::material_step");
     return detail::midpoint_iteration(energy, hyp, l, length, loss_sign, s_max_midpoint_iterations);
   }
 
   std::optional<material_effects> material_step(const vector_t& par, const sand::material_layer& l,
                                                 const particle_hypothesis& hyp, int loss_sign,
                                                 double traversed_radiation_lengths) {
-    check_hypothesis(hyp);
+    check_energy_loss_hypothesis(hyp, "sand::tracker::kalman::material_step");
     check_traversed_radiation_lengths(traversed_radiation_lengths, "sand::tracker::kalman::material_step");
     // The model of energy_loss_model() is valid by construction: it is not checked again
     double const len = layer_path_length(l, par[TX], par[TY]);

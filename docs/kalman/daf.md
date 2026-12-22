@@ -127,7 +127,7 @@ the file format and is not produced.
 | `status` | When |
 |----------|------|
 | `ok` | the fit succeeded |
-| `invalid_input` | a particle hypothesis with \|q\| <= 0 or a negative mass, a seed direction other than ±1, a fit direction other than the two values, no sites, a site without candidates, a side other than ±1, sites not strictly monotonic in z in the order that the fit direction and the seed direction require ([Fit direction](#fit-direction)), initial weights of the track (`track::initial_weights`) not one per candidate or not in [0, 1] |
+| `invalid_input` | a seed direction other than ±1, a fit direction other than the two values, no sites, a site without candidates, a side other than ±1, sites not strictly monotonic in z in the order that the fit direction and the seed direction require ([Fit direction](#fit-direction)), initial weights of the track (`track::initial_weights`) not one per candidate or not in [0, 1] |
 | `propagation_failed` | a propagation failed (track too steep; along the motion, particle stopped in the material), in a pass or when propagating the seed for the initial weights |
 | `not_positive_definite` | the seed, a filtered or a smoothed covariance is not positive definite, or the smoother could not invert a predicted covariance |
 | `no_measurements` | in a pass every candidate of every site was below `min_weight` |

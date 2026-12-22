@@ -21,7 +21,8 @@ namespace sand::tracker::kalman {
    * where |q| also enters the Highland angle and the Bethe-Bloch energy loss (material.hpp).
    *
    * No default values, as for the other structs of the library: code that builds it directly sets both members, or
-   * gets it from hypothesis_from_pdg() of the bridge. propagate() checks it.
+   * gets it from hypothesis_from_pdg() of the bridge, which checks both. Precondition of every function of the
+   * library that takes it: abs_charge > 0 and mass >= 0, not checked again.
    */
   struct particle_hypothesis {
     double mass;       ///< Mass [MeV]; zero or positive

@@ -243,19 +243,6 @@ BOOST_AUTO_TEST_CASE(alpha_charge) {
   BOOST_CHECK_CLOSE(unit->energy_change, -len * bethe_bloch(p / 2., alpha_q1, l), 0.1);
 }
 
-// material_step() rejects an invalid hypothesis, as propagate().
-BOOST_AUTO_TEST_CASE(material_step_checks_hypothesis) {
-  vector_t par;
-  par[QOP]                     = -1. / 500.;
-  sand::material_layer const l = graphite(0.);
-  double const qnan            = std::numeric_limits<double>::quiet_NaN();
-  BOOST_CHECK_THROW(material_step(par, l, particle_hypothesis{mu.mass, 0.}, +1, t_tracker), std::invalid_argument);
-  BOOST_CHECK_THROW(material_step(par, l, particle_hypothesis{mu.mass, -1.}, +1, t_tracker), std::invalid_argument);
-  BOOST_CHECK_THROW(material_step(par, l, particle_hypothesis{-1., 1.}, +1, t_tracker), std::invalid_argument);
-  BOOST_CHECK_THROW(material_step(par, l, particle_hypothesis{qnan, 1.}, +1, t_tracker), std::invalid_argument);
-  BOOST_CHECK_THROW(material_step(par, l, particle_hypothesis{mu.mass, qnan}, +1, t_tracker), std::invalid_argument);
-}
-
 namespace {
   /// Whether f throws std::invalid_argument with a message that points to issue 174 (the electron model)
   template <typename F>
@@ -314,11 +301,6 @@ BOOST_AUTO_TEST_CASE(light_hypotheses_rejected) {
     BOOST_CHECK(propagate(in, 1100., mu, bf.probe, mb->probe, t_tracker, prop));
   }
   BOOST_CHECK(propagate(in, 1100., electron, bf.probe, prop));
-  // The validity checks come first: a negative mass gets their message, not the one of issue 174
-  BOOST_CHECK_THROW(propagate(in, 1100., particle_hypothesis{-1., 1.}, bf.probe, layers.probe, t_tracker, prop),
-                    std::invalid_argument);
-  BOOST_CHECK(!rejected_until_issue_174(
-      [&] { propagate(in, 1100., particle_hypothesis{-1., 1.}, bf.probe, layers.probe, t_tracker, prop); }));
 
   // A session propagates as propagate(): with its material it rejects the electron, without material it accepts it
   reco_calibration const cal{{0.04}, 180., 2.5, 12.};
@@ -1192,9 +1174,6 @@ BOOST_AUTO_TEST_CASE(implicit_midpoint_iterations) {
   // Along the motion the same proton stops: status stopped, and no result from the material step
   BOOST_CHECK(implicit_midpoint_energy(e0, proton, l, len, +1).status == midpoint_status::stopped);
   BOOST_CHECK(!material_step(slow, l, proton, +1, t_tracker));
-  // The hypothesis is checked as by the material step
-  BOOST_CHECK_THROW(implicit_midpoint_energy(e0, particle_hypothesis{proton.mass, 0.}, l, len, -1),
-                    std::invalid_argument);
 }
 
 // The material step rejects a model that is not a mixture.
@@ -1210,8 +1189,6 @@ BOOST_AUTO_TEST_CASE(material_step_mixture_checks_model) {
   BOOST_CHECK_THROW(material_step_mixture(par, l, mu, +1, {{1., qnan, 0.}}, t_tracker), std::invalid_argument);
   BOOST_CHECK_THROW(material_step_mixture(par, l, mu, +1, {{1., 0.9, -0.01}}, t_tracker), std::invalid_argument);
   BOOST_CHECK_THROW(material_step_mixture(par, l, mu, +1, {{1., 0.9, qnan}}, t_tracker), std::invalid_argument);
-  BOOST_CHECK_THROW(material_step_mixture(par, l, particle_hypothesis{mu.mass, 0.}, +1, {{1.}}, t_tracker),
-                    std::invalid_argument);
   // A straight track: every component unchanged, with its weight
   vector_t straight;
   auto const none = material_step_mixture(straight, l, mu, +1, {{0.25}, {0.75, 0.5, 0.1}}, t_tracker);

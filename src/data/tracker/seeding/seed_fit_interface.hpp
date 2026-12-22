@@ -36,6 +36,9 @@ namespace sand::tracker::seeding {
    * hypothesis. Every seeder and seed_quality() use it, so that the time of a seed means the same whoever made it.
    */
   inline constexpr kalman::particle_hypothesis s_seed_time_hypothesis{0., 1.};
+  // The precondition of the library on a hypothesis (particle_hypothesis), which it does not check
+  static_assert(s_seed_time_hypothesis.abs_charge > 0. && s_seed_time_hypothesis.mass >= 0.,
+                "s_seed_time_hypothesis must have abs_charge > 0 and mass >= 0");
 
   /**
    * @brief The state of a seed as a Kalman state: z, direction (z_direction), parameters and covariance, with the

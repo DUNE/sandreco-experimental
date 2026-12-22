@@ -107,7 +107,8 @@ namespace sand::tracker::kalman {
    * @return The propagated state and Jacobian, or nothing if the track becomes too steep.
    * @pre cfg passes check(const propagator_config&), max_step and max_slope finite and positive: not checked here, its
    *      owner (the engine) checks it on its configuration
-   * @throws std::invalid_argument if hyp.abs_charge is not positive or hyp.mass is negative or NaN.
+   * @pre hyp.abs_charge > 0 and hyp.mass >= 0 (particle_hypothesis), not checked: hypothesis_from_pdg() of the bridge
+   *      guarantees it
    * @throws ufw::exception if the probe is unbound (sand::field_probe::field_at()).
    *
    * The direction of motion is a property of the particle (in.direction) and is not changed by propagating to a
@@ -135,7 +136,7 @@ namespace sand::tracker::kalman {
    * @param cfg      Runge-Kutta settings (no default: from the configuration).
    * @return The propagated state and Jacobian, or nothing if the track becomes too steep or stops in the material.
    * @pre cfg passes check(const propagator_config&), as for the field-only propagate()
-   * @throws std::invalid_argument and ufw::exception as the field-only propagate(); std::invalid_argument, before any
+   * @throws ufw::exception as the field-only propagate(); std::invalid_argument, before any
    *         computation and whether layers are crossed or not, if hyp.mass is below s_min_heavy_particle_mass
    *         (check_energy_loss_hypothesis(): electrons and positrons until issue 174) or if
    *         traversed_radiation_lengths is negative or not finite (check_traversed_radiation_lengths());

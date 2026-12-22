@@ -151,8 +151,9 @@ alone does not know |q|: an alpha (|q| = 2) and a unit charge with the same q/p 
 
 **Particle hypothesis.** The struct `particle_hypothesis` (`particle.hpp`) holds the mass m [MeV] and the absolute
 charge |q| [e] of the particle assumed by the fit. The core takes it as a value and does not know where it comes from:
-it is an argument of `propagate()` and `session::propagate()`, and `momentum()` and the material functions ([Material effects](propagation.md#material-effects)) take it too. `propagate()` throws
-`std::invalid_argument` if |q| is not positive or m is negative (or either is NaN).
+it is an argument of `propagate()` and `session::propagate()`, and `momentum()` and the material functions ([Material effects](propagation.md#material-effects)) take it too. |q| > 0 and m >= 0 are a
+precondition of the core, which does not check them: in a job every hypothesis comes from `hypothesis_from_pdg()`
+(below), which checks both, and the seeds use a constant with |q| = 1 and m = 0 (`static_assert`).
 
 In a job the hypothesis of a species comes from the bridge: `hypothesis_from_pdg(particle_table, pdg)`
 (`kalman_bridge/hypothesis.hpp`) reads `sand::particle_table`, with m = `particle_table::mass()` (MeV) and |q| =

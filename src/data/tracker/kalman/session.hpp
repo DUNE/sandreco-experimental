@@ -145,7 +145,7 @@ namespace sand::tracker::kalman {
      * @throws std::logic_error if the session is unbound; otherwise as sand::tracker::kalman::propagate(): with
      *         material, std::invalid_argument for a hypothesis lighter than s_min_heavy_particle_mass (electrons and
      *         positrons until issue 174); without material the energy loss is not used, and the hypothesis needs only
-     *         abs_charge > 0 and mass >= 0
+     *         abs_charge > 0 and mass >= 0 (a precondition, particle_hypothesis)
      */
     std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp);
 

@@ -225,14 +225,6 @@ namespace sand::tracker::kalman {
      * p_z) along the motion, its opposite against it.
      */
     std::optional<std::string> check_input(const state& initial, const track& trk, fit_direction dir) {
-      // propagate() would throw for these: the fit reports them as invalid input instead
-      if (!(trk.hypothesis.abs_charge > 0.)) {
-        return "the absolute charge of the particle hypothesis must be positive, got "
-             + std::to_string(trk.hypothesis.abs_charge);
-      }
-      if (!(trk.hypothesis.mass >= 0.)) {
-        return "the mass of the particle hypothesis must not be negative, got " + std::to_string(trk.hypothesis.mass);
-      }
       if (initial.direction != +1 && initial.direction != -1) {
         return "the direction of the seed must be +1 or -1";
       }

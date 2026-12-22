@@ -254,8 +254,8 @@ namespace sand::tracker::kalman {
    * @param hyp    Particle hypothesis
    * @param caller Name of the calling function, for the message
    * @throws std::invalid_argument if hyp.mass < s_min_heavy_particle_mass: electrons and positrons are rejected until
-   *         their energy-loss model exists (issue 174). A NaN mass is not rejected here: the checks of the validity of
-   *         the hypothesis (abs_charge > 0, mass >= 0) report it.
+   *         their energy-loss model exists (issue 174). A NaN mass is not rejected here: abs_charge > 0 and mass >= 0
+   *         is a precondition (particle_hypothesis).
    */
   void check_energy_loss_hypothesis(const particle_hypothesis& hyp, const char* caller);
 
@@ -313,8 +313,8 @@ namespace sand::tracker::kalman {
    *         positive and finite or the energy falls to the mass, or not_converged if the fixed-point iteration does not
    *         converge within its maximum number of iterations (200). Both are treated by the material step as a
    *         particle that stops: no result.
-   * @throws std::invalid_argument if hyp.abs_charge is not positive or hyp.mass is negative or NaN, as propagate(), or
-   *         below s_min_heavy_particle_mass (check_energy_loss_hypothesis()).
+   * @pre hyp.abs_charge > 0 and hyp.mass >= 0 (particle_hypothesis), not checked
+   * @throws std::invalid_argument if hyp.mass is below s_min_heavy_particle_mass (check_energy_loss_hypothesis()).
    *
    * The fixed-point iteration starts from the explicit step E0 - loss_sign * length * dE/dx(E0) and stops when two
    * successive iterates differ by less than 1e-14 E0. It converges when the contraction factor length |f'| / 2 at the
@@ -397,8 +397,9 @@ namespace sand::tracker::kalman {
    * @return One component for each component of the model, in the same order and with the same weight; the effects
    *         of a component are nothing if the particle stops in the layer with that component, or if the implicit
    *         midpoint iteration does not converge for it (implicit_midpoint_energy()).
-   * @throws std::invalid_argument if hyp.abs_charge is not positive or hyp.mass is negative or NaN, as propagate(); if
-   *         hyp.mass is below s_min_heavy_particle_mass (check_energy_loss_hypothesis()); if the model is empty, or
+   * @pre hyp.abs_charge > 0 and hyp.mass >= 0 (particle_hypothesis), not checked
+   * @throws std::invalid_argument if hyp.mass is below s_min_heavy_particle_mass (check_energy_loss_hypothesis()); if
+   *         the model is empty, or
    *         one of its components has a weight that is not positive and finite, a kept fraction that is not positive
    *         and finite or a negative or not finite variance of it; if traversed_radiation_lengths is negative or
    *         not finite (check_traversed_radiation_lengths()).
@@ -470,9 +471,9 @@ namespace sand::tracker::kalman {
    *         layer_path_length(l, par[TX], par[TY]): the new parameters, Jacobian and noise, or nothing if the particle
    *         stops in the layer or the implicit midpoint iteration does not converge. With one component (every
    *         particle supported today) they are those of that component.
-   * @throws std::invalid_argument if hyp.abs_charge is not positive or hyp.mass is negative or NaN, as propagate(), or
-   *         below s_min_heavy_particle_mass (check_energy_loss_hypothesis()); if traversed_radiation_lengths is
-   *         negative or not finite (check_traversed_radiation_lengths()).
+   * @pre hyp.abs_charge > 0 and hyp.mass >= 0 (particle_hypothesis), not checked
+   * @throws std::invalid_argument if hyp.mass is below s_min_heavy_particle_mass (check_energy_loss_hypothesis()); if
+   *         traversed_radiation_lengths is negative or not finite (check_traversed_radiation_lengths()).
    *
    * See material_step_mixture() for the step and docs/kalman/propagation.md, section "Material effects".
    */

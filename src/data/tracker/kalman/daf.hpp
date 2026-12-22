@@ -70,8 +70,8 @@ namespace sand::tracker::kalman {
   /// Outcome of daf_fit().
   enum class daf_status {
     ok,                    ///< The fit succeeded
-    invalid_input,         ///< Invalid hypothesis, no sites, a site without candidates, sites not ordered, initial
-                           ///< weights of the track not matching its candidates, ...
+    invalid_input,         ///< No sites, a site without candidates, sites not ordered, initial weights of the track
+                           ///< not matching its candidates, ...
     propagation_failed,    ///< A propagation failed (track too steep, or stopped in the material along the motion)
     not_positive_definite, ///< A covariance matrix lost positive definiteness
     no_measurements,       ///< In a pass every candidate of every site had a weight below the minimum
@@ -113,8 +113,8 @@ namespace sand::tracker::kalman {
    * @throws std::invalid_argument, before any propagation and whatever the material probe (also the empty probe of a
    *         session without material), if trk.hypothesis.mass is below s_min_heavy_particle_mass
    *         (check_energy_loss_hypothesis(): electrons and positrons until issue 174). An unsupported hypothesis is a
-   *         usage error and not an outcome; a negative or NaN mass or a non-positive charge is still reported as
-   *         daf_status::invalid_input.
+   *         usage error and not an outcome. abs_charge > 0 and mass >= 0 of the hypothesis are a precondition
+   *         (particle_hypothesis), not checked.
    *
    * The particle hypothesis of the track (trk.hypothesis) enters every propagation: time of flight, energy loss and
    * multiple scattering.

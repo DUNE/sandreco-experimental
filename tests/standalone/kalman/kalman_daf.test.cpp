@@ -505,13 +505,6 @@ BOOST_AUTO_TEST_CASE(failures) {
   state reversed     = c.prior;
   reversed.direction = -1;
   BOOST_CHECK(fit(reversed, c.sites).outcome.status == daf_status::invalid_input);
-  // A particle hypothesis without charge, or with a negative mass, is invalid input of the track (propagate() would
-  // throw)
-  for (auto const& hyp : {particle_hypothesis{mu.mass, 0.}, particle_hypothesis{-1., 1.}}) {
-    auto const r = fit_sites(c.prior, c.sites, c.bf.probe, c.mb.probe, standard_daf(), prop, hyp);
-    BOOST_CHECK(r.outcome.status == daf_status::invalid_input);
-    BOOST_TEST_MESSAGE("invalid hypothesis: " << r.outcome.reason);
-  }
 
   // Propagation failure: a slope limit the track exceeds
   auto const steep = fit(c.prior, c.sites, standard_daf(), {50., 1e-6});
