@@ -30,6 +30,9 @@ namespace sand::tracker {
    * @param w           The wire of the digit: sand::geoinfo::tracker_info::wire_at(d.channel()). Precondition: it has a
    *                    length, as every wire of sand::geoinfo
    * @param cal         Reconstruction calibration, the one of the engine (kalman::engine::calibration())
+   * @return The hit, whose crossing interval is finite (earliest, best and latest): the time windows
+   *         (make_time_windows()) and the time order of the hits (time_ordered_hits()) rely on it and do not check it
+   * @throws ufw::exception if the crossing interval is not finite (a digit with a TDC that is not finite)
    */
   sand::tracker::hit make_hit(std::size_t digit_index, const sand::tracker::digi& d,
                               const sand::geoinfo::tracker_info::wire& w, const kalman::reco_calibration& cal);

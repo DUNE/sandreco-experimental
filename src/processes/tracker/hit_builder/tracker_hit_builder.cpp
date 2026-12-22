@@ -9,6 +9,8 @@
 #include <ufw/context.hpp>
 #include <ufw/factory.hpp>
 
+#include <stdexcept>
+
 namespace sand::tracker {
 
   /**
@@ -21,7 +23,12 @@ namespace sand::tracker {
    * sand::tracker::make_hit() (make_hit.hpp) with the wire of the digit, sand::geoinfo::tracker_info::wire_at() of its
    * channel, and the reconstruction calibration of the Kalman engine (drift and wire velocities, t0 offset), for the
    * interval of the crossing times compatible with the TDC. The hits are shared between the tracks, which hold keys
-   * into the store (sand::tracker::track).
+   * into the store (sand::tracker::track). make_hit() is the only check of the crossing interval: every hit of the
+   * store has a finite one, and a digit whose interval is not finite stops the job (ufw::exception).
+   *
+   * Two configuration errors of the job are seen at the first event, as std::invalid_argument: a product `hits` with
+   * another public id than `tracker_hits_store`, and a store that is not empty at the start of a context (another
+   * module produces it).
    *
    * \subsection Configuration
    * None.
@@ -61,11 +68,20 @@ namespace sand::tracker {
   void tracker_hit_builder::run() {
     const auto& digits = get<sand::tracker::digits>("digi");
     auto& hits         = set<sand::tracker::tracker_hits>("hits");
-    UFW_ASSERT(&hits == &sand::tracker::tracker_hits_store(),
-               "The product 'hits' of sand::tracker::tracker_hit_builder must have the public id tracker_hits_store, "
-               "the id of the store of tracker hits.");
-    UFW_ASSERT(hits.empty(), "The store of tracker hits must be empty at the start of a context, it has {} hits.",
-               hits.size());
+    // Configuration errors of the job, which configure() cannot see: the public id of a product is resolved here, and
+    // a store that is not empty has another producer
+    if (&hits != &sand::tracker::tracker_hits_store()) {
+      UFW_EXCEPT(std::invalid_argument,
+                 "sand::tracker::tracker_hit_builder: the product 'hits' must have the public id "
+                 "tracker_hits_store, the id of the store of tracker hits.");
+    }
+    if (!hits.empty()) {
+      UFW_EXCEPT(
+          std::invalid_argument,
+          fmt::format("sand::tracker::tracker_hit_builder: the store of tracker hits has {} hits at the start of a "
+                      "context: another module of the job produces it.",
+                      hits.size()));
+    }
     const auto& tracker = instance<sand::geoinfo>().tracker();
     const auto& cal     = instance<sand::tracker::kalman::engine>().calibration();
     for (std::size_t i = 0; i < digits.size(); ++i) {

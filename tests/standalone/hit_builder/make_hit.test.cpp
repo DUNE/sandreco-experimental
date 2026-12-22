@@ -12,6 +12,9 @@
 #include <tracker/digi.h>
 #include <tracker/hit.h>
 
+#include <cmath>
+#include <exception>
+#include <limits>
 #include <stdexcept>
 
 // sand::tracker::make_hit(): the hit of a digit on a known wire, against a hand
@@ -63,6 +66,22 @@ BOOST_AUTO_TEST_CASE(hit_of_a_known_wire) {
   BOOST_TEST(h.t().earliest() == 398.);
   BOOST_TEST(h.t().latest() == 488.);
   BOOST_TEST(h.t().best() == 443.);
+}
+
+// The only check of the crossing interval of a hit: a digit whose interval is not finite (an infinite TDC) is an
+// error; every hit made has a finite interval, on which the time windows rely
+BOOST_AUTO_TEST_CASE(non_finite_interval_is_an_error) {
+  auto const w     = known_wire();
+  double const inf = std::numeric_limits<double>::infinity();
+  for (double tdc : {inf, -inf}) {
+    BOOST_TEST_CONTEXT(tdc) {
+      sand::tracker::digi const d(w.daq_channel, tdc, 1.5);
+      BOOST_CHECK_THROW(sand::tracker::make_hit(7, d, w, cal), std::exception);
+    }
+  }
+  sand::tracker::digi const d(w.daq_channel, 500., 1.5);
+  auto const t = sand::tracker::make_hit(7, d, w, cal).t();
+  BOOST_TEST((std::isfinite(t.earliest()) && std::isfinite(t.best()) && std::isfinite(t.latest())));
 }
 
 FIX_TEST_EXIT
