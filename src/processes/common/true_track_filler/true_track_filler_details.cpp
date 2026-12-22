@@ -5,12 +5,20 @@
 #include <edep_reader/EDEPTrajectory.h>
 #include <geoinfo/ecal_info.hpp>
 #include <geoinfo/geoinfo.hpp>
+#include <geoinfo/tracker_info.hpp>
+
+#include <TGeoNode.h>
+#include <TGeoVolume.h>
 
 #include <ufw/utils.hpp>
 
+#include <algorithm>
 #include <cmath>
-#include <cstdio>
+#include <cstdint>
+#include <iterator>
 #include <limits>
+#include <optional>
+#include <string_view>
 
 namespace sand::common::true_track_details {
 
@@ -18,65 +26,11 @@ namespace sand::common::true_track_details {
 
     constexpr double undefined = std::numeric_limits<double>::quiet_NaN();
 
-    // Two naming conventions coexist for the tracker volumes: the drift one (*DriftModule*, *Mod_*) and the
-    // gegede one (s_N_v_M for a view, s_N for a station).
-    bool is_layer_token(const std::string& token) {
-      if (token.find("DriftModule") != std::string::npos) {
-        return true;
-      }
-      int station = 0;
-      int view    = 0;
-      return std::sscanf(token.c_str(), "s_%d_v_%d", &station, &view) == 2;
-    }
-
-    bool is_module_token(const std::string& token) {
-      const bool has_mod         = token.find("Mod") != std::string::npos;
-      const bool is_drift_module = token.find("DriftModule") != std::string::npos;
-      const bool is_super_module = token.find("SuperMod") != std::string::npos;
-      if (has_mod && !is_drift_module && !is_super_module) {
-        return true;
-      }
-      int station = 0;
-      int view    = 0;
-      if (std::sscanf(token.c_str(), "s_%d_v_%d", &station, &view) == 2) {
-        return false;
-      }
-      return std::sscanf(token.c_str(), "s_%d_", &station) == 1;
-    }
-
-    // Splits a geometry path on '/', skipping the empty tokens (the leading slash gives one).
-    std::vector<std::string> split_path(const std::string& path) {
-      std::vector<std::string> tokens;
-      std::size_t start = 0;
-      while (start <= path.size()) {
-        std::size_t stop = path.find('/', start);
-        if (stop == std::string::npos) {
-          stop = path.size();
-        }
-        if (stop > start) {
-          tokens.push_back(path.substr(start, stop - start));
-        }
-        start = stop + 1;
-      }
-      return tokens;
-    }
-
-    // The prefix of the path up to token `last`, included: it identifies the instance of the volume, while the
-    // name of the token alone is not unique across the branches of the geometry tree.
-    std::string path_prefix(const std::vector<std::string>& tokens, std::size_t last) {
-      std::string prefix;
-      for (std::size_t i = 0; i <= last; ++i) {
-        prefix += "/" + tokens[i];
-      }
-      return prefix;
-    }
-
-    // Layer and module of a hit, with `keys` (tracker_keys or ecal_keys) applied to a geometry path: midpoint first,
-    // because a segment merged across a boundary has one end in the wrong volume; then start and stop, if the
-    // midpoint is in a structural volume (Mylar, field wire).
+    // Layer and module of a hit, with `keys` (tracker_layer or ecal_layer) applied to the geometry path of a point:
+    // midpoint first, because a segment merged across a boundary has one end in the wrong volume; then start and stop,
+    // if the midpoint is in a structural volume (Mylar, field wire).
     template <typename Keys>
-    bool find_keys(const EDEPHit& hit, root_tgeomanager::tgeonav& navigator, Keys&& keys, std::string& layer_key,
-                   std::string& module_key) {
+    std::optional<layer_module> find_keys(const EDEPHit& hit, root_tgeomanager::tgeonav& navigator, Keys&& keys) {
       const vec_4d& start                  = hit.GetStart();
       const vec_4d& stop                   = hit.GetStop();
       const std::vector<pos_3d> candidates = {
@@ -86,14 +40,14 @@ namespace sand::common::true_track_details {
         if (navigator.find_node(point) == nullptr) {
           continue;
         }
-        if (keys(navigator.get_path(), layer_key, module_key)) {
-          return true;
+        if (const auto found = keys(navigator.get_path())) {
+          return found;
         }
       }
-      return false;
+      return std::nullopt;
     }
 
-    // Region roots: exact logical-volume names, from region_roots in sand-analyses (src/produce/tree.h), plus
+    // Region roots: exact names of the TGeoVolumes, from region_roots in sand-analyses (src/produce/tree.h), plus
     // STTtracker_PV, the tracker of the STT geometries of sandreco. The tracker is DRIFT or STT, the key of its hits in
     // the hit map of edep-sim (the generic drift geometries also have DriftVolume hits).
     struct region_root {
@@ -132,26 +86,12 @@ namespace sand::common::true_track_details {
         {"rockBox_lv_PV", ROCK},
     };
 
-    // Node name -> logical-volume name: TGeo names every node "<volume>_<copy number>".
-    std::string volume_name(const std::string& node_name) {
-      const std::size_t underscore = node_name.rfind('_');
-      if (underscore == std::string::npos || underscore + 1 >= node_name.size()) {
-        return node_name;
-      }
-      for (std::size_t i = underscore + 1; i < node_name.size(); ++i) {
-        if (node_name[i] < '0' || node_name[i] > '9') {
-          return node_name;
-        }
-      }
-      return node_name.substr(0, underscore);
-    }
-
     // Region of the point, found by navigating the geometry. A point outside the world is OTHER.
     subdetector_t region_of(const pos_3d& point, root_tgeomanager::tgeonav& navigator) {
       if (navigator.find_node(point) == nullptr) {
         return OTHER;
       }
-      return classify_path(navigator.get_path());
+      return classify(navigator);
     }
 
     // Safeguards of the navigation, the same as in trackerLengthBetween of sand-analyses.
@@ -184,7 +124,7 @@ namespace sand::common::true_track_details {
       while (done < length && n_steps < max_steps) {
         subdetector_t region = OTHER;
         if (!navigator.IsOutside()) {
-          region = classify_path(navigator.get_path());
+          region = classify(navigator);
         }
 
         navigator.FindNextBoundary(length - done);
@@ -258,7 +198,8 @@ namespace sand::common::true_track_details {
 
     // The segments between two consecutive trajectory points. If the straight line between them stays in one region
     // there is one segment; if it crosses from one region to another, it is cut at each crossing. At a cut the time
-    // and the momentum are interpolated linearly along the line, and the process is -1: there is no trajectory point.
+    // and the momentum are interpolated linearly along the line. A segment has the process of its start point: the one
+    // of `from` for the first, -1 for the others, which start at a cut where there is no trajectory point.
     // `killed_at_to`: `to` is the last point of a particle killed in flight, where edep-sim stores |p| = 0 although
     // the particle still had its momentum. The momentum at a cut is then the one of `from`, not an interpolation
     // toward 0 (as momentumAt of sand-analyses); the last piece still ends with the stored momentum of `to`.
@@ -294,12 +235,11 @@ namespace sand::common::true_track_details {
         s.ds         = is_last ? ds - ds_done : ds * (fraction_end - fraction_done);
         s.sigma_xs   = 0;
         s.q_r        = dir_3d(undefined, undefined, undefined);
-        s.dE         = undefined;
         s.dT         = reco::timerange(0.5 * (time_start + time_end), time_start, time_end);
         s.p_start    = interpolate(from.GetMomentum(), p_toward, fraction_done);
-        s.p          = is_last ? to.GetMomentum() : interpolate(from.GetMomentum(), p_toward, fraction_end);
-        s.process    = is_last ? to.GetProcess() : -1;
-        s.subprocess = is_last ? to.GetSubprocess() : -1;
+        s.p_stop     = is_last ? to.GetMomentum() : interpolate(from.GetMomentum(), p_toward, fraction_end);
+        s.process    = i == 0 ? from.GetProcess() : -1;
+        s.subprocess = i == 0 ? from.GetSubprocess() : -1;
         s.region     = pieces[i].region;
         segments.push_back(s);
 
@@ -309,28 +249,57 @@ namespace sand::common::true_track_details {
       return segments;
     }
 
-    // Summary of the detector of a hit collection; nullptr for a collection that is not tracker, ECAL or GRAIN (e.g.
-    // the sensitive volumes of the MPD in the hall of the DRIFT geometries): its hits count only in dE_vis.
-    detector_summary* detector_of(hit_summary& summary, subdetector_t component) {
+    // Summary of the detector of a hit collection: tracker (STT or DRIFT), ECAL, GRAIN, or `other` for the collections
+    // that SAND does not know (e.g. the sensitive volumes of the MPD in the hall of the DRIFT geometries).
+    detector_summary& detector_of(hit_summary& summary, subdetector_t component) {
       if (is_tracker(component)) {
-        return &summary.tracker;
+        return summary.tracker;
       }
       if (component == subdetector_t::ECAL) {
-        return &summary.ecal;
+        return summary.ecal;
       }
       if (component == subdetector_t::GRAIN) {
-        return &summary.grain;
+        return summary.grain;
       }
-      return nullptr;
+      return summary.other;
+    }
+
+    // Energy at momentum `p` for a particle of mass `mass` [MeV].
+    double energy(const mom_3d& p, double mass) { return std::sqrt(p.Mag2() + mass * mass); }
+
+    // Adds the energy deposit of each hit of the primary itself, in every hit collection, to the dE_vis of the segment
+    // whose time interval contains the time of the midpoint of the hit. The segments are in time order; a hit before
+    // the first one or after the last one (rounding of the times) goes to that segment.
+    void add_visible_energy(std::vector<mc::true_track::segment>& segments, const EDEPTrajectory& primary) {
+      if (segments.empty()) {
+        if (!primary.GetHitMap().empty()) {
+          UFW_DEBUG("Primary {} has hits but no segments: its visible energy is in no segment.", primary.GetId());
+        }
+        return;
+      }
+      const auto ends_before = [](const mc::true_track::segment& s, double t) { return s.dT.latest() < t; };
+      for (const auto& [component, hits] : primary.GetHitMap()) {
+        for (const auto& hit : hits) {
+          const double time = 0.5 * (hit.GetStart().T() + hit.GetStop().T());
+          auto it           = std::lower_bound(segments.begin(), segments.end(), time, ends_before);
+          if (it == segments.end()) {
+            it = std::prev(segments.end());
+          }
+          it->dE_vis += hit.GetEnergyDeposit();
+        }
+      }
     }
 
   } // namespace
 
-  subdetector_t classify_path(const std::string& path) {
-    const std::vector<std::string> tokens = split_path(path);
-    // From the innermost volume (the end of the path) to the outermost: the first region root found decides.
-    for (int i = static_cast<int>(tokens.size()) - 1; i >= 0; --i) {
-      const std::string volume = volume_name(tokens[i]);
+  subdetector_t classify(const root_tgeomanager::tgeonav& navigator) {
+    // From the current node (the innermost volume) up to the top of the geometry: the first region root decides.
+    for (int up = 0; up <= navigator.GetLevel(); ++up) {
+      const TGeoNode* node = navigator.GetMother(up);
+      if (node == nullptr) {
+        continue;
+      }
+      const std::string_view volume = node->GetVolume()->GetName();
       for (const auto& root : region_roots) {
         if (volume == root.volume) {
           return root.region;
@@ -344,112 +313,94 @@ namespace sand::common::true_track_details {
     return component == subdetector_t::STT || component == subdetector_t::DRIFT;
   }
 
-  bool tracker_keys(const std::string& path, std::string& layer_key, std::string& module_key) {
-    const std::vector<std::string> tokens = split_path(path);
-
-    // From the leaf towards the root: the point can fall in a sub-volume of the view (a wire, the gas), so the
-    // first ancestor that is a view is searched; the station is then searched strictly above it.
-    int layer_index  = -1;
-    int module_index = -1;
-    for (int i = static_cast<int>(tokens.size()) - 1; i >= 0; --i) {
-      if (layer_index < 0) {
-        if (is_layer_token(tokens[i])) {
-          layer_index = i;
-        }
-        continue;
-      }
-      if (is_module_token(tokens[i])) {
-        module_index = i;
-        break;
-      }
+  std::optional<layer_module> tracker_layer(const geoinfo& gi, const geo_path& path) {
+    const auto& tracker = gi.tracker();
+    // tracker_info::id reads the path below the tracker volume: a point outside it has no layer.
+    if (path.find(tracker.path()) == std::string::npos) {
+      return std::nullopt;
     }
-    if (layer_index < 0) {
-      return false;
+    // A Mylar foil is not a layer: checking the name first keeps drift_info::id from logging a warning for it, as
+    // ecal_layer does for the ECAL. Mylar is where the midpoint of a hit falls before the start or the stop is tried.
+    if (path.find("Mylar") != std::string::npos) {
+      return std::nullopt;
     }
-
-    layer_key = path_prefix(tokens, layer_index);
-    if (module_index >= 0) {
-      module_key = path_prefix(tokens, module_index);
-    } else {
-      // no station level: fall back to the view
-      module_key = layer_key;
+    geo_id id;
+    try {
+      id = tracker.id(tracker.partial_path(path, gi));
+    } catch (const std::exception&) {
+      // a volume of the tracker that is not a cell or a straw (a target, a frame)
+      return std::nullopt;
     }
-    return true;
+    const auto supermodule = id.subdetector == STT ? id.stt.supermodule : id.drift.supermodule;
+    const auto plane       = id.subdetector == STT ? id.stt.plane : id.drift.plane;
+    // drift_info and generic_drift_info give 255 for a Mylar foil or a frame: not a layer
+    if (supermodule == 255 || plane == 255) {
+      return std::nullopt;
+    }
+    return layer_module{static_cast<std::uint32_t>(supermodule) << 8 | plane, supermodule};
   }
 
-  bool ecal_keys(const geoinfo& gi, const std::string& path, std::string& layer_key, std::string& module_key) {
+  std::optional<layer_module> ecal_layer(const geoinfo& gi, const geo_path& path) {
     // Only the active slabs are ECAL planes; checking the name first also keeps ecal_info::id from logging an error
     // for the other volumes.
     if (path.find("ActiveSlab") == std::string::npos) {
-      return false;
+      return std::nullopt;
     }
+    geo_id id;
     try {
-      const geo_id id        = gi.ecal().id(geo_path(path.c_str()));
-      const auto region      = std::to_string(static_cast<int>(id.ecal.region));
-      const auto supermodule = std::to_string(static_cast<int>(id.ecal.supermodule));
-      module_key             = region + "/" + supermodule;
-      layer_key              = module_key + "/" + std::to_string(static_cast<int>(id.ecal.plane));
+      id = gi.ecal().id(path);
     } catch (const std::exception&) {
-      return false;
+      return std::nullopt;
     }
-    return true;
+    const std::uint32_t module = static_cast<std::uint32_t>(id.ecal.region) << 8 | id.ecal.supermodule;
+    return layer_module{module << 8 | id.ecal.plane, module};
   }
 
   void add_own_hits(const EDEPTrajectory& primary, root_tgeomanager::tgeonav& navigator, const geoinfo& gi,
                     hit_summary& summary) {
-    const auto ecal = [&gi](const std::string& path, std::string& layer_key, std::string& module_key) {
-      return ecal_keys(gi, path, layer_key, module_key);
-    };
+    const auto tracker = [&gi](const geo_path& path) { return tracker_layer(gi, path); };
+    const auto ecal    = [&gi](const geo_path& path) { return ecal_layer(gi, path); };
     for (const auto& [component, hits] : primary.GetHitMap()) {
-      detector_summary* detector = detector_of(summary, component);
+      detector_summary& detector = detector_of(summary, component);
+      // GRAIN is one volume of LAr, and the other collections are outside SAND: only the tracker and the ECAL have
+      // layers and modules
+      const bool has_layers = is_tracker(component) || component == subdetector_t::ECAL;
       for (const auto& hit : hits) {
         const auto index = static_cast<std::size_t>(hit.GetId());
         if (component == subdetector_t::GRAIN) {
           summary.grain_hits.emplace_back(index);
+          ++detector.n_hits;
         } else if (is_tracker(component)) {
           summary.tracker_hits.emplace_back(index);
         } else if (component == subdetector_t::ECAL) {
           summary.ecal_hits.emplace_back(index);
         }
 
-        if (detector == nullptr) {
+        if (!has_layers) {
           continue;
         }
-        if (component == subdetector_t::GRAIN) {
-          // GRAIN is one volume of LAr: there are no layers or modules to find
-          ++detector->n_hits;
-          continue;
-        }
-
-        std::string layer_key;
-        std::string module_key;
-        const bool found = is_tracker(component) ? find_keys(hit, navigator, tracker_keys, layer_key, module_key)
-                                                 : find_keys(hit, navigator, ecal, layer_key, module_key);
+        const auto found = is_tracker(component) ? find_keys(hit, navigator, tracker) : find_keys(hit, navigator, ecal);
         if (!found) {
-          UFW_DEBUG("Hit {} is not inside a layer of its detector: not counted in n_hits.", hit.GetId());
+          UFW_DEBUG("Hit {} is not inside a layer of its detector: not counted in the layers and modules.",
+                    hit.GetId());
           continue;
         }
-        ++detector->n_hits;
-        detector->layers.insert(layer_key);
-        detector->modules.insert(module_key);
+        ++detector.n_hits;
+        detector.layers.insert(found->layer);
+        detector.modules.insert(found->module);
       }
     }
   }
 
   void add_family_hits(const EDEPTrajectory& trajectory, hit_summary& summary) {
-    // The primary is the only trajectory of the family without a parent: the same rule as true_track_filler::run().
-    const bool is_primary = trajectory.GetParentId() == -1;
     for (const auto& [component, hits] : trajectory.GetHitMap()) {
-      detector_summary* detector = detector_of(summary, component);
+      detector_summary& detector = detector_of(summary, component);
+      // the primary is the only trajectory of the family without a parent: the same rule as true_track_filler::run()
+      double& energy = trajectory.GetParentId() == -1 ? detector.dE_vis_primary : detector.dE_vis_secondary;
       for (const auto& hit : hits) {
-        summary.dE_vis += hit.GetEnergyDeposit();
-        if (detector != nullptr) {
-          (is_primary ? detector->dE_vis_primary : detector->dE_vis_secondary) += hit.GetEnergyDeposit();
-        }
+        energy += hit.GetEnergyDeposit();
       }
-      if (detector != nullptr) {
-        detector->n_segments += static_cast<int>(hits.size());
-      }
+      detector.n_hits_family += static_cast<int>(hits.size());
     }
     for (const auto& child : trajectory.GetChildrenTrajectories()) {
       add_family_hits(child, summary);
@@ -477,22 +428,33 @@ namespace sand::common::true_track_details {
     track.pdg      = primary.GetPDGCode();
     track.p_start  = p_start;
 
+    // The mass of the primary, for every energy of the track, so that they are consistent with p_start.
+    const double mass = p_start.M();
+
     // Segments from each pair of consecutive trajectory points, in step order: one segment if the straight line
     // between the two points stays in one region of SAND, more if it crosses from one region to another.
+    std::vector<mc::true_track::segment> segments;
     for (std::size_t k = 1; k < points.size(); ++k) {
       const bool killed_at_k =
           k + 1 == points.size() && points[k].GetMomentum().Mag2() == 0 && killed_in_flight(points[k]);
-      for (const auto& s : make_segments(points[k - 1], points[k], killed_at_k, navigator)) {
-        track.push(s);
+      for (auto& s : make_segments(points[k - 1], points[k], killed_at_k, navigator)) {
+        s.dE = energy(s.p_start, mass) - energy(s.p_stop, mass);
+        segments.push_back(s);
       }
     }
+    if (points.size() == 1) {
+      // One trajectory point: one segment of zero length at that point, to hold the visible energy of the hits
+      segments = make_segments(points.front(), points.front(), false, navigator);
+      segments.front().dE = 0;
+    }
+    add_visible_energy(segments, primary);
+    for (const auto& s : segments) {
+      track.push(s);
+    }
 
-    // |p| at the last point is ~0 if the particle stops, the exit momentum if it leaves the world. The mass is the
-    // one of the primary, so the energy is consistent with p_start.
+    // |p| at the last point is ~0 if the particle stops, the exit momentum if it leaves the world.
     const mom_3d& last_p = points.back().GetMomentum();
-    const double mass    = p_start.M();
-    const double last_e  = std::sqrt(last_p.Mag2() + mass * mass);
-    track.p_end          = mom_4d(last_p.X(), last_p.Y(), last_p.Z(), last_e);
+    track.p_end          = mom_4d(last_p.X(), last_p.Y(), last_p.Z(), energy(last_p, mass));
     return track;
   }
 
@@ -506,26 +468,38 @@ namespace sand::common::true_track_details {
     for (const auto& i : summary.ecal_hits) {
       track.push(i);
     }
-    track.dE_vis = summary.dE_vis;
 
-    track.n_tracker_segments       = summary.tracker.n_segments;
     track.n_tracker_hits           = summary.tracker.n_hits;
+    track.n_tracker_hits_family    = summary.tracker.n_hits_family;
     track.n_tracker_layers         = static_cast<int>(summary.tracker.layers.size());
     track.n_tracker_modules        = static_cast<int>(summary.tracker.modules.size());
     track.dE_vis_tracker_primary   = summary.tracker.dE_vis_primary;
     track.dE_vis_tracker_secondary = summary.tracker.dE_vis_secondary;
 
-    track.n_ecal_segments       = summary.ecal.n_segments;
     track.n_ecal_hits           = summary.ecal.n_hits;
+    track.n_ecal_hits_family    = summary.ecal.n_hits_family;
     track.n_ecal_layers         = static_cast<int>(summary.ecal.layers.size());
     track.n_ecal_modules        = static_cast<int>(summary.ecal.modules.size());
     track.dE_vis_ecal_primary   = summary.ecal.dE_vis_primary;
     track.dE_vis_ecal_secondary = summary.ecal.dE_vis_secondary;
 
-    track.n_grain_segments       = summary.grain.n_segments;
     track.n_grain_hits           = summary.grain.n_hits;
+    track.n_grain_hits_family    = summary.grain.n_hits_family;
     track.dE_vis_grain_primary   = summary.grain.dE_vis_primary;
     track.dE_vis_grain_secondary = summary.grain.dE_vis_secondary;
+
+    // every hit collection, the ones SAND does not know (e.g. the MPD) included
+    track.dE_vis = 0;
+    for (const detector_summary* detector : {&summary.tracker, &summary.ecal, &summary.grain, &summary.other}) {
+      track.dE_vis += detector->dE_vis_primary + detector->dE_vis_secondary;
+    }
+  }
+
+  void fill_from_segments(mc::true_track& track) {
+    // the tracker of the geometry is one of STT and DRIFT: the other has no segments
+    track.n_tracker_segments = track.n_segments(subdetector_t::STT) + track.n_segments(subdetector_t::DRIFT);
+    track.n_ecal_segments    = track.n_segments(subdetector_t::ECAL);
+    track.n_grain_segments   = track.n_segments(subdetector_t::GRAIN);
   }
 
 } // namespace sand::common::true_track_details

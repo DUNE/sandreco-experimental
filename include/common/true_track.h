@@ -76,13 +76,14 @@ namespace sand::mc {
       dir_3d ds;           ///< Displacement from the previous point [mm]
       double sigma_xs = 0; ///< One sigma uncertainty radius around ds: 0, a true trajectory is exact [mm]
       dir_3d q_r;          ///< Charge-curvature (not filled for a true trajectory) [e/mm]
-      double dE;           ///< Visible energy (not filled for a true trajectory) [MeV]
+      double dE     = 0;   ///< True energy lost by the particle along the segment: E(p_start) - E(p_stop) [MeV]
+      double dE_vis = 0;   ///< Visible energy of the hits of the particle itself in the segment [MeV]
       reco::timerange dT;  ///< Time interval of the segment: earliest = start, latest = end [ns]
 
       mom_3d p_start;           ///< True momentum at the start of the segment [MeV]
-      mom_3d p;                 ///< True momentum at the end of the segment [MeV]
-      int process     = -1;     ///< Geant4 process type at the end of the segment; -1 at a cut on a region boundary
-      int subprocess  = -1;     ///< Geant4 process subtype at the end of the segment; -1 at a cut on a region boundary
+      mom_3d p_stop;                ///< True momentum at the end of the segment [MeV]
+      int process     = -1;     ///< Geant4 process type of the start point; -1 if it is a cut on a region boundary
+      int subprocess  = -1;     ///< Geant4 process subtype of the start point; -1 if it is a cut
       subdetector_t region = OTHER; ///< Region of SAND in which the whole segment lies
     };
 
@@ -142,6 +143,24 @@ namespace sand::mc {
       return acc;
     }
 
+    /// Calls \p f on every segment of the track, in step order
+    template <typename Fn>
+    void for_each_segment(Fn&& f) const {
+      for (const auto& s : m_segments) {
+        f(s);
+      }
+    }
+
+    /// Calls \p f on every segment of the track that lies in region \p r, in step order
+    template <typename Fn>
+    void for_each_segment(subdetector_t r, Fn&& f) const {
+      for_each_segment([&](const segment& s) {
+        if (s.region == r) {
+          f(s);
+        }
+      });
+    }
+
     template <typename Fn, typename T = std::invoke_result_t<Fn, const segment&>>
     T accumulate_on_segments(Fn&& f, const T& init = T()) const {
       return std::accumulate(m_segments.begin(), m_segments.end(), init, std::forward<Fn>(f));
@@ -165,6 +184,17 @@ namespace sand::mc {
       return accumulate_on_segments(r, add_length, 0.0);
     }
 
+    /// Number of segments that lie in region \p r
+    int n_segments(subdetector_t r) const {
+      return accumulate_on_segments(r, [](int a, const segment&) { return a + 1; }, 0);
+    }
+
+    /// True energy lost by the particle along the whole trajectory: sum of segment::dE [MeV]
+    double dE() const { return accumulate_on_segments(add_dE, 0.0); }
+
+    /// True energy lost by the particle inside region \p r: sum of segment::dE over that region [MeV]
+    double dE(subdetector_t r) const { return accumulate_on_segments(r, add_dE, 0.0); }
+
     /**
      * First entry into region \p r: position, time and momentum at the start of the first segment of that region.
      * It is the vertex, begin(), if the track starts inside \p r; all NaN if the track never enters \p r.
@@ -174,9 +204,8 @@ namespace sand::mc {
       for (std::size_t i = 0; i < m_segments.size(); ++i) {
         const segment& s = m_segments[i];
         if (s.region == r) {
-          // the start of a segment is the end of the previous one: a cut if that one has no trajectory point
-          const bool interpolated = i > 0 && m_segments[i - 1].process == -1;
-          return {position, s.p_start, interpolated};
+          // a segment that starts at a cut has process -1
+          return {position, s.p_start, s.process == -1};
         }
         position += vec_4d(s.ds.x(), s.ds.y(), s.ds.z(), s.dT.span());
       }
@@ -190,11 +219,14 @@ namespace sand::mc {
     crossing last_exit(subdetector_t r) const {
       crossing result = undefined_crossing();
       vec_4d position = m_begin;
-      for (const segment& s : m_segments) {
+      for (std::size_t i = 0; i < m_segments.size(); ++i) {
+        const segment& s = m_segments[i];
         // the same sum as push(), so that the exit from the last region is exactly end()
         position += vec_4d(s.ds.x(), s.ds.y(), s.ds.z(), s.dT.span());
         if (s.region == r) {
-          result = {position, s.p, s.process == -1};
+          // the end of a segment is the start of the next one: a cut if that one has process -1
+          const bool interpolated = i + 1 < m_segments.size() && m_segments[i + 1].process == -1;
+          result                  = {position, s.p_stop, interpolated};
         }
       }
       return result;
@@ -220,27 +252,32 @@ namespace sand::mc {
 
     double dE_vis = 0; ///< Visible energy of the particle and its descendants, all sensitive detectors [MeV]
 
-    int n_tracker_segments          = 0; ///< Tracker hit segments of the particle and of all its descendants
+    int n_tracker_segments          = 0; ///< Segments of the track in the tracker region (STT or DRIFT)
     int n_tracker_hits              = 0; ///< Tracker hits of the particle itself that lie in a tracker layer (view)
-    int n_tracker_layers            = 0; ///< Distinct tracker layers (views) among those hits
-    int n_tracker_modules           = 0; ///< Distinct tracker modules (stations) among those hits
+    int n_tracker_hits_family       = 0; ///< Tracker hits (STT or DRIFT) of the particle and of all its descendants
+    int n_tracker_layers            = 0; ///< Distinct tracker planes (supermodule, plane) among the own tracker hits
+    int n_tracker_modules           = 0; ///< Distinct tracker supermodules among the own tracker hits
     double dE_vis_tracker_primary   = 0; ///< Visible energy in the tracker, particle itself [MeV]
     double dE_vis_tracker_secondary = 0; ///< Visible energy in the tracker, descendants of the particle [MeV]
 
-    int n_ecal_segments          = 0; ///< ECAL hit segments of the particle and of all its descendants
+    int n_ecal_segments          = 0; ///< Segments of the track in the ECAL region
     int n_ecal_hits              = 0; ///< ECAL hits of the particle itself that lie in an ECAL plane (active slab)
-    int n_ecal_layers            = 0; ///< Distinct ECAL planes among those hits (module and plane of sand::geo_id)
-    int n_ecal_modules           = 0; ///< Distinct ECAL modules (barrel or endcap) among those hits
+    int n_ecal_hits_family       = 0; ///< ECAL hits of the particle and of all its descendants
+    int n_ecal_layers            = 0; ///< Distinct ECAL planes (region, supermodule, plane) among the own ECAL hits
+    int n_ecal_modules           = 0; ///< Distinct ECAL modules (region, supermodule) among the own ECAL hits
     double dE_vis_ecal_primary   = 0; ///< Visible energy in the ECAL, particle itself [MeV]
     double dE_vis_ecal_secondary = 0; ///< Visible energy in the ECAL, descendants of the particle [MeV]
 
-    int n_grain_segments          = 0; ///< GRAIN hit segments of the particle and of all its descendants
+    int n_grain_segments          = 0; ///< Segments of the track in the GRAIN region
     int n_grain_hits              = 0; ///< GRAIN hits of the particle itself (GRAIN has no layers or modules)
+    int n_grain_hits_family       = 0; ///< GRAIN hits of the particle and of all its descendants
     double dE_vis_grain_primary   = 0; ///< Visible energy in GRAIN, particle itself [MeV]
     double dE_vis_grain_secondary = 0; ///< Visible energy in GRAIN, descendants of the particle [MeV]
 
    private:
     static double add_length(double a, const segment& s) { return a + std::sqrt(s.ds.Mag2()); }
+    static double add_dE(double a, const segment& s) { return a + s.dE; }
+
     static crossing undefined_crossing() {
       const double nan = std::numeric_limits<double>::quiet_NaN();
       return {vec_4d(nan, nan, nan, nan), mom_3d(nan, nan, nan), false};

@@ -7,8 +7,10 @@
 #include <ufw/utils.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
+#include <iterator>
 #include <map>
 #include <set>
 #include <vector>
@@ -16,9 +18,10 @@
 namespace sand::test {
 
   /// Checks the physics of the true tracks built by sand::common::true_track_filler, context by context: identity and
-  /// momentum of each track against the primary particles of TG4Event; start, end and segments against the trajectory
-  /// points; entry into and exit from every region; hit keys, counts and visible energies against the hits of the
-  /// trajectory. The first failed check stops the job with UFW_ERROR, so the ctest fails.
+  /// momentum of each track against the primary particles of TG4Event; start, end, segments and energy losses against
+  /// the trajectory points; entry into and exit from every region; hit keys, layer and module counts and visible
+  /// energies against the hits of the trajectory. The first failed check stops the job with UFW_ERROR, so the ctest
+  /// fails.
   class true_track_filler_test : public ufw::process {
    public:
     true_track_filler_test();
@@ -53,23 +56,19 @@ namespace sand::test {
       return component == subdetector_t::STT || component == subdetector_t::DRIFT;
     }
 
-    // Hits of the particle itself in one detector, counted on its trajectory.
-    struct own_hits {
-      std::size_t n = 0;
-      double energy = 0; //[MeV]
-    };
+    // The regions that a segment can lie in: the values of sand::subdetector_t that the filler gives.
+    constexpr subdetector_t regions[] = {ECAL, GRAIN, STT, DRIFT, MAGNET, YOKE, SAND_AIR, HALL, ROCK, PLANES, OTHER};
 
-    // The members of a true_track for one detector.
+    // The tracker region of the geometry of a track: STT if a segment lies in it, DRIFT otherwise.
+    subdetector_t tracker_region(const mc::true_track& track) { return track.n_segments(STT) > 0 ? STT : DRIFT; }
+
+    // The hit keys, the own hits found in a layer and the layer and module counts of a true_track for one detector.
     struct detector_members {
       const char* name;
       std::size_t n_keys;
-      int n_segments;
       int n_hits;
       int n_layers;
       int n_modules;
-      double dE_vis_primary;   //[MeV]
-      double dE_vis_secondary; //[MeV]
-      bool has_layers;         // false for GRAIN, one volume of LAr
     };
 
     // Identity and momentum at the vertex, against the primary particles of TG4Event: a source independent of the
@@ -135,8 +134,8 @@ namespace sand::test {
       if (!(segments.front().p_start == points.front().GetMomentum())) {
         UFW_ERROR("Track {}: p_start of the first segment is not the momentum of the first point.", track.track_id);
       }
-      if (!(segments.back().p == points.back().GetMomentum())) {
-        UFW_ERROR("Track {}: p of the last segment is not the momentum of the last point.", track.track_id);
+      if (!(segments.back().p_stop == points.back().GetMomentum())) {
+        UFW_ERROR("Track {}: p_stop of the last segment is not the momentum of the last point.", track.track_id);
       }
 
       for (std::size_t k = 0; k < segments.size(); ++k) {
@@ -144,9 +143,12 @@ namespace sand::test {
         if (s.sigma_xs != 0) {
           UFW_ERROR("Track {}, segment {}: sigma_xs = {}, not 0.", track.track_id, k, s.sigma_xs);
         }
-        if (s.region < 0 || s.region >= mc::kNRegions) {
-          UFW_ERROR("Track {}, segment {}: region {} is not a code 0-9.", track.track_id, k,
-                    static_cast<int>(s.region));
+        if (!std::isfinite(s.dE) || !(s.dE_vis >= 0)) {
+          UFW_ERROR("Track {}, segment {}: dE = {} MeV not finite or dE_vis = {} MeV negative.", track.track_id, k,
+                    s.dE, s.dE_vis);
+        }
+        if (std::find(std::begin(regions), std::end(regions), s.region) == std::end(regions)) {
+          UFW_ERROR("Track {}, segment {}: region {} is not a region of the geometry.", track.track_id, k, s.region);
         }
         if (!(s.dT.earliest() <= s.dT.latest())) {
           UFW_ERROR("Track {}, segment {}: time interval [{}, {}] ns is not ordered.", track.track_id, k,
@@ -155,26 +157,36 @@ namespace sand::test {
         if (k > 0) {
           const auto& previous = segments[k - 1];
           // each segment starts exactly where the previous one ends
-          if (!(s.p_start == previous.p) || s.dT.earliest() != previous.dT.latest()) {
+          if (!(s.p_start == previous.p_stop) || s.dT.earliest() != previous.dT.latest()) {
             UFW_ERROR("Track {}, segment {}: momentum or time does not continue from segment {}.", track.track_id, k,
                       k - 1);
           }
         }
-        if (s.process == -1) {
-          // a cut on a region boundary: never the last segment, and the region changes across it
-          if (k + 1 == segments.size() || segments[k + 1].region == s.region) {
-            UFW_ERROR("Track {}, segment {}: a cut (process -1) without a change of region.", track.track_id, k);
-          }
+        // the process is the one of the start point; -1 when the segment starts at a cut on a region boundary, which
+        // is never the first segment, and the region changes across it
+        if (s.process == -1 && (k == 0 || segments[k - 1].region == s.region)) {
+          UFW_ERROR("Track {}, segment {}: starts at a cut (process -1) without a change of region.", track.track_id,
+                    k);
         }
       }
 
-      double sum_of_regions = 0;
-      for (int r = 0; r < mc::kNRegions; ++r) {
-        sum_of_regions += track.length(static_cast<mc::region_t>(r));
+      // the stored segment counts per detector
+      if (track.n_tracker_segments != track.n_segments(STT) + track.n_segments(DRIFT)
+          || track.n_ecal_segments != track.n_segments(ECAL) || track.n_grain_segments != track.n_segments(GRAIN)) {
+        UFW_ERROR("Track {}: n_<detector>_segments {}, {}, {}, not the segments in the tracker, ECAL, GRAIN regions.",
+                  track.track_id, track.n_tracker_segments, track.n_ecal_segments, track.n_grain_segments);
       }
-      if (!close(sum_of_regions, track.length())) {
-        UFW_ERROR("Track {}: the lengths per region add up to {} mm, length() is {} mm.", track.track_id,
-                  sum_of_regions, track.length());
+
+      // the energy losses telescope: their sum is the energy at the first point minus the one at the last
+      const double mass       = track.p_start.M();
+      const auto energy       = [mass](const mom_3d& p) { return std::sqrt(p.Mag2() + mass * mass); };
+      const double energy_in  = energy(points.front().GetMomentum());
+      const double energy_out = energy_in - energy(points.back().GetMomentum());
+      // each difference rounds at the scale of the energy, not of the loss: a fast particle loses little
+      const double tolerance = relative_tolerance * static_cast<double>(segments.size()) * std::max(1.0, energy_in);
+      if (std::abs(track.dE() - energy_out) > tolerance) {
+        UFW_ERROR("Track {}: dE() = {} MeV, the energy at the first point minus the last is {} MeV.", track.track_id,
+                  track.dE(), energy_out);
       }
 
       if (!(track.first_entry(segments.front().region).position == track.begin())) {
@@ -183,8 +195,7 @@ namespace sand::test {
       if (!(track.last_exit(segments.back().region).position == track.end())) {
         UFW_ERROR("Track {}: the exit from the last region is not end().", track.track_id);
       }
-      for (int r = 0; r < mc::kNRegions; ++r) {
-        const auto region  = static_cast<mc::region_t>(r);
+      for (const auto region : regions) {
         const bool enters  = std::any_of(segments.begin(), segments.end(),
                                          [region](const mc::true_track::segment& s) { return s.region == region; });
         const auto entry   = track.first_entry(region);
@@ -192,77 +203,94 @@ namespace sand::test {
         if (enters) {
           if (!is_finite(entry.position) || !is_finite(leaving.position)
               || !(entry.position.T() <= leaving.position.T())) {
-            UFW_ERROR("Track {}, region {}: entry and exit not finite or not in time order.", track.track_id, r);
+            UFW_ERROR("Track {}, region {}: entry and exit not finite or not in time order.", track.track_id, region);
           }
         } else if (!is_nan(entry.position) || !is_nan(leaving.position)) {
-          UFW_ERROR("Track {}, region {}: the track never enters it, but entry or exit is defined.", track.track_id, r);
+          UFW_ERROR("Track {}, region {}: the track never enters it, but entry or exit is defined.", track.track_id,
+                    region);
         }
       }
     }
 
-    void check_detector(int track_id, const detector_members& d, const own_hits& own) {
-      if (d.n_keys != own.n) {
-        UFW_ERROR("Track {}, {}: {} hit keys, {} hits of the particle itself.", track_id, d.name, d.n_keys, own.n);
+    // Hits of one detector, counted here independently of the filler.
+    struct detector_hits {
+      int n_family     = 0; // hits of the particle and of its descendants
+      double primary   = 0; //[MeV] hits of the particle itself
+      double secondary = 0; //[MeV] hits of its descendants
+    };
+
+    // Index of the detector of a hit collection: 0 tracker, 1 ECAL, 2 GRAIN, 3 the collections SAND does not know.
+    std::size_t detector_index(subdetector_t component) {
+      if (is_tracker(component)) {
+        return 0;
       }
-      if (d.n_keys > static_cast<std::size_t>(d.n_segments)) {
-        UFW_ERROR("Track {}, {}: {} hits of the particle itself, but only {} hit segments of its family.", track_id,
-                  d.name, d.n_keys, d.n_segments);
+      if (component == subdetector_t::ECAL) {
+        return 1;
       }
-      if (d.has_layers) {
-        const bool ordered = d.n_modules <= d.n_layers && d.n_layers <= d.n_hits
-                          && static_cast<std::size_t>(d.n_hits) <= d.n_keys && (d.n_hits == 0 || d.n_modules > 0);
-        if (!ordered) {
-          UFW_ERROR("Track {}, {}: not 0 < modules ({}) <= layers ({}) <= hits ({}) <= keys ({}).", track_id, d.name,
-                    d.n_modules, d.n_layers, d.n_hits, d.n_keys);
-        }
-      } else if (static_cast<std::size_t>(d.n_hits) != d.n_keys) {
-        UFW_ERROR("Track {}, {}: n_hits = {}, {} hit keys.", track_id, d.name, d.n_hits, d.n_keys);
-      }
-      if (!close(d.dE_vis_primary, own.energy)) {
-        UFW_ERROR("Track {}, {}: dE_vis_primary = {} MeV, the hits of the particle itself have {} MeV.", track_id,
-                  d.name, d.dE_vis_primary, own.energy);
-      }
-      if (!(d.dE_vis_secondary >= 0)) {
-        UFW_ERROR("Track {}, {}: dE_vis_secondary = {} MeV.", track_id, d.name, d.dE_vis_secondary);
-      }
+      return component == subdetector_t::GRAIN ? 2 : 3;
     }
 
-    // Hit keys, counts and visible energies against the hits of the trajectory of the particle itself.
-    void check_hits(const mc::true_track& track, const EDEPTrajectory& trajectory) {
-      own_hits tracker;
-      own_hits ecal;
-      own_hits grain;
+    // Adds the hits of `trajectory` and of all its descendants to `detectors`; `is_particle` is true for the particle
+    // of the track itself, false for its descendants.
+    void add_family_hits(const EDEPTrajectory& trajectory, bool is_particle, std::array<detector_hits, 4>& detectors) {
       for (const auto& [component, hits] : trajectory.GetHitMap()) {
-        own_hits* own = nullptr;
-        if (is_tracker(component)) {
-          own = &tracker;
-        } else if (component == subdetector_t::ECAL) {
-          own = &ecal;
-        } else if (component == subdetector_t::GRAIN) {
-          own = &grain;
-        }
-        if (own == nullptr) {
-          continue;
-        }
+        auto& d = detectors[detector_index(component)];
+        d.n_family += static_cast<int>(hits.size());
         for (const auto& hit : hits) {
-          ++own->n;
-          own->energy += hit.GetEnergyDeposit();
+          (is_particle ? d.primary : d.secondary) += hit.GetEnergyDeposit();
+        }
+      }
+      for (const auto& child : trajectory.GetChildrenTrajectories()) {
+        add_family_hits(child, false, detectors);
+      }
+    }
+
+    void check_detector(int track_id, const detector_members& d, std::size_t n_own) {
+      if (d.n_keys != n_own) {
+        UFW_ERROR("Track {}, {}: {} hit keys, {} hits of the particle itself.", track_id, d.name, d.n_keys, n_own);
+      }
+      const bool ordered = d.n_modules <= d.n_layers && d.n_layers <= d.n_hits
+                        && static_cast<std::size_t>(d.n_hits) <= d.n_keys && (d.n_layers == 0) == (d.n_modules == 0);
+      if (!ordered) {
+        UFW_ERROR("Track {}, {}: not modules ({}) <= layers ({}) <= hits in a layer ({}) <= keys ({}), layers and "
+                  "modules both 0 or both > 0.",
+                  track_id, d.name, d.n_modules, d.n_layers, d.n_hits, d.n_keys);
+      }
+    }
+
+    // Hit keys, layer and module counts and visible energies against the hits of the trajectory of the particle
+    // itself.
+    void check_hits(const mc::true_track& track, const EDEPTrajectory& trajectory) {
+      std::size_t n_tracker = 0;
+      std::size_t n_ecal    = 0;
+      std::size_t n_grain   = 0;
+      double own_energy     = 0; //[MeV] every hit collection, also outside SAND
+      for (const auto& [component, hits] : trajectory.GetHitMap()) {
+        for (const auto& hit : hits) {
+          own_energy += hit.GetEnergyDeposit();
+        }
+        if (is_tracker(component)) {
+          n_tracker += hits.size();
+        } else if (component == subdetector_t::ECAL) {
+          n_ecal += hits.size();
+        } else if (component == subdetector_t::GRAIN) {
+          n_grain += hits.size();
         }
       }
 
       check_detector(track.track_id,
-                     {"tracker", track.tracker_hits().size(), track.n_tracker_segments, track.n_tracker_hits,
-                      track.n_tracker_layers, track.n_tracker_modules, track.dE_vis_tracker_primary,
-                      track.dE_vis_tracker_secondary, true},
-                     tracker);
+                     {"tracker", track.tracker_hits().size(), track.n_tracker_hits, track.n_tracker_layers,
+                      track.n_tracker_modules},
+                     n_tracker);
       check_detector(track.track_id,
-                     {"ecal", track.ecal_hits().size(), track.n_ecal_segments, track.n_ecal_hits, track.n_ecal_layers,
-                      track.n_ecal_modules, track.dE_vis_ecal_primary, track.dE_vis_ecal_secondary, true},
-                     ecal);
-      check_detector(track.track_id,
-                     {"grain", track.grain_hits().size(), track.n_grain_segments, track.n_grain_hits, 0, 0,
-                      track.dE_vis_grain_primary, track.dE_vis_grain_secondary, false},
-                     grain);
+                     {"ecal", track.ecal_hits().size(), track.n_ecal_hits, track.n_ecal_layers, track.n_ecal_modules},
+                     n_ecal);
+      check_detector(track.track_id, {"grain", track.grain_hits().size(), track.n_grain_hits, 0, 0}, n_grain);
+      // GRAIN has no layers: every own GRAIN hit counts
+      if (static_cast<std::size_t>(track.n_grain_hits) != n_grain) {
+        UFW_ERROR("Track {}: n_grain_hits = {}, {} GRAIN hits of the particle itself.", track.track_id,
+                  track.n_grain_hits, n_grain);
+      }
 
       // every key resolves to a hit of the particle itself
       const auto check_key = [&track](const truth_index& key) {
@@ -283,13 +311,53 @@ namespace sand::test {
         check_key(key);
       }
 
-      // dE_vis also counts the sensitive volumes outside tracker, ECAL and GRAIN (D36): it is at least the sum
-      const double sum_of_detectors = track.dE_vis_tracker_primary + track.dE_vis_tracker_secondary
-                                    + track.dE_vis_ecal_primary + track.dE_vis_ecal_secondary
-                                    + track.dE_vis_grain_primary + track.dE_vis_grain_secondary;
-      if (!(track.dE_vis >= sum_of_detectors || close(track.dE_vis, sum_of_detectors))) {
-        UFW_ERROR("Track {}: dE_vis = {} MeV is smaller than the sum of the detectors, {} MeV.", track.track_id,
-                  track.dE_vis, sum_of_detectors);
+      // the segments keep every hit of the particle itself
+      const double segments_dE_vis =
+          track.accumulate_on_segments([](double a, const auto& s) { return a + s.dE_vis; }, 0.0);
+      if (!close(segments_dE_vis, own_energy)) {
+        UFW_ERROR("Track {}: the segment dE_vis add up to {} MeV, the hits of the particle itself have {} MeV.",
+                  track.track_id, segments_dE_vis, own_energy);
+      }
+      // hits of the family per detector, walked here independently of the filler
+      std::array<detector_hits, 4> walked{};
+      add_family_hits(trajectory, true, walked);
+      struct members {
+        const char* name;
+        int n_family;
+        double primary;
+        double secondary;
+        std::size_t n_own;
+      };
+      const members stored[3] = {
+          {"tracker", track.n_tracker_hits_family, track.dE_vis_tracker_primary, track.dE_vis_tracker_secondary,
+           track.tracker_hits().size()},
+          {"ecal", track.n_ecal_hits_family, track.dE_vis_ecal_primary, track.dE_vis_ecal_secondary,
+           track.ecal_hits().size()},
+          {"grain", track.n_grain_hits_family, track.dE_vis_grain_primary, track.dE_vis_grain_secondary,
+           track.grain_hits().size()},
+      };
+      for (std::size_t i = 0; i < 3; ++i) {
+        const auto& m = stored[i];
+        const auto& w = walked[i];
+        if (m.n_family != w.n_family || !close(m.primary, w.primary) || !close(m.secondary, w.secondary)) {
+          UFW_ERROR("Track {}, {}: n_hits_family {}, dE_vis primary {} and secondary {} MeV; the hits walked here give "
+                    "{}, {} and {} MeV.",
+                    track.track_id, m.name, m.n_family, m.primary, m.secondary, w.n_family, w.primary, w.secondary);
+        }
+        // the family includes the particle itself
+        if (static_cast<std::size_t>(m.n_family) < m.n_own) {
+          UFW_ERROR("Track {}, {}: {} hits in the family, {} of the particle itself.", track.track_id, m.name,
+                    m.n_family, m.n_own);
+        }
+      }
+      // dE_vis: the family in every hit collection, the ones SAND does not know included
+      double family_energy = 0;
+      for (const auto& w : walked) {
+        family_energy += w.primary + w.secondary;
+      }
+      if (!close(track.dE_vis, family_energy)) {
+        UFW_ERROR("Track {}: dE_vis = {} MeV, the hits of the family walked here have {} MeV.", track.track_id,
+                  track.dE_vis, family_energy);
       }
     }
 
@@ -300,11 +368,12 @@ namespace sand::test {
         return;
       }
       if (!track.tracker_hits().empty()
-          && (track.n_tracker_hits == 0 || !is_finite(track.first_entry(mc::kTracker).position))) {
+          && (track.n_tracker_layers == 0 || !is_finite(track.first_entry(tracker_region(track)).position))) {
         UFW_ERROR("Muon {}: {} tracker hits, but none in a tracker layer or no entry into the tracker.", track.track_id,
                   track.tracker_hits().size());
       }
-      if (!track.ecal_hits().empty() && (track.n_ecal_hits == 0 || !is_finite(track.first_entry(mc::kEcal).position))) {
+      if (!track.ecal_hits().empty()
+          && (track.n_ecal_layers == 0 || !is_finite(track.first_entry(ECAL).position))) {
         UFW_ERROR("Muon {}: {} ECAL hits, but none in an ECAL plane or no entry into the ECAL.", track.track_id,
                   track.ecal_hits().size());
       }

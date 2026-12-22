@@ -57,7 +57,7 @@ namespace sand::common {
    * |--------------------------|---------------------------------------------------------------------------------|
    * | `sand::edep_reader`      | Trajectories and hits of the context                                            |
    * | `sand::root_tgeomanager` | Geometry navigation: layer of each tracker and ECAL hit, region of each segment |
-   * | `sand::geoinfo`          | ECAL module and plane of a geometry path (geoinfo::ecal_info::id)               |
+   * | `sand::geoinfo`          | Tracker and ECAL module and plane of a geometry path (tracker_info, ecal_info)  |
    *
    * \subsection Requirements
    * None: the process reads only complex data.
@@ -92,6 +92,7 @@ namespace sand::common {
 
       mc::true_track track = true_track_details::make_true_track(primary, *navigator);
       true_track_details::fill_from_hits(track, summary);
+      true_track_details::fill_from_segments(track);
       tracks.emplace_back(std::move(track));
     }
 
