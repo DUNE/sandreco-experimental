@@ -201,7 +201,7 @@ of interface.
   so a seed has at least 7 hits.
 
 The station points, views and the internal chi2s of the seed finder are not part of the contract: the finder keeps them
-inside (`seeding_utilities.hpp`, `triplet_seeding.hpp`), and the validation recomputes what it needs from the hits (the
+inside (`utilities/`, `triplet_seeding.hpp`), and the validation recomputes what it needs from the hits (the
 views of the stations of a seed).
 
 ### Quality of a seed: seeding::seed_quality()
@@ -244,7 +244,7 @@ equal, bit for bit, to `seed_quality()` recomputed with a session of the engine.
 
 | File | Namespace | Content |
 |---|---|---|
-| `seeding_utilities.hpp` | `sand::tracker::seeding` | the parts common to any seeder: the groups of adjacent wires, the station points, the bending frame of the field, the time window and the fit of the TDC of the wires (`fit_seed()`, from any starting state) |
+| `utilities/wire_groups.hpp`, `utilities/station_points.hpp`, `utilities/bending_frame.hpp`, `utilities/seed_time_fit.hpp` | `sand::tracker::seeding` | the parts common to any seeder, one file per concept: the groups of adjacent wires, the station points, the bending frame of the field and the fit of the TDC of the wires (`fit_seed()`, from any starting state); the time window is in the time windows library |
 | `triplet_seeding.hpp` | `sand::tracker::seeding::triplets` | the triplet seeder: triplets of station points and their circle, its settings (`triplet_settings`) and `build_triplet_seeds()`, the chaining of the steps on the hits of one window |
 | `seed_builder.hpp` | `sand::tracker::seeding` | the global, which reads the settings and runs the triplet seeder |
 | `seed_fit_interface.hpp` | `sand::tracker::seeding` | the seed as the Kalman fit takes it: `to_kalman_state(seed)`, `set_seed_state()`, `s_seed_time_hypothesis` and `seed_quality()`, used by every seeder, the track finding and the validation |

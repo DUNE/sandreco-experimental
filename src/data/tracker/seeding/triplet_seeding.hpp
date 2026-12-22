@@ -1,6 +1,9 @@
 #pragma once
 
-#include "seeding_utilities.hpp"
+#include "utilities/bending_frame.hpp"
+#include "utilities/seed_time_fit.hpp"
+#include "utilities/station_points.hpp"
+#include "utilities/wire_groups.hpp"
 
 #include <common/timerange.h>
 #include <geoinfo/tracker_info.hpp>
@@ -21,7 +24,7 @@
  * @file triplet_seeding.hpp
  * @brief The triplet seeder of the tracker: triplets of station points with a circle in the bending plane, their
  *        settings, and build_triplet_seeds(), which chains the steps on the hits of a time window (groups, station
- *        points and the time fit of seeding_utilities.hpp, the triplets of this file, quality, covariance).
+ *        points and the time fit of the seeding utilities, utilities/, the triplets of this file, quality, covariance).
  *
  * The global sand::tracker::seeding::seed_builder (seed_builder.hpp) holds the settings of the job and
  * calls build_triplet_seeds(); the module sand::tracker::seed_finder and the reseeding of the track finder
@@ -34,7 +37,7 @@
 /**
  * @namespace sand::tracker::seeding::triplets
  * @brief The triplet seeder: everything that depends on triplets of stations, on top of the parts common to the
- *        seeders in sand::tracker::seeding (seeding_utilities.hpp).
+ *        seeders in sand::tracker::seeding (utilities/).
  */
 
 namespace sand::tracker::seeding::triplets {

@@ -1,7 +1,7 @@
 include(${CMAKE_SOURCE_DIR}/tools/cmake/standalone_test.cmake)
 
 # The steps of the seed building on constructed wires, in the library of the global
-# sand::tracker::seeding::seed_builder: the parts common to the seeders (seeding_utilities.hpp) and the triplet seeder
+# sand::tracker::seeding::seed_builder: the parts common to the seeders (seeding/utilities/) and the triplet seeder
 # (triplet_seeding.hpp)
 add_executable(tracker_seeding_utilities tracker_seeding_utilities.test.cpp)
 add_test_with_libs(tracker_seeding_utilities sand_tracker_seeding sand_tracker_kalman)

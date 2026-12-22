@@ -395,10 +395,10 @@ The rest of the library:
 | `seed_builder.hpp/.cpp` | The seed service, a ufw global: reads and checks the seeding settings once and builds the seeds of a window |
 | `seed_fit_interface.hpp/.cpp` | How a seed enters the fit: the seed state conversions (`to_kalman_state(seed)`, `set_seed_state`), `seed_quality` with its result and status, the wire lookup it takes, and `s_seed_time_hypothesis` |
 
-`seeding_utilities.hpp/.cpp` disappears. Today it holds the layout, the groups, the points, the bending frame, the
-time fit, the window test, `seed_hit`, the check helpers and the sentinels (inventory M4). The layout goes to geoinfo
-and `seed_hit` becomes `located_hit` of the bridge. The window test goes to the time windows library, and the check
-helpers and sentinels to `settings_checks.h`.
+`seeding_utilities.hpp/.cpp` disappears (done at step 7b). Before, it held the layout, the groups, the points, the
+bending frame, the time fit, the window test, `seed_hit`, the check helpers and the sentinels (inventory M4). The
+layout goes to geoinfo and `seed_hit` becomes `located_hit` of the bridge. The window test goes to the time windows
+library, and the check helpers and sentinels to `settings_checks.h`.
 
 `seed_fit_interface` is a set of free functions and a result type, not an abstract class. Its header comment says
 so, and so does the section "Glossary". The conformal seeder of step 36 is a second seeder: it reuses the

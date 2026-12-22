@@ -23,6 +23,13 @@ namespace sand {
  *        stations of the geometry. Part of the library sand_tracker_seeding.
  */
 
+/**
+ * @namespace sand::tracker::seeding
+ * @brief The seed building of the tracker (library sand_tracker_seeding): the parts common to the seeders
+ *        (utilities/), one namespace per seeder (sand::tracker::seeding::triplets, triplet_seeding.hpp),
+ *        and the global sand::tracker::seeding::seed_builder (seed_builder.hpp) that runs the seeder of the job.
+ */
+
 namespace sand::tracker::seeding {
 
   /// What seed_builder::build() returns: the seeds of one call and the counters of that call

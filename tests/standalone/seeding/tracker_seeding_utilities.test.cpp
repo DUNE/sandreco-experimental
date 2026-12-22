@@ -1,7 +1,10 @@
 #define BOOST_TEST_MODULE tracker_seeding_utilities
 #include <boost/test/included/unit_test.hpp>
 
-#include <seeding/seeding_utilities.hpp>
+#include <seeding/utilities/bending_frame.hpp>
+#include <seeding/utilities/seed_time_fit.hpp>
+#include <seeding/utilities/station_points.hpp>
+#include <seeding/utilities/wire_groups.hpp>
 #include <test_helpers.hpp>
 
 #include "kalman/kalman_test_helpers.hpp"
@@ -20,7 +23,7 @@
 #include <set>
 #include <vector>
 
-// The parts of the seed building common to the seeders, on constructed wires (seeding_utilities.hpp): groups of
+// The parts of the seed building common to the seeders, on constructed wires (seeding/utilities/): groups of
 // adjacent wires, station points with two and three views, the rejection of ghosts by the third view, the uncertainty
 // of the stereo coordinate, the bending frame, the time of a constructed track, the time window and the order of the
 // output. The circle of the triplets is in tracker_triplet_seeding.
