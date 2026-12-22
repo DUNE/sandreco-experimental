@@ -198,8 +198,9 @@ Where step 7a departs from this page as it was, and why:
   key.
 - The engine reads all its keys, then checks the ranges of its three structs: with two errors in one configuration,
   it may report a different one first than before. Each error is still reported.
-- The engine is still built at the first event (in `run()` of the hit builder), so its configuration errors stop the
-  job in the event, not at configuration. Building it in a `configure()` is out of the scope of step 7a.
+- The engine is built by its first user. The track finder asks for it in `configure()`; the hit builder and the ideal
+  tracks ask for it in `run()`. In a job without the track finder its configuration errors therefore stop the job in
+  the first event, not at configuration. Asking for it in `configure()` of every user is out of the scope of step 7a.
 - `daf_status::invalid_config` is removed, since the DAF no longer checks its settings. The value
   `sand::tracker::track::fit_status::invalid_config` stays in the file format, documented as no longer produced.
 - The checks of the validity of a hypothesis (`abs_charge`, mass) in `propagate`, `material_step` and `daf_fit` are
