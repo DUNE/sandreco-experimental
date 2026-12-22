@@ -653,7 +653,6 @@ namespace sand::tracker {
       q.primary                = pi.primary;
       q.hits                   = static_cast<int>(p.digits.size());
       q.n_stations_with_digits = static_cast<int>(pi.stations_with_digits.size());
-      q.stations_with_digits.assign(pi.stations_with_digits.begin(), pi.stations_with_digits.end());
       q.p_production     = pi.p_production;
       q.theta_production = pi.theta_production;
       q.p_first          = !p.digit_states.empty() && p.digit_states.front() ? p.digit_states.front()->p : val::s_nan;

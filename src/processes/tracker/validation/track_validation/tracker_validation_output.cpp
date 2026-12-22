@@ -111,7 +111,6 @@ namespace sand::tracker {
     m_particles_tree->Branch("primary", &q.primary);
     m_particles_tree->Branch("hits", &q.hits);
     m_particles_tree->Branch("n_stations_with_digits", &q.n_stations_with_digits);
-    m_particles_tree->Branch("stations_with_digits", &q.stations_with_digits);
     m_particles_tree->Branch("p_production", &q.p_production);
     m_particles_tree->Branch("theta_production", &q.theta_production);
     m_particles_tree->Branch("p_first", &q.p_first);

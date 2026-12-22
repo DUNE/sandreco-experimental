@@ -99,7 +99,6 @@ namespace sand::tracker {
       bool primary{false};                    ///< A primary of edep-sim (no parent)
       int hits{};                             ///< Owned digits
       int n_stations_with_digits{};           ///< Stations with an owned digit
-      std::vector<int> stations_with_digits;  ///< Those stations, as indices of sand::geoinfo::tracker_info::stations()
       double p_production{validation::s_nan}; ///< |p| at production [MeV]
       double theta_production{validation::s_nan}; ///< Polar angle at production [rad]
       double p_first{validation::s_nan};          ///< |p| at the first digit along the motion [MeV]
