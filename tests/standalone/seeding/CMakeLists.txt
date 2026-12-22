@@ -17,3 +17,7 @@ add_test_with_libs(seed_quality sand_tracker_seeding sand_tracker_kalman)
 # The configuration of the global: needs a context with geoinfo
 add_executable(tracker_seed_builder_config tracker_seed_builder_config.test.cpp)
 add_test_with_libs(tracker_seed_builder_config sand_tracker_seeding sand_geoinfo sand_root_tgeomanager)
+
+# The construction of the global with a sand::geoinfo without a field: a context of its own
+add_executable(tracker_seed_builder_no_field tracker_seed_builder_no_field.test.cpp)
+add_test_with_libs(tracker_seed_builder_no_field sand_tracker_seeding sand_geoinfo sand_root_tgeomanager)

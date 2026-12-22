@@ -17,6 +17,7 @@
 namespace sand::tracker::seeding {
 
   namespace kf = sand::tracker::kalman;
+  namespace su = sand::utils;
 
   namespace {
 
@@ -416,46 +417,17 @@ namespace sand::tracker::seeding {
   // The checks of the settings. Each names the key of the configuration of sand::tracker::seeding::seed_builder, so
   // that the builder can report it as it is.
 
-  namespace detail {
-
-    std::optional<std::string> number(std::string_view key, double v, double lower, bool inclusive, double upper) {
-      bool const above = inclusive ? v >= lower : v > lower;
-      if (std::isfinite(v) && above && v <= upper) {
-        return std::nullopt;
-      }
-      return fmt::format("'{}' must be a finite number {} {}{}, got {}.", key, inclusive ? ">=" : ">", lower,
-                         std::isfinite(upper) ? fmt::format(" and <= {}", upper) : std::string{}, v);
-    }
-
-    std::optional<std::string> integer(std::string_view key, long long v, long long lower, long long upper) {
-      if (v >= lower && v <= upper) {
-        return std::nullopt;
-      }
-      return fmt::format("'{}' must be an integer in [{}, {}], got {}.", key, lower, upper, v);
-    }
-
-    std::optional<std::string> first(std::initializer_list<std::optional<std::string>> problems) {
-      for (auto const& p : problems) {
-        if (p) {
-          return p;
-        }
-      }
-      return std::nullopt;
-    }
-
-  } // namespace detail
-
   std::optional<std::string> check(const point_config& cfg) {
-    return detail::first({detail::number("points.max_chi2", cfg.max_chi2, 0., false),
-                          detail::number("points.min_crossing", cfg.min_crossing, 0., false, 1.)});
+    return su::first({su::number("points.max_chi2", cfg.max_chi2, 0., false),
+                      su::number("points.min_crossing", cfg.min_crossing, 0., false, 1.)});
   }
 
   std::optional<std::string> check(const fit_config& cfg) {
-    if (auto p = detail::first({detail::integer("fit.max_iterations", cfg.max_iterations, 1),
-                                detail::number("fit.convergence", cfg.convergence, 0., false),
-                                detail::number("fit.prior_position", cfg.prior_position, 0., false),
-                                detail::number("fit.prior_slope", cfg.prior_slope, 0., false),
-                                detail::number("fit.prior_qop", cfg.prior_qop, 0., false)})) {
+    if (auto p = su::first({su::integer("fit.max_iterations", cfg.max_iterations, 1),
+                            su::number("fit.convergence", cfg.convergence, 0., false),
+                            su::number("fit.prior_position", cfg.prior_position, 0., false),
+                            su::number("fit.prior_slope", cfg.prior_slope, 0., false),
+                            su::number("fit.prior_qop", cfg.prior_qop, 0., false)})) {
       return p;
     }
     // Empty: not set
@@ -467,7 +439,7 @@ namespace sand::tracker::seeding {
         return fmt::format("'fit.start_offsets' must be a nonempty array of finite numbers [mm], got {}.", x);
       }
     }
-    return detail::number("fit.ambiguity_chi2", cfg.ambiguity_chi2, 0., true);
+    return su::number("fit.ambiguity_chi2", cfg.ambiguity_chi2, 0., true);
   }
 
 } // namespace sand::tracker::seeding

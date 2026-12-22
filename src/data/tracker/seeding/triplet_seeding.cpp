@@ -22,6 +22,7 @@
 namespace sand::tracker::seeding::triplets {
 
   namespace kf = sand::tracker::kalman;
+  namespace su = sand::utils;
 
   std::optional<kf::state> circle_state(const station_point& p1, const station_point& p2, const station_point& p3,
                                         const bending_frame& frame, double z_seed, double& line_chi2) {
@@ -359,33 +360,27 @@ namespace sand::tracker::seeding::triplets {
     return output;
   }
 
-  // The checks of the settings of the triplet seeder, with the helpers of seeding::detail.
+  // The checks of the settings of the triplet seeder, with the helpers of common/utils/settings_checks.h.
 
   std::optional<std::string> check(const triplet_config& cfg) {
-    return detail::first({detail::integer("triplets.max_gap", cfg.max_gap, 0),
-                          detail::number("triplets.max_slope", cfg.max_slope, 0., false),
-                          detail::number("triplets.max_line_chi2", cfg.max_line_chi2, 0., false)});
+    return su::first({su::integer("triplets.max_gap", cfg.max_gap, 0),
+                      su::number("triplets.max_slope", cfg.max_slope, 0., false),
+                      su::number("triplets.max_line_chi2", cfg.max_line_chi2, 0., false)});
   }
 
   std::optional<std::string> check(const triplet_settings& s) {
     // min_wires: at least one degree of freedom for seeding::seed_quality(), 6 parameters + 1; s_unset_count (0) fails
-    return detail::first({seeding::check(s.points), check(s.triplets),
-                          detail::number("bending_frame.min_sin", s.bending_min_sin, 0., false, 1.),
-                          seeding::check(s.fit),
-                          detail::integer("min_wires",
-                                          s.min_wires > static_cast<std::size_t>(std::numeric_limits<int>::max())
-                                              ? std::numeric_limits<long long>::max()
-                                              : static_cast<long long>(s.min_wires),
-                                          static_cast<long long>(kf::s_dim) + 1),
-                          detail::number("max_chi2_ndf", s.max_chi2_ndf, 0., false),
-                          detail::number("min_momentum", s.min_momentum, 0., false),
-                          detail::number("window_tolerance", s.window_tolerance, 0., true),
-                          detail::number("covariance.sigma_x", s.sigma_x, 0., false),
-                          detail::number("covariance.sigma_y", s.sigma_y, 0., false),
-                          detail::number("covariance.sigma_tx", s.sigma_tx, 0., false),
-                          detail::number("covariance.sigma_ty", s.sigma_ty, 0., false),
-                          detail::number("covariance.sigma_qop_relative", s.sigma_qop_relative, 0., false),
-                          detail::number("covariance.sigma_qop_min", s.sigma_qop_min, 0., false)});
+    return su::first(
+        {seeding::check(s.points), check(s.triplets),
+         su::number("bending_frame.min_sin", s.bending_min_sin, 0., false, 1.), seeding::check(s.fit),
+         su::integer("min_wires", s.min_wires, static_cast<std::size_t>(kf::s_dim) + 1),
+         su::number("max_chi2_ndf", s.max_chi2_ndf, 0., false), su::number("min_momentum", s.min_momentum, 0., false),
+         su::number("window_tolerance", s.window_tolerance, 0., true),
+         su::number("covariance.sigma_x", s.sigma_x, 0., false), su::number("covariance.sigma_y", s.sigma_y, 0., false),
+         su::number("covariance.sigma_tx", s.sigma_tx, 0., false),
+         su::number("covariance.sigma_ty", s.sigma_ty, 0., false),
+         su::number("covariance.sigma_qop_relative", s.sigma_qop_relative, 0., false),
+         su::number("covariance.sigma_qop_min", s.sigma_qop_min, 0., false)});
   }
 
 } // namespace sand::tracker::seeding::triplets

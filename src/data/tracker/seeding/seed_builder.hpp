@@ -186,8 +186,7 @@ namespace sand::tracker::seeding {
    public:
     /**
      * @brief Build the seed builder from its configuration, with the tracker and the field of sand::geoinfo.
-     * @throws std::invalid_argument on an invalid configuration
-     * @throws ufw::exception if sand::geoinfo has no field
+     * @throws std::invalid_argument on an invalid configuration, and if sand::geoinfo has no field
      */
     explicit seed_builder(const ufw::config& cfg);
 
