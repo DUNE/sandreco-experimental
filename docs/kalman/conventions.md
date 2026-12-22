@@ -52,12 +52,12 @@ the others are defined where they appear.
 
 | Symbol | Meaning | Unit | Dimension | Name in the code |
 |--------|---------|------|-----------|------------------|
-| x, y, z | global coordinates; z is also the independent variable and labels the planes | mm | | `state::par[X]`, `state::par[Y]`, `state::z` |
-| tx, ty | slopes dx/dz, dy/dz | | | `state::par[TX]`, `state::par[TY]` |
+| x, y, z | global coordinates; z is also the independent variable and labels the planes | mm | | `state::par[X]`, `state::par[Y]`, `state::z`; read: `x()`, `y()`, `position()` |
+| tx, ty | slopes dx/dz, dy/dz | | | `state::par[TX]`, `state::par[TY]`; read: `tx()`, `ty()` |
 | q, \|q\| | charge, in units of e; its absolute value, part of the particle hypothesis | e | | sign of `state::par[QOP]`; `particle_hypothesis::abs_charge` |
 | p, p_{perp} | momentum, p = \|q\| / \|q/p\|; its component perpendicular to the field | MeV | | `particle_hypothesis::abs_charge / std::abs(state::par[QOP])`; — |
-| q/p | charge over momentum | 1/MeV | | `state::par[QOP]` |
-| t | time at which the track crosses a plane | ns | | `state::par[T]` |
+| q/p | charge over momentum | 1/MeV | | `state::par[QOP]`; read: `qop()` |
+| t | time at which the track crosses a plane | ns | | `state::par[T]`; read: `t()` |
 | m | mass of the particle hypothesis | MeV | | `particle_hypothesis::mass`; argument `hyp` of `propagate()`, from `hypothesis_from_pdg()` (bridge) |
 | beta, E | velocity over c; energy | MeV (E) | | 1/beta: `g` (`detail::derivatives()`) |
 | c, kappa | `CLHEP::c_light`; curvature constant `CLHEP::c_light * CLHEP::tesla` | mm/ns, MeV/(mm T) | | `CLHEP::c_light`; `kappa` (`propagator.cpp`) |
@@ -163,8 +163,9 @@ light nuclei come from the extra table `particle_table/light_nuclei.json` (key `
 **Straight tracks.** A straight track has q/p = 0: infinite momentum and no charge sign; its time of flight is
 described in [Propagator f](propagation.md#propagator-f).
 
-**Implementation.** `state.hpp`: struct `state` (`z`, `par`, `cov`, `direction`), the index enum `par` and the
-matrix types `vector_t`, `matrix_t`, `sym_matrix_t`, `row_t`. `particle.hpp`: `particle_hypothesis`. Bridge: `kalman_bridge/hypothesis.hpp`,
+**Implementation.** `state.hpp`: struct `state` (`z`, `par`, `cov`, `direction`, and the named accessors `x()`,
+`y()`, `tx()`, `ty()`, `qop()`, `t()` and `position()`, which read `par` and `z`: `par` is the only way to write the
+parameters, and the matrix algebra uses it with the indices), the index enum `par` and the matrix types `vector_t`, `matrix_t`, `sym_matrix_t`, `row_t`. `particle.hpp`: `particle_hypothesis`. Bridge: `kalman_bridge/hypothesis.hpp`,
 `hypothesis.cpp`: `hypothesis_from_pdg()`.
 
 ## Relation to the helix parametrisation

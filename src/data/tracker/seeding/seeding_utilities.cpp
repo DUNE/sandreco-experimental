@@ -405,7 +405,7 @@ namespace sand::tracker::seeding {
     r.ambiguity  = 0.;
     for (std::size_t k = 0; k < fits.size(); ++k) {
       if (k != best && fits[k].chi2 <= r.chi2 + cfg.ambiguity_chi2) {
-        r.ambiguity = std::max(r.ambiguity, std::abs(fits[k].state.par[kf::T] - r.state.par[kf::T]));
+        r.ambiguity = std::max(r.ambiguity, std::abs(fits[k].state.t() - r.state.t()));
       }
     }
     return r;

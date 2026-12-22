@@ -2,6 +2,8 @@
 
 #include <kalman/particle.hpp>
 
+#include <common/sand.h>
+
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
 #include <Math/SMatrix.h>
@@ -85,6 +87,9 @@ namespace sand::tracker::kalman {
   /**
    * @brief Track state on the plane z: parameters, covariance and direction of motion.
    *
+   * par is the storage of the parameters and the only way to write them; the named accessors read them, for formulas
+   * written with the names of the parameters. The matrix algebra uses par and the indices of the enum par.
+   *
    * See docs/kalman/conventions.md, section "State x and covariance C", for the parameters, their units and the
    * covariance.
    */
@@ -93,6 +98,15 @@ namespace sand::tracker::kalman {
     vector_t par{};     ///< (x, y, tx, ty, q/p, t)
     sym_matrix_t cov{}; ///< Covariance of par
     int direction{+1};  ///< Sign of p_z
+
+    double x() const { return par[X]; }     ///< Position x on the plane [mm]
+    double y() const { return par[Y]; }     ///< Position y on the plane [mm]
+    double tx() const { return par[TX]; }   ///< Slope dx/dz
+    double ty() const { return par[TY]; }   ///< Slope dy/dz
+    double qop() const { return par[QOP]; } ///< Charge over momentum [1/MeV], charge in units of e
+    double t() const { return par[T]; }     ///< Time at which the particle crosses the plane [ns]
+    /// Position (x, y, z) on the plane [mm]
+    sand::pos_3d position() const { return sand::pos_3d(par[X], par[Y], z); }
   };
 
 } // namespace sand::tracker::kalman

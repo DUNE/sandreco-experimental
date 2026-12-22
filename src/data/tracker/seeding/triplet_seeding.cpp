@@ -287,8 +287,8 @@ namespace sand::tracker::seeding::triplets {
           if (!fit.ok) {
             continue;
           }
-          double const qop = fit.state.par[kf::QOP];
-          double const t0  = fit.state.par[kf::T];
+          double const qop = fit.state.qop();
+          double const t0  = fit.state.t();
           // |q/p| above 1 / min_momentum
           if (std::abs(qop) * s.min_momentum > 1.
               || !sand::tracker::in_half_open_interval(t0, range.earliest(), range.latest(), s.window_tolerance)) {
@@ -347,7 +347,7 @@ namespace sand::tracker::seeding::triplets {
         // q/p: the variance of the fit of the wires, which has no multiple scattering, scaled by the chi2 / ndf of
         // seed_quality() when above 1, plus a relative term for the scattering
         double const scale = std::max(1., c.quality);
-        double const rel   = s.sigma_qop_relative * st.par[kf::QOP];
+        double const rel   = s.sigma_qop_relative * st.qop();
         double const vq    = std::max(st.cov(kf::QOP, kf::QOP) * scale + rel * rel, s.sigma_qop_min * s.sigma_qop_min);
         sd.set_cov(track::QOP, track::QOP, vq);
         sd.set_cov(track::T, track::T, st.cov(kf::T, kf::T) * scale + c.fit.ambiguity * c.fit.ambiguity);

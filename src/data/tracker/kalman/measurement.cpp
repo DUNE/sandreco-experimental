@@ -26,7 +26,7 @@ namespace sand::tracker::kalman {
     double nx, ny;
     w.normal(nx, ny);
     prediction p;
-    p.value = nx * (s.par[X] - w.head().x()) + ny * (s.par[Y] - w.head().y());
+    p.value = nx * (s.x() - w.head().x()) + ny * (s.y() - w.head().y());
     p.H[X]  = nx;
     p.H[Y]  = ny;
     return p;
@@ -57,7 +57,7 @@ namespace sand::tracker::kalman {
     double d, L;
     detail::wire_distance(s.par, w, d, L);
     prediction p;
-    p.value = s.par[T] + L / cal.wire_velocity + side * cal.drift.time(d) + cal.t0_offset;
+    p.value = s.t() + L / cal.wire_velocity + side * cal.drift.time(d) + cal.t0_offset;
 
     // Analytic derivatives of the side-fixed model. In the frame of the wire, with a = Delta . u, b = Delta . n,
     // t_u = u . (tx, ty), t_n = n . (tx, ty) and rho^2 = 1 + t_n^2 (see docs/kalman/measurement_update.md,
@@ -68,9 +68,9 @@ namespace sand::tracker::kalman {
     double ux, uy, nx, ny;
     w.along(ux, uy);
     w.normal(nx, ny);
-    double const b    = nx * (s.par[X] - w.head().x()) + ny * (s.par[Y] - w.head().y());
-    double const tu   = ux * s.par[TX] + uy * s.par[TY];
-    double const tn   = nx * s.par[TX] + ny * s.par[TY];
+    double const b    = nx * (s.x() - w.head().x()) + ny * (s.y() - w.head().y());
+    double const tu   = ux * s.tx() + uy * s.ty();
+    double const tn   = nx * s.tx() + ny * s.ty();
     double const rho2 = 1. + tn * tn;
     double const rho  = std::sqrt(rho2);
 
@@ -107,7 +107,7 @@ namespace sand::tracker::kalman {
   double drift_radius(const state& s, const wire_geometry& w, double tdc, const reco_calibration& cal) {
     double d, L;
     detail::wire_distance(s.par, w, d, L);
-    return cal.drift.radius(tdc - s.par[T] - L / cal.wire_velocity - cal.t0_offset);
+    return cal.drift.radius(tdc - s.t() - L / cal.wire_velocity - cal.t0_offset);
   }
 
   sand::reco::timerange crossing_time(double tdc, double max_radius, double wire_length, const reco_calibration& cal) {

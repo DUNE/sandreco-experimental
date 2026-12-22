@@ -369,9 +369,9 @@ namespace sand::tracker::kalman {
     // once per fit, as the material along the straight line of the seed from the first to the last site. Every pass
     // and propagation, in both fit directions, takes it from the inputs built by make_inputs().
     double const dz = sites.front().z - seed.z;
-    sand::pos_3d const first(seed.par[X] + seed.par[TX] * dz, seed.par[Y] + seed.par[TY] * dz, sites.front().z);
+    sand::pos_3d const first(seed.x() + seed.tx() * dz, seed.y() + seed.ty() * dz, sites.front().z);
     double const traversed_radiation_lengths =
-        material.radiation_lengths(first, seed.par[TX], seed.par[TY], seed.direction, sites.back().z);
+        material.radiation_lengths(first, seed.tx(), seed.ty(), seed.direction, sites.back().z);
     res.traversed_radiation_lengths = traversed_radiation_lengths;
     auto const make_inputs          = [&](const state& initial) {
       return fit_inputs{initial,  sites, trk.hypothesis, probe, material, traversed_radiation_lengths, cal,

@@ -46,6 +46,24 @@ namespace {
 
 BOOST_AUTO_TEST_SUITE(propagator)
 
+// The named accessors of the state read par and z, bit for bit.
+BOOST_AUTO_TEST_CASE(state_accessors) {
+  auto in = make_state(10.5, -20.25, 0.3, -0.2, -1. / 700., 5.125, -1);
+  in.z    = 123.5;
+  BOOST_CHECK_EQUAL(in.x(), in.par[X]);
+  BOOST_CHECK_EQUAL(in.y(), in.par[Y]);
+  BOOST_CHECK_EQUAL(in.tx(), in.par[TX]);
+  BOOST_CHECK_EQUAL(in.ty(), in.par[TY]);
+  BOOST_CHECK_EQUAL(in.qop(), in.par[QOP]);
+  BOOST_CHECK_EQUAL(in.t(), in.par[T]);
+  BOOST_CHECK_EQUAL(in.position().x(), 10.5);
+  BOOST_CHECK_EQUAL(in.position().y(), -20.25);
+  BOOST_CHECK_EQUAL(in.position().z(), 123.5);
+  BOOST_CHECK_EQUAL(in.x(), 10.5);
+  BOOST_CHECK_EQUAL(in.qop(), -1. / 700.);
+  BOOST_CHECK_EQUAL(in.t(), 5.125);
+}
+
 // A track starting along z in a field along x stays in the yz plane and follows a circle of radius
 // R = p_{perp} / (kappa |q| B), with p_{perp} the momentum component perpendicular to the field: here the track is
 // perpendicular to the field, so p_{perp} = p, and |q| = 1. For a negative charge the force q v x B points towards -y.

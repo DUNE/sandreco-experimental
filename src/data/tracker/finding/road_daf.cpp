@@ -38,7 +38,7 @@ namespace sand::tracker::finding {
     auto const p = kf::wire_position(s, w);
     double nx, ny;
     w.normal(nx, ny);
-    double const tn       = nx * s.par[kf::TX] + ny * s.par[kf::TY];
+    double const tn       = nx * s.tx() + ny * s.ty();
     double const rho      = std::sqrt(1. + tn * tn);
     double const variance = ROOT::Math::Similarity(p.H, s.cov);
     double const sigma    = variance > 0. ? std::sqrt(variance) : 0.;
@@ -122,7 +122,7 @@ namespace sand::tracker::finding {
         kf::site site{pl.z, {}};
         for (auto k : on_plane) {
           auto const& h = hits.hits[k];
-          if (sand::tracker::in_closed_interval(current->par[kf::T], h.earliest, h.latest, cfg.time_tolerance)
+          if (sand::tracker::in_closed_interval(current->t(), h.earliest, h.latest, cfg.time_tolerance)
               && in_distance_gate(*current, h.wire, h.max_radius, cfg.sigmas)) {
             site.candidates.push_back({h.wire, h.tdc, +1, h.hit});
             site.candidates.push_back({h.wire, h.tdc, -1, h.hit});

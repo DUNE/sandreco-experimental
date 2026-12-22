@@ -126,8 +126,7 @@ namespace sand::tracker::kalman {
     // Before any computation, whether layers are crossed or not: the result must not depend on the material found
     check_energy_loss_hypothesis(hyp, "sand::tracker::kalman::propagate");
     check_traversed_radiation_lengths(traversed_radiation_lengths, "sand::tracker::kalman::propagate");
-    auto const layers = material.crossed_layers(sand::pos_3d(in.par[X], in.par[Y], in.z), in.par[TX], in.par[TY],
-                                                in.direction, z_target);
+    auto const layers = material.crossed_layers(in.position(), in.tx(), in.ty(), in.direction, z_target);
     if (layers.empty()) {
       return propagate(in, z_target, hyp, probe, cfg);
     }
