@@ -67,7 +67,7 @@ every layer and is not drawn.
 flowchart BT
     subgraph L0 [0 Tracker types and time windows]
         TYPES["include/tracker: digi, hit, seed, track"]
-        TW["sand_tracker_time_windows"]
+        TW["sand_tracker_time_windows (planned)"]
     end
     subgraph L1 [1 Geometry]
         GEO["sand_geoinfo tracker_info: stations along z, views, places, planes"]
@@ -93,22 +93,22 @@ flowchart BT
         VAL["sand_tracker_validation: association, comparison, statistics, output files"]
         VMOD["track_validation, seed_validation, ideal_tracks"]
     end
-    TW --> TYPES
+    TW -.-> TYPES
     ENG --> CORE
     ENG --> GEO
     BR --> CORE
     BR --> GEO
     BR --> TYPES
     SEED --> BR
-    SEED --> TW
+    SEED -.-> TW
     FIND --> SEED
     FIND --> BR
-    FIND --> TW
+    FIND -.-> TW
     MOD --> FIND
     MOD --> SEED
     MOD --> ENG
     MOD --> BR
-    MOD --> TW
+    MOD -.-> TW
     MC --> GEO
     MC --> TYPES
     VAL --> BR
@@ -125,6 +125,13 @@ Kalman core uses no other layer of the chain: it knows neither the tracker types
 uses the seed library for `to_kalman_state(seed)` and its reseeding; the modules and the validation modules use the
 bridge for the conversions of the tracks, the hypotheses and the wire hits (arrows added at step 3, found by the link
 graph of the code).
+
+The dashed arrows are planned. The time windows library does not exist yet, so nothing links it: today the code these
+arrows stand for is the header `include/tracker/time_windows.h` (included by the seed finder and the track finder),
+`make_time_windows.hpp` in the spill slicer folder, `seeding::time_in_window` in the seed library and
+`finding::in_time_gate` in the finding library. An arrow becomes real, and solid, when its code moves into the
+library: `FIND -.-> TW` when `in_time_gate` moves there, `SEED -.-> TW` with `time_in_window`, `MOD -.-> TW` with
+`make_time_windows` and `hits_per_window`, and `TW -.-> TYPES` with the library itself.
 
 Targets and folders, bottom to top:
 
