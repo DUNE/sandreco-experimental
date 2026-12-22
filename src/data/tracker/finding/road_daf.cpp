@@ -2,6 +2,7 @@
 
 #include <kalman/measurement.hpp>
 #include <seeding/seed_fit_interface.hpp>
+#include <time_windows/time_windows.hpp>
 
 #include <ufw/utils.hpp>
 
@@ -42,10 +43,6 @@ namespace sand::tracker::finding {
     double const variance = ROOT::Math::Similarity(p.H, s.cov);
     double const sigma    = variance > 0. ? std::sqrt(variance) : 0.;
     return std::abs(p.value) <= rho * max_radius + sigmas * sigma;
-  }
-
-  bool in_time_gate(double t, double earliest, double latest, double tolerance) {
-    return t >= earliest - tolerance && t <= latest + tolerance;
   }
 
   namespace {
@@ -125,7 +122,7 @@ namespace sand::tracker::finding {
         kf::site site{pl.z, {}};
         for (auto k : on_plane) {
           auto const& h = hits.hits[k];
-          if (in_time_gate(current->par[kf::T], h.earliest, h.latest, cfg.time_tolerance)
+          if (sand::tracker::in_closed_interval(current->par[kf::T], h.earliest, h.latest, cfg.time_tolerance)
               && in_distance_gate(*current, h.wire, h.max_radius, cfg.sigmas)) {
             site.candidates.push_back({h.wire, h.tdc, +1, h.hit});
             site.candidates.push_back({h.wire, h.tdc, -1, h.hit});

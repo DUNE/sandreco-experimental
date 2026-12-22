@@ -3,8 +3,9 @@
 
 #include <test_helpers.hpp>
 
-#include <processes/tracker/spill_slicer/make_time_windows.hpp>
-#include <tracker/time_windows.h>
+#include <common/timeslicer.h>
+#include <time_windows/timed_hit.hpp>
+#include <time_windows/time_windows.hpp>
 
 #include <cmath>
 #include <cstddef>
@@ -12,9 +13,10 @@
 #include <utility>
 #include <vector>
 
-// The algorithm of sand::tracker::spill_slicer (make_time_windows()) and the adapter for the consumers of the windows
-// (tracker/time_windows.h), on stores of constructed hits. No ufw context is needed: neither the insertions into the
-// store nor key() resolve a key.
+// The time windows library (sand_tracker_time_windows): the algorithm of sand::tracker::spill_slicer
+// (make_time_windows()), the time order of the store and the hits of each window for the consumers of the windows, on
+// stores of constructed hits, and the two time tests. No ufw context is needed: neither the insertions into the store
+// nor key() resolve a key.
 
 using sand::tracker::hits_per_window;
 using sand::tracker::make_time_windows;
@@ -286,6 +288,30 @@ BOOST_AUTO_TEST_CASE(hits_per_window_rejects_invalid_windows) {
   empty_window.emplace_back(10., 10., 10.);
   BOOST_CHECK_THROW(hits_per_window(store, empty_window), ufw::exception);
   BOOST_CHECK_THROW(hits_per_window(store, to_timeranges({sand::reco::timerange()})), ufw::exception);
+}
+
+// The time test of the seeds against their window: the window [earliest, latest) is half-open, a NaN time fails
+BOOST_AUTO_TEST_CASE(half_open_interval) {
+  using sand::tracker::in_half_open_interval;
+  BOOST_TEST(in_half_open_interval(90., 100., 500., 10.));
+  BOOST_TEST(!in_half_open_interval(std::nextafter(90., 0.), 100., 500., 10.));
+  BOOST_TEST(in_half_open_interval(std::nextafter(510., 0.), 100., 500., 10.));
+  BOOST_TEST(!in_half_open_interval(510., 100., 500., 10.)); // half-open, as the window
+  BOOST_TEST(in_half_open_interval(100., 100., 500., 0.));
+  BOOST_TEST(!in_half_open_interval(500., 100., 500., 0.));
+  BOOST_TEST(!in_half_open_interval(std::numeric_limits<double>::quiet_NaN(), 100., 500., 10.));
+}
+
+// The time gate of the track finding on the crossing interval of a hit: both ends included, a NaN time fails
+BOOST_AUTO_TEST_CASE(closed_interval) {
+  using sand::tracker::in_closed_interval;
+  double const earliest = 100., latest = 340., tolerance = 10.;
+  BOOST_TEST(in_closed_interval(90., earliest, latest, tolerance));
+  BOOST_TEST(!in_closed_interval(std::nextafter(90., 0.), earliest, latest, tolerance));
+  BOOST_TEST(in_closed_interval(350., earliest, latest, tolerance));
+  BOOST_TEST(!in_closed_interval(std::nextafter(350., 1000.), earliest, latest, tolerance));
+  BOOST_TEST(in_closed_interval(200., earliest, latest, 0.));
+  BOOST_TEST(!in_closed_interval(std::numeric_limits<double>::quiet_NaN(), earliest, latest, tolerance));
 }
 
 FIX_TEST_EXIT

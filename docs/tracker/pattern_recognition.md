@@ -133,7 +133,8 @@ alone on one core: negligible in the job (9 s for the 250 spills, digitization a
 ### Using the windows
 
 A consumer (seed, track finding) reads the store and the windows and slices locally; the hits are never copied. The
-header `include/tracker/time_windows.h` gives what it needs:
+time windows library (`sand_tracker_time_windows`, headers `time_windows/timed_hit.hpp` and
+`time_windows/time_windows.hpp`) gives what it needs:
 
 - `sand::tracker::timed_hit`: a time-ordered reference to a hit of the store, its key and `t()`, the start of its
   crossing interval, the time of the windows. It is what `sand::reco::timeslicer` slices.
@@ -144,7 +145,7 @@ header `include/tracker/time_windows.h` gives what it needs:
   `sand::reco::timeslicer::slice_disjoint()`. The windows must be ordered and disjoint, as the slicer makes them.
 
 ```cpp
-#include <tracker/time_windows.h>
+#include <time_windows/time_windows.hpp>
 
 auto const& hits    = get<sand::tracker::tracker_hits>("hits");
 auto const& windows = get<sand::reco::timeranges>("timeranges");
@@ -158,10 +159,11 @@ for (std::size_t w = 0; w < windows.size(); ++w) {
 
 ### Tests
 
-- `tracker_time_windows` (standalone, `tests/standalone/spill_slicer`): the algorithm and the adapter on constructed
-  hits: overlapping and separate intervals, a gap below, at and above the margin, identical start times (order by
-  key), a single hit, an empty store, `min_hits`, invalid intervals, windows and parameters.
-- `tracker_spill_slicer_config` (standalone, same folder): the configuration of the module; valid values are accepted;
+- `tracker_time_windows` (standalone, `tests/standalone/time_windows`, links the library): the algorithm and the
+  adapter on constructed hits: overlapping and separate intervals, a gap below, at and above the margin, identical
+  start times (order by key), a single hit, an empty store, `min_hits`, invalid windows; and the two time tests,
+  `in_half_open_interval` and `in_closed_interval`, at their ends and with a NaN time.
+- `tracker_spill_slicer_config` (standalone, `tests/standalone/spill_slicer`): the configuration of the module; valid values are accepted;
   a configuration that is not an object, a missing `margin` or `min_hits`, and invalid values of `margin` (negative,
   NaN, infinite, not a number) and `min_hits` (below 1, not an integer) are rejected with `std::invalid_argument`.
 - `410_tracker_spill_slicer` and `411_tracker_spill_slicer_rerun` (framework): digitization, `tracker_hit_builder`
@@ -991,8 +993,9 @@ The efficiencies of the guns change by at most 0.5 points (µ 100% in all; π 95
 ### Tests
 
 - `tracker_finding` (standalone, `tests/standalone/finding`, the library `sand_tracker_finding` without the module): the
-  checks of `finder_config` and `road_config` (every range edge, the settings not set, the messages); the distance and
-  time gates just inside and just outside (exact, with `std::nextafter`), and on a track (a late hit and a wire two
+  checks of `finder_config` and `road_config` (every range edge, the settings not set, the messages); the distance
+  gate just inside and just outside (exact, with `std::nextafter`; the time gate is tested with the time windows
+  library), and the gates on a track (a late hit and a wire two
   cells away excluded); the road stops at the end of the tracker, after more than `max_missing_stations` consecutive
   stations (and not before), at the station limit of the first road, and when the propagation fails; the road and the
   DAF fit a track along and against the motion, with one and two passes; a long track (52 stations) with a seed of q/p a

@@ -3,6 +3,7 @@
 
 #include <kalman/state.hpp>
 #include <kalman_bridge/kalman_wire.hpp>
+#include <time_windows/time_windows.hpp>
 
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
@@ -290,7 +291,7 @@ namespace sand::tracker::seeding::triplets {
           double const t0  = fit.state.par[kf::T];
           // |q/p| above 1 / min_momentum
           if (std::abs(qop) * s.min_momentum > 1.
-              || !time_in_window(t0, range.earliest(), range.latest(), s.window_tolerance)) {
+              || !sand::tracker::in_half_open_interval(t0, range.earliest(), range.latest(), s.window_tolerance)) {
             continue;
           }
           // The seed: the fitted state on the hits of the fit, one per wire, by position in the store

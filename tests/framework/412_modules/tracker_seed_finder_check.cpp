@@ -5,7 +5,7 @@
 #include <seeding/seed_fit_interface.hpp>
 #include <tracker/wire_hit.h>
 #include <tracker/seed.h>
-#include <tracker/time_windows.h>
+#include <time_windows/time_windows.hpp>
 
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>

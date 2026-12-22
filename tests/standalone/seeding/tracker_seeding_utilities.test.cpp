@@ -330,16 +330,6 @@ BOOST_AUTO_TEST_CASE(time_of_a_constructed_track) {
   BOOST_TEST(!pulls.empty());
 }
 
-BOOST_AUTO_TEST_CASE(time_window) {
-  BOOST_TEST(sk::time_in_window(90., 100., 500., 10.));
-  BOOST_TEST(!sk::time_in_window(std::nextafter(90., 0.), 100., 500., 10.));
-  BOOST_TEST(sk::time_in_window(std::nextafter(510., 0.), 100., 500., 10.));
-  BOOST_TEST(!sk::time_in_window(510., 100., 500., 10.)); // half-open, as the window
-  BOOST_TEST(sk::time_in_window(100., 100., 500., 0.));
-  BOOST_TEST(!sk::time_in_window(500., 100., 500., 0.));
-  BOOST_TEST(!sk::time_in_window(std::numeric_limits<double>::quiet_NaN(), 100., 500., 10.));
-}
-
 BOOST_AUTO_TEST_CASE(order_does_not_depend_on_the_input) {
   // Two particles in two stations, with adjacent wires lit in some views
   std::vector<kf::located_hit> hits;

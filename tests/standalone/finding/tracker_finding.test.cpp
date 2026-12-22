@@ -306,16 +306,6 @@ BOOST_AUTO_TEST_CASE(distance_gate_just_inside_and_outside) {
   BOOST_TEST(!fd::in_distance_gate(s, w, s_radius, 3.));
 }
 
-BOOST_AUTO_TEST_CASE(time_gate_just_inside_and_outside) {
-  double const earliest = 100., latest = 340., tolerance = 10.;
-  BOOST_TEST(fd::in_time_gate(90., earliest, latest, tolerance));
-  BOOST_TEST(!fd::in_time_gate(std::nextafter(90., 0.), earliest, latest, tolerance));
-  BOOST_TEST(fd::in_time_gate(350., earliest, latest, tolerance));
-  BOOST_TEST(!fd::in_time_gate(std::nextafter(350., 1000.), earliest, latest, tolerance));
-  BOOST_TEST(fd::in_time_gate(200., earliest, latest, 0.));
-  BOOST_TEST(!fd::in_time_gate(std::numeric_limits<double>::quiet_NaN(), earliest, latest, tolerance));
-}
-
 BOOST_AUTO_TEST_CASE(gates_on_a_track) {
   // A hit of another time, or of a wire two cells away, is not in the road
   sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));

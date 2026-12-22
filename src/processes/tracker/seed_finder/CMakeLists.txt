@@ -5,4 +5,4 @@ sandreco_add_process(sand_tracker_seed_finder)
 target_sources(sand_tracker_seed_finder PRIVATE seed_finder.cpp)
 
 target_link_libraries(sand_tracker_seed_finder PUBLIC sand_tracker_seeding
-                                               PRIVATE sand_tracker_kalman_engine sand_geoinfo)
+                                               PRIVATE sand_tracker_kalman_engine sand_tracker_time_windows sand_geoinfo)

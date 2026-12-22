@@ -1,4 +1,4 @@
-#include <make_time_windows.hpp>
+#include <time_windows/time_windows.hpp>
 #include <spill_slicer.hpp>
 
 #include <common/utils/settings_reader.h>
@@ -22,7 +22,7 @@ namespace sand::tracker {
    * The first step of the tracker pattern recognition: seed and track finding work on groups of hits compatible in
    * time. The module produces only the windows, as sand::reco::timeranges; the store of hits is not copied, split or
    * changed. Consumers read the store and the windows and slice locally with sand::reco::timeslicer, through
-   * sand::tracker::hits_per_window() (tracker/time_windows.h).
+   * sand::tracker::hits_per_window() (time_windows/time_windows.hpp).
    *
    * Each hit carries the interval of the times at which its particle can have crossed the wire plane, given its TDC
    * (sand::tracker::wire_hit::crossing_interval()). The algorithm (sand::tracker::make_time_windows()):

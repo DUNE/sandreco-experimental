@@ -250,10 +250,6 @@ namespace sand::tracker::seeding {
     return f;
   }
 
-  bool time_in_window(double t, double earliest, double latest, double tolerance) {
-    return t >= earliest - tolerance && t < latest + tolerance;
-  }
-
   namespace {
 
     /// Predictions of the wires for a state of the seed plane

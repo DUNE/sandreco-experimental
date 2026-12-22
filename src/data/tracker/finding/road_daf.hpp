@@ -80,14 +80,6 @@ namespace sand::tracker::finding {
   bool in_distance_gate(const sand::tracker::kalman::state& s, const sand::tracker::kalman::wire_geometry& w,
                         double max_radius, double sigmas);
 
-  /**
-   * @brief Time gate: whether the predicted crossing time is compatible with the crossing-time interval of a hit,
-   *        earliest - tolerance <= t <= latest + tolerance (sand::tracker::wire_hit::crossing_interval(), the times at which a particle
-   *        can cross the plane of the wire given the TDC).
-   * @return false for a NaN time
-   */
-  bool in_time_gate(double t, double earliest, double latest, double tolerance);
-
   /// Why a direction of the road stopped
   enum class road_stop {
     tracker_end,        ///< No more planes
@@ -110,9 +102,9 @@ namespace sand::tracker::finding {
    * visits the planes at or after it in z order, upstream the planes before it in reverse order. On each plane with
    * available hits the current state is propagated to the plane with the session (field and material of the
    * session, hypothesis hyp); the hits of the plane that pass the distance gate and the time gate (in_distance_gate(),
-   * in_time_gate() with the predicted time) make a site, each hit with its two side candidates (id: the position of
-   * the hit in the store). A plane without gated hit has no site: it is crossed. When the walk passes an anchor, the
-   * current state becomes that anchor, whose covariance is the narrower one of a fit.
+   * sand::tracker::in_closed_interval() with the predicted time) make a site, each hit with its two side candidates
+   * (id: the position of the hit in the store). A plane without gated hit has no site: it is crossed. When the walk
+   * passes an anchor, the current state becomes that anchor, whose covariance is the narrower one of a fit.
    *
    * A direction stops: at the end of the planes; when more than max_missing_stations consecutive stations have no
    * gated hit and no anchor is ahead; when a propagation fails and no anchor is ahead (otherwise the walk resumes at

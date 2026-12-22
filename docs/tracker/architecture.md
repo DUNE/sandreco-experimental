@@ -93,22 +93,22 @@ flowchart BT
         VAL["sand_tracker_validation: association, comparison, statistics, output files"]
         VMOD["track_validation, seed_validation, ideal_tracks"]
     end
-    TW -.-> TYPES
+    TW --> TYPES
     ENG --> CORE
     ENG --> GEO
     BR --> CORE
     BR --> GEO
     BR --> TYPES
     SEED --> BR
-    SEED -.-> TW
+    SEED --> TW
     FIND --> SEED
     FIND --> BR
-    FIND -.-> TW
+    FIND --> TW
     MOD --> FIND
     MOD --> SEED
     MOD --> ENG
     MOD --> BR
-    MOD -.-> TW
+    MOD --> TW
     MC --> GEO
     MC --> TYPES
     VAL --> BR
@@ -126,12 +126,10 @@ uses the seed library for `to_kalman_state(seed)` and its reseeding; the modules
 bridge for the conversions of the tracks, the hypotheses and the wire hits (arrows added at step 3, found by the link
 graph of the code).
 
-The dashed arrows are planned. The time windows library does not exist yet, so nothing links it: today the code these
-arrows stand for is the header `include/tracker/time_windows.h` (included by the seed finder and the track finder),
-`make_time_windows.hpp` in the spill slicer folder, `seeding::time_in_window` in the seed library and
-`finding::in_time_gate` in the finding library. An arrow becomes real, and solid, when its code moves into the
-library: `FIND -.-> TW` when `in_time_gate` moves there, `SEED -.-> TW` with `time_in_window`, `MOD -.-> TW` with
-`make_time_windows` and `hits_per_window`, and `TW -.-> TYPES` with the library itself.
+The time windows library exists since step 7b, and its four arrows are links of the code: the seed library
+(`in_half_open_interval`), the finding library (`in_closed_interval`) and the modules (`make_time_windows`,
+`hits_per_window`) link it; it links only the tracker types and the common types. The seed and finding libraries link
+it privately, since none of their headers includes it.
 
 Targets and folders, bottom to top:
 
@@ -222,8 +220,9 @@ checks of the file format.
 | `seed.h` | A seed: a state at a z, its covariance and the keys of its hits |
 | `track.h` | The fitted track of the file format: sites, hits on the track, fit summaries per hypothesis; `validate()` checks the format |
 
-The time windows themselves are `sand::reco::timeranges` (`include/common/timerange.h`). `time_windows.h` holds no
-data type of its own (only the adapter `timed_hit` and two algorithms), so it leaves `include/tracker` as a whole.
+The time windows themselves are `sand::reco::timeranges` (`include/common/timerange.h`). The former
+`include/tracker/time_windows.h` held no data type of its own (only the adapter `timed_hit` and two algorithms), so it
+left `include/tracker` as a whole for the library below (step 7b).
 `cluster.h` belongs to the clustering module, outside the chain.
 
 **Time windows library** (`sand_tracker_time_windows`, folder `src/data/tracker/time_windows`, namespace
@@ -232,9 +231,9 @@ data type of its own (only the adapter `timed_hit` and two algorithms), so it le
 | File | Purpose |
 |---|---|
 | `timed_hit.hpp/.cpp` | A time-ordered reference to a hit of the store (`timed_hit`) and the time order of the store (`time_ordered_hits`) |
-| `time_windows.hpp/.cpp` | The windows of a store (`make_time_windows`, today a header of the spill slicer folder), the hits of each window (`hits_per_window`), and the two time tests (below) |
+| `time_windows.hpp/.cpp` | The windows of a store (`make_time_windows`, before step 7b a header of the spill slicer folder), the hits of each window (`hits_per_window`), and the two time tests (below) |
 
-The time tests are today `seeding::time_in_window` and `finding::in_time_gate` (inventory D5). Both accept a time
+The time tests were `seeding::time_in_window` and `finding::in_time_gate` (inventory D5) until step 7b. Both accept a time
 from `earliest - tolerance` up to `latest + tolerance`. The window test excludes the upper end, because a window
 is half-open; the gate on the crossing interval of a hit includes it. A single function cannot keep both behaviours,
 so they stay two functions, side by side in `time_windows.hpp`, each named and documented for its convention:
@@ -442,7 +441,8 @@ Where step 5 departs from this page as it was, and why:
   once). The road reads `z` and `station_index` of the same planes, in the same order, so the outputs stay the same.
 - The module keeps its `settings`, which now holds `finder_config` and `road_config` with the algorithm and the
   direction, and `configuration()`: the copy of D18 is gone, the removal of the two is step 7.
-- `in_time_gate` stays in `road_daf.hpp`: the time windows library it moves to does not exist yet.
+- `in_time_gate` stays in `road_daf.hpp`: the time windows library it moves to does not exist yet (moved at step 7b,
+  as `in_closed_interval`).
 - The standalone test of the library is `tracker_finding` in `tests/standalone/finding`: it tests the library, not the
   module, and gains the checks of the two settings structures with their messages.
 

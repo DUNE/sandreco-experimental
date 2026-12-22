@@ -12,4 +12,5 @@ target_sources(sand_tracker_finding PRIVATE finding.cpp road_daf.cpp)
 
 # road_daf() starts from the seed state of the seed library (to_kalman_state()) and walks the planes of sand_geoinfo
 target_link_libraries(sand_tracker_finding PUBLIC sand_tracker_kalman sand_tracker_kalman_bridge sand_tracker_seeding
-                                                  sand_geoinfo)
+                                                  sand_geoinfo
+                                           PRIVATE sand_tracker_time_windows)

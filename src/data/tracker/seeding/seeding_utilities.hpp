@@ -169,21 +169,6 @@ namespace sand::tracker::seeding {
    */
   bending_frame make_bending_frame(const sand::dir_3d& field, double min_sin);
 
-  /**
-   * @brief Whether the time of a seed is compatible with its time window [earliest, latest): t >= earliest - tolerance
-   *        and t < latest + tolerance, the window half-open as those of sand::tracker::spill_slicer.
-   *
-   * The window holds the whole crossing intervals of its hits, so the crossing time of a particle of the window is
-   * inside it but for the TDC resolution; the tolerance allows for it.
-   *
-   * @param t         Time of the seed [ns]
-   * @param earliest  Start of the window [ns]
-   * @param latest    End of the window, excluded [ns]
-   * @param tolerance Largest distance outside the window [ns], >= 0
-   * @return false for a NaN time
-   */
-  bool time_in_window(double t, double earliest, double latest, double tolerance);
-
   /// Settings of the fit of the TDC of the wires of a seed (keys `fit.*` of sand::tracker::seeding::seed_builder); NaN,
   /// s_unset_int or empty until set.
   struct fit_config {
