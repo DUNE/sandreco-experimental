@@ -12,28 +12,6 @@
 
 namespace sand::mc {
 
-  /**
-   * \brief Region of SAND that contains a point, for active and passive volumes.
-   *
-   * Same codes as the `region` branch of `sand tree` (sand-analyses, `src/produce/tree.h`). The region of a point is
-   * the one of the innermost volume, along its geometry path, that is a region root (table in true_track_filler).
-   * kTracker, kEcal, kGrain and kPlanes are active volumes (they have hits); the others are passive (trajectory
-   * points only). Not to be confused with sand::geo_id::region_t (ECAL barrel or endcap).
-   */
-  enum region_t {
-    kTracker  = 0, ///< SANDtracker_PV (drift) or STTtracker_PV (STT): gas, wires, targets, frames
-    kEcal     = 1, ///< kloe_calo_volume_PV: barrel and endcap modules
-    kGrain    = 2, ///< GRAIN_lv_PV: LAr and its vessels
-    kYoke     = 3, ///< KLOEYoke* volumes (iron)
-    kMagnet   = 4, ///< KLOESolenoid* volumes: coil and cryostat
-    kOther    = 5, ///< no region root on the path, e.g. the world outside the rock
-    kRock     = 6, ///< rockBox_lv_PV
-    kHall     = 7, ///< volDetEnclosure_PV (air of the hall)
-    kPlanes   = 8, ///< tagger and catcher planes (absent in the sandreco geometries)
-    kSandAir  = 9, ///< air of SAND outside the detectors: volSAND_PV, MagIntVol_volume_PV, sand_inner_volume_PV
-    kNRegions = 10
-  };
-
   /// \brief Key of a true hit (EDEPHit) of GRAIN.
   struct grain_truth_index : truth_index {
     using truth_index::truth_index;
@@ -105,7 +83,7 @@ namespace sand::mc {
       mom_3d p;                 ///< True momentum at the end of the segment [MeV]
       int process     = -1;     ///< Geant4 process type at the end of the segment; -1 at a cut on a region boundary
       int subprocess  = -1;     ///< Geant4 process subtype at the end of the segment; -1 at a cut on a region boundary
-      region_t region = kOther; ///< Region of SAND in which the whole segment lies
+      subdetector_t region = OTHER; ///< Region of SAND in which the whole segment lies
     };
 
     /// \brief Point where the track enters or leaves a region of SAND.
@@ -169,22 +147,29 @@ namespace sand::mc {
       return std::accumulate(m_segments.begin(), m_segments.end(), init, std::forward<Fn>(f));
     }
 
+    /// accumulate_on_segments() restricted to the segments of region \p r
+    template <typename Fn, typename T = std::invoke_result_t<Fn, const segment&>>
+    T accumulate_on_segments(subdetector_t r, Fn&& f, const T& init = T()) const {
+      T acc = init;
+      for_each_segment(r, [&](const segment& s) { acc = f(acc, s); });
+      return acc;
+    }
+
     /// Length of the trajectory: sum of |ds| over the segments [mm]
     double length() const {
-      return accumulate_on_segments([](double a, const segment& b) { return a + std::sqrt(b.ds.Mag2()); }, 0.0);
+      return accumulate_on_segments(add_length, 0.0);
     }
 
     /// Length of the trajectory inside region \p r: sum of |ds| over the segments of that region [mm]
-    double length(region_t r) const {
-      return accumulate_on_segments(
-          [r](double a, const segment& b) { return b.region == r ? a + std::sqrt(b.ds.Mag2()) : a; }, 0.0);
+    double length(subdetector_t r) const { 
+      return accumulate_on_segments(r, add_length, 0.0);
     }
 
     /**
      * First entry into region \p r: position, time and momentum at the start of the first segment of that region.
      * It is the vertex, begin(), if the track starts inside \p r; all NaN if the track never enters \p r.
      */
-    crossing first_entry(region_t r) const {
+    crossing first_entry(subdetector_t r) const {
       vec_4d position = m_begin;
       for (std::size_t i = 0; i < m_segments.size(); ++i) {
         const segment& s = m_segments[i];
@@ -202,7 +187,7 @@ namespace sand::mc {
      * Last exit from region \p r: position, time and momentum at the end of the last segment of that region.
      * It is end() if the track ends inside \p r; all NaN if the track never enters \p r.
      */
-    crossing last_exit(region_t r) const {
+    crossing last_exit(subdetector_t r) const {
       crossing result = undefined_crossing();
       vec_4d position = m_begin;
       for (const segment& s : m_segments) {
@@ -255,6 +240,7 @@ namespace sand::mc {
     double dE_vis_grain_secondary = 0; ///< Visible energy in GRAIN, descendants of the particle [MeV]
 
    private:
+    static double add_length(double a, const segment& s) { return a + std::sqrt(s.ds.Mag2()); }
     static crossing undefined_crossing() {
       const double nan = std::numeric_limits<double>::quiet_NaN();
       return {vec_4d(nan, nan, nan, nan), mom_3d(nan, nan, nan), false};

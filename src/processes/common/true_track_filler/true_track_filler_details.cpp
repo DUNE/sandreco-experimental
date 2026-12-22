@@ -94,41 +94,42 @@ namespace sand::common::true_track_details {
     }
 
     // Region roots: exact logical-volume names, from region_roots in sand-analyses (src/produce/tree.h), plus
-    // STTtracker_PV, the tracker of the STT geometries of sandreco.
+    // STTtracker_PV, the tracker of the STT geometries of sandreco. The tracker is DRIFT or STT, the key of its hits in
+    // the hit map of edep-sim (the generic drift geometries also have DriftVolume hits).
     struct region_root {
       const char* volume;
-      mc::region_t region;
+      subdetector_t region;
     };
 
     const region_root region_roots[] = {
-        {"SANDtracker_PV", mc::kTracker},
-        {"STTtracker_PV", mc::kTracker},
-        {"kloe_calo_volume_PV", mc::kEcal},
-        {"GRAIN_lv_PV", mc::kGrain},
-        {"KLOEYokeBarrel_volume_PV", mc::kYoke},
-        {"KLOEYokeEndcapAL_volume_PV", mc::kYoke},
-        {"KLOEYokeEndcapAR_volume_PV", mc::kYoke},
-        {"KLOEYokeEndcapBL_volume_PV", mc::kYoke},
-        {"KLOEYokeEndcapBR_volume_PV", mc::kYoke},
-        {"KLOEYokeEndcapCL_volume_PV", mc::kYoke},
-        {"KLOEYokeEndcapCR_volume_PV", mc::kYoke},
-        {"KLOEYokeEndcapDL_volume_PV", mc::kYoke},
-        {"KLOEYokeEndcapDR_volume_PV", mc::kYoke},
-        {"KLOESolenoidCoil_volume_PV", mc::kMagnet},
-        {"KLOESolenoidCoilShell_volume_PV", mc::kMagnet},
-        {"KLOESolenoidCryostatEndcapL_volume_PV", mc::kMagnet},
-        {"KLOESolenoidCryostatEndcapR_volume_PV", mc::kMagnet},
-        {"KLOESolenoidCryostatInnerWall_volume_PV", mc::kMagnet},
-        {"KLOESolenoidCryostatOuterWall_volume_PV", mc::kMagnet},
-        {"volSAND_PV", mc::kSandAir},
-        {"MagIntVol_volume_PV", mc::kSandAir},
-        {"sand_inner_volume_PV", mc::kSandAir},
-        {"volTaggerFar_PV", mc::kPlanes},
-        {"volTaggerNear_PV", mc::kPlanes},
-        {"volCatcherNear_PV", mc::kPlanes},
-        {"volCatcherFar_PV", mc::kPlanes},
-        {"volDetEnclosure_PV", mc::kHall},
-        {"rockBox_lv_PV", mc::kRock},
+        {"SANDtracker_PV", DRIFT},
+        {"STTtracker_PV", STT},
+        {"kloe_calo_volume_PV", ECAL},
+        {"GRAIN_lv_PV", GRAIN},
+        {"KLOEYokeBarrel_volume_PV", YOKE},
+        {"KLOEYokeEndcapAL_volume_PV", YOKE},
+        {"KLOEYokeEndcapAR_volume_PV", YOKE},
+        {"KLOEYokeEndcapBL_volume_PV", YOKE},
+        {"KLOEYokeEndcapBR_volume_PV", YOKE},
+        {"KLOEYokeEndcapCL_volume_PV", YOKE},
+        {"KLOEYokeEndcapCR_volume_PV", YOKE},
+        {"KLOEYokeEndcapDL_volume_PV", YOKE},
+        {"KLOEYokeEndcapDR_volume_PV", YOKE},
+        {"KLOESolenoidCoil_volume_PV", MAGNET},
+        {"KLOESolenoidCoilShell_volume_PV", MAGNET},
+        {"KLOESolenoidCryostatEndcapL_volume_PV", MAGNET},
+        {"KLOESolenoidCryostatEndcapR_volume_PV", MAGNET},
+        {"KLOESolenoidCryostatInnerWall_volume_PV", MAGNET},
+        {"KLOESolenoidCryostatOuterWall_volume_PV", MAGNET},
+        {"volSAND_PV", SAND_AIR},
+        {"MagIntVol_volume_PV", SAND_AIR},
+        {"sand_inner_volume_PV", SAND_AIR},
+        {"volTaggerFar_PV", PLANES},
+        {"volTaggerNear_PV", PLANES},
+        {"volCatcherNear_PV", PLANES},
+        {"volCatcherFar_PV", PLANES},
+        {"volDetEnclosure_PV", HALL},
+        {"rockBox_lv_PV", ROCK},
     };
 
     // Node name -> logical-volume name: TGeo names every node "<volume>_<copy number>".
@@ -145,10 +146,10 @@ namespace sand::common::true_track_details {
       return node_name.substr(0, underscore);
     }
 
-    // Region of the point, found by navigating the geometry. A point outside the world is mc::kOther.
-    mc::region_t region_of(const pos_3d& point, root_tgeomanager::tgeonav& navigator) {
+    // Region of the point, found by navigating the geometry. A point outside the world is OTHER.
+    subdetector_t region_of(const pos_3d& point, root_tgeomanager::tgeonav& navigator) {
       if (navigator.find_node(point) == nullptr) {
-        return mc::kOther;
+        return OTHER;
       }
       return classify_path(navigator.get_path());
     }
@@ -161,7 +162,7 @@ namespace sand::common::true_track_details {
     // Part of a straight segment that lies in one region.
     struct region_piece {
       double length; //[mm]
-      mc::region_t region;
+      subdetector_t region;
     };
 
     // Walks the straight line from `start` to `stop` with exact geometry navigation, as trackerLengthBetween of
@@ -181,7 +182,7 @@ namespace sand::common::true_track_details {
       double done = 0;
       int n_steps = 0;
       while (done < length && n_steps < max_steps) {
-        mc::region_t region = mc::kOther;
+        subdetector_t region = OTHER;
         if (!navigator.IsOutside()) {
           region = classify_path(navigator.get_path());
         }
@@ -325,7 +326,7 @@ namespace sand::common::true_track_details {
 
   } // namespace
 
-  mc::region_t classify_path(const std::string& path) {
+  subdetector_t classify_path(const std::string& path) {
     const std::vector<std::string> tokens = split_path(path);
     // From the innermost volume (the end of the path) to the outermost: the first region root found decides.
     for (int i = static_cast<int>(tokens.size()) - 1; i >= 0; --i) {
@@ -336,7 +337,7 @@ namespace sand::common::true_track_details {
         }
       }
     }
-    return mc::kOther;
+    return OTHER;
   }
 
   bool is_tracker(subdetector_t component) {

@@ -48,8 +48,8 @@ namespace sand::common::true_track_details {
   bool ecal_keys(const geoinfo& gi, const std::string& path, std::string& layer_key, std::string& module_key);
 
   /// Region of the geometry \p path: the region of the innermost volume of the path that is a region root (same
-  /// logic as classifyPath in sand-analyses). \return mc::kOther if no volume of the path is a region root.
-  mc::region_t classify_path(const std::string& path);
+  /// logic as classifyPath in sand-analyses). \return OTHER if no volume of the path is a region root.
+  subdetector_t classify_path(const std::string& path);
 
   /// Adds to \p summary the hits of the primary itself: hit keys and, per detector, n_hits, layers and modules.
   void add_own_hits(const EDEPTrajectory& primary, root_tgeomanager::tgeonav& navigator, const geoinfo& gi,
