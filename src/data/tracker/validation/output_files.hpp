@@ -26,7 +26,7 @@ namespace sand::tracker::validation {
    * @param owner The module that names the path, for the message
    * @param path  The path, absolute or relative to the working directory
    * @return std::filesystem::weakly_canonical of the absolute path
-   * @throws ufw::exception if the path cannot be made absolute and normal, naming owner and path
+   * @throws std::invalid_argument if the path cannot be made absolute and normal, naming owner and path
    */
   std::string normal_path(std::string_view owner, const std::string& path);
 
@@ -50,7 +50,7 @@ namespace sand::tracker::validation {
      * @brief Claims a path for this object.
      * @param owner The module that writes the path (its name), kept in the registry for the message of a later claim
      * @param path  The output path
-     * @throws ufw::exception if the path is invalid (normal_path()) or already claimed by a living object, this one
+     * @throws std::invalid_argument if the path is invalid (normal_path()) or already claimed by a living object, this one
      *         included; the message names the owner of the path
      */
     void claim(std::string_view owner, const std::string& path);

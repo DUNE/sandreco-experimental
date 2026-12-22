@@ -3,6 +3,7 @@
 #include <ufw/utils.hpp>
 
 #include <algorithm>
+#include <limits>
 #include <map>
 #include <stdexcept>
 
@@ -77,14 +78,11 @@ namespace sand::tracker::validation {
   }
 
   std::optional<std::string> check(const reconstructable_cut& cut) {
-    if (cut.min_hits < 1) {
-      return fmt::format("'reconstructable.min_hits' must be an integer of at least 1, got {}.", cut.min_hits);
-    }
-    if (cut.min_stations_with_digits < 1) {
-      return fmt::format("'reconstructable.min_stations_with_digits' must be an integer of at least 1, got {}.",
-                         cut.min_stations_with_digits);
-    }
-    return std::nullopt;
+    namespace su              = sand::utils;
+    constexpr std::size_t top = std::numeric_limits<std::size_t>::max();
+    return su::first(
+        {su::integer("reconstructable.min_hits", cut.min_hits, std::size_t{1}, top),
+         su::integer("reconstructable.min_stations_with_digits", cut.min_stations_with_digits, std::size_t{1}, top)});
   }
 
   bool reconstructable(double charge, std::size_t hits, std::size_t stations_with_digits,

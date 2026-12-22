@@ -441,7 +441,7 @@ BOOST_AUTO_TEST_CASE(one_registry_of_output_paths) {
     BOOST_TEST(message.find("module_b: the output file") != std::string::npos);
     BOOST_TEST(message.find("instance of module_a") != std::string::npos);
     // The same object twice: refused too
-    BOOST_CHECK_THROW(first.claim("module_a", a), ufw::exception);
+    BOOST_CHECK_THROW(first.claim("module_a", a), std::invalid_argument);
     // Another file: accepted
     BOOST_CHECK_NO_THROW(other.claim("module_b", (dir / "b.root").string()));
   }

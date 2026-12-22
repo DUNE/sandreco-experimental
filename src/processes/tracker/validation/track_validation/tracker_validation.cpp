@@ -25,6 +25,8 @@
 #include <TMath.h>
 #include <TTree.h>
 
+#include <common/utils/settings_reader.h>
+
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>
 #include <ufw/factory.hpp>
@@ -106,10 +108,10 @@ namespace sand::tracker {
    * of the job.
    *
    * \subsection Configuration
-   * Every key is required and there is no default in the code. A missing key throws the exception of ufw::json::at(),
-   * to which ufw adds the name of the task; a value of the wrong type or out of its range throws std::invalid_argument
-   * with a message that names the module and the key. The reference values are those of the studies, with their
-   * justification; a job or a test may set other values for its scenario (docs/tracker/configuration.md).
+   * Every key is required and there is no default in the code: a missing key, a value of the wrong type or out of its
+   * range throws std::invalid_argument with a message that names the module and the key. The reference values are
+   * those of the studies, with their justification; a job or a test may set other values for its scenario
+   * (docs/tracker/configuration.md).
    *
    * | Name                                       | Type            | Unit     | Range     | Description              |
    * |--------------------------------------------|-----------------|----------|-----------|--------------------------|
@@ -244,46 +246,16 @@ namespace sand::tracker {
                                             "chi2_ndf", "purity", "radiated_fraction"};
 
     namespace val                     = sand::tracker::validation;
+    namespace su                      = sand::utils;
     namespace mc                      = sand::tracker::mc_truth;
     using tt                          = sand::tracker::track;
     using sand::tracker::tracker_validation_internal::s_pull_names;
-
-    /// The number v of the key; its range is checked once all the keys are read.
-    double number(const ufw::json& v, std::string_view key) {
-      if (!v.is_number()) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a number, got {}.", s_name, key, v.dump()));
-      }
-      return v.get<double>();
-    }
-
-    /// The non-negative integer v of the key; its range is checked once all the keys are read.
-    std::size_t count(const ufw::json& v, std::string_view key) {
-      if (!v.is_number_integer() || v.get<long long>() < 0) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: '{}' must be a non-negative integer, got {}.", s_name, key, v.dump()));
-      }
-      return v.get<std::size_t>();
-    }
-
-    /// The string v of the key.
-    std::string text(const ufw::json& v, std::string_view key) {
-      if (!v.is_string()) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a string, got {}.", s_name, key, v.dump()));
-      }
-      return v.get<std::string>();
-    }
 
     /// The checks of the settings shared by the validations, once all the keys are read: NaN, s_unset_count and an
     /// empty path (not set) fail them.
     void check_common(double min_purity, const val::reconstructable_cut& cut, const std::string& root_path,
                       const std::string& summary_path) {
-      if (!(min_purity > 0.) || !(min_purity <= 1.)) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: 'min_purity' must be a number in (0, 1], got {}.", s_name, min_purity));
-      }
-      if (auto const problem = val::check(cut)) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: {}", s_name, *problem));
-      }
+      su::check(s_name, su::first({su::number("min_purity", min_purity, 0., false, 1.), val::check(cut)}));
       for (auto const& [key, p] : {std::pair<const char*, const std::string&>{"output.root", root_path},
                                    std::pair<const char*, const std::string&>{"output.summary", summary_path}}) {
         if (p.empty()) {
@@ -320,44 +292,34 @@ namespace sand::tracker {
 
   void tracker_validation::configure(const ufw::config& cfg) {
     process::configure(cfg);
-    // Every key is required: no defaults in the code. The types are checked as the keys are read, the ranges once
-    // all the keys are read, so that a key left out of the reading fails them with its value not set
-    m_min_purity   = number(cfg.at("min_purity"), "min_purity");
-    m_cut.min_hits = count(cfg.at("reconstructable").at("min_hits"), "reconstructable.min_hits");
-    m_cut.min_stations_with_digits =
-        count(cfg.at("reconstructable").at("min_stations_with_digits"), "reconstructable.min_stations_with_digits");
-    m_photon_threshold = number(cfg.at("electrons").at("photon_threshold"), "electrons.photon_threshold");
+    // Every key is required: no defaults in the code. The types are checked as the keys are read
+    // (common/utils/settings_reader.h), the ranges once all the keys are read, so that a key left out of the reading
+    // fails them with its value not set
+    m_min_purity                   = su::number(cfg, s_name, "min_purity");
+    m_cut.min_hits                 = su::integer<std::size_t>(cfg, s_name, "reconstructable.min_hits");
+    m_cut.min_stations_with_digits = su::integer<std::size_t>(cfg, s_name, "reconstructable.min_stations_with_digits");
+    m_photon_threshold             = su::number(cfg, s_name, "electrons.photon_threshold");
+    m_genie                        = su::boolean(cfg, s_name, "genie");
 
-    auto const& genie = cfg.at("genie");
-    if (!genie.is_boolean()) {
-      UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: 'genie' must be true or false, got {}.", s_name, genie.dump()));
-    }
-    m_genie = genie.get<bool>();
-
-    m_label        = text(cfg.at("label"), "label");
-    m_root_path    = text(cfg.at("output").at("root"), "output.root");
-    m_summary_path = text(cfg.at("output").at("summary"), "output.summary");
+    m_label        = su::text(cfg, s_name, "label");
+    m_root_path    = su::text(cfg, s_name, "output.root");
+    m_summary_path = su::text(cfg, s_name, "output.summary");
 
     m_axes.clear();
     for (auto const* name : s_axis_names) {
       std::string const key = std::string("binning.") + name;
-      auto const& v         = cfg.at("binning").at(name);
-      if (!v.is_array() || v.size() != 3 || !v[0].is_number_integer() || v[0].get<long long>() < 0
-          || v[0].get<long long>() > std::numeric_limits<int>::max() || !v[1].is_number() || !v[2].is_number()) {
+      auto const& v         = su::required(cfg, s_name, key);
+      if (!v.is_array() || v.size() != 3) {
         UFW_EXCEPT(std::invalid_argument,
                    fmt::format("{}: '{}' must be [bins, min, max], got {}.", s_name, key, v.dump()));
       }
-      m_axes[name] = {v[0].get<int>(), v[1].get<double>(), v[2].get<double>()};
+      m_axes[name] = {su::as_integer<int>(v[0], s_name, key + "[0]"), su::as_number(v[1], s_name, key + "[1]"),
+                      su::as_number(v[2], s_name, key + "[2]")};
     }
 
     // The ranges, once all the keys are read: NaN, the sentinels and an empty path (not set) fail them
     check_common(m_min_purity, m_cut, m_root_path, m_summary_path);
-    if (!std::isfinite(m_photon_threshold) || !(m_photon_threshold >= 0.)) {
-      UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: 'electrons.photon_threshold' must be a finite number >= 0, got {}.", s_name,
-                             m_photon_threshold));
-    }
+    su::check(s_name, su::number("electrons.photon_threshold", m_photon_threshold, 0., true));
     for (auto const* name : s_axis_names) {
       auto const it = m_axes.find(name);
       axis const a  = it == m_axes.end() ? axis{} : it->second;

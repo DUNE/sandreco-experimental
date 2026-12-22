@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <map>
 #include <mutex>
+#include <stdexcept>
 
 namespace sand::tracker::validation {
 
@@ -32,7 +33,7 @@ namespace sand::tracker::validation {
     try {
       return std::filesystem::weakly_canonical(std::filesystem::absolute(path)).string();
     } catch (const std::filesystem::filesystem_error& e) {
-      UFW_ERROR("{}: invalid output path '{}': {}", owner, path, e.what());
+      UFW_EXCEPT(std::invalid_argument, fmt::format("{}: invalid output path '{}': {}", owner, path, e.what()));
     }
   }
 
@@ -48,9 +49,10 @@ namespace sand::tracker::validation {
     std::lock_guard<std::mutex> const lock(paths_mutex());
     auto const [it, inserted] = paths_in_use().emplace(key, std::string(owner));
     if (!inserted) {
-      UFW_ERROR("{}: the output file '{}' is already written by this or another instance of {}; give each instance its "
-                "own output.root and output.summary.",
-                owner, path, it->second);
+      UFW_EXCEPT(std::invalid_argument,
+                 fmt::format("{}: the output file '{}' is already written by this or another instance of {}; give each "
+                             "instance its own output.root and output.summary.",
+                             owner, path, it->second));
     }
     m_keys.push_back(key);
   }

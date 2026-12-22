@@ -15,8 +15,8 @@
 #include <vector>
 
 // The configuration of sand::tracker::seed_validation: a configuration is accepted (its files are opened at
-// configuration, here in a temporary directory); a missing key is rejected by ufw::json::at() and values out of range
-// with std::invalid_argument, with a message that names the module and the key, before any file is opened.
+// configuration, here in a temporary directory); a missing key, a value of the wrong type and values out of range are
+// rejected with std::invalid_argument, with a message that names the module and the key, before any file is opened.
 
 namespace {
 
@@ -62,11 +62,19 @@ namespace {
 BOOST_AUTO_TEST_CASE(valid_configuration) { BOOST_TEST(error_of(scenario()) == ""); }
 
 BOOST_AUTO_TEST_CASE(missing_keys_are_rejected) {
-  auto cfg = scenario();
-  cfg["reconstructable"].erase("min_hits");
-  // The exception of ufw::json::at(), to which ufw adds the name of the task in a job
-  sand::tracker::seed_validation p;
-  BOOST_CHECK_THROW(p.configure(ufw::config(cfg)), ufw::json::out_of_range);
+  for (std::string const path :
+       {"/min_purity", "/reconstructable/min_hits", "/reconstructable/min_stations_with_digits", "/label",
+        "/output/root", "/output/summary", "/output"}) {
+    auto cfg       = scenario();
+    auto const ptr = ufw::json::json_pointer(path);
+    cfg[ptr.parent_pointer()].erase(ptr.back());
+    auto const what = error_of(cfg);
+    // The dotted key, or its first part for a group removed whole
+    std::string key =
+        path.substr(1, path.find('/', 1) == std::string::npos ? std::string::npos : path.find('/', 1) - 1);
+    BOOST_TEST_INFO(path << ": " << what);
+    BOOST_TEST(contains(what, "sand::tracker::seed_validation: missing required key '" + key));
+  }
 }
 
 BOOST_AUTO_TEST_CASE(invalid_values_are_rejected) {
@@ -74,6 +82,8 @@ BOOST_AUTO_TEST_CASE(invalid_values_are_rejected) {
                                                                   {"/min_purity", 1.5},
                                                                   {"/min_purity", "0.5"},
                                                                   {"/reconstructable/min_hits", 0},
+                                                                  {"/reconstructable/min_hits", -1},
+                                                                  {"/reconstructable/min_hits", true},
                                                                   {"/reconstructable/min_stations_with_digits", 0},
                                                                   {"/reconstructable/min_stations_with_digits", 1.5},
                                                                   {"/label", 1},
