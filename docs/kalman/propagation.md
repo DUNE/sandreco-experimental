@@ -451,9 +451,9 @@ The noise is not differentiated.
 constants `s_bethe_k` and `s_highland_*`; the output of `material_step()` is `material_effects` (`par`, `F`, `noise`,
 `energy_change`, `energy_variance`). The mixture and its reduction are described in
 [Mixture of energy-loss components](#mixture-of-energy-loss-components). The overload of `propagate()` is in `propagator.cpp`, the
-one of `session::propagate()` in `session.cpp`. `material_step()` throws `std::invalid_argument` for an invalid
-hypothesis, as `propagate()`, and for traversed radiation lengths that are negative or not finite
-(`check_traversed_radiation_lengths()`).
+one of `session::propagate()` in `session.cpp`. `material_step()` throws `std::invalid_argument` for a hypothesis
+lighter than `s_min_heavy_particle_mass`, as `propagate()` with material, and for traversed radiation lengths that
+are negative or not finite (`check_traversed_radiation_lengths()`).
 
 **Approximations.**
 

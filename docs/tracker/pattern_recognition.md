@@ -52,8 +52,8 @@ width of the intervals.
 
 The windows are ordered and disjoint by construction (a window starts more than `margin` after the end of the previous
 one), and each hit belongs, by the start of its interval, to exactly one window; its whole interval is inside it. A
-window with fewer than `min_hits` hits is dropped, and its hits are in no window. A hit whose
-interval is not finite is an error (`UFW_ERROR`); the hit builder never makes one.
+window with fewer than `min_hits` hits is dropped, and its hits are in no window. Every hit
+has a finite crossing interval: the hit builder checks it as it makes the hit, and the windows rely on it.
 
 **Choice of `best`.** The median of the best times of the hits is insensitive to the few hits far from the bulk of the
 window (a late particle that joins it, a hit at the edge of a window that merges two groups), which a midpoint of the

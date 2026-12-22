@@ -8,19 +8,20 @@ are written once, in the Configuration section of the Doxygen block of the modul
 
 - **Every key is required.** A module (or global) reads every key it uses from its block of the job configuration,
   with no fallback value. A missing key, a value of the wrong type or a value out of its range stops the job at
-  configuration. The modules read their keys with `cfg.at(...)` (nested keys with chained `at()`): a missing key
-  throws the exception of `ufw::json`, to which ufw adds the name of the task. The global of the seeds, built outside
-  any task, reads its keys with a helper that names the builder and the key. A value of the wrong type or out of its
-  range throws a `std::invalid_argument` whose message names the module and the key (dotted for a key of a group):
+  configuration. The modules and the globals read every key with the strict reader of
+  `include/common/utils/settings_reader.h`, one line per key, straight into the settings struct of the library that
+  uses it. A missing key, a value of the wrong type or out of its range throws a `std::invalid_argument` whose message
+  names the module or the global (the owner) and the full key, dotted for a key of a group:
 
   ```
-  Caught exception during configuration of task sand::tracker::spill_slicer:
-    [json.exception.out_of_range.403] key 'margin' not found
+  sand::tracker::spill_slicer: missing required key 'margin'.
   sand::tracker::seeding::seed_builder: missing required key 'points.max_chi2'.
   sand::tracker::seeding::seed_builder: 'covariance.sigma_x' must be a finite number > 0, got 0.
+  sand::tracker::spill_slicer: 'min_hits' must be an integer in [1, 18446744073709551615], got 0.
   ```
 
-  (the first message is one line in the log, cut here)
+  The reader converts nothing: an integer key rejects 2.7, `true` and, for a count, a negative value, rather than
+  truncating or wrapping them; a number key accepts an integer (25 is the number 25).
 
 - **The Doxygen table is the only place of the reference values.** The Configuration section of each module (and of
   the global of the seeds) has two tables: the keys, with their type, unit, range and meaning, and the reference
@@ -49,12 +50,19 @@ are written once, in the Configuration section of the Doxygen block of the modul
   checks of their owner. Where the checks of a struct are written in a `check()` function (`seeding::triplets::check()`,
   `finding::check()`, `validation::check()`, `tracker_track_finder::check()`), only its owner calls it.
 - **Checks that NaN fails.** A range check is written so that NaN fails it: `!(x > 0.)` rather than `x <= 0.`, or
-  `std::isfinite(x)` first.
-- **Checks by hand.** Each module reads its keys itself and writes its checks with `UFW_EXCEPT`. There is no common
-  configuration-reading layer. The rule is checked in review, not by a test.
+  `std::isfinite(x)` first. The helpers of `include/common/utils/settings_checks.h` (`sand::utils::number`,
+  `integer`, `first`) are written so, and the sentinels `s_nan`, `s_unset_int` and `s_unset_count` are defined there.
+  The libraries use only this header, which reads no JSON; `settings_reader.h` is for the owners that read the job
+  configuration.
+- **One reader, checks by owner.** The type of each key is checked by the reader; the ranges and the consistency are
+  checked by the `check()` of the struct, called by its owner, which adds its name with `sand::utils::check()`. The rule
+  "one line per key, straight into the struct" is checked in review, not by a test.
 
 The same convention holds for the Kalman engine, `sand::tracker::kalman::engine` (`daf_config` and the other blocks
-of `docs/kalman/usage.md`). The engine keeps its own unknown-key check.
+of `docs/kalman/usage.md`): its structs `reco_calibration`, `propagator_config` and `daf_config` start at NaN or a
+sentinel, and `check()` of each struct is called by the engine only. `propagate()` and `daf_fit()` do not check their
+settings: valid settings are a precondition of their contracts. The engine keeps its own unknown-key check, which
+also throws `std::invalid_argument`.
 
 ## Where the reference values are
 
@@ -151,18 +159,19 @@ reaches the global and fails on its first missing key, `points.max_chi2`. The va
 ufw adds the name of the task to an exception thrown by `configure()`, then the job aborts. A missing key:
 
 ```
+[error] [settings_reader.h:69] sand::tracker::spill_slicer: missing required key 'margin'.
 [error] [runner.cpp:136] Caught exception during configuration of task sand::tracker::spill_slicer:
-  [json.exception.out_of_range.403] key 'margin' not found
+  sand::tracker::spill_slicer: missing required key 'margin'.
 terminate called after throwing an instance of 'ufw::exception'
 ```
 
-(the first line is one line in the log, cut here)
+(the second line is one line in the log, cut here)
 
 A global is built at its first use. Built in the `configure()` of a module, its errors follow the same path. Built in
 an event, ufw adds no name: it logs the exception and the context, and the job stops on the exception limit:
 
 ```
-[error] [seed_builder.cpp:114] sand::tracker::seeding::seed_builder: 'points.max_chi2' must be a finite number > 0,
+[error] [settings_reader.h:249] sand::tracker::seeding::seed_builder: 'points.max_chi2' must be a finite number > 0,
   got -1.
 [warning] [runner.cpp:244] Caught exception 'std::invalid_argument' in context 0: '...'
 [error] [runner.cpp:249] Exception limit exceeded (1 out of 0 allowed)
@@ -174,8 +183,12 @@ The messages of the modules and of the global therefore always start with their 
 
 The configuration tests of each module (`tracker_spill_slicer_config`, `tracker_seed_builder_config`,
 `tracker_track_finder_config`, `tracker_ideal_tracks_config`, `tracker_seed_validation_config`, `tracker_validation`)
-configure it with the values of their own scenario and check the values read, a missing key, and the limits of the
-ranges and the consistency checks of the module (for example `min_wires` 6 rejected). The configuration tests of the
+configure it with the values of their own scenario and check the values read, and for each key a missing key, a
+value of the wrong type and a value out of its range: each case checks that the exception is `std::invalid_argument`
+and that its message names the key. They also check the consistency checks of the module (for example `min_wires` 6
+rejected). The fit service has the same tests in `kalman_engine`, and the seed builder and the fit service each have a
+test of the missing field (`tracker_seed_builder_no_field`, `kalman_engine_no_field`). The reader and the checks have
+their own tests, `settings_reader` and `settings_checks`. The configuration tests of the
 seed builder and of the track finder, and `tracker_validation` for the cuts of a reconstructable particle, also check
 that settings not set fail the `check()` that their owner calls. No test checks that every key is required, nor that
 the tests use the reference values.

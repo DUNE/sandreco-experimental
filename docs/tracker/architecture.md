@@ -30,8 +30,8 @@ These rules hold for every file of the chain.
    the libraries already in the build (Boost), before writing anything by hand.
 6. **Configuration and checks** (issue 193, [configuration.md](configuration.md)):
    - no defaults in the code; members start at NaN or a sentinel;
-   - modules read their keys with `cfg.at`, straight into the settings structs of the libraries: one line per key,
-     checked in review;
+   - every key is read with `settings_reader.h`, on top of `cfg.at`, straight into the settings struct of the
+     library: one line per key, checked in review;
    - the reference values, with unit and justification, live in the Doxygen Configuration table of each module or
      global;
    - **checks happen once, at the source**: a setting is checked by its owner where the configuration is read, a
@@ -137,7 +137,7 @@ Targets and folders, bottom to top:
 
 | Layer | Target | Kind | Folder |
 |---|---|---|---|
-| below | `settings_checks.h` | header only, no target | `include/common/utils` |
+| below | `settings_checks.h`, `settings_reader.h` | header only, no target | `include/common/utils` |
 | 0 | tracker types | header only, no target | `include/tracker` |
 | 0 | `sand_tracker_time_windows` | library | `src/data/tracker/time_windows` |
 | 1 | `sand_geoinfo` (`tracker_info`) | library, on main | `src/data/common/geoinfo` |
@@ -167,13 +167,47 @@ It scans every library of its search path only when that file is missing. So:
 
 `include/common/utils/settings_checks.h` (namespace `sand::utils`, next to `list.h`) holds what the owners of
 settings duplicate today (inventory D10, D11): the sentinels `s_nan`, `s_unset_int`, `s_unset_count`, and the
-check helpers `number`, `integer` and `first`, which return the reason of a failed check. It reads no JSON: the modules read with
-`cfg.at`, and the JSON readers of today (inventory D12) go.
+check helpers `number`, `integer` and `first`, which return the reason of a failed check. It reads no JSON, and the
+libraries use only this header.
+
+`include/common/utils/settings_reader.h`, in the same namespace, is the strict reader of the job configuration, used
+only by the owners of settings (modules and globals): `required` (a dotted path), `number`, `integer<T>`, `boolean`,
+`text`, `numbers`, `integers<T>`, `choice` and `check`, which adds the name of the owner to the reason returned by a
+`check()`. It works on top of `cfg.at` and converts nothing: `ufw::json` alone truncates 2.7 to 2 and wraps -1 for an
+unsigned type, so the reader rejects them. Every failure is a `std::invalid_argument` that names the owner and the
+full key. It replaces the JSON readers that each owner had (inventory D12).
 
 `include/common/utils` is the place of the repository for generic tools; `include/common` itself holds data types.
 It is below seeding, finding and validation, the users of the header. The bridge is not the place, because the
 header is not about the Kalman, and neither is `include/tracker`, which holds data types only. The header knows
-nothing of the tracker: it is offered to the whole repository, and the merge request that adds it says so.
+nothing of the tracker: it is offered to the whole repository, and the merge request that adds it says so. The same
+holds for the reader.
+
+Where step 7a departs from this page as it was, and why:
+
+- Rule 6 named `cfg.at` alone. A plain `cfg.at(...).get<T>()` accepts cases that the owners rejected (2.7 or `true`
+  for an integer, a negative count wrapped to a huge one, a wrong type with no key in the message), so the second
+  header is the reader, and rule 6 names it. No case rejected before step 7a is accepted now.
+- `check(daf_config)` keeps its hand-written comparisons, with messages that name the `daf.*` keys, instead of
+  `sand::utils::number`: that helper requires a finite value, and `chi2_cut` and `final_prior_scale` may be infinite
+  (the tests use `chi2_cut` infinite). Their ranges are unchanged.
+- `daf_config::anneal_variance` starts at `false`: a boolean has no value outside its range. Its key is required, so
+  the initializer is never what a fit uses.
+- The particle-table check of `hypotheses` of the ideal tracks moved from the first `run()` to `configure()`. It calls
+  `hypothesis_from_pdg`, the one source of that check, and rethrows its message as `std::invalid_argument` with the
+  key.
+- The engine reads all its keys, then checks the ranges of its three structs: with two errors in one configuration,
+  it may report a different one first than before. Each error is still reported.
+- The engine is still built at the first event (in `run()` of the hit builder), so its configuration errors stop the
+  job in the event, not at configuration. Building it in a `configure()` is out of the scope of step 7a.
+- `daf_status::invalid_config` is removed, since the DAF no longer checks its settings. The value
+  `sand::tracker::track::fit_status::invalid_config` stays in the file format, documented as no longer produced.
+- The checks of the validity of a hypothesis (`abs_charge`, mass) in `propagate`, `material_step` and `daf_fit` are
+  removed: `hypothesis_from_pdg` makes every hypothesis, and a `static_assert` covers the hypothesis of the seed time.
+  `check_energy_loss_hypothesis` stays, since it checks a property of the energy-loss model, not of the hypothesis.
+- Unknown keys are treated as before: the engine rejects them, the other owners ignore them.
+- The empty-store assert of the hit builder (inventory C12) and the output-path errors of the validations (path that
+  cannot be normalised, path claimed twice) are configuration errors and throw `std::invalid_argument`.
 
 ### Layer 0: tracker types and time windows
 
@@ -393,7 +427,8 @@ links the library; no library links the module, and the library tests (`tracker_
 
 Where step 5 departs from this page as it was, and why:
 
-- `settings_checks.h` does not exist yet: step 7 creates it for every owner of settings. Until then the checks of
+- `settings_checks.h` does not exist yet: step 7 creates it for every owner of settings (done at step 7a, which
+  removed `check_helpers.hpp` and moved the sentinels). Until then the checks of
   `finding.cpp` and `road_daf.cpp` use `check_helpers.hpp`, internal to the library and not installed, which holds the
   helpers of the former `settings_check.cpp` (they differ from those of the seed library by a bound that can be
   exclusive, needed for `used_weight` < 1). The helpers of the seed library are internal to it by their documentation.
@@ -482,8 +517,9 @@ Where step 6 departs from this page as it was, and why:
   values (as [validation.md](validation.md) says). Whether the seed validation should count in units of the core is a
   change of an output, left to an issue of its own.
 - The reading helpers (`number`, `count`, `text`) and `check_common` stay copied in the two validation modules until
-  step 7 (`settings_checks.h`, `cfg.at`). The common part of the truth of each particle in `run()` (production,
-  stations with digits, reconstructable) stays in each module: the rest of that block differs between them.
+  step 7 (`settings_checks.h`, `cfg.at`); step 7a replaced the helpers with `settings_reader.h`. The common part of
+  the truth of each particle in `run()` (production, stations with digits, reconstructable) stays in each module: the
+  rest of that block differs between them.
 - A track validation and a seed validation writing the same file now stop at configuration (one registry), as two
   instances of one module already did; the message names the module that holds the path.
 - The end of the ROOT file (`close_root_file`) is tested only when it succeeds: a write error of ROOT cannot be
@@ -634,6 +670,17 @@ What each step adds to that:
 | 5. Track-finding library | `finding` and `road_daf` in `sand_tracker_finding`; checks split by file; the module reads into the library settings, no copy (`wire_hit` replaced `finder_hit` at step 3) | The track finder module only reads, calls and writes; outputs identical |
 | 6. Validation separate | Validation library, MC truth under validation, ideal tracks moved, `validation_summary.py` to `tools/`; the folders of the validation modules and the split of the two large files by role, decided here from the code; `stations_with_digits` branch removed and the validations on `place().station_index` | No module → module link; the folders and files of the modules described in this page; the one changed output (the removed branch) declared in the commit, all other outputs identical |
 | 7. Configuration, checks and errors uniform, cleanup | `settings_checks.h` used by every owner of settings; every module reads with `cfg.at`; checks once, at the source: no per-call check of settings in `daf_fit`, `propagate`, `make_time_windows`, the crossing interval of a hit checked by the hit builder only; `std::invalid_argument` for every configuration error, including the `UFW_ASSERT` on the input store (inventory C12) and the "no field" of the seed service; messages with fmt; the time tests of the time windows library; dead code and test-only accessors removed with their tests; names (the four classes and targets of section "Layers"), with every job of the repository updated; contracts in the headers, each with a test; chain tests moved to framework group 500 | Every public function of the chain has its contract in its header and a test; the job configurations changed only in the renamed module keys, and the merge request announces the new keys; outputs otherwise identical |
+
+Step 7 is done in three parts, each with its own "done":
+
+- **7a** (done): `settings_checks.h` and `settings_reader.h`, every owner reads with the reader into the library
+  structs, the per-call checks of settings in `daf_fit`, `propagate` and `make_time_windows` and of the crossing
+  interval in `make_time_windows` and `time_ordered_hits` removed and written as preconditions, the crossing interval
+  checked by the hit builder, `std::invalid_argument` for every configuration error. Outputs identical. The
+  departures are in section "Below the chain: settings checks".
+- **7b**: the time windows library, dead code and test-only accessors, the remaining duplicates, the named accessors
+  of `kalman::state`, `track::reason`, the chain tests in framework group 500.
+- **7c**: the renames of classes, targets and module keys.
 
 ## Open items
 
