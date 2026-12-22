@@ -340,7 +340,9 @@ namespace sand::tracker::kalman {
                         const sand::geoinfo::tracker_info& geo, const sand::particle_table& table,
                         refit_weights weights) {
     check_fit_hypothesis(trk);
-    auto const wire_of = [&geo](const sand::tracker::hit& h) { return to_wire_geometry(geo.wire_at(h.channel())); };
+    auto const wire_of = [&geo](const sand::tracker::wire_hit& h) {
+      return to_wire_geometry(geo.wire_at(h.channel()));
+    };
     return to_kalman_track(trk, hits, wire_of, hypothesis_from_pdg(table, trk.fit_hypothesis), weights);
   }
 

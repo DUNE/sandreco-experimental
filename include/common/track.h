@@ -5,7 +5,7 @@
 #include <common/timerange.h>
 #include <ecal/hit.h>
 #include <grain/hit.h>
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 #include <cmath>
 #include <numeric>
 #include <type_traits>
