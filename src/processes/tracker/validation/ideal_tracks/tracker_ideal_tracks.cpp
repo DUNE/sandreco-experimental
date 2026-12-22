@@ -335,7 +335,7 @@ namespace sand::tracker {
       ++m_tracks;
       if (sand::tracker::kalman::is_electron(code)) {
         auto t   = kf::to_tracker_track(trk, code, z_direction, direction, hits);
-        t.reason = s_electron_reason;
+        t.status_reason = s_electron_reason;
         out.push_back(std::move(t));
         ++m_electrons;
         continue;
@@ -346,7 +346,7 @@ namespace sand::tracker {
       auto const& crossing = p.digit_states[first.first];
       if (!crossing) {
         auto t   = kf::to_tracker_track(trk, code, z_direction, direction, hits);
-        t.reason = s_no_seed_reason;
+        t.status_reason = s_no_seed_reason;
         out.push_back(std::move(t));
         ++m_no_seed;
         continue;

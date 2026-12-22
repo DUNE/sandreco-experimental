@@ -37,7 +37,7 @@ namespace sand::tracker {
    *   the charge is the sign of q/p in the states;
    * - direction: direction of the fit with respect to the motion (along it, or against it for a track that stops,
    *   see docs/kalman/daf.md, section "Fit direction"), and z_direction, the sign of p_z along the motion;
-   * - status and reason: outcome of the fit; not_fitted for a track from the finder, before any fit;
+   * - status and status_reason: outcome of the fit; not_fitted for a track from the finder, before any fit;
    * - chi2 and ndf of the fit;
    * - sites: one per wire plane, ordered along the motion of the particle whatever the direction of the fit. Each
    *   site has its z, the smoothed state with its covariance, and its hits (hit_on_track);
@@ -50,7 +50,7 @@ namespace sand::tracker {
    * \par Not fitted
    * A track from the finder has sites with hits and z, status not_fitted, and NaN in all the fit quantities: states,
    * covariances, chi2, ndf, and the drift radius, weight, residual and pull of its hits. A track whose fit failed has
-   * the status of the failure, its reason, and the same NaN quantities.
+   * the status of the failure, its reason (status_reason), and the same NaN quantities.
    *
    * \par Hypothesis summaries
    * Rules, checked by validate():
@@ -60,7 +60,7 @@ namespace sand::tracker {
    * - a track not fitted (not_fitted, from the finder) has no summary of its own fit_hypothesis, and may have none at
    *   all;
    * - a track with a fit (ok or failed) has the summary of its fit_hypothesis, which agrees with the track: the same
-   *   status, reason, chi2 and ndf, and qop and qop_sigma equal to the QOP element of the state of sites.front() and
+   *   status, status_reason, chi2 and ndf, and qop and qop_sigma equal to the QOP element of the state of sites.front() and
    *   the square root of its variance (NaN if the fit failed). The duplication is deliberate: it gives the same
    *   access to every hypothesis, and validate() keeps the two in step.
    *
@@ -166,7 +166,7 @@ namespace sand::tracker {
     struct hypothesis_fit {
       int hypothesis{0};                         ///< PDG code of the mass hypothesis, positive
       fit_status status{fit_status::not_fitted}; ///< Outcome of the fit with this hypothesis; never not_fitted
-      std::string reason;                        ///< Explanation of a failure of the fit; empty otherwise
+      std::string status_reason;                 ///< Explanation of a failure of the fit; empty otherwise
       double chi2{std::numeric_limits<double>::quiet_NaN()}; ///< Filter chi2 of the fit; NaN if it failed
       double ndf{std::numeric_limits<double>::quiet_NaN()};  ///< Sum of the weights minus 6; NaN if it failed
       /// q/p on the first site along the motion [1/MeV]; NaN if the fit failed
@@ -182,7 +182,7 @@ namespace sand::tracker {
     fit_direction direction{fit_direction::along_motion};  ///< Direction of the fit with respect to the motion
     int z_direction{+1};                                   ///< Sign of p_z along the motion: +1 towards larger z, or -1
     fit_status status{fit_status::not_fitted};             ///< Outcome of the fit
-    std::string reason;                                    ///< Explanation of a failure of the fit; empty otherwise
+    std::string status_reason;                             ///< Explanation of a failure of the fit; empty otherwise
     double chi2{std::numeric_limits<double>::quiet_NaN()}; ///< Filter chi2 of the fit; NaN if not fitted
     double ndf{std::numeric_limits<double>::quiet_NaN()};  ///< Sum of the weights minus 6; NaN if not fitted
     std::vector<site> sites;                               ///< Sites ordered along the motion of the particle
@@ -255,12 +255,13 @@ namespace sand::tracker {
       double const qop       = sites.empty() ? nan : sites.front().state[QOP];
       double const qop_sigma = sites.empty() ? nan : std::sqrt(sites.front().cov(QOP, QOP));
       auto const same        = [](double a, double b) { return a == b || (std::isnan(a) && std::isnan(b)); };
-      if (own->status != status || own->reason != reason || !same(own->chi2, chi2) || !same(own->ndf, ndf)
+      if (own->status != status || own->status_reason != status_reason || !same(own->chi2, chi2) || !same(own->ndf, ndf)
           || !same(own->qop, qop) || !same(own->qop_sigma, qop_sigma)) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("sand::tracker::track: the summary of the fit hypothesis {} does not agree with the "
-                               "track: status, reason, chi2, ndf, or q/p and its standard deviation on the first site",
-                               fit_hypothesis));
+        UFW_EXCEPT(
+            std::invalid_argument,
+            fmt::format("sand::tracker::track: the summary of the fit hypothesis {} does not agree with the "
+                        "track: status, status_reason, chi2, ndf, or q/p and its standard deviation on the first site",
+                        fit_hypothesis));
       }
     }
 

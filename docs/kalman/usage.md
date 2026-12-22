@@ -328,7 +328,7 @@ with `key()` of the store.
 
 - with the outcome of a fit (`to_tracker_track(trk, outcome, fit_hypothesis, z_direction, dir, hits, calibration)`): with an ok
   outcome, the smoothed states with their covariance (lower triangle), chi2, ndf and, for each candidate, weight,
-  residual, resolved drift radius and pull; with a failed one, its status and reason, and NaN in the fit quantities;
+  residual, resolved drift radius and pull; with a failed one, its status and reason (`status_reason`), and NaN in the fit quantities;
 - without a fit (`to_tracker_track(trk, fit_hypothesis, z_direction, order, hits)`, for example from the track finder): sites
   and hits, status `not_fitted`, NaN in the fit quantities.
 
@@ -348,7 +348,7 @@ identification comes later, in another object.
 
 **Hypothesis summaries.** The track also keeps a short summary of the fit with each mass hypothesis tried,
 `track::hypotheses`, as input for the identification: one `hypothesis_fit` per hypothesis, with the positive PDG code,
-the status and reason of that fit, its chi2 and ndf, and `qop` and `qop_sigma`, q/p and its standard deviation **at the
+the status and reason (`status_reason`) of that fit, its chi2 and ndf, and `qop` and `qop_sigma`, q/p and its standard deviation **at the
 start of the track**. The start of the track is the first site along the motion, `sites.front()`: the momentum changes
 along the track, so the hypotheses are compared at one common point (NaN if that fit failed). The momentum at the
 production vertex will come from the vertex fit, not from the track.
@@ -360,7 +360,7 @@ production vertex will come from the vertex fit, not from the track.
 - `find_hypothesis(code)` returns the summary of a hypothesis, or null;
 - `validate()` checks the rules: positive and distinct codes; no summary of the own hypothesis for a track not fitted
   (which may have none at all); for a track with a fit, the summary of `fit_hypothesis` in step with the track (status,
-  reason, chi2, ndf, and q/p and its standard deviation on `sites.front()`). The duplication is deliberate: every
+  `status_reason`, chi2, ndf, and q/p and its standard deviation on `sites.front()`). The duplication is deliberate: every
   hypothesis is read the same way, and `validate()` keeps the two in step.
 
 Nothing in the library chooses between the hypotheses: the module of the final fit and a later identification step
@@ -470,7 +470,7 @@ table; the Kalman library does not depend on it, nor it on the Kalman library.
   code without sign. Before issue 193 this was the meaning of the absent key; the key is now required. The first
   hypothesis is fitted in full, the others become hypothesis summaries (`add_hypothesis_fit()`);
 - the tracks of electrons and positrons are not fitted, since the library rejects them until issue
-  [174](https://baltig.infn.it/dune/sandreco/-/issues/174): status `not_fitted` and a reason that says so, counted in
+  [174](https://baltig.infn.it/dune/sandreco/-/issues/174): status `not_fitted` and a `status_reason` that says so, counted in
   the log. A hypothesis 11 in `hypotheses` is a configuration error.
 
 The output has one track per particle that passes the cut, fitted or not, in increasing track id. A track does not

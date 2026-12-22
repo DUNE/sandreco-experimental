@@ -46,7 +46,7 @@ namespace sand::tracker::kalman {
     h.hypothesis = code;
     h.status     = to_tracker_status(outcome.status);
     if (!outcome.ok()) {
-      h.reason = outcome.reason;
+      h.status_reason = outcome.reason;
       return h;
     }
     auto const& fit = trk.fit;

@@ -143,7 +143,7 @@ BOOST_AUTO_TEST_CASE(summary_defaults) {
   track::hypothesis_fit h;
   BOOST_TEST(h.hypothesis == 0);
   BOOST_TEST((h.status == track::fit_status::not_fitted));
-  BOOST_TEST(h.reason.empty());
+  BOOST_TEST(h.status_reason.empty());
   BOOST_TEST((std::isnan(h.chi2) && std::isnan(h.ndf) && std::isnan(h.qop) && std::isnan(h.qop_sigma)));
 }
 
@@ -181,7 +181,7 @@ BOOST_AUTO_TEST_CASE(fitted_track_needs_its_own_summary) {
 BOOST_AUTO_TEST_CASE(own_summary_must_agree_with_the_track) {
   std::vector<void (*)(track&)> const changes = {
       [](track& t) { t.hypotheses[0].status = track::fit_status::propagation_failed; },
-      [](track& t) { t.hypotheses[0].reason = "a reason"; },
+      [](track& t) { t.hypotheses[0].status_reason = "a reason"; },
       [](track& t) { t.hypotheses[0].chi2 = std::nextafter(t.chi2, 1e9); },
       [](track& t) { t.hypotheses[0].ndf = t.ndf + 1.; },
       [](track& t) { t.hypotheses[0].qop = t.sites.back().state[track::QOP]; }, // the last site, not the first
@@ -199,7 +199,7 @@ BOOST_AUTO_TEST_CASE(failed_fits) {
   // A track whose fit failed: its summary has the status, the reason and NaN
   auto t   = fitted_track();
   t.status = track::fit_status::propagation_failed;
-  t.reason = "pass 1: propagation to site 1 failed";
+  t.status_reason = "pass 1: propagation to site 1 failed";
   t.chi2 = t.ndf = std::numeric_limits<double>::quiet_NaN();
   for (auto& s : t.sites) {
     s.state      = track::nan_state();
@@ -208,7 +208,7 @@ BOOST_AUTO_TEST_CASE(failed_fits) {
   t.hypotheses[0]            = track::hypothesis_fit{};
   t.hypotheses[0].hypothesis = 13;
   t.hypotheses[0].status     = t.status;
-  t.hypotheses[0].reason     = t.reason;
+  t.hypotheses[0].status_reason = t.status_reason;
   BOOST_CHECK_NO_THROW(t.validate());
   // A failed summary with a number
   auto f              = t;

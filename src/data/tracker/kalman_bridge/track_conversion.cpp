@@ -147,7 +147,7 @@ namespace sand::tracker::kalman {
     }
     out.hypotheses.push_back(hypothesis_summary(trk, outcome, out.fit_hypothesis));
     if (!outcome.ok()) {
-      out.reason = outcome.reason;
+      out.status_reason = outcome.reason;
       return out;
     }
 

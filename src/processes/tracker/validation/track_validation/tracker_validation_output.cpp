@@ -67,7 +67,7 @@ namespace sand::tracker {
     m_tracks_tree->Branch("event", &r.event);
     m_tracks_tree->Branch("index", &r.index);
     m_tracks_tree->Branch("status", &r.status);
-    m_tracks_tree->Branch("reason", &r.reason);
+    m_tracks_tree->Branch("status_reason", &r.status_reason);
     m_tracks_tree->Branch("fit_hypothesis", &r.fit_hypothesis);
     m_tracks_tree->Branch("direction", &r.direction);
     m_tracks_tree->Branch("z_direction", &r.z_direction);

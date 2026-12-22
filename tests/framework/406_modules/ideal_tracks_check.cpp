@@ -141,14 +141,15 @@ namespace sand::test {
         bool const against = t.direction == track::fit_direction::against_motion;
         if (std::abs(p.pdg) == 11) {
           ++m_electron_tracks;
-          if (t.status != track::fit_status::not_fitted || t.reason != s_electron_reason || !t.hypotheses.empty()) {
+          if (t.status != track::fit_status::not_fitted || t.status_reason != s_electron_reason
+              || !t.hypotheses.empty()) {
             UFW_ERROR("ideal_tracks_check: track {} of PDG {}: status {}, reason '{}', {} summaries; expected "
                       "not_fitted, '{}' and none.",
-                      n, p.pdg, static_cast<int>(t.status), t.reason, t.hypotheses.size(), s_electron_reason);
+                      n, p.pdg, static_cast<int>(t.status), t.status_reason, t.hypotheses.size(), s_electron_reason);
           }
         } else {
           if (t.status == track::fit_status::not_fitted) {
-            UFW_ERROR("ideal_tracks_check: track {} of PDG {} is not fitted: {}.", n, p.pdg, t.reason);
+            UFW_ERROR("ideal_tracks_check: track {} of PDG {} is not fitted: {}.", n, p.pdg, t.status_reason);
           }
           if (against != p.stops_in_tracker()) {
             UFW_ERROR("ideal_tracks_check: track {}: fitted {} the motion, the particle stops in the tracker: {}.", n,

@@ -458,7 +458,7 @@ namespace sand::tracker {
       r.event          = event;
       r.index          = static_cast<int>(i);
       r.status         = static_cast<int>(t.status);
-      r.reason         = t.reason;
+      r.status_reason  = t.status_reason;
       r.fit_hypothesis = t.fit_hypothesis;
       r.direction      = static_cast<int>(t.direction);
       r.z_direction    = t.z_direction;

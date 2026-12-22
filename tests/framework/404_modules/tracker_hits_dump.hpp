@@ -55,10 +55,10 @@ namespace sand::test::tracker_dump {
       s += ';' + std::to_string(h.hypothesis) + ';' + std::to_string(static_cast<int>(h.status)) + ';' + bits(h.chi2)
          + ';' + bits(h.ndf) + ';' + bits(h.qop) + ';' + bits(h.qop_sigma);
     }
-    // The reasons last: they are free text (without ',' or newlines in these tests)
-    s += ";reason=" + t.reason;
+    // The reasons of the status last: they are free text (without ',' or newlines in these tests)
+    s += ";status_reason=" + t.status_reason;
     for (auto const& h : t.hypotheses) {
-      s += ";hreason=" + h.reason;
+      s += ";hstatus_reason=" + h.status_reason;
     }
     return s;
   }

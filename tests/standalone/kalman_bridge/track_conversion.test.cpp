@@ -172,7 +172,7 @@ namespace {
   void check_summary(const tracker_track::hypothesis_fit& h, int code, const track& fitted) {
     BOOST_CHECK_EQUAL(h.hypothesis, code);
     BOOST_CHECK(h.status == tracker_track::fit_status::ok);
-    BOOST_CHECK(h.reason.empty());
+    BOOST_CHECK(h.status_reason.empty());
     BOOST_CHECK_EQUAL(h.chi2, fitted.fit.chi2);
     BOOST_CHECK_EQUAL(h.ndf, fitted.fit.ndf);
     auto const& st =
@@ -220,7 +220,7 @@ namespace {
     auto const tp = to_tracker_track(prot, op, 2212, z_direction, proton_dir, ev.hits, cal);
     auto const& a = *t.find_hypothesis(2212);
     auto const& b = tp.hypotheses.at(0);
-    BOOST_CHECK(a.status == b.status && a.reason == b.reason);
+    BOOST_CHECK(a.status == b.status && a.status_reason == b.status_reason);
     BOOST_CHECK_EQUAL(a.chi2, b.chi2);
     BOOST_CHECK_EQUAL(a.ndf, b.ndf);
     BOOST_CHECK_EQUAL(a.qop, b.qop);
@@ -253,7 +253,7 @@ BOOST_AUTO_TEST_CASE(not_fitted_track) {
   auto const t = to_tracker_track(trk, 13, +1, fit_direction::along_motion, ev.hits);
   BOOST_CHECK(t.status == tracker_track::fit_status::not_fitted);
   BOOST_CHECK(!t.fitted());
-  BOOST_CHECK(t.reason.empty());
+  BOOST_CHECK(t.status_reason.empty());
   BOOST_CHECK(std::isnan(t.chi2) && std::isnan(t.ndf));
   BOOST_CHECK(t.hypotheses.empty());
   BOOST_CHECK_NO_THROW(t.validate());
@@ -275,7 +275,7 @@ BOOST_AUTO_TEST_CASE(not_fitted_track) {
   check_motion_order(tb);
 }
 
-// A failed fit gives a track all the same: the status and reason of the failure, no fit quantities.
+// A failed fit gives a track all the same: the status and reason (status_reason) of the failure, no fit quantities.
 BOOST_AUTO_TEST_CASE(failed_fit) {
   toy_event ev(17606);
   track trk{mu, ev.sites, {}};
@@ -285,14 +285,14 @@ BOOST_AUTO_TEST_CASE(failed_fit) {
   BOOST_REQUIRE(out.status == daf_status::invalid_input);
   auto const t = to_tracker_track(trk, out, 13, +1, fit_direction::along_motion, ev.hits, cal);
   BOOST_CHECK(t.status == tracker_track::fit_status::invalid_input);
-  BOOST_CHECK_EQUAL(t.reason, out.reason);
+  BOOST_CHECK_EQUAL(t.status_reason, out.reason);
   BOOST_CHECK(std::isnan(t.chi2));
-  // The summary of the failed fit: status, reason, NaN
+  // The summary of the failed fit: status, status_reason, NaN
   BOOST_REQUIRE_EQUAL(t.hypotheses.size(), 1u);
   auto const& h = t.hypotheses[0];
   BOOST_CHECK_EQUAL(h.hypothesis, 13);
   BOOST_CHECK(h.status == tracker_track::fit_status::invalid_input);
-  BOOST_CHECK_EQUAL(h.reason, out.reason);
+  BOOST_CHECK_EQUAL(h.status_reason, out.reason);
   BOOST_CHECK(std::isnan(h.chi2) && std::isnan(h.ndf) && std::isnan(h.qop) && std::isnan(h.qop_sigma));
   BOOST_CHECK_NO_THROW(t.validate());
   check_sites(ev.sites, t, ev, fit_direction::along_motion);
@@ -392,7 +392,7 @@ BOOST_AUTO_TEST_CASE(hypothesis_summary_of_other_sites_or_failed_fit) {
   BOOST_CHECK_THROW(add_hypothesis_fit(t, wrong, op, 2212), std::invalid_argument);
   BOOST_CHECK_EQUAL(t.hypotheses.size(), 1u);
 
-  // A failed fit: status, reason and NaN
+  // A failed fit: status, status_reason and NaN
   track failed{proton, ev.sites, {}};
   auto bad_seed      = ev.seed;
   bad_seed.direction = -1;
@@ -402,7 +402,7 @@ BOOST_AUTO_TEST_CASE(hypothesis_summary_of_other_sites_or_failed_fit) {
   auto const* h = t.find_hypothesis(2212);
   BOOST_REQUIRE(h != nullptr);
   BOOST_CHECK(h->status == tracker_track::fit_status::invalid_input);
-  BOOST_CHECK_EQUAL(h->reason, of.reason);
+  BOOST_CHECK_EQUAL(h->status_reason, of.reason);
   BOOST_CHECK(std::isnan(h->chi2) && std::isnan(h->ndf) && std::isnan(h->qop) && std::isnan(h->qop_sigma));
   BOOST_CHECK_NO_THROW(t.validate());
 }
@@ -428,7 +428,7 @@ BOOST_AUTO_TEST_CASE(hypothesis_summary_code_without_sign) {
   // The same summary, bit for bit, as with the code without sign
   auto const& a = *signed_code.find_hypothesis(2212);
   auto const& b = *plain_code.find_hypothesis(2212);
-  BOOST_CHECK(a.status == b.status && a.reason == b.reason);
+  BOOST_CHECK(a.status == b.status && a.status_reason == b.status_reason);
   BOOST_CHECK_EQUAL(a.chi2, b.chi2);
   BOOST_CHECK_EQUAL(a.ndf, b.ndf);
   BOOST_CHECK_EQUAL(a.qop, b.qop);

@@ -49,7 +49,7 @@ namespace sand::tracker {
       long event{};                           ///< Context id
       int index{};                            ///< Position in the collection
       int status{};                           ///< sand::tracker::track::fit_status
-      std::string reason;                     ///< Reason of the status
+      std::string status_reason;              ///< Reason of the status
       int fit_hypothesis{};                   ///< PDG code of the fit hypothesis
       int direction{};                        ///< sand::tracker::track::fit_direction: 0 along, 1 against the motion
       int z_direction{};                      ///< Sign of p_z along the motion

@@ -189,7 +189,7 @@ namespace sand::test {
     track failed;
     failed.fit_hypothesis = 2212;
     failed.status = track::fit_status::propagation_failed;
-    failed.reason = "pass 2: propagation to site 1 failed";
+    failed.status_reason  = "pass 2: propagation to site 1 failed";
     for (std::size_t k = 0; k < 2; ++k) {
       track::site s;
       s.z = site_z(hits.size() - 1 - k);
@@ -202,7 +202,7 @@ namespace sand::test {
     track::hypothesis_fit failed_own;
     failed_own.hypothesis = failed.fit_hypothesis;
     failed_own.status     = failed.status;
-    failed_own.reason     = failed.reason;
+    failed_own.status_reason = failed.status_reason;
     track::hypothesis_fit pion;
     pion.hypothesis   = 211;
     pion.status       = track::fit_status::ok;

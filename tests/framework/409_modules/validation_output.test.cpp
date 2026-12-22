@@ -61,8 +61,8 @@ BOOST_AUTO_TEST_CASE(summary) {
   BOOST_TEST(el.at("tracks").get<int>() == 2);
   BOOST_TEST(el.at("not_fitted").get<int>() == 2);
   BOOST_TEST(el.at("not_fitted_fraction").get<double>() == 1.);
-  BOOST_REQUIRE(el.at("reasons").size() == 1u);
-  BOOST_TEST(el.at("reasons").begin().key().find("issue 174") != std::string::npos);
+  BOOST_REQUIRE(el.at("status_reasons").size() == 1u);
+  BOOST_TEST(el.at("status_reasons").begin().key().find("issue 174") != std::string::npos);
   BOOST_TEST(el.at("versus_photon_fraction").size() == 10u);
 
   // Fits: the 9 tracks that are not electrons; at least one success and one fit against the motion

@@ -140,7 +140,7 @@ identification.
 ## Electrons
 
 For e⁺ and e⁻: the efficiency, the fraction of their tracks (primary matches and clones) not fitted with the count of
-each reason (today all of them, with the reason of issue [174](https://baltig.infn.it/dune/sandreco/-/issues/174)), and,
+each reason of the status (`status_reasons` in the summary; today all of them, with the reason of issue [174](https://baltig.infn.it/dune/sandreco/-/issues/174)), and,
 for the fitted primary matches, dp/p in bins of the true fraction of energy radiated in the tracker (key
 `binning.radiated_fraction`). Two fractions are given, both between the first and
 the last digit of the particle along its motion:
@@ -190,7 +190,7 @@ the name of the node: C3H6 (`C3H6Target`), graphite (`CTarget`), or unknown (a t
 
 The ROOT file holds:
 
-- the ntuple `tracks`, one row per track: status and reason, fit hypothesis, directions, sites, hits, the associated
+- the ntuple `tracks`, one row per track: status and its reason (`status_reason`), fit hypothesis, directions, sites, hits, the associated
   particle, owned hits, purity and class (0 primary match, 1 clone, 2 fake), the true species, charge and origin,
   whether the particle is reconstructable, the true momentum and polar angle at the start of the track and at
   production, chi2, ndf, dp/p, the six residuals (`residual_x` ... `residual_t`) and pulls, the correct sides, the

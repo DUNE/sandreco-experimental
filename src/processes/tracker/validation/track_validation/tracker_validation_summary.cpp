@@ -205,7 +205,7 @@ namespace sand::tracker {
     }
     ufw::json e          = efficiency(e_particles);
     std::size_t e_tracks = 0, e_not_fitted = 0;
-    std::map<std::string, std::size_t> reasons;
+    std::map<std::string, std::size_t> status_reasons;
     auto const& rf = m_axes.at("radiated_fraction");
     std::vector<std::vector<const track_row*>> by_photon(static_cast<std::size_t>(rf.bins));
     std::vector<std::vector<const track_row*>> by_loss(static_cast<std::size_t>(rf.bins));
@@ -222,7 +222,7 @@ namespace sand::tracker {
       ++e_tracks;
       if (r.status == static_cast<int>(tt::fit_status::not_fitted)) {
         ++e_not_fitted;
-        ++reasons[r.reason];
+        ++status_reasons[r.status_reason];
       }
       if (r.track_class != static_cast<int>(val::track_class::matched)) {
         continue;
@@ -237,9 +237,9 @@ namespace sand::tracker {
     e["tracks"]              = e_tracks;
     e["not_fitted"]          = e_not_fitted;
     e["not_fitted_fraction"] = e_tracks > 0 ? static_cast<double>(e_not_fitted) / e_tracks : val::s_nan;
-    e["reasons"]             = ufw::json::object();
-    for (auto const& [reason, n] : reasons) {
-      e["reasons"][reason] = n;
+    e["status_reasons"]      = ufw::json::object();
+    for (auto const& [reason, n] : status_reasons) {
+      e["status_reasons"][reason] = n;
     }
     auto binned = [&](const std::vector<std::vector<const track_row*>>& groups) {
       ufw::json out = ufw::json::array();
