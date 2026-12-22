@@ -28,6 +28,10 @@ namespace sand::tracker::finding {
    * @brief The wire planes of the tracker that a road walks: the planes of sand::geoinfo, ordered by z, the k-th being
    *        sand::geoinfo::tracker_info::get_plane_by_z_order(k), so that a hit is on planes[place.plane_along_z]. A
    *        road reads the z of a plane and the position of its station along z (plane::station_index).
+   *
+   * A view for one call: the list does not own the planes, which belong to the geometry, and is valid only while the
+   * geometry is alive. Its holder builds it where it is used (in run() of the module, for each event) and does not
+   * keep it.
    */
   using plane_list = std::vector<const sand::geoinfo::tracker_info::plane*>;
 

@@ -300,12 +300,6 @@ namespace sand::tracker {
 
   void tracker_track_finder::prepare() {
     namespace kf        = sand::tracker::kalman;
-    auto const& tracker = instance<sand::geoinfo>().tracker();
-    // The planes along z: the position of a plane in m_planes is wire_place::plane_along_z of its wires
-    m_planes.clear();
-    for (std::size_t k = 0; k < tracker.plane_count(); ++k) {
-      m_planes.push_back(tracker.get_plane_by_z_order(k));
-    }
     m_session  = instance<kf::engine>().make_session();
     m_hyp      = kf::hypothesis_from_pdg(instance<sand::particle_table>(), s_fit_hypothesis);
     m_prepared = true;
@@ -324,6 +318,13 @@ namespace sand::tracker {
     }
     auto const& tracker = instance<sand::geoinfo>().tracker();
     auto const& builder = instance<seeding::seed_builder>();
+    // The planes along z, for this call only: the position of a plane in the list is wire_place::plane_along_z of its
+    // wires. The module keeps no pointer to the geometry between events.
+    finding::plane_list planes;
+    planes.reserve(tracker.plane_count());
+    for (std::size_t k = 0; k < tracker.plane_count(); ++k) {
+      planes.push_back(tracker.get_plane_by_z_order(k));
+    }
     auto const& s       = m_settings;
     auto const keys     = hits_per_window(hits, windows);
     std::vector<std::vector<seed>> seeds_of(windows.size());
@@ -335,7 +336,7 @@ namespace sand::tracker {
     }
     finding::algorithm_step const step = [&](const seed& sd, const finding::window_hits& wh,
                                              const std::vector<bool>& available, kf::session& kfs) {
-      return finding::road_daf(sd, m_planes, wh, available, kfs, m_hyp, s.direction, s.road);
+      return finding::road_daf(sd, planes, wh, available, kfs, m_hyp, s.direction, s.road);
     };
     std::size_t const before = m_tracks;
     for (std::size_t iw = 0; iw < windows.size(); ++iw) {

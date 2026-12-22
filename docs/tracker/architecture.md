@@ -399,9 +399,11 @@ Where step 5 departs from this page as it was, and why:
   exclusive, needed for `used_weight` < 1). The helpers of the seed library are internal to it by their documentation.
   The sentinels stay in `finding.hpp` until step 7 too.
 - The road takes the planes as `plane_list`, the pointers to the planes of geoinfo in the order of
-  `get_plane_by_z_order()`, filled once by the module, rather than the tracker itself: the tests build planes by hand
-  (`tracker_info::plane` is a plain structure), which a `tracker_info` would not allow without a geometry. The road
-  reads `z` and `station_index` of the same planes, in the same order, so the outputs stay the same.
+  `get_plane_by_z_order()`, rather than the tracker itself: the road needs only the z and the station of an ordered
+  sequence of planes, and a smaller interface keeps it independent of the rest of the geometry (the tests can then
+  build planes by hand, a consequence and not the reason). The list is a view for one call: the module builds it in
+  each `run()` and keeps no pointer to the geometry between events (since step 6; at step 5 it was a member filled
+  once). The road reads `z` and `station_index` of the same planes, in the same order, so the outputs stay the same.
 - The module keeps its `settings`, which now holds `finder_config` and `road_config` with the algorithm and the
   direction, and `configuration()`: the copy of D18 is gone, the removal of the two is step 7.
 - `in_time_gate` stays in `road_daf.hpp`: the time windows library it moves to does not exist yet.
