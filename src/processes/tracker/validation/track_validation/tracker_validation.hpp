@@ -125,7 +125,10 @@ namespace sand::tracker {
     void run() override;
 
    private:
+    /// The histograms, efficiencies and trees of the output file, created in it at configure
+    /// (tracker_validation_output.cpp)
     void book();
+    /// Writes the JSON summary of the job; called by the destructor (tracker_validation_summary.cpp)
     void write_summary();
 
     // No defaults: the settings start not set (NaN, s_unset_count; m_genie has no initializer) and come from the keys

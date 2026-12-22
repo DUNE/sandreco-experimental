@@ -85,6 +85,9 @@ namespace sand::tracker {
     void run() override;
 
    private:
+    /// The efficiencies and the trees of the output file, created in it at configure
+    void book();
+    /// Writes the JSON summary of the job; called by the destructor (seed_validation_summary.cpp)
     void write_summary();
 
     // No defaults: the settings start not set (NaN, s_unset_count) and come from the keys

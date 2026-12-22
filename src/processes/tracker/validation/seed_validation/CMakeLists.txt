@@ -1,6 +1,7 @@
 sandreco_add_process(sand_tracker_seed_validation)
 
-target_sources(sand_tracker_seed_validation PRIVATE seed_validation.cpp)
+target_sources(sand_tracker_seed_validation PRIVATE seed_validation.cpp seed_validation_summary.cpp
+                                                    seed_validation_internal.hpp)
 
 # The definitions of the validation are in sand_tracker_validation, shared with the track validation; the header of the
 # module uses them. The engine gives the session of seeding::seed_quality() (sand_tracker_seeding), recomputed to count

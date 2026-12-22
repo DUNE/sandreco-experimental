@@ -1,6 +1,7 @@
 sandreco_add_process(sand_tracker_tracker_validation)
 
-target_sources(sand_tracker_tracker_validation PRIVATE tracker_validation.cpp)
+target_sources(sand_tracker_tracker_validation PRIVATE tracker_validation.cpp tracker_validation_output.cpp
+                                                       tracker_validation_summary.cpp tracker_validation_internal.hpp)
 
 # The definitions of the validation are in sand_tracker_validation, shared with the seed validation; the header of the
 # module uses them
