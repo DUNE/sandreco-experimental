@@ -5,7 +5,7 @@
 // Doubles are written as their bit patterns, so the comparison is bit for bit; fields are separated by ';' and the
 // csv by ','.
 
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 #include <tracker/track.h>
 
 #include <cstdint>
@@ -21,17 +21,13 @@ namespace sand::test::tracker_dump {
     return std::to_string(b);
   }
 
-  /// Every quantity of a hit: base (centre, axis, time interval, width) and specific (digit, channel, radius, TDC)
-  inline std::string dump(const sand::tracker::hit& h) {
-    auto const c = h.centre();
-    auto const a = h.axis();
-    auto const t = h.t();
-    std::string s;
-    for (double v : {c.x(), c.y(), c.z(), a.x(), a.y(), a.z(), t.earliest(), t.best(), t.latest(), h.width()}) {
-      s += bits(v) + ';';
+  /// Every quantity of a hit: digit, channel, TDC and crossing interval (earliest, best, latest)
+  inline std::string dump(const sand::tracker::wire_hit& h) {
+    auto const& t = h.crossing_interval();
+    std::string s = std::to_string(h.digit()) + ';' + std::to_string(h.channel().raw);
+    for (double v : {h.tdc(), t.earliest(), t.best(), t.latest()}) {
+      s += ';' + bits(v);
     }
-    s += std::to_string(h.digit()) + ';' + std::to_string(h.channel().raw) + ';' + bits(h.max_radius()) + ';'
-       + bits(h.tdc());
     return s;
   }
 

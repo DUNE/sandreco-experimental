@@ -1,7 +1,7 @@
 #pragma once
 
 #include <tracker/digi.h>
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 
 #include <ufw/process.hpp>
 

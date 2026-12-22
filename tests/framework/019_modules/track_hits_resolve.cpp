@@ -1,7 +1,7 @@
 #include <common/track.h>
 #include <ecal/hit.h>
 #include <grain/hit.h>
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>
@@ -24,7 +24,9 @@ namespace sand::test {
   // Reads back the track and hit stores written by 018_track_hits_write.json and verifies, through
   // the track interface, that every key resolves to the very element of the read-back store and
   // that all values match the csv recorded by the fill run bit by bit (the numeric columns of the
-  // csv are the bit patterns of the values).
+  // csv are the bit patterns of the values). The GRAIN and ECAL rows hold the quantities of
+  // reco::hit and a store-specific value; the tracker rows hold those of tracker::wire_hit.
+  // for_each_hit() must visit exactly the GRAIN and ECAL hits, the ones that are a reco::hit.
   //
   // Structural problems (invalid keys, non-permutation key order, keys resolving to the wrong
   // element, missing csv rows) fail immediately; value mismatches are counted per field over the
@@ -39,9 +41,16 @@ namespace sand::test {
 
     const std::string csv_path = "test/track_hits.csv";
 
+    // Numeric columns of a row, after context, store and index.
+    // GRAIN and ECAL (reco::hit): cx, cy, cz, ax, ay, az, t_earliest, t_best, t_latest, width,
+    // then the store-specific value in `dummy`.
+    // Tracker (tracker::wire_hit): digit, raw channel, tdc, earliest, best, latest; no dummy.
+    enum reco_column : std::size_t { cx, cy, cz, ax, ay, az, t_earliest, t_best, t_latest, width, n_reco_columns };
+    enum tracker_column : std::size_t { digit, channel, tdc, earliest, best, latest, n_tracker_columns };
+
     struct expected_hit {
-      // Bit patterns of the numeric members, exactly as written by the fill run.
-      std::uint64_t cx, cy, cz, ax, ay, az, t_earliest, t_best, t_latest, width;
+      // Bit patterns of the numeric members (integers for digit and channel), exactly as written by the fill run.
+      std::vector<std::uint64_t> fields;
       std::string dummy;
     };
 
@@ -51,10 +60,13 @@ namespace sand::test {
     const csv_map& load_csv() {
       static const csv_map csv = [] {
         csv_map m;
-        // Per-store rows, rows with a nonzero width, rows with a nonzero dummy, rows with a
-        // nonempty dummy: the test is only meaningful if the fill recorded at least one of each,
-        // so a systematically dropped member cannot yield a vacuous pass.
-        std::map<std::string, std::array<std::size_t, 4>> stats;
+        // GRAIN and ECAL: rows, rows with a nonzero width, rows with a nonzero dummy, rows with a
+        // nonempty dummy. Tracker: rows, and rows with a nonzero value of each column. The test
+        // is only meaningful if the fill recorded at least one of each, so a systematically
+        // dropped member cannot yield a vacuous pass.
+        std::map<std::string, std::array<std::size_t, 4>> reco_stats;
+        std::size_t tracker_rows = 0;
+        std::array<std::size_t, n_tracker_columns> tracker_nonzero{};
         // Same path convention as the streamer's root file: relative paths expand against the basepath.
         const auto csv_file = ufw::config::expand_path(csv_path, ufw::config::io::read | ufw::config::io::file);
         std::ifstream in(csv_file);
@@ -74,33 +86,43 @@ namespace sand::test {
           const std::size_t ctx   = std::stoull(next());
           const std::string store = next();
           const std::size_t idx   = std::stoull(next());
-          e.cx                    = std::stoull(next());
-          e.cy                    = std::stoull(next());
-          e.cz                    = std::stoull(next());
-          e.ax                    = std::stoull(next());
-          e.ay                    = std::stoull(next());
-          e.az                    = std::stoull(next());
-          e.t_earliest            = std::stoull(next());
-          e.t_best                = std::stoull(next());
-          e.t_latest              = std::stoull(next());
-          e.width                 = std::stoull(next());
-          e.dummy                 = next();
+          const bool tracker      = store == "tracker";
+          const std::size_t n     = tracker ? std::size_t{n_tracker_columns} : std::size_t{n_reco_columns};
+          for (std::size_t c = 0; c < n; ++c) {
+            e.fields.push_back(std::stoull(next()));
+          }
+          if (!tracker) {
+            e.dummy = next();
+          }
           UFW_ASSERT(!iss.fail(), "Malformed csv line '{}'.", line);
+          UFW_ASSERT(!std::getline(iss, cell, ','), "The csv line '{}' has more columns than expected.", line);
           const auto [it, ok] = m.emplace(std::make_tuple(ctx, store, idx), e);
           UFW_ASSERT(ok, "The csv must not contain a duplicate row for context {} store {} index {}.", ctx, store, idx);
-          auto& s           = stats[store];
-          s[0] += 1;
-          s[1] += e.width != 0 ? 1 : 0;
-          s[2] += e.dummy != "0" ? 1 : 0;
-          s[3] += !e.dummy.empty() ? 1 : 0;
+          if (tracker) {
+            ++tracker_rows;
+            for (std::size_t c = 0; c < n_tracker_columns; ++c) {
+              tracker_nonzero[c] += e.fields[c] != 0 ? 1 : 0;
+            }
+          } else {
+            auto& s = reco_stats[store];
+            s[0] += 1;
+            s[1] += e.fields[width] != 0 ? 1 : 0;
+            s[2] += e.dummy != "0" ? 1 : 0;
+            s[3] += !e.dummy.empty() ? 1 : 0;
+          }
         }
-        for (const auto store : {"grain", "tracker", "ecal"}) {
-          const auto it = stats.find(store);
-          UFW_ASSERT(it != stats.end(), "The csv must contain rows for the {} store.", store);
+        for (const auto store : {"grain", "ecal"}) {
+          const auto it = reco_stats.find(store);
+          UFW_ASSERT(it != reco_stats.end(), "The csv must contain rows for the {} store.", store);
           const auto& s = it->second;
           UFW_ASSERT(s[1] > 0, "The csv must contain at least one {} hit with a nonzero width.", store);
           UFW_ASSERT(s[2] > 0, "The csv must contain at least one {} hit with a nonzero dummy value.", store);
           UFW_ASSERT(s[3] > 0, "The csv must contain at least one {} hit with a nonempty dummy value.", store);
+        }
+        UFW_ASSERT(tracker_rows > 0, "The csv must contain rows for the tracker store.");
+        for (std::size_t c = 0; c < n_tracker_columns; ++c) {
+          UFW_ASSERT(tracker_nonzero[c] > 0, "The csv must contain at least one tracker hit with a nonzero column {}.",
+                     c);
         }
         return m;
       }();
@@ -161,7 +183,7 @@ namespace sand::test {
     field_errors errs;
     // Check that the keys of one store form a permutation of [0, n), that every key
     // resolves to the very element of the read-back store, and that all values match the csv.
-    auto check_store = [&](const std::string& name, const auto& store, const auto& keys, auto check_dummy) {
+    auto check_store = [&](const std::string& name, const auto& store, const auto& keys, auto check_values) {
       const std::size_t n = store.size();
       UFW_ASSERT(keys.size() == n, "The track must reference all {} {} hits, was {}.", n, name, keys.size());
       std::vector<bool> seen(n, false);
@@ -176,50 +198,60 @@ namespace sand::test {
         UFW_ASSERT(&*k == &store.at(i), "The {} key must resolve to element {} of the read-back store.", name, i);
         const auto it = csv.find(std::make_tuple(ctx, name, i));
         UFW_ASSERT(it != csv.end(), "The csv must contain a row for context {} store {} index {}.", ctx, name, i);
-        const auto& e = it->second;
-        const auto& h = *k;
-        same(errs, pattern(h.centre().x()), e.cx, name + ".centre.x");
-        same(errs, pattern(h.centre().y()), e.cy, name + ".centre.y");
-        same(errs, pattern(h.centre().z()), e.cz, name + ".centre.z");
-        same(errs, pattern(h.axis().x()), e.ax, name + ".axis.x");
-        same(errs, pattern(h.axis().y()), e.ay, name + ".axis.y");
-        same(errs, pattern(h.axis().z()), e.az, name + ".axis.z");
-        same(errs, pattern(h.t().earliest()), e.t_earliest, name + ".time.earliest");
-        same(errs, pattern(h.t().best()), e.t_best, name + ".time.best");
-        same(errs, pattern(h.t().latest()), e.t_latest, name + ".time.latest");
-        same(errs, pattern(h.width()), e.width, name + ".width");
-        check_dummy(h, e, errs);
+        check_values(*k, it->second);
       }
       total += n;
     };
+    // The quantities of reco::hit, for the GRAIN and ECAL hits
+    auto check_reco = [&](const std::string& name, const reco::hit& h, const expected_hit& e) {
+      same(errs, pattern(h.centre().x()), e.fields[cx], name + ".centre.x");
+      same(errs, pattern(h.centre().y()), e.fields[cy], name + ".centre.y");
+      same(errs, pattern(h.centre().z()), e.fields[cz], name + ".centre.z");
+      same(errs, pattern(h.axis().x()), e.fields[ax], name + ".axis.x");
+      same(errs, pattern(h.axis().y()), e.fields[ay], name + ".axis.y");
+      same(errs, pattern(h.axis().z()), e.fields[az], name + ".axis.z");
+      same(errs, pattern(h.t().earliest()), e.fields[t_earliest], name + ".time.earliest");
+      same(errs, pattern(h.t().best()), e.fields[t_best], name + ".time.best");
+      same(errs, pattern(h.t().latest()), e.fields[t_latest], name + ".time.latest");
+      same(errs, pattern(h.width()), e.fields[width], name + ".width");
+    };
 
-    check_store("grain", gh, tr.grain_hits(), [](const auto& h, const expected_hit& e, field_errors& errs) {
+    check_store("grain", gh, tr.grain_hits(), [&](const sand::grain::hit& h, const expected_hit& e) {
+      check_reco("grain", h, e);
       same(errs, pattern(h.test_float()), std::stoull(e.dummy), "grain.test_float");
     });
-    check_store("tracker", th, tr.tracker_hits(), [](const auto& h, const expected_hit& e, field_errors& errs) {
-      // digit;channel;max_radius;tdc, as written by tracker_dummy() of the fill run
-      std::istringstream dummy(e.dummy);
-      std::string cell;
-      auto next = [&]() {
-        std::getline(dummy, cell, ';');
-        return std::stoull(cell);
-      };
-      same(errs, h.digit(), next(), "tracker.digit");
-      same(errs, h.channel().raw, next(), "tracker.channel");
-      same(errs, pattern(h.max_radius()), next(), "tracker.max_radius");
-      same(errs, pattern(h.tdc()), next(), "tracker.tdc");
+    check_store("tracker", th, tr.tracker_hits(), [&](const sand::tracker::wire_hit& h, const expected_hit& e) {
+      same(errs, h.digit(), e.fields[digit], "tracker.digit");
+      same(errs, h.channel().raw, e.fields[channel], "tracker.channel");
+      same(errs, pattern(h.tdc()), e.fields[tdc], "tracker.tdc");
+      same(errs, pattern(h.crossing_interval().earliest()), e.fields[earliest], "tracker.crossing_interval.earliest");
+      same(errs, pattern(h.crossing_interval().best()), e.fields[best], "tracker.crossing_interval.best");
+      same(errs, pattern(h.crossing_interval().latest()), e.fields[latest], "tracker.crossing_interval.latest");
     });
-    check_store("ecal", eh, tr.ecal_hits(), [](const auto& h, const expected_hit& e, field_errors& errs) {
+    check_store("ecal", eh, tr.ecal_hits(), [&](const sand::ecal::hit& h, const expected_hit& e) {
+      check_reco("ecal", h, e);
       same(errs, pattern(h.e), std::stoull(e.dummy), "ecal.energy");
     });
 
     // Guard against a vacuous pass: the read-back stores must not be empty.
     UFW_ASSERT(total > 0, "The track's hit stores must not read back empty.");
 
-    // Through the single-container interface, the track must visit every hit of its stores.
-    std::size_t visited = 0;
-    tr.for_each_hit([&](const reco::hit&) { ++visited; });
-    UFW_ASSERT(visited == total, "for_each_hit must visit all {} hits, was {}.", total, visited);
+    // Through the single-container interface, the track must visit exactly its GRAIN and ECAL hits, each once: the
+    // tracker hits, read through tracker_hits() above, are not a reco::hit.
+    std::map<const reco::hit*, std::size_t> visited;
+    tr.for_each_hit([&](const reco::hit& h) { ++visited[&h]; });
+    const std::size_t n_reco = gh.size() + eh.size();
+    UFW_ASSERT(n_reco > 0 && th.size() > 0, "The GRAIN, ECAL and tracker stores must not read back empty.");
+    UFW_ASSERT(visited.size() == n_reco,
+               "for_each_hit must visit the {} GRAIN and ECAL hits, visited {} distinct hits.", n_reco, visited.size());
+    for (std::size_t i = 0; i < gh.size(); ++i) {
+      const auto it = visited.find(&gh.at(i));
+      UFW_ASSERT(it != visited.end() && it->second == 1, "for_each_hit must visit GRAIN hit {} once.", i);
+    }
+    for (std::size_t i = 0; i < eh.size(); ++i) {
+      const auto it = visited.find(&eh.at(i));
+      UFW_ASSERT(it != visited.end() && it->second == 1, "for_each_hit must visit ECAL hit {} once.", i);
+    }
 
     // Report the value mismatches, if any, in one summary: which members are lost, and how often.
     UFW_ASSERT(errs.empty(), "Value mismatches against the csv: {}", errs.summary());

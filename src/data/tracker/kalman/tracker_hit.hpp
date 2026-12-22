@@ -5,13 +5,13 @@
 #include <geoinfo/tracker_info.hpp>
 
 #include <tracker/digi.h>
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 
 #include <cstddef>
 
 /**
  * @file tracker_hit.hpp
- * @brief The tracker hit of a digit (sand::tracker::hit), with the wire of the geometry and the reconstruction
+ * @brief The tracker hit of a digit (sand::tracker::wire_hit), with the wire of the geometry and the reconstruction
  *        calibration of the engine. Part of the engine layer (sand_tracker_kalman_engine).
  */
 
@@ -44,17 +44,16 @@ namespace sand::tracker::kalman {
   /**
    * @brief The tracker hit of a digit.
    *
-   * Centre and axis from the ends of the wire (midpoint, unit vector from head to tail), width the maximum drift
-   * radius, time the interval of crossing_time() with the TDC of the digit, the radius and the length of the wire.
-   * See sand::tracker::hit.
+   * The position of the digit, its channel and its TDC, and the crossing-time interval of crossing_time() with the
+   * TDC of the digit, the maximum radius and the length of the wire. See sand::tracker::wire_hit.
    *
    * @param digit_index Position of the digit in its sand::tracker::digits collection
    * @param d           The digit
    * @param w           The wire of the digit: sand::geoinfo::tracker_info::wire_at(d.channel())
    * @param cal         Reconstruction calibration, the one of the engine (engine::calibration())
-   * @throws std::invalid_argument if the wire has zero length
+   * @throws ufw::exception (from crossing_time()) if the interval is not ordered or its midpoint is NaN
    */
-  sand::tracker::hit make_hit(std::size_t digit_index, const sand::tracker::digi& d,
-                              const sand::geoinfo::tracker_info::wire& w, const reco_calibration& cal);
+  sand::tracker::wire_hit make_hit(std::size_t digit_index, const sand::tracker::digi& d,
+                                   const sand::geoinfo::tracker_info::wire& w, const reco_calibration& cal);
 
 } // namespace sand::tracker::kalman

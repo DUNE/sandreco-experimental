@@ -7,8 +7,8 @@
 #  - sand_tracker_kalman_engine, the engine layer: the complex data object engine, with the field of sand::geoinfo
 #    and the material of the tracker stations (station_material_budget, from sand::geoinfo::tracker_info and
 #    sand::material_table), the conversion from PDG code to particle hypothesis with sand::particle_table, and the
-#    tracker hit of a digit (sand::tracker::hit, with the wire of sand::geoinfo and the calibration of the engine), and
-#    the conversions between kalman::track and sand::tracker::track.
+#    tracker hit of a digit (sand::tracker::wire_hit, with the wire of sand::geoinfo and the calibration of the
+#    engine), and the conversions between kalman::track and sand::tracker::track.
 
 set(CORE_HDRS state.hpp particle.hpp propagator.hpp material.hpp measurement.hpp filter.hpp track.hpp daf.hpp
               session.hpp)
