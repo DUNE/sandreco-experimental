@@ -82,7 +82,7 @@ namespace sand::tracker::finding {
 
   /**
    * @brief Time gate: whether the predicted crossing time is compatible with the crossing-time interval of a hit,
-   *        earliest - tolerance <= t <= latest + tolerance (sand::tracker::hit::t(), the times at which a particle
+   *        earliest - tolerance <= t <= latest + tolerance (sand::tracker::wire_hit::crossing_interval(), the times at which a particle
    *        can cross the plane of the wire given the TDC).
    * @return false for a NaN time
    */

@@ -31,7 +31,7 @@ required, and the Configuration section gives the type, unit, range, reference v
 ### Algorithm
 
 Each hit carries the interval of the times at which its particle can have crossed the plane of the wire, given its TDC
-(`sand::tracker::hit::t()`, issue 176): with the reconstruction calibration of the Kalman engine (drift velocity v_d,
+(`sand::tracker::wire_hit::crossing_interval()`, issue 176): with the reconstruction calibration of the Kalman engine (drift velocity v_d,
 wire velocity v_w, offset t0), earliest = TDC - (max_radius / v_d + length / v_w + t0), latest = TDC - t0, best = the
 midpoint. In the drift chambers of the samples below the interval is 224 to 240 ns wide, dominated by the maximum drift
 time: the window of the hits of one interaction is about 470 ns wide (median), the spread of the crossing times plus the
@@ -560,7 +560,7 @@ acceptance, iterations, output) is common.
      from the wire in the wire plane and H its derivative (`kalman::wire_position()`, the coordinate the wire
      measures), C the covariance of the predicted state, r_max the maximum drift radius and rho = sqrt(1 + t_n^2),
      t_n the slope of the track across the wire (a drift radius r is the distance rho r in the wire plane);
-   - time: the crossing-time interval of the hit (`hit::t()`, earliest to latest) within `road_time_tolerance` of the
+   - time: the crossing-time interval of the hit (`wire_hit::crossing_interval()`, earliest to latest) within `road_time_tolerance` of the
      predicted time.
 
    A direction stops when a propagation fails, after more than `max_missing_stations` consecutive stations without a

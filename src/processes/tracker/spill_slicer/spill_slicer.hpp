@@ -2,7 +2,7 @@
 
 #include <common/timerange.h>
 #include <common/utils/settings_checks.h>
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 
 #include <ufw/process.hpp>
 

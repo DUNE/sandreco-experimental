@@ -1,5 +1,5 @@
 #include <tracker/digi.h>
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 #include <tracker/track.h>
 
 #include "tracker_hits_dump.hpp"
@@ -17,7 +17,6 @@
 #include <cmath>
 #include <cstddef>
 #include <fstream>
-#include <limits>
 #include <numeric>
 #include <random>
 #include <string>
@@ -32,14 +31,13 @@ namespace sand::test {
    *
    * Checks on the hits of each context:
    * - one hit per digit, in digit order: hit i has digit() == i, the channel and the TDC of digit i;
-   * - geometry, against the wire of the channel in sand::geoinfo: width equal to the maximum radius of the wire; the
-   *   axis a unit vector along the wire, from head to tail; the centre at half the length from both ends.
-   *   Bitwise equal where the value is copied, within a few rounding errors of the coordinates where it is computed;
    * - the crossing-time interval against the hand calculation with the calibration of this module's configuration
-   *   (the same numbers as the engine's, checked too): earliest = TDC - (radius / v_d + length / v_w + t0), latest =
-   *   TDC - t0, best = their midpoint; bit for bit, since the operations are those of the calculation.
+   *   (the same numbers as the engine's, checked too) and the wire of the channel in sand::geoinfo: earliest = TDC -
+   *   (radius / v_d + length / v_w + t0), latest = TDC - t0, best = their midpoint; bit for bit, since the operations
+   *   are those of the calculation.
    *
-   * Tracks of each context with at least three hits (in sand::tracker::tracks, product "tracks"):
+   * Tracks of each context with at least three hits (in sand::tracker::tracks, product "tracks"), with the z of the
+   * sites and the maximum radius from the wire of each hit in sand::geoinfo:
    * - a fitted-like track against the motion, one site per hit for the first six hits, both sides of each wire, with
    *   pseudo-random states, covariances, weights, residuals, radii and pulls, and two hypothesis summaries: its own
    *   (muon), in step with the track, and a proton fit;
@@ -68,21 +66,14 @@ namespace sand::test {
 
    private:
     void check_hits(const sand::tracker::digits& digits, const sand::tracker::tracker_hits& hits);
-    void make_tracks(const sand::tracker::tracker_hits& hits, sand::tracker::tracks& tracks) const;
+    void make_tracks(const sand::tracker::tracker_hits& hits, const sand::geoinfo::tracker_info& tracker,
+                     sand::tracker::tracks& tracks) const;
 
     double m_drift_velocity{0.};
     double m_wire_velocity{0.};
     double m_t0_offset{0.};
     std::string m_csv;
   };
-
-  namespace {
-
-    /// Largest difference allowed between a coordinate computed from the wire ends and its exact value: a few
-    /// rounding errors of the largest coordinate involved (each operation rounds by at most half an ulp)
-    double rounding(double scale) { return 8. * std::numeric_limits<double>::epsilon() * scale; }
-
-  } // namespace
 
   void tracker_hits_write_check::check_hits(const sand::tracker::digits& digits,
                                             const sand::tracker::tracker_hits& hits) {
@@ -98,38 +89,31 @@ namespace sand::test {
 
       auto const& w       = tracker.wire_at(d.channel());
       double const length = std::sqrt((w.tail - w.head).Mag2());
-      double const scale  = std::max(std::sqrt(w.head.Mag2()), std::sqrt(w.tail.Mag2()));
-      UFW_ASSERT(h.width() == w.max_radius, "Hit {} must have the maximum radius of its wire as width: {} and {}.", i,
-                 h.width(), w.max_radius);
-      // Axis: unit vector along the wire, from head to tail
-      auto const along = (w.tail - w.head) / length;
-      UFW_ASSERT(std::abs(h.axis().R() - 1.) <= rounding(1.), "The axis of hit {} must be a unit vector, |a| = {}.", i,
-                 h.axis().R());
-      UFW_ASSERT((h.axis() - along).R() <= rounding(1.), "The axis of hit {} must point from head to tail.", i);
-      // Centre: at half the length from both ends
-      double const to_head = std::sqrt((h.centre() - w.head).Mag2());
-      double const to_tail = std::sqrt((h.centre() - w.tail).Mag2());
-      UFW_ASSERT(std::abs(to_head - 0.5 * length) <= rounding(scale)
-                     && std::abs(to_tail - 0.5 * length) <= rounding(scale),
-                 "The centre of hit {} must be the midpoint of its wire: {} and {} mm from the ends, length {} mm.", i,
-                 to_head, to_tail, length);
       // Crossing-time interval by hand, with the calibration of the configuration
       double const latest   = d.tdc() - m_t0_offset;
       double const earliest = d.tdc() - (w.max_radius / m_drift_velocity + length / m_wire_velocity + m_t0_offset);
-      UFW_ASSERT(h.t().latest() == latest, "Hit {}: latest crossing time {}, expected {}.", i, h.t().latest(), latest);
-      UFW_ASSERT(h.t().earliest() == earliest, "Hit {}: earliest crossing time {}, expected {}.", i,
-                 h.t().earliest(), earliest);
-      UFW_ASSERT(h.t().best() == 0.5 * (earliest + latest), "Hit {}: best crossing time {}, expected the midpoint {}.",
-                 i, h.t().best(), 0.5 * (earliest + latest));
+      auto const& t         = h.crossing_interval();
+      UFW_ASSERT(t.latest() == latest, "Hit {}: latest crossing time {}, expected {}.", i, t.latest(), latest);
+      UFW_ASSERT(t.earliest() == earliest, "Hit {}: earliest crossing time {}, expected {}.", i, t.earliest(),
+                 earliest);
+      UFW_ASSERT(t.best() == 0.5 * (earliest + latest), "Hit {}: best crossing time {}, expected the midpoint {}.", i,
+                 t.best(), 0.5 * (earliest + latest));
     }
   }
 
   void tracker_hits_write_check::make_tracks(const sand::tracker::tracker_hits& hits,
+                                             const sand::geoinfo::tracker_info& tracker,
                                              sand::tracker::tracks& tracks) const {
     using track = sand::tracker::track;
     if (hits.size() < 3) {
       return;
     }
+    // The wire of a hit, from the geometry
+    auto const wire = [&](std::size_t i) -> const sand::geoinfo::tracker_info::wire& {
+      return tracker.wire_at(hits.at(i).channel());
+    };
+    // z of the site of a hit: the midpoint of its wire
+    auto const site_z = [&](std::size_t i) { return 0.5 * (wire(i).head.z() + wire(i).tail.z()); };
     std::mt19937 gen(4040 + ufw::context::current()->id());
     std::uniform_real_distribution<double> u(0., 1.);
     std::normal_distribution<double> g(0., 1.);
@@ -144,7 +128,7 @@ namespace sand::test {
     fitted.ndf         = 12. * u(gen);
     for (std::size_t i = 0; i < std::min<std::size_t>(6, hits.size()); ++i) {
       track::site s;
-      s.z = hits.at(i).centre().z();
+      s.z = site_z(i);
       for (auto& v : s.state) {
         v = g(gen);
       }
@@ -155,7 +139,7 @@ namespace sand::test {
         track::hit_on_track h;
         h.hit          = hits.key(i);
         h.side         = side;
-        h.drift_radius = hits.at(i).max_radius() * u(gen);
+        h.drift_radius = wire(i).max_radius * u(gen);
         h.weight       = u(gen);
         h.residual     = g(gen);
         h.pull         = g(gen);
@@ -192,7 +176,7 @@ namespace sand::test {
     std::shuffle(order.begin(), order.end(), gen);
     for (std::size_t k = 0; k < 3; ++k) {
       track::site s;
-      s.z = hits.at(order[k]).centre().z();
+      s.z = site_z(order[k]);
       track::hit_on_track h;
       h.hit  = hits.key(order[k]);
       h.side = k % 2 ? track::wire_side::right : track::wire_side::left;
@@ -208,7 +192,7 @@ namespace sand::test {
     failed.reason = "pass 2: propagation to site 1 failed";
     for (std::size_t k = 0; k < 2; ++k) {
       track::site s;
-      s.z = hits.at(hits.size() - 1 - k).centre().z();
+      s.z = site_z(hits.size() - 1 - k);
       track::hit_on_track h;
       h.hit = hits.key(hits.size() - 1 - k);
       s.hits.push_back(h);
@@ -246,7 +230,7 @@ namespace sand::test {
     UFW_ASSERT(&hits == &sand::tracker::tracker_hits_store(), "The input 'hits' must be the store tracker_hits_store.");
 
     check_hits(digits, hits);
-    make_tracks(hits, tracks);
+    make_tracks(hits, instance<sand::geoinfo>().tracker(), tracks);
 
     // Reference for the read run: one row per hit and per track
     auto const csv_file = ufw::config::expand_path(m_csv, ufw::config::io::write | ufw::config::io::file);

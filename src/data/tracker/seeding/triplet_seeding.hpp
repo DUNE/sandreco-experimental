@@ -7,7 +7,7 @@
 #include <kalman/session.hpp>
 #include <kalman/state.hpp>
 #include <magnetic_field/magnetic_field.hpp>
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 #include <tracker/seed.h>
 
 #include <array>

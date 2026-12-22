@@ -1,6 +1,6 @@
 #pragma once
 
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 #include <tracker/seed.h>
 
 #include <geoinfo/tracker_info.hpp>
@@ -26,7 +26,7 @@
 namespace sand::tracker::seeding {
 
   /// The wire of a hit, as the measurement models take it
-  using wire_lookup = std::function<kalman::wire_geometry(const sand::tracker::hit&)>;
+  using wire_lookup = std::function<kalman::wire_geometry(const sand::tracker::wire_hit&)>;
 
   /**
    * @brief The particle hypothesis of the time of a seed: massless, |q| = 1, so that the time of flight between two

@@ -27,10 +27,10 @@ namespace {
   constexpr double inf = std::numeric_limits<double>::infinity();
 
   /// A hit with the crossing interval [earliest, latest] and best its midpoint, or `best` if given
-  sand::tracker::hit make_hit(double earliest, double latest, double best = std::numeric_limits<double>::quiet_NaN()) {
+  sand::tracker::wire_hit make_hit(double earliest, double latest,
+                                   double best = std::numeric_limits<double>::quiet_NaN()) {
     double const b = std::isnan(best) ? earliest + (latest - earliest) / 2. : best;
-    return sand::tracker::hit(0, sand::channel_id{}, sand::pos_3d(0., 0., 0.), sand::dir_3d(1., 0., 0.),
-                              sand::reco::timerange(b, earliest, latest), 5., latest);
+    return sand::tracker::wire_hit(0, sand::channel_id{}, latest, sand::reco::timerange(b, earliest, latest));
   }
 
   /// A store with one hit per interval, in the order given
@@ -169,7 +169,7 @@ BOOST_AUTO_TEST_CASE(identical_times_are_ordered_by_key) {
   std::vector<std::size_t> order;
   for (auto const& r : refs) {
     order.push_back(r.position());
-    BOOST_TEST(r.t() == store[r.position()].t().earliest());
+    BOOST_TEST(r.t() == store[r.position()].crossing_interval().earliest());
   }
   BOOST_TEST(order == (std::vector<std::size_t>{3, 0, 1, 2}), boost::test_tools::per_element());
   auto const w = make_time_windows(store, 0., 1);
@@ -225,13 +225,14 @@ BOOST_AUTO_TEST_CASE(every_hit_is_in_exactly_one_window) {
       for (auto const& k : keys[i]) {
         ++seen[k.get()];
         // the hit starts in its window, and its whole interval is inside it
-        auto const t = store[k.get()].t();
+        auto const t = store[k.get()].crossing_interval();
         BOOST_TEST(w[i].earliest() <= t.earliest());
         BOOST_TEST(t.latest() < w[i].latest());
       }
       // keys in time order
       for (std::size_t j = 1; j < keys[i].size(); ++j) {
-        BOOST_TEST(store[keys[i][j - 1].get()].t().earliest() <= store[keys[i][j].get()].t().earliest());
+        BOOST_TEST(store[keys[i][j - 1].get()].crossing_interval().earliest()
+                   <= store[keys[i][j].get()].crossing_interval().earliest());
       }
     }
     for (auto s : seen) {

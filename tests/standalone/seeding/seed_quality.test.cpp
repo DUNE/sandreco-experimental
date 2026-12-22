@@ -4,7 +4,7 @@
 #include <test_helpers.hpp>
 
 // The sandreco data headers first: common/version.h must precede the ufw headers
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 #include <tracker/seed.h>
 #include <tracker/track.h>
 
@@ -105,11 +105,8 @@ namespace {
         auto const& w = wires[i];
         sand::channel_id ch;
         ch.raw = i;
-        sand::pos_3d const head  = w.head();
-        sand::dir_3d const along = w.tail() - w.head();
         double const radius = 10.;
-        hits.push_back(sand::tracker::hit(i, ch, head + 0.5 * along, along / w.length(),
-                                          kf::crossing_time(t[i], radius, w.length(), s_cal), radius, recorded[i]));
+        hits.push_back(sand::tracker::wire_hit(i, ch, recorded[i], kf::crossing_time(t[i], radius, w.length(), s_cal)));
       }
       return hits;
     }
@@ -126,7 +123,7 @@ namespace {
 
     /// The wire of a hit: the wire of its channel
     sd::wire_lookup lookup() const {
-      return [this](const sand::tracker::hit& h) { return wires.at(h.channel().raw); };
+      return [this](const sand::tracker::wire_hit& h) { return wires.at(h.channel().raw); };
     }
   };
 
@@ -281,7 +278,7 @@ BOOST_AUTO_TEST_CASE(errors) {
   {
     auto s      = good;
     auto larger = c.store(c.tdc); // keys are made by a store: one more hit gives the key hits.size()
-    larger.push_back(sand::tracker::hit(larger[0]));
+    larger.push_back(sand::tracker::wire_hit(larger[0]));
     s.hits.push_back(larger.key(hits.size()));
     BOOST_CHECK_THROW(check(s), std::out_of_range);
   }

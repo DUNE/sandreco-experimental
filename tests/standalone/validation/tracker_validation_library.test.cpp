@@ -9,7 +9,7 @@
 #include <validation/output_files.hpp>
 #include <validation/statistics.hpp>
 
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 #include <tracker/seed.h>
 #include <tracker/track.h>
 
@@ -158,7 +158,7 @@ BOOST_AUTO_TEST_CASE(distinct_hits_of_a_track) {
   sand::tracker::tracker_hits store;
   std::vector<sand::tracker::tracker_hits_index> keys;
   for (int i = 0; i < 4; ++i) {
-    keys.push_back(store.push_back(sand::tracker::hit{}));
+    keys.push_back(store.push_back(sand::tracker::wire_hit{}));
   }
   track t;
   for (std::size_t s = 0; s < 2; ++s) {

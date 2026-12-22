@@ -99,7 +99,7 @@ namespace {
                              {c * nx + 0.5 * s_length * ux, c * ny + 0.5 * s_length * uy, z});
   }
 
-  /// A hit of the window from its wire and TDC, with the crossing-time interval of sand::tracker::hit, on a wire of no
+  /// A hit of the window from its wire and TDC, with the crossing-time interval of sand::tracker::wire_hit, on a wire of no
   /// geometry: the planes of make_planes(), three views per station, plane is the position of its plane along z
   kf::wire_hit make_hit(std::size_t store, const kf::wire_geometry& w, double tdc, std::size_t plane,
                         std::size_t wire_id) {

@@ -4,7 +4,7 @@
 #include <test_helpers.hpp>
 
 // The sandreco data headers first: common/version.h must precede the ufw headers
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 #include <tracker/track.h>
 
 #include "kalman/kalman_daf_toy.hpp"
@@ -64,12 +64,9 @@ namespace {
           if (it == hit_of_digit.end()) {
             sand::channel_id ch;
             ch.raw         = hits.size();
-            sand::pos_3d const head  = c.wire.head();
-            sand::dir_3d const along = c.wire.tail() - c.wire.head();
             double const radius = 0.5 * wire_pitch;
-            auto const key =
-                hits.push_back(sand::tracker::hit(digit, ch, head + 0.5 * along, along / c.wire.length(),
-                                                  crossing_time(c.tdc, radius, c.wire.length(), cal), radius, c.tdc));
+            auto const key      = hits.push_back(
+                sand::tracker::wire_hit(digit, ch, c.tdc, crossing_time(c.tdc, radius, c.wire.length(), cal)));
             it = hit_of_digit.emplace(digit, key.get()).first;
           }
           c.id = it->second;

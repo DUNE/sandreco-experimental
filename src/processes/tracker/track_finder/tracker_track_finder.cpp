@@ -11,7 +11,7 @@
 #include <kalman_bridge/track_conversion.hpp>
 #include <particle_table/particle_table.hpp>
 #include <seeding/seed_builder.hpp>
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 #include <tracker/seed.h>
 #include <tracker/time_windows.h>
 #include <tracker/track.h>

@@ -106,7 +106,7 @@ namespace sand::tracker::seeding {
 
   seed_quality_result seed_quality(const sand::tracker::seed& s, const sand::tracker::tracker_hits& hits,
                                    const sand::geoinfo::tracker_info& geo, kalman::session& kf) {
-    auto const wire_of = [&geo](const sand::tracker::hit& h) {
+    auto const wire_of = [&geo](const sand::tracker::wire_hit& h) {
       return kalman::to_wire_geometry(geo.wire_at(h.channel()));
     };
     return seed_quality(s, hits, wire_of, kf);

@@ -18,8 +18,8 @@ namespace sand::tracker {
    *
    * \brief Builds the store of tracker hits, `tracker_hits`, from the digits of the tracker.
    *
-   * One sand::tracker::hit per digit, in the order of the digits, so that the position of a hit in the store is the
-   * position of its digit in the collection (sand::tracker::hit::digit()). Each hit is made by
+   * One sand::tracker::wire_hit per digit, in the order of the digits, so that the position of a hit in the store is
+   * the position of its digit in the collection (sand::tracker::wire_hit::digit()). Each hit is made by
    * sand::tracker::make_hit() (make_hit.hpp) with the wire of the digit, sand::geoinfo::tracker_info::wire_at() of its
    * channel, and the reconstruction calibration of the Kalman engine (drift and wire velocities, t0 offset), for the
    * interval of the crossing times compatible with the TDC. The hits are shared between the tracks, which hold keys

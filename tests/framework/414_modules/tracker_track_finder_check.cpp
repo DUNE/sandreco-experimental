@@ -1,5 +1,5 @@
 #include <common/timerange.h>
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 #include <tracker/time_windows.h>
 #include <tracker/track.h>
 

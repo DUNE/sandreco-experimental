@@ -218,7 +218,7 @@ checks of the file format.
 | File | Purpose |
 |---|---|
 | `digi.h` | The drift digit of a wire |
-| `hit.h` | A hit: a digit with its wire, its crossing-time interval and its maximum drift radius, in the shared store `tracker_hits_store` |
+| `wire_hit.h` | A hit, `wire_hit`: a digit on a wire (digit, channel, TDC) and its crossing-time interval, in the shared store `tracker_hits_store`; a type of its own, not a `reco::hit` (issue 209) |
 | `seed.h` | A seed: a state at a z, its covariance and the keys of its hits |
 | `track.h` | The fitted track of the file format: sites, hits on the track, fit summaries per hypothesis; `validate()` checks the format |
 
@@ -557,7 +557,7 @@ Every file and main type of the inventory (section 1), and where it goes. "Remov
 | Today | Target |
 |---|---|
 | `include/tracker/digi.h` | unchanged |
-| `include/tracker/hit.h` | unchanged; `hit::no_digit` removed (no user); `hit::max_radius()` removed (a second name of `width()`, used only by tests) |
+| `include/tracker/hit.h` | `include/tracker/wire_hit.h`, class `wire_hit` (issue 209, merged at step 7b): digit, channel, TDC and `crossing_interval()`, no longer a `reco::hit` (no centre, axis or width) |
 | `include/tracker/seed.h` | unchanged |
 | `include/tracker/track.h` | unchanged; `validate()` kept: it checks the file format |
 | `include/tracker/time_windows.h`: `timed_hit`, `time_ordered_hits` | time windows library, `timed_hit.hpp/.cpp`; the finiteness check of the crossing interval becomes a precondition |

@@ -1,7 +1,7 @@
 #pragma once
 
 #include <common/timerange.h>
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 #include <tracker/time_windows.h>
 
 #include <ufw/utils.hpp>
@@ -25,7 +25,7 @@ namespace sand::tracker {
   /**
    * @brief Time windows from the crossing intervals of the tracker hits.
    *
-   * 1. The hits are ordered by the start (earliest) of their crossing interval, sand::tracker::hit::t(), equal starts
+   * 1. The hits are ordered by the start (earliest) of their crossing interval, sand::tracker::wire_hit::crossing_interval(), equal starts
    *    by position in the store (time_ordered_hits()), so that the result is reproducible.
    * 2. A window starts with the first hit; each following hit joins it if its interval overlaps the window or starts
    *    at most `margin` after its end (start - end <= margin); otherwise it starts the next window. The end of a
@@ -67,7 +67,7 @@ namespace sand::tracker {
     double earliest = 0.;
     double end      = 0.;
     for (auto const& r : refs) {
-      auto const t = hits[r.position()].t();
+      auto const t = hits[r.position()].crossing_interval();
       // The gap start - end, not start against end + margin: the sum would round a gap just above the margin to it
       if (!bests.empty() && t.earliest() - end > margin) {
         close(earliest, end);

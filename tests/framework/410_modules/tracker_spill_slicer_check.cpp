@@ -1,5 +1,5 @@
 #include <common/timerange.h>
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 #include <tracker/time_windows.h>
 
 #include <ufw/config.hpp>
@@ -99,7 +99,7 @@ namespace sand::test {
       std::vector<reco::timerange> t;
       for (auto const& k : keys[i]) {
         ++seen.at(k.get());
-        t.push_back(hits.at(k.get()).t());
+        t.push_back(hits.at(k.get()).crossing_interval());
       }
       std::sort(t.begin(), t.end(),
                 [](const reco::timerange& a, const reco::timerange& b) { return a.earliest() < b.earliest(); });

@@ -1,5 +1,5 @@
 #include <tracker/digi.h>
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 #include <tracker/track.h>
 
 #include <edep_reader/edep_reader.hpp>

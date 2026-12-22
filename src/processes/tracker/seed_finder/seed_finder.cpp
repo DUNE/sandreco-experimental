@@ -3,7 +3,7 @@
 #include <common/timerange.h>
 #include <kalman_engine/engine.hpp>
 #include <seeding/seed_builder.hpp>
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 #include <tracker/seed.h>
 #include <tracker/time_windows.h>
 

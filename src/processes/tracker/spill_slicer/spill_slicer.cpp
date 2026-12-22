@@ -25,7 +25,7 @@ namespace sand::tracker {
    * sand::tracker::hits_per_window() (tracker/time_windows.h).
    *
    * Each hit carries the interval of the times at which its particle can have crossed the wire plane, given its TDC
-   * (sand::tracker::hit::t()). The algorithm (sand::tracker::make_time_windows()):
+   * (sand::tracker::wire_hit::crossing_interval()). The algorithm (sand::tracker::make_time_windows()):
    * 1. the hits are ordered by the start (earliest) of their interval, equal starts by position in the store;
    * 2. a hit joins the current window if its interval overlaps it or starts at most `margin` after its end, otherwise
    *    it opens the next window;

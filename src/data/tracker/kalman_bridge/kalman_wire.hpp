@@ -1,6 +1,6 @@
 #pragma once
 
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 
 #include <geoinfo/tracker_info.hpp>
 #include <kalman/measurement.hpp>
@@ -34,8 +34,8 @@ namespace sand::tracker::kalman {
     const sand::geoinfo::tracker_info::wire* geometry;
     double max_radius; ///< Maximum drift radius of the cell [mm], sand::geoinfo::tracker_info::wire::max_radius
     double tdc;        ///< TDC [ns]
-    double earliest;   ///< Start of the crossing-time interval of the hit, hit::t() [ns]
-    double latest;     ///< End of the crossing-time interval of the hit, hit::t() [ns]
+    double earliest;   ///< Start of the crossing-time interval of the hit, wire_hit::crossing_interval() [ns]
+    double latest;     ///< End of the crossing-time interval of the hit, wire_hit::crossing_interval() [ns]
     sand::geoinfo::tracker_info::wire_place place; ///< Place of its wire, sand::geoinfo::tracker_info::place()
   };
 

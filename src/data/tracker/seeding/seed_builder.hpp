@@ -5,7 +5,7 @@
 #include <common/data.h>
 #include <common/timerange.h>
 #include <kalman/session.hpp>
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 #include <tracker/seed.h>
 
 #include <ufw/config.hpp>

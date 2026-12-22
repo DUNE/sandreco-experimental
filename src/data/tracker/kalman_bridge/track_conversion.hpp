@@ -5,7 +5,7 @@
 #include <kalman/state.hpp>
 #include <kalman/track.hpp>
 
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 #include <tracker/track.h>
 
 #include <array>

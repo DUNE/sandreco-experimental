@@ -2,7 +2,7 @@
 
 #include <common/timerange.h>
 #include <common/timeslicer.h>
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 
 #include <ufw/utils.hpp>
 
@@ -17,7 +17,7 @@
  *        sand::tracker::spill_slicer, for the consumers of the windows (seed, track finding).
  *
  * The windows (sand::reco::timeranges) are half-open intervals [earliest, latest) of the start of the crossing interval
- * of the hits, sand::tracker::hit::t().earliest(). A consumer reads the flat store and the windows and slices locally
+ * of the hits, sand::tracker::wire_hit::crossing_interval().earliest(). A consumer reads the flat store and the windows and slices locally
  * with sand::reco::timeslicer: the hits are never copied or split. See docs/tracker/pattern_recognition.md.
  */
 
@@ -27,7 +27,7 @@ namespace sand::tracker {
    * @brief A time-ordered reference to a hit of the store `tracker_hits`, for sand::reco::timeslicer.
    *
    * Holds the key of the hit and the time t() the windows are made of: the start (earliest) of the interval of the
-   * crossing times of the hit, sand::tracker::hit::t().earliest(). It does not resolve the key, so it can be used
+   * crossing times of the hit, sand::tracker::wire_hit::crossing_interval().earliest(). It does not resolve the key, so it can be used
    * without a context; the hit is *key() in the context of the store.
    */
   class timed_hit {
@@ -35,7 +35,7 @@ namespace sand::tracker {
     /**
      * @brief Reference to a hit.
      * @param key  Key of the hit in its store
-     * @param time Start of its crossing interval [ns], sand::tracker::hit::t().earliest()
+     * @param time Start of its crossing interval [ns], sand::tracker::wire_hit::crossing_interval().earliest()
      */
     timed_hit(tracker_hits_index key, double time) : m_key(key), m_time(time) {}
 
@@ -64,7 +64,7 @@ namespace sand::tracker {
     std::vector<timed_hit> refs;
     refs.reserve(hits.size());
     for (std::size_t i = 0; i < hits.size(); ++i) {
-      refs.emplace_back(hits.key(i), hits[i].t().earliest());
+      refs.emplace_back(hits.key(i), hits[i].crossing_interval().earliest());
     }
     std::sort(refs.begin(), refs.end(), [](const timed_hit& lhs, const timed_hit& rhs) {
       return lhs.t() < rhs.t() || (lhs.t() == rhs.t() && lhs.position() < rhs.position());

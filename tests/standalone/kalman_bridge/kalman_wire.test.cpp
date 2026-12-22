@@ -5,7 +5,7 @@
 #include <tracker_test_context.hpp>
 
 // The sandreco data headers first: common/version.h must precede the ufw headers
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
@@ -50,10 +50,9 @@ namespace {
   }
 
   /// A hit on wire w with a TDC and a crossing interval of its own: the values only need to be told apart
-  sand::tracker::hit hit_on(const wire_type& w, std::size_t digit) {
+  sand::tracker::wire_hit hit_on(const wire_type& w, std::size_t digit) {
     double const tdc = 100. + static_cast<double>(digit);
-    return sand::tracker::hit(digit, w.daq_channel, w.head, (w.tail - w.head).Unit(),
-                              sand::reco::timerange(tdc - 10., tdc - 20., tdc - 5.), w.max_radius, tdc);
+    return sand::tracker::wire_hit(digit, w.daq_channel, tdc, sand::reco::timerange(tdc - 10., tdc - 20., tdc - 5.));
   }
 
 } // namespace
@@ -97,8 +96,8 @@ BOOST_AUTO_TEST_CASE(wire_hit_of_a_key) {
     BOOST_TEST((wh.wire.tail() == g.tail()));
     BOOST_TEST(wh.max_radius == w.max_radius);
     BOOST_TEST(wh.tdc == h.tdc());
-    BOOST_TEST(wh.earliest == h.t().earliest());
-    BOOST_TEST(wh.latest == h.t().latest());
+    BOOST_TEST(wh.earliest == h.crossing_interval().earliest());
+    BOOST_TEST(wh.latest == h.crossing_interval().latest());
     BOOST_TEST(wh.place.station_index == pl.station_index);
     BOOST_TEST(wh.place.view_index == pl.view_index);
     BOOST_TEST(wh.place.plane_index == pl.plane_index);

@@ -200,7 +200,7 @@ namespace sand::tracker::seeding::triplets {
       in.push_back(kf::make_wire_hit(key, hits, tracker));
       geometry_of.emplace(hits[key.get()].channel().raw, in.back().wire);
     }
-    wire_lookup const lookup = [&](const hit& h) { return geometry_of.at(h.channel().raw); };
+    wire_lookup const lookup = [&](const sand::tracker::wire_hit& h) { return geometry_of.at(h.channel().raw); };
     auto const groups =
         make_groups(in, [&](std::size_t a, std::size_t b) { return in[a].geometry->is_adjacent(in[b].geometry); });
     // Points, station by station; their groups as positions in groups

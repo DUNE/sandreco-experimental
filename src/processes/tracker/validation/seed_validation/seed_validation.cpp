@@ -12,7 +12,7 @@
 #include <validation/comparison.hpp>
 #include <validation/statistics.hpp>
 #include <tracker/digi.h>
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 #include <tracker/seed.h>
 
 #include <TDirectory.h>
