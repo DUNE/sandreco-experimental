@@ -110,8 +110,6 @@ namespace sand::test {
       m_kf = kf.make_session();
     }
     UFW_ASSERT(static_cast<bool>(m_kf), "make_session() gave an unbound session");
-    UFW_ASSERT(kf.material() == nullptr, "the engine has a material with the \"none\" material model: {}",
-               kf.material() ? kf.material()->description() : "");
     // A second session from the same engine is bound too, and independent of the first
     {
       session other = kf.make_session();

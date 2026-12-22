@@ -214,43 +214,29 @@ namespace sand::tracker {
 
   } // namespace
 
-  std::optional<std::string> tracker_track_finder::check(const settings& s) {
-    namespace kf = sand::tracker::kalman;
-    if (s.algorithm != algorithm_kind::road_daf) {
-      return fmt::format("'algorithm' must be \"road_daf\", got {}.", static_cast<int>(s.algorithm));
-    }
-    if (s.direction != kf::fit_direction::along_motion && s.direction != kf::fit_direction::against_motion) {
-      return fmt::format("'direction' must be \"along\" or \"against\", got {}.", static_cast<int>(s.direction));
-    }
-    if (auto p = finding::check(s.road)) {
-      return p;
-    }
-    return finding::check(s.finder);
-  }
-
   void tracker_track_finder::configure(const ufw::config& cfg) {
     namespace kf = sand::tracker::kalman;
     process::configure(cfg);
-    // Every key is required: no defaults in the code. The types are checked as the keys are read
-    // (common/utils/settings_reader.h), the ranges by check()
-    settings s;
-    s.algorithm = su::choice<algorithm_kind>(cfg, s_name, "algorithm", {{"road_daf", algorithm_kind::road_daf}});
-    s.direction = su::choice<kf::fit_direction>(
+    // Every key is required: no defaults in the code. The types and the names of the choices are checked as the keys
+    // are read (common/utils/settings_reader.h), the ranges by the checks of the finding library. The algorithm has one
+    // value for now: its key is read and checked, and selects nothing.
+    su::choice<algorithm_kind>(cfg, s_name, "algorithm", {{"road_daf", algorithm_kind::road_daf}});
+    m_direction = su::choice<kf::fit_direction>(
         cfg, s_name, "direction",
         {{"along", kf::fit_direction::along_motion}, {"against", kf::fit_direction::against_motion}});
-    s.road.sigmas               = su::number(cfg, s_name, "road_sigmas");
-    s.road.time_tolerance       = su::number(cfg, s_name, "road_time_tolerance");
-    s.road.max_missing_stations = su::integer<int>(cfg, s_name, "max_missing_stations");
-    s.road.passes               = su::integer<int>(cfg, s_name, "road_passes");
-    s.road.first_stations       = su::integer<int>(cfg, s_name, "road_first_stations");
-    s.finder.used_weight        = su::number(cfg, s_name, "used_weight");
-    s.finder.min_wires          = su::integer<std::size_t>(cfg, s_name, "min_wires");
-    s.finder.max_chi2_ndf       = su::number(cfg, s_name, "max_chi2_ndf");
-    s.finder.max_used_fraction  = su::number(cfg, s_name, "max_used_fraction");
-    s.finder.max_iterations     = su::integer<int>(cfg, s_name, "max_iterations");
-    s.finder.allow_shared_hits  = su::boolean(cfg, s_name, "allow_shared_hits");
-    su::check(s_name, check(s));
-    m_settings = s;
+    m_road.sigmas               = su::number(cfg, s_name, "road_sigmas");
+    m_road.time_tolerance       = su::number(cfg, s_name, "road_time_tolerance");
+    m_road.max_missing_stations = su::integer<int>(cfg, s_name, "max_missing_stations");
+    m_road.passes               = su::integer<int>(cfg, s_name, "road_passes");
+    m_road.first_stations       = su::integer<int>(cfg, s_name, "road_first_stations");
+    m_finder.used_weight        = su::number(cfg, s_name, "used_weight");
+    m_finder.min_wires          = su::integer<std::size_t>(cfg, s_name, "min_wires");
+    m_finder.max_chi2_ndf       = su::number(cfg, s_name, "max_chi2_ndf");
+    m_finder.max_used_fraction  = su::number(cfg, s_name, "max_used_fraction");
+    m_finder.max_iterations     = su::integer<int>(cfg, s_name, "max_iterations");
+    m_finder.allow_shared_hits  = su::boolean(cfg, s_name, "allow_shared_hits");
+    su::check(s_name, finding::check(m_road));
+    su::check(s_name, finding::check(m_finder));
     // The global is built at its first instance<>(): here, so that its configuration is checked before any event
     instance<seeding::seed_builder>();
   }
@@ -282,7 +268,6 @@ namespace sand::tracker {
     for (std::size_t k = 0; k < tracker.plane_count(); ++k) {
       planes.push_back(tracker.get_plane_by_z_order(k));
     }
-    auto const& s       = m_settings;
     auto const keys     = hits_per_window(hits, windows);
     std::vector<std::vector<seed>> seeds_of(windows.size());
     for (auto const& sd : input) {
@@ -293,7 +278,7 @@ namespace sand::tracker {
     }
     finding::algorithm_step const step = [&](const seed& sd, const finding::window_hits& wh,
                                              const std::vector<bool>& available, kf::session& kfs) {
-      return finding::road_daf(sd, planes, wh, available, kfs, m_hyp, s.direction, s.road);
+      return finding::road_daf(sd, planes, wh, available, kfs, m_hyp, m_direction, m_road);
     };
     std::size_t const before = m_tracks;
     for (std::size_t iw = 0; iw < windows.size(); ++iw) {
@@ -311,7 +296,7 @@ namespace sand::tracker {
         m_reseed_counters.quality_failed += r.counters.quality_failed;
         return std::move(r.seeds);
       };
-      for (auto& a : finding::find_tracks(seeds_of[iw], wh, step, reseed, m_session, s.finder, m_counters)) {
+      for (auto& a : finding::find_tracks(seeds_of[iw], wh, step, reseed, m_session, m_finder, m_counters)) {
         auto const& c         = a.track;
         int const z_direction = c.prior.direction;
         output.push_back(kf::to_tracker_track(c.track, c.outcome, s_fit_hypothesis, z_direction, c.direction, hits,

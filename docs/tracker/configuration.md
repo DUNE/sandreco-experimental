@@ -40,7 +40,7 @@ are written once, in the Configuration section of the Doxygen block of the modul
 - **Settings start not set.** The members of the settings structs and of the modules have no default value either:
   a floating member starts at quiet NaN, an integer member at a named sentinel below its range (`s_unset_int`, -1,
   or `s_unset_count`, 0), an enumeration at a named value outside its enumerators (such as
-  `tracker_track_finder::s_unset_algorithm`), an output path empty. A boolean has no initializer. A list that is
+  `tracker_track_finder::s_unset_direction`), an output path empty. A boolean has no initializer. A list that is
   valid when empty (`hypotheses` of `tracker_ideal_tracks`: the true particle) has no sentinel; its key is required.
 - **Checks once, at configuration.** Each settings struct has one owner that fills it from the job configuration: the
   seed builder in its constructor, the modules in `configure()`. The owner checks the type of each key as it reads it,
@@ -183,8 +183,9 @@ The messages of the modules and of the global therefore always start with their 
 
 The configuration tests of each module (`tracker_spill_slicer_config`, `tracker_seed_builder_config`,
 `tracker_track_finder_config`, `tracker_ideal_tracks_config`, `tracker_seed_validation_config`, `tracker_validation`)
-configure it with the values of their own scenario and check the values read, and for each key a missing key, a
-value of the wrong type and a value out of its range: each case checks that the exception is `std::invalid_argument`
+configure it with the values of their own scenario and check, for each key, a missing key, a value of the wrong type
+and a value out of its range (the values read are checked too, except by `tracker_track_finder_config`: the module
+keeps them private): each case checks that the exception is `std::invalid_argument`
 and that its message names the key. They also check the consistency checks of the module (for example `min_wires` 6
 rejected). The fit service has the same tests in `kalman_engine`, and the seed builder and the fit service each have a
 test of the missing field (`tracker_seed_builder_no_field`, `kalman_engine_no_field`). The reader and the checks have

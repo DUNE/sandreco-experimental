@@ -56,7 +56,7 @@ namespace sand::tracker::kalman {
    *
    * \par Material
    * The engine owns the material description chosen by the "material_model" key, built once at construction and
-   * immutable afterwards (see material()), and make_session() binds a material probe of it in every session:
+   * immutable afterwards, and make_session() binds a material probe of it in every session:
    *  - `{ "type" : "stations" }`: the layers of the tracker stations, a station_material_budget built from
    *    sand::geoinfo::tracker_info and sand::material_table, so the job needs `"sand::material_table" : {}` in
    *    "globals" too;
@@ -142,8 +142,6 @@ namespace sand::tracker::kalman {
     const propagator_config& propagator_settings() const { return m_propagator; }
     /// Settings of the deterministic annealing filter of the sessions
     const daf_config& daf_settings() const { return m_daf; }
-    /// Material description of the sessions, owned by the engine; nullptr with the "none" material model
-    const sand::material_budget* material() const { return m_material.get(); }
 
     /**
      * @brief A new session, with a probe of the field of sand::geoinfo, a probe of the material of the engine (none

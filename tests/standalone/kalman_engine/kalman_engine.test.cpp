@@ -358,15 +358,6 @@ BOOST_AUTO_TEST_CASE(material_model_errors) {
   }
 }
 
-// "none": the engine owns no material and its sessions have none. (That a session without material fits as with an
-// empty sand::fixed_material_budget is checked in kalman_daf and in the framework test 042.)
-BOOST_AUTO_TEST_CASE(material_model_none) {
-  engine const kf(full_config());
-  BOOST_CHECK(kf.material() == nullptr);
-  auto s = kf.make_session();
-  BOOST_CHECK(static_cast<bool>(s));
-}
-
 namespace {
   /// The tracker of the test geometry and the material table of the context
   const sand::geoinfo::tracker_info& tracker() {
@@ -407,13 +398,16 @@ namespace {
   std::vector<sand::material_layer> crossed(const sand::material_budget& b, double z_from, double z_to, int direction) {
     return b.crossed_layers(nullptr, sand::pos_3d(0., 0., z_from), 0., 0., direction, z_to);
   }
+
+  /// All the layers of a budget: those crossed along the motion from far upstream to far downstream of the tracker
+  std::vector<sand::material_layer> all_layers(const sand::material_budget& b) { return crossed(b, -1e9, 1e9, +1); }
 } // namespace
 
 // The layers of the budget are those of tracker_info, one for one, sorted by z, with the properties of the material
 // table for their material name.
 BOOST_AUTO_TEST_CASE(station_budget_layers) {
   station_material_budget const b(tracker(), table());
-  auto const& layers = b.layers();
+  auto const layers = all_layers(b);
   BOOST_REQUIRE_GT(n_tracker_layers(), 0u);
   BOOST_CHECK_EQUAL(layers.size(), n_tracker_layers());
   BOOST_CHECK(std::is_sorted(layers.begin(), layers.end(),
@@ -452,7 +446,7 @@ BOOST_AUTO_TEST_CASE(station_budget_layers) {
 // of the same gap.
 BOOST_AUTO_TEST_CASE(station_budget_crossed_layers) {
   station_material_budget const b(tracker(), table());
-  auto const& L = b.layers();
+  auto const L = all_layers(b);
   BOOST_REQUIRE_GT(L.size(), 20u);
   // Two layers at least 1 mm thick, at a quarter and three quarters of the list
   auto thick_from = [&](std::size_t k) {
@@ -521,12 +515,13 @@ BOOST_AUTO_TEST_CASE(station_budget_crossed_layers) {
 // as in the smoother).
 BOOST_AUTO_TEST_CASE(station_budget_matches_fixed_budget) {
   station_material_budget const b(tracker(), table());
-  sand::fixed_material_budget const f(b.layers());
-  double const lo = b.layers().front().z - 50., hi = b.layers().back().z + 50.;
+  auto const L = all_layers(b);
+  sand::fixed_material_budget const f(L);
+  double const lo = L.front().z - 50., hi = L.back().z + 50.;
   std::mt19937 rng(158);
   std::uniform_real_distribution<double> z(lo, hi);
   for (int k = 0; k < 2000; ++k) {
-    double const from = z(rng), to = (k % 10 == 0) ? b.layers()[k % b.layers().size()].z : z(rng);
+    double const from = z(rng), to = (k % 10 == 0) ? L[k % L.size()].z : z(rng);
     for (int direction : {+1, -1}) {
       BOOST_CHECK(centres(crossed(b, from, to, direction)) == centres(crossed(f, from, to, direction)));
     }
@@ -557,20 +552,19 @@ BOOST_AUTO_TEST_CASE(station_budget_errors) {
                       "unexpected error: '" << other_x0 << "'");
 }
 
-// "stations": the engine owns a station_material_budget with all the layers of the tracker, and every session has a
-// probe of it: session.propagate() is the free propagate() with a probe of the material of the engine and the
-// radiation lengths of that propagation.
+// "stations": every session of the engine has a probe of a station_material_budget with all the layers of the tracker:
+// session.propagate() is the free propagate() with a probe of a station_material_budget built from the same tracker and
+// table, and the radiation lengths of that propagation, bit for bit.
 BOOST_AUTO_TEST_CASE(material_model_stations) {
   engine const kf(stations_config());
-  BOOST_REQUIRE(kf.material() != nullptr);
-  BOOST_CHECK_EQUAL(kf.material()->description(), "stations (" + std::to_string(n_tracker_layers()) + " layers)");
   auto s = kf.make_session();
   BOOST_REQUIRE(static_cast<bool>(s));
 
-  auto const& L = dynamic_cast<const station_material_budget&>(*kf.material()).layers();
+  station_material_budget const budget(tracker(), table());
+  auto const L = all_layers(budget);
   sand::uniform_field const field(sand::dir_3d(bx, by, bz));
   sand::field_probe probe(field);
-  sand::material_probe material(*kf.material());
+  sand::material_probe material(budget);
   state in              = make_state();
   in.z                  = L.front().z - 10.;
   in.par[Y]             = -2384.73;
@@ -591,6 +585,31 @@ BOOST_AUTO_TEST_CASE(material_model_stations) {
   BOOST_CHECK_GT(a->out.cov(TX, TX), field_only->out.cov(TX, TX));
 }
 
+// "none": the engine owns no material, and its sessions propagate in the field only: through the layers of the tracker,
+// as the field-only propagate(), bit for bit. (That a session without material fits as with an empty
+// sand::fixed_material_budget is checked in kalman_daf and in the framework test 042.)
+BOOST_AUTO_TEST_CASE(material_model_none) {
+  engine const kf(full_config());
+  auto s = kf.make_session();
+  BOOST_REQUIRE(static_cast<bool>(s));
+  auto const L = all_layers(station_material_budget(tracker(), table()));
+  sand::uniform_field const field(sand::dir_3d(bx, by, bz));
+  sand::field_probe probe(field);
+  state in           = make_state();
+  in.z               = L.front().z - 10.;
+  in.par[Y]          = -2384.73;
+  double const z_end = L.front().z + 1000.;
+  auto const a       = s.propagate(in, z_end, mu);
+  auto const b       = propagate(in, z_end, mu, probe, kf.propagator_settings());
+  BOOST_REQUIRE(a && b);
+  for (unsigned int i = 0; i < s_dim; ++i) {
+    BOOST_CHECK_EQUAL(a->out.par[i], b->out.par[i]);
+    for (unsigned int j = 0; j < s_dim; ++j) {
+      BOOST_CHECK_EQUAL(a->out.cov(i, j), b->out.cov(i, j));
+    }
+  }
+}
+
 // A fit through the material of the stations: a 1 GeV/c muon simulated with the session of a "stations" engine (mean
 // energy loss at every layer, no scattering), crossing wire planes at the centre of the gas layers of the first metre
 // of the tracker, in three views (0, -5 and +5 degrees), with exact TDC times and both sides of each wire as
@@ -598,7 +617,7 @@ BOOST_AUTO_TEST_CASE(material_model_stations) {
 BOOST_AUTO_TEST_CASE(fit_with_station_material) {
   engine const kf(stations_config());
   auto s        = kf.make_session();
-  auto const& L = dynamic_cast<const station_material_budget&>(*kf.material()).layers();
+  auto const L  = all_layers(station_material_budget(tracker(), table()));
 
   state truth;
   truth.z         = L.front().z - 10.;

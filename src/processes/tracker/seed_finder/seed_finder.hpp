@@ -15,9 +15,6 @@ namespace sand::tracker {
     void configure(const ufw::config& cfg) override;
     void run() override;
 
-    /// The counters of the job: the fitted triplets dropped because seeding::seed_quality() failed
-    const seeding::triplets::build_counters& counters() const { return m_counters; }
-
    private:
     sand::tracker::kalman::session m_session;     ///< Propagations and calibration of the engine
     seeding::triplets::build_counters m_counters; ///< Counters of the job, the sum of those of each call

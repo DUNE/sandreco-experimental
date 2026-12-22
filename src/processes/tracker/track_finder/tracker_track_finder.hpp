@@ -10,8 +10,6 @@
 #include <ufw/process.hpp>
 
 #include <cstddef>
-#include <optional>
-#include <string>
 #include <vector>
 
 namespace sand::tracker {
@@ -24,9 +22,7 @@ namespace sand::tracker {
       road_daf, ///< A road around the seed plus the DAF (road_daf.hpp)
     };
 
-    /// The value of settings::algorithm that is not set: no algorithm, which fails check()
-    static constexpr algorithm_kind s_unset_algorithm = static_cast<algorithm_kind>(-1);
-    /// The value of settings::direction that is not set: neither direction, which fails check()
+    /// The value of the direction before configure(): neither direction
     static constexpr sand::tracker::kalman::fit_direction s_unset_direction =
         static_cast<sand::tracker::kalman::fit_direction>(-1);
 
@@ -34,45 +30,21 @@ namespace sand::tracker {
     /// track is the particle identification, a later step that uses the summaries of the fits with each hypothesis
     static constexpr int s_fit_hypothesis = 211;
 
-    /**
-     * @brief Settings of the track finder, from the configuration (see the .cpp for the keys).
-     *
-     * No defaults: every member comes from a key of the configuration, read straight into the settings of the
-     * libraries (road, finder), and starts not set (NaN, s_unset_algorithm, s_unset_direction, finding::s_unset_int or
-     * finding::s_unset_count; finder.allow_shared_hits has no initializer), which fails check(). The reference value
-     * of each key, its unit and its justification are in the Configuration section of the module (the .cpp).
-     */
-    struct settings {
-      algorithm_kind algorithm{s_unset_algorithm}; ///< Key algorithm: the algorithm-specific step
-      /// Key direction: of the fits, "along" or "against" the motion
-      sand::tracker::kalman::fit_direction direction{s_unset_direction};
-      /// Keys road_sigmas, road_time_tolerance, max_missing_stations, road_passes and road_first_stations
-      finding::road_config road;
-      /// Keys used_weight, min_wires, max_chi2_ndf, max_used_fraction, max_iterations and allow_shared_hits
-      finding::finder_config finder;
-    };
-
-    /**
-     * @brief The first problem of the settings: an algorithm or a direction not set, or a problem of the road
-     *        (finding::check(const finding::road_config&)) or of the common part (finding::check(const
-     *        finding::finder_config&)). The message names the keys of the module.
-     * @return Nothing if the settings are valid
-     */
-    static std::optional<std::string> check(const settings& s);
-
     tracker_track_finder();
     /// Reads the keys, and builds the global sand::tracker::seeding::seed_builder, so that its errors stop the job here
     void configure(const ufw::config& cfg) override;
     void run() override;
 
-    /// The settings, as configured
-    const settings& configuration() const { return m_settings; }
-
    private:
     /// Session and hypothesis, once per job
     void prepare();
 
-    settings m_settings;                  ///< The configuration
+    /// Key direction: of the fits, "along" or "against" the motion
+    sand::tracker::kalman::fit_direction m_direction{s_unset_direction};
+    /// Keys road_sigmas, road_time_tolerance, max_missing_stations, road_passes and road_first_stations
+    finding::road_config m_road;
+    /// Keys used_weight, min_wires, max_chi2_ndf, max_used_fraction, max_iterations and allow_shared_hits
+    finding::finder_config m_finder;
     bool m_prepared{false};               ///< Whether prepare() ran
     sand::tracker::kalman::session m_session;           ///< Propagations, fits and reseeding of the engine
     sand::tracker::kalman::particle_hypothesis m_hyp{}; ///< The hypothesis of the fits, s_fit_hypothesis

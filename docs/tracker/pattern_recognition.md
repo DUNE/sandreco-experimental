@@ -1004,8 +1004,8 @@ The efficiencies of the guns change by at most 0.5 points (µ 100% in all; π 95
   ndf < 1 last); the bookkeeping of used hits (sum of the side weights); the acceptance (fit failed, too few wires, chi2 cut);
   the iterations on two tracks where the second gets a seed only after the first frees its hits (one iteration finds one
   track, three find both); shared hits.
-- `tracker_track_finder_config` (standalone, `tests/standalone/track_finder`): the values of a configuration read into
-  the settings, other values, a missing key, invalid values, `min_wires` 6 refused and 7 accepted, `road_first_stations`
+- `tracker_track_finder_config` (standalone, `tests/standalone/track_finder`): a missing key, a value of the wrong
+  type, invalid values, `min_wires` 6 refused and 7 accepted, `road_first_stations`
   above 0 with `road_passes` 1 refused; `configure()` gets the global of the seeds, so the test runs in a context with
   it.
 - `414_tracker_track_finder` (framework): digitization, hit builder, slicer, seed finder and track finder on four

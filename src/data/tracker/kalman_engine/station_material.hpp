@@ -82,9 +82,6 @@ namespace sand::tracker::kalman {
     /// "stations (N layers)"
     std::string description() const override;
 
-    /// All the layers of all the stations, sorted by increasing z
-    const std::vector<sand::material_layer>& layers() const { return m_layers; }
-
    private:
     std::vector<sand::material_layer> m_layers; ///< Sorted by increasing centre z
   };

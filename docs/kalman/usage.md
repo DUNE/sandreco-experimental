@@ -62,8 +62,8 @@ configuration (`calibration()`, `propagator_settings()`, `daf_settings()`) and a
 no field, the construction fails with a message that says to configure its `"field_model"` key.
 
 The engine also owns the material description chosen by its `"material_model"` key ([Configuration](#configuration)), built at
-construction: a `station_material_budget` for `"stations"`, nothing for `"none"`. `material()` returns it (null for
-`"none"`).
+construction: a `station_material_budget` for `"stations"`, nothing for `"none"`. It is reached only through the
+material probes of the sessions.
 
 The engine is immutable after construction, so many modules and threads can read it at once. For this reason it holds
 no lookup state: no field probe and no material probe. It neither propagates nor fits. It makes sessions with
