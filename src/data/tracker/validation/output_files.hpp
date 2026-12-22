@@ -16,7 +16,7 @@ class TFile;
  * Library sand_tracker_validation (src/data/tracker/validation), used by the validation modules
  * sand::tracker::tracker_validation and sand::tracker::seed_validation. One registry for both modules: two
  * instances, of the same module or of different ones, cannot write the same file. Checked by the standalone test
- * tracker_validation on constructed cases.
+ * tracker_validation_library on constructed cases.
  */
 
 namespace sand::tracker::validation {

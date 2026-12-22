@@ -455,7 +455,7 @@ study material is outside the repository (issue 189).
   is not finite (`residual_not_finite`, the reason naming the hit), with chi2 NaN and ndf 0.
 - `kalman_session` (`tests/standalone/kalman`): `session::propagate_in_field()` ignores the material of the session
   and accepts the massless hypothesis.
-- `tracker_validation` (`tests/standalone/validation`): residuals, pulls, dp/p and charge of a seed.
+- `tracker_validation_library` (`tests/standalone/validation`): residuals, pulls, dp/p and charge of a seed.
 - `412_tracker_seed_finder`, `413_tracker_seed_finder_rerun` and `412_tracker_seed_validation_output` (framework):
   digitization, hit builder, slicer and seed finder on the first three events of the test sample of the image; the seeds
   agree with an independent check (hits in their window, finite state, positive diagonal covariance, time in the window;

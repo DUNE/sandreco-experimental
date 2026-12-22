@@ -11,8 +11,8 @@ It is a validation module: it reads the truth library `sand_tracker_mc_truth`, w
 (the ctest `mc_truth_boundary`; allow-list in `tests/code_rules/check_mc_truth_boundary.py`). The functions that
 implement the definitions are in the library `sand_tracker_validation` (`src/data/tracker/validation`:
 `association.hpp`, `comparison.hpp`, `statistics.hpp`), shared with the seed validation, and the energy lost by a true
-particle in `mc_truth/energy_loss.hpp` of the truth library; the standalone tests `tracker_validation` and
-`tracker_mc_truth` check them.
+particle in `mc_truth/energy_loss.hpp` of the truth library; the standalone tests `tracker_validation_library` and
+`tracker_mc_truth` check them, and `tracker_validation` the configuration and the files of the module.
 
 ## Running it
 

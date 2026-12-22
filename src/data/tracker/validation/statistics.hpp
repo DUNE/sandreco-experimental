@@ -13,7 +13,7 @@
  *
  * Library sand_tracker_validation (src/data/tracker/validation), used by the validation modules
  * sand::tracker::tracker_validation and sand::tracker::seed_validation; the definitions are those of
- * docs/tracker/validation.md. Checked by the standalone test tracker_validation on constructed cases.
+ * docs/tracker/validation.md. Checked by the standalone test tracker_validation_library on constructed cases.
  */
 
 namespace sand::tracker::validation {
