@@ -35,7 +35,7 @@ namespace sand::tracker {
    *
    * The windows are ordered and disjoint by construction, and each hit belongs, by the start of its interval, to
    * exactly one of them. A window with fewer than `min_hits` hits is dropped, and its hits are in no window. An empty
-   * store gives no window. A hit whose interval is not finite raises an error.
+   * store gives no window. The crossing interval of each hit is finite: the hit builder checks it.
    *
    * The choice of the margin is in docs/tracker/pattern_recognition.md, with the study of the windows on the spill
    * samples.

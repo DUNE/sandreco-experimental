@@ -287,27 +287,4 @@ BOOST_AUTO_TEST_CASE(hits_per_window_rejects_invalid_windows) {
   BOOST_CHECK_THROW(hits_per_window(store, to_timeranges({sand::reco::timerange()})), ufw::exception);
 }
 
-BOOST_AUTO_TEST_CASE(non_finite_intervals_are_errors) {
-  tracker_hits nan_store;
-  nan_store.push_back(make_hit(0., 10.));
-  nan_store.push_back(sand::tracker::hit()); // default: NaN interval
-  BOOST_CHECK_THROW(make_time_windows(nan_store, 25., 1), ufw::exception);
-  BOOST_CHECK_THROW(time_ordered_hits(nan_store), ufw::exception);
-  tracker_hits inf_store;
-  inf_store.push_back(make_hit(0., inf, 5.)); // infinite end
-  BOOST_CHECK_THROW(make_time_windows(inf_store, 25., 1), ufw::exception);
-  tracker_hits minus_inf_store;
-  minus_inf_store.push_back(make_hit(-inf, 10., 5.)); // infinite start
-  BOOST_CHECK_THROW(make_time_windows(minus_inf_store, 25., 1), ufw::exception);
-  BOOST_CHECK_THROW(time_ordered_hits(minus_inf_store), ufw::exception);
-}
-
-BOOST_AUTO_TEST_CASE(invalid_parameters_are_errors) {
-  auto const store = make_store({{0., 10.}});
-  BOOST_CHECK_THROW(make_time_windows(store, -1., 1), ufw::exception);
-  BOOST_CHECK_THROW(make_time_windows(store, std::numeric_limits<double>::quiet_NaN(), 1), ufw::exception);
-  BOOST_CHECK_THROW(make_time_windows(store, inf, 1), ufw::exception);
-  BOOST_CHECK_THROW(make_time_windows(store, 25., 0), ufw::exception);
-}
-
 FIX_TEST_EXIT

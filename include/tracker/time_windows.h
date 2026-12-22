@@ -57,20 +57,14 @@ namespace sand::tracker {
    * @brief The hits of a store as time-ordered references: by t() (the start of the crossing interval), equal times by
    *        position in the store, so that the order is reproducible.
    * @param hits The store of tracker hits
-   * @throws ufw::exception if the start of the crossing interval of a hit is not finite (the hit builder never makes
-   *         such a hit)
+   * @pre the crossing interval of every hit is finite: not checked here, the hit builder checks it as it makes each
+   *      hit
    */
   inline std::vector<timed_hit> time_ordered_hits(const tracker_hits& hits) {
     std::vector<timed_hit> refs;
     refs.reserve(hits.size());
     for (std::size_t i = 0; i < hits.size(); ++i) {
-      double const t = hits[i].t().earliest();
-      if (!std::isfinite(t)) {
-        UFW_ERROR("sand::tracker::time_ordered_hits: hit {} has a crossing interval {} that does not start at a finite "
-                  "time.",
-                  i, hits[i].t());
-      }
-      refs.emplace_back(hits.key(i), t);
+      refs.emplace_back(hits.key(i), hits[i].t().earliest());
     }
     std::sort(refs.begin(), refs.end(), [](const timed_hit& lhs, const timed_hit& rhs) {
       return lhs.t() < rhs.t() || (lhs.t() == rhs.t() && lhs.position() < rhs.position());

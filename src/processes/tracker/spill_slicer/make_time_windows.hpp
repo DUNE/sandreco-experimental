@@ -44,23 +44,12 @@ namespace sand::tracker {
    * @param margin   Largest gap [ns] between the end of a window and the start of a hit that still joins it; >= 0
    * @param min_hits Smallest number of hits of a window that is kept; >= 1
    * @return The windows, ordered by time; none without hits
-   * @throws ufw::exception if margin is negative or not finite, if min_hits is zero, or if the crossing interval of
-   *         a hit is not finite (earliest, best or latest; the hit builder never makes such a hit)
+   * @pre margin finite and >= 0, min_hits >= 1: not checked here, their owner (sand::tracker::spill_slicer) checks
+   *      them at configuration
+   * @pre the crossing interval of every hit is finite (earliest, best and latest): not checked here, the hit builder
+   *      checks it as it makes each hit (make_hit())
    */
   inline std::vector<reco::timerange> make_time_windows(const tracker_hits& hits, double margin, std::size_t min_hits) {
-    if (!std::isfinite(margin) || margin < 0.) {
-      UFW_ERROR("sand::tracker::make_time_windows: the margin must be a finite number >= 0, got {}.", margin);
-    }
-    if (min_hits == 0) {
-      UFW_ERROR("sand::tracker::make_time_windows: the minimum number of hits of a window must be at least 1.");
-    }
-    for (std::size_t i = 0; i < hits.size(); ++i) {
-      auto const t = hits[i].t();
-      if (!std::isfinite(t.earliest()) || !std::isfinite(t.best()) || !std::isfinite(t.latest())) {
-        UFW_ERROR("sand::tracker::make_time_windows: hit {} has a crossing interval {} that is not finite.", i, t);
-      }
-    }
-
     std::vector<reco::timerange> windows;
     auto const refs = time_ordered_hits(hits);
     std::vector<double> bests;
