@@ -12,6 +12,8 @@
 #include <particle_table/particle_table.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
 
+#include <common/utils/settings_reader.h>
+
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>
 #include <ufw/factory.hpp>
@@ -82,10 +84,10 @@ namespace sand::tracker {
    * gives it back.
    *
    * \subsection Configuration
-   * Every key is required and there is no default in the code. A missing key throws the exception of ufw::json::at(),
-   * to which ufw adds the name of the task; a value of the wrong type or out of its range throws std::invalid_argument
-   * with a message that names the module and the key. The reference values are those of the studies, with their
-   * justification; a job or a test may set other values for its scenario (docs/tracker/configuration.md).
+   * Every key is required and there is no default in the code: a missing key, a value of the wrong type or out of its
+   * range throws std::invalid_argument with a message that names the module and the key. The reference values are
+   * those of the studies, with their justification; a job or a test may set other values for its scenario
+   * (docs/tracker/configuration.md).
    *
    * | Name                         | Type     | Unit   | Range                            | Description               |
    * |------------------------------|----------|--------|----------------------------------|---------------------------|
@@ -130,8 +132,8 @@ namespace sand::tracker {
    * test: against the motion if the true particle stops in the tracker, along it otherwise.
    *
    * The configured hypotheses must be charged particles of the particle table
-   * (sand::tracker::kalman::hypothesis_from_pdg(), checked at the first event); electrons and positrons are rejected at
-   * configuration.
+   * (sand::tracker::kalman::hypothesis_from_pdg()), other than electrons and positrons: checked at configuration, which
+   * therefore needs the global sand::particle_table.
    *
    * \subsection Dependencies
    * | Type                            | Comment                                                                  |
@@ -173,80 +175,37 @@ namespace sand::tracker {
 
   namespace {
 
-    constexpr std::string_view s_name = "sand::tracker::tracker_ideal_tracks";
+    namespace su = sand::utils;
 
-    /// The number v of the key; its range is checked once all the keys are read.
-    double number(const ufw::json& v, std::string_view key) {
-      if (!v.is_number()) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a number, got {}.", s_name, key, v.dump()));
-      }
-      return v.get<double>();
-    }
+    constexpr std::string_view s_name = "sand::tracker::tracker_ideal_tracks";
 
   } // namespace
 
   void tracker_ideal_tracks::configure(const ufw::config& cfg) {
+    namespace kf = sand::tracker::kalman;
     process::configure(cfg);
-    // Every key is required: no defaults in the code. The types are checked as the keys are read, the ranges once
-    // all the keys are read, so that a key left out of the reading fails them with its value not set
-    auto const& mh = cfg.at("min_hits");
-    // Non-negative, so that the conversion keeps the value
-    if (!mh.is_number_integer() || mh.get<long long>() < 0) {
-      UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: 'min_hits' must be a non-negative integer, got {}.", s_name, mh.dump()));
-    }
-    m_min_hits = mh.get<std::size_t>();
-
-    auto const& smearing = cfg.at("seed_smearing");
-    m_sigma_position     = number(smearing.at("position"), "seed_smearing.position");
-    m_sigma_slope        = number(smearing.at("slope"), "seed_smearing.slope");
-    m_sigma_qop_relative = number(smearing.at("qop_relative"), "seed_smearing.qop_relative");
-    m_sigma_time         = number(smearing.at("time"), "seed_smearing.time");
-
+    // Every key is required: no defaults in the code. The types are checked as the keys are read
+    // (common/utils/settings_reader.h), the ranges once all the keys are read, so that a key left out of the reading
+    // fails them with its value not set
+    m_min_hits           = su::integer<std::size_t>(cfg, s_name, "min_hits");
+    m_sigma_position     = su::number(cfg, s_name, "seed_smearing.position");
+    m_sigma_slope        = su::number(cfg, s_name, "seed_smearing.slope");
+    m_sigma_qop_relative = su::number(cfg, s_name, "seed_smearing.qop_relative");
+    m_sigma_time         = su::number(cfg, s_name, "seed_smearing.time");
     // An empty list: the hypothesis of the true particle of each track
-    m_hypotheses.clear();
-    auto const& h = cfg.at("hypotheses");
-    if (!h.is_array()) {
-      UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: 'hypotheses' must be an array of PDG codes (empty: the true particle's), got {}.",
-                             s_name, h.dump()));
-    }
-    for (auto const& x : h) {
-      if (!x.is_number_integer() || x.get<long long>() < std::numeric_limits<int>::min()
-          || x.get<long long>() > std::numeric_limits<int>::max()) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: 'hypotheses' must hold integer PDG codes, got {}.", s_name, x.dump()));
-      }
-      m_hypotheses.push_back(x.get<int>());
-    }
+    m_hypotheses = su::integers<int>(cfg, s_name, "hypotheses");
+    m_direction  = su::choice<direction_rule>(cfg, s_name, "direction",
+                                              {{"along", direction_rule::along},
+                                               {"against", direction_rule::against},
+                                               {"truth_rule", direction_rule::truth_rule}});
 
-    auto const& d = cfg.at("direction");
-    if (d == "along") {
-      m_direction = direction_rule::along;
-    } else if (d == "against") {
-      m_direction = direction_rule::against;
-    } else if (d == "truth_rule") {
-      m_direction = direction_rule::truth_rule;
-    } else {
-      UFW_EXCEPT(
-          std::invalid_argument,
-          fmt::format("{}: 'direction' must be \"along\", \"against\" or \"truth_rule\", got {}.", s_name, d.dump()));
-    }
-
-    // The ranges and the consistency of the hypotheses: NaN, 0 and s_unset_direction (not set) fail them
-    if (m_min_hits < 1) {
-      UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: 'min_hits' must be an integer of at least 1, got {}.", s_name, m_min_hits));
-    }
-    for (auto const& [key, v] :
-         {std::pair{"seed_smearing.position", m_sigma_position}, std::pair{"seed_smearing.slope", m_sigma_slope},
-          std::pair{"seed_smearing.qop_relative", m_sigma_qop_relative},
-          std::pair{"seed_smearing.time", m_sigma_time}}) {
-      if (!std::isfinite(v) || !(v > 0.)) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: '{}' must be a positive finite number, got {}.", s_name, key, v));
-      }
-    }
+    // The ranges and the consistency of the hypotheses: NaN and s_unset_count (not set) fail them
+    su::check(s_name,
+              su::first({su::integer("min_hits", m_min_hits, std::size_t{1}, std::numeric_limits<std::size_t>::max()),
+                         su::number("seed_smearing.position", m_sigma_position, 0., false),
+                         su::number("seed_smearing.slope", m_sigma_slope, 0., false),
+                         su::number("seed_smearing.qop_relative", m_sigma_qop_relative, 0., false),
+                         su::number("seed_smearing.time", m_sigma_time, 0., false)}));
     // Stored as positive codes (m_hypotheses)
     for (auto& code : m_hypotheses) {
       if (code == 0) {
@@ -254,7 +213,7 @@ namespace sand::tracker {
                    fmt::format("{}: 'hypotheses' must hold non-zero integer PDG codes, got 0.", s_name));
       }
       code = std::abs(code);
-      if (sand::tracker::kalman::is_electron(code)) {
+      if (kf::is_electron(code)) {
         UFW_EXCEPT(std::invalid_argument,
                    fmt::format("{}: 'hypotheses' holds {}: electron and positron hypotheses are not supported until "
                                "the electron energy-loss model exists (issue 174).",
@@ -267,9 +226,15 @@ namespace sand::tracker {
                    fmt::format("{}: 'hypotheses' holds the hypothesis {} more than once.", s_name, m_hypotheses[i]));
       }
     }
-    if (m_direction != direction_rule::along && m_direction != direction_rule::against
-        && m_direction != direction_rule::truth_rule) {
-      UFW_EXCEPT(std::invalid_argument, fmt::format("{}: 'direction' is not set.", s_name));
+    // Each code must be a charged particle of the table (hypothesis_from_pdg()): checked here, so that the error stops
+    // the job at configuration, and given again with the name of the key
+    auto const& table = instance<sand::particle_table>();
+    for (int code : m_hypotheses) {
+      try {
+        kf::hypothesis_from_pdg(table, code);
+      } catch (const std::invalid_argument& e) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: 'hypotheses' holds {}: {}", s_name, code, e.what()));
+      }
     }
   }
 
@@ -279,10 +244,12 @@ namespace sand::tracker {
     auto const& digits = get<sand::tracker::digits>("digi");
     auto const& hits   = get<sand::tracker::tracker_hits>("hits");
     auto& out          = set<sand::tracker::tracks>("tracks");
-    UFW_ASSERT(&hits == &sand::tracker::tracker_hits_store(),
-               "The requirement 'hits' of {} must have the public id tracker_hits_store, the id of the store of "
-               "tracker hits.",
-               s_name);
+    // A configuration error, which configure() cannot see: the public id of a requirement is resolved here
+    if (&hits != &sand::tracker::tracker_hits_store()) {
+      UFW_EXCEPT(std::invalid_argument, fmt::format("{}: the requirement 'hits' must have the public id "
+                                                    "tracker_hits_store, the id of the store of tracker hits.",
+                                                    s_name));
+    }
     if (hits.size() != digits.size()) {
       UFW_ERROR("{}: the store of tracker hits has {} hits and the digits are {}: the hits must be made from these "
                 "digits, one per digit (sand::tracker::tracker_hit_builder).",
@@ -292,9 +259,6 @@ namespace sand::tracker {
     auto const& table = instance<sand::particle_table>();
     if (!m_kf) {
       m_kf = instance<kf::engine>().make_session();
-      for (int code : m_hypotheses) {
-        kf::hypothesis_from_pdg(table, code); // throws for a code that is not a charged particle of the table
-      }
     }
     auto const& geo     = instance<sand::geoinfo>();
     auto const& tracker = geo.tracker();

@@ -1,20 +1,25 @@
 #define BOOST_TEST_MODULE tracker_ideal_tracks_config
 #include <boost/test/included/unit_test.hpp>
 
+#include <common/version.h>
+
 #include <test_helpers.hpp>
 
 #include <processes/tracker/validation/ideal_tracks/tracker_ideal_tracks.hpp>
 
 #include <ufw/config.hpp>
+#include <ufw/context.hpp>
 
+#include <algorithm>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 // The configuration of sand::tracker::tracker_ideal_tracks: a configuration is accepted, with an empty or a nonempty
-// list of hypotheses; a missing key is rejected by ufw::json::at(), values out of range with std::invalid_argument
-// with a message that names the module and the key. configure() needs no context.
+// list of hypotheses; a missing key, a value of the wrong type and values out of range are rejected with
+// std::invalid_argument, with a message that names the module and the key. configure() checks the hypotheses against
+// the particle table: it needs a context with the global sand::particle_table.
 
 namespace {
 
@@ -28,8 +33,20 @@ namespace {
     })");
   }
 
+  /// The context of the test, made once: the global sand::particle_table (the table of ROOT, no extra table)
+  void context() {
+    static ufw::context ctx;
+    static bool const initialized = [] {
+      ctx.init(ufw::json{{"globals", {{"sand::particle_table", ufw::json::object()}}}, {"contexts", {{"keys", 1}}}});
+      ctx.before_run();
+      return true;
+    }();
+    (void)initialized;
+  }
+
   /// The message of the std::invalid_argument thrown by configure() with cfg; "" if nothing is thrown
   std::string error_of(const ufw::json& cfg) {
+    context();
     try {
       sand::tracker::tracker_ideal_tracks p;
       p.configure(ufw::config(cfg));
@@ -52,22 +69,37 @@ BOOST_AUTO_TEST_CASE(valid_configurations) {
 }
 
 BOOST_AUTO_TEST_CASE(missing_keys_are_rejected) {
-  auto cfg = scenario();
-  cfg.erase("hypotheses");
-  // The exception of ufw::json::at(), to which ufw adds the name of the task in a job
-  auto const configure = [](const ufw::json& c) {
-    sand::tracker::tracker_ideal_tracks p;
-    p.configure(ufw::config(c));
-  };
-  BOOST_CHECK_THROW(configure(cfg), ufw::json::out_of_range);
-  cfg = scenario();
-  cfg["seed_smearing"].erase("time");
-  BOOST_CHECK_THROW(configure(cfg), ufw::json::out_of_range);
+  for (std::string const path :
+       {"/min_hits", "/seed_smearing/position", "/seed_smearing/slope", "/seed_smearing/qop_relative",
+        "/seed_smearing/time", "/hypotheses", "/direction", "/seed_smearing"}) {
+    auto cfg       = scenario();
+    auto const ptr = ufw::json::json_pointer(path);
+    cfg[ptr.parent_pointer()].erase(ptr.back());
+    std::string key = path.substr(1);
+    std::replace(key.begin(), key.end(), '/', '.');
+    auto const what = error_of(cfg);
+    BOOST_TEST_INFO(path << ": " << what);
+    BOOST_TEST(contains(what, "sand::tracker::tracker_ideal_tracks: missing required key '" + key));
+  }
+}
+
+BOOST_AUTO_TEST_CASE(hypotheses_must_be_charged_particles_of_the_table) {
+  // Checked at configuration, with the name of the key: a code that is not in the table, a neutral particle
+  for (int code : {123456789, 2112, 22}) {
+    auto cfg          = scenario();
+    cfg["hypotheses"] = {211, code};
+    auto const what   = error_of(cfg);
+    BOOST_TEST_INFO(code << ": " << what);
+    BOOST_TEST(contains(what, "sand::tracker::tracker_ideal_tracks: 'hypotheses' holds " + std::to_string(code)));
+  }
 }
 
 BOOST_AUTO_TEST_CASE(invalid_values_are_rejected) {
   std::vector<std::pair<std::string, ufw::json>> const invalid = {{"/min_hits", 0},
                                                                   {"/min_hits", 2.5},
+                                                                  {"/min_hits", -1},
+                                                                  {"/min_hits", true},
+                                                                  {"/seed_smearing", 1.},
                                                                   {"/seed_smearing/position", 0.},
                                                                   {"/seed_smearing/slope", -0.01},
                                                                   {"/seed_smearing/qop_relative", 0.},
@@ -77,6 +109,9 @@ BOOST_AUTO_TEST_CASE(invalid_values_are_rejected) {
                                                                   {"/hypotheses", {211, -211}},
                                                                   {"/hypotheses", {0}},
                                                                   {"/hypotheses", 211},
+                                                                  {"/hypotheses", {211.5}},
+                                                                  {"/hypotheses", {4294967507LL}},
+                                                                  {"/direction", 1},
                                                                   {"/direction", "sideways"}};
   for (auto const& [path, bad] : invalid) {
     auto cfg                           = scenario();
