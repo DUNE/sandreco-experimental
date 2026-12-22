@@ -5,8 +5,8 @@ namespace sand::tracker::kalman {
 
   wire_geometry to_wire_geometry(const sand::geoinfo::tracker_info::wire& w) { return wire_geometry(w.head, w.tail); }
 
-  wire_hit make_wire_hit(sand::tracker::tracker_hits_index key, const sand::tracker::tracker_hits& hits,
-                         const sand::geoinfo::tracker_info& tracker) {
+  located_hit make_located_hit(sand::tracker::tracker_hits_index key, const sand::tracker::tracker_hits& hits,
+                               const sand::geoinfo::tracker_info& tracker) {
     auto const& h = hits[key.get()];
     auto const& w = tracker.wire_at(h.channel());
     return {key.get(),

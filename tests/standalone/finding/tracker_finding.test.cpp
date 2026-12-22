@@ -101,8 +101,8 @@ namespace {
 
   /// A hit of the window from its wire and TDC, with the crossing-time interval of sand::tracker::wire_hit, on a wire of no
   /// geometry: the planes of make_planes(), three views per station, plane is the position of its plane along z
-  kf::wire_hit make_hit(std::size_t store, const kf::wire_geometry& w, double tdc, std::size_t plane,
-                        std::size_t wire_id) {
+  kf::located_hit make_hit(std::size_t store, const kf::wire_geometry& w, double tdc, std::size_t plane,
+                           std::size_t wire_id) {
     double const earliest = tdc - (s_cal.drift.time(s_radius) + w.length() / s_cal.wire_velocity + s_cal.t0_offset);
     return {store,
             w,
@@ -120,10 +120,11 @@ namespace {
    * offsets s_offsets in turn (a fraction of the time resolution, so that every hit has a large weight and the fit a
    * chi2 above 0, deterministically). Planes whose station is in skip have no hit. Store positions from first_store.
    */
-  std::vector<kf::wire_hit> particle_hits(const kf::state& truth, const plane_set& planes, sand::field_probe& probe,
-                                          std::size_t first_store, bool smear, const std::set<std::size_t>& skip = {}) {
+  std::vector<kf::located_hit> particle_hits(const kf::state& truth, const plane_set& planes, sand::field_probe& probe,
+                                             std::size_t first_store, bool smear,
+                                             const std::set<std::size_t>& skip = {}) {
     constexpr double s_offsets[4] = {1., -1., 0.5, -0.5}; // [ns], below 1/3 of the 3.5 ns resolution
-    std::vector<kf::wire_hit> out;
+    std::vector<kf::located_hit> out;
     for (std::size_t p = 0; p < planes.size(); ++p) {
       if (skip.count(planes[p].station_index) != 0) {
         continue;
@@ -166,7 +167,8 @@ namespace {
    * known to 10%).
    */
   sand::tracker::seed make_seed(const kf::state& truth, double z, sand::field_probe& probe,
-                                const std::vector<kf::wire_hit>& hits, double qop_scale = 1., double qop_sigma = 0.1) {
+                                const std::vector<kf::located_hit>& hits, double qop_scale = 1.,
+                                double qop_sigma = 0.1) {
     auto const at = kf::propagate(truth, z, s_pion, probe, s_prop);
     BOOST_TEST_REQUIRE(at.has_value());
     kf::state st                  = at->out;
@@ -187,7 +189,7 @@ namespace {
     return sd;
   }
 
-  fd::window_hits make_window(const std::vector<std::vector<kf::wire_hit>>& groups) {
+  fd::window_hits make_window(const std::vector<std::vector<kf::located_hit>>& groups) {
     fd::window_hits w;
     for (auto const& g : groups) {
       for (auto const& h : g) {
@@ -595,8 +597,8 @@ namespace {
     plane_set planes              = make_planes(10);
     kf::state truth_a             = true_state(0., 0., 0., 0.02, -0.05, 1. / 800., 20.);
     kf::state truth_b             = true_state(0., -300., 400., -0.03, 0.08, -1. / 600., 25.);
-    std::vector<kf::wire_hit> a   = particle_hits(truth_a, planes, probe, 0, true);
-    std::vector<kf::wire_hit> b   = particle_hits(truth_b, planes, probe, 100, true);
+    std::vector<kf::located_hit> a = particle_hits(truth_a, planes, probe, 0, true);
+    std::vector<kf::located_hit> b = particle_hits(truth_b, planes, probe, 100, true);
     fd::window_hits hits          = make_window({a, b});
     sand::tracker::seed seed_a    = make_seed(truth_a, planes[8].z, probe, {a.begin(), a.begin() + 9});
     sand::tracker::seed seed_b    = make_seed(truth_b, planes[8].z, probe, {b.begin(), b.begin() + 9});
@@ -721,7 +723,7 @@ BOOST_AUTO_TEST_CASE(shared_hits) {
     hits.add(h);
     wires_a.insert(h.place.wire_index);
   }
-  std::vector<kf::wire_hit> b;
+  std::vector<kf::located_hit> b;
   std::set<std::size_t> wires_b; // the wires that b crosses
   for (auto const& h : b_all) {
     wires_b.insert(h.place.wire_index);

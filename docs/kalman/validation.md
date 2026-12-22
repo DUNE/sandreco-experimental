@@ -27,7 +27,7 @@ All are run by ctest. The table lists them by the page and section they check.
   with the light nuclei and the engine with the `"none"` material model. The session is a member of the module, kept across the events.
 - Bridge, standalone, `tests/standalone/kalman_bridge/`, executables `track_conversion` (the conversions to
   `sand::tracker::track` and `add_hypothesis_fit()`, on constructed tracks) and `hypothesis` (`is_electron()`); they
-  link only `sand_tracker_kalman_bridge`, no geometry. `kalman_wire` checks `to_wire_geometry()` and `make_wire_hit()`
+  link only `sand_tracker_kalman_bridge`, no geometry. `kalman_wire` checks `to_wire_geometry()` and `make_located_hit()`
   on the drift geometry of the image, with `sand::geoinfo` (the wire, the hit and the place, field by field). The
   quality of a seed, `seed_quality` in `tests/standalone/seeding/`, links the seed library (`sand_tracker_seeding`),
   which holds it.

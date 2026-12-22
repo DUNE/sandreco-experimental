@@ -194,10 +194,10 @@ namespace sand::tracker::seeding::triplets {
                                         kf::session& kfs, const triplet_settings& s, build_counters& counters) {
     std::vector<seed> output;
     // The hits, with their wires
-    std::vector<kf::wire_hit> in;
+    std::vector<kf::located_hit> in;
     std::unordered_map<std::uint64_t, kf::wire_geometry> geometry_of; // channel -> wire, for seed_quality()
     for (auto const& key : keys) {
-      in.push_back(kf::make_wire_hit(key, hits, tracker));
+      in.push_back(kf::make_located_hit(key, hits, tracker));
       geometry_of.emplace(hits[key.get()].channel().raw, in.back().wire);
     }
     wire_lookup const lookup = [&](const sand::tracker::wire_hit& h) { return geometry_of.at(h.channel().raw); };
@@ -278,7 +278,7 @@ namespace sand::tracker::seeding::triplets {
           if (wires.size() < s.min_wires) {
             continue;
           }
-          std::vector<kf::wire_hit> fit_in;
+          std::vector<kf::located_hit> fit_in;
           for (auto m : wires) {
             fit_in.push_back(in[m]);
           }

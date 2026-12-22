@@ -255,7 +255,7 @@ The planes have one numbering over the tracker too, since phase-3 step 3: `plane
 along z, counting the planes of the stations along z, with `get_plane_by_z_order()` and `plane_count()`; each plane
 has the position of its station (`plane::station_index`), and each wire the position of its plane
 (`wire_place::plane_along_z`). It replaces the numbering the track finder made for itself (`m_first_plane`, the
-first plane of each station in its own list) and is the plane of a `wire_hit`. No check is added: the order of the
+first plane of each station in its own list) and is the plane of a `located_hit`. No check is added: the order of the
 planes over the stations, checked since step 2, is what makes this numbering the order by z.
 
 The rest of the chain follows this convention and has no geometry definition of its own. These went at phase-3
@@ -350,7 +350,7 @@ namespace `sand::tracker::kalman`).
 | `track_conversion.hpp/.cpp` | A fit as a file track (`to_tracker_track`), the enums (direction, status, side) and the one copy of state and covariance between the two layouts (`write_stored_state`, `read_stored_state`), before step 3 written four times |
 | `hypothesis_summary.hpp/.cpp` | The composition of the summary of a fit for one hypothesis (`hypothesis_summary`, with the stored code `stored_hypothesis`), used by `to_tracker_track` for the fit of the track and by `add_hypothesis_fit` for the other hypotheses |
 | `hypothesis.hpp/.cpp` | The hypothesis of a PDG code (`hypothesis_from_pdg`) and the one decision "this is an electron" (`is_electron(pdg)`), today in seven places (inventory D7) |
-| `kalman_wire.hpp/.cpp` | The wire of geoinfo as a Kalman wire (`to_wire_geometry`), and `wire_hit`: a hit with its wire and its place in the geometry, built by `make_wire_hit` from a key of the store, which replaces `seeding::seed_hit` and `finding::finder_hit` |
+| `kalman_wire.hpp/.cpp` | The wire of geoinfo as a Kalman wire (`to_wire_geometry`), and `located_hit`: a hit with its wire and its place in the geometry, built by `make_located_hit` from a key of the store, which replaces `seeding::seed_hit` and `finding::finder_hit` |
 
 Moved out of the engine library at step 3 (`crossing_time` at step 1): `seed_quality` and the seed state
 conversions went to the seed library (section "Layer 4: seeding"); `crossing_time` to the core (it is an inverse of
@@ -358,7 +358,7 @@ the time model); `make_hit` to the hit builder module, its only user. `tracker_h
 
 Where step 3 departs from this page as it was, and why:
 
-- `wire_hit` has one member more than planned, `geometry`, the wire of geoinfo (null for a hit made by hand on a
+- `located_hit` has one member more than planned, `geometry`, the wire of geoinfo (null for a hit made by hand on a
   wire of no geometry, in tests). The triplet seeder groups adjacent wires with `wire::is_adjacent()` of geoinfo;
   without the pointer it would call `wire_at()` a second time per hit, a search over the wires of the link.
 - `hypothesis_summary.hpp` declares `stored_hypothesis` and `hypothesis_summary` besides `add_hypothesis_fit`: the
@@ -367,7 +367,7 @@ Where step 3 departs from this page as it was, and why:
 - The direction of p_z of a seed (+1 or -1) is checked by the seed library in `to_kalman_state(seed)` and
   `set_seed_state`, and that of a track by the conversions: the shared state copy takes the arrays only, and each
   owner of a stored state checks its own direction.
-- `make_wire_hit` does not check the key: the keys come from the store (`hits_per_window`, `key()`), which is their
+- `make_located_hit` does not check the key: the keys come from the store (`hits_per_window`, `key()`), which is their
   source. An unknown channel is refused by `wire_at()`.
 - The track finder kept its own `finding::plane` (z and station) until step 5. Since step 5 the road walks the planes
   of geoinfo (`finding::plane_list`, see layer 5).
@@ -377,7 +377,7 @@ Where step 3 departs from this page as it was, and why:
 Target `sand_tracker_seeding`, folder `src/data/tracker/seeding`, namespace `sand::tracker::seeding`. The
 utilities, the triplet seeder and the seed service, as today, but on geoinfo, with the vectors of
 `include/common/sand.h` and no hand-written dot or cross product. It uses the bridge (`sand_tracker_kalman_bridge`)
-only for what it uses: the wire geometry, `wire_hit` and the state copy. It does not link the fit service.
+only for what it uses: the wire geometry, `located_hit` and the state copy. It does not link the fit service.
 
 The utilities are four files in the subfolder `seeding/utilities`:
 
@@ -398,7 +398,7 @@ The rest of the library:
 
 `seeding_utilities.hpp/.cpp` disappears. Today it holds the layout, the groups, the points, the bending frame, the
 time fit, the window test, `seed_hit`, the check helpers and the sentinels (inventory M4). The layout goes to geoinfo
-and `seed_hit` becomes `wire_hit` of the bridge. The window test goes to the time windows library, and the check
+and `seed_hit` becomes `located_hit` of the bridge. The window test goes to the time windows library, and the check
 helpers and sentinels to `settings_checks.h`.
 
 `seed_fit_interface` is a set of free functions and a result type, not an abstract class. Its header comment says
@@ -421,7 +421,7 @@ reads its keys straight into `finder_config` and `road_config`, with no field-by
 algorithm step that `find_tracks` calls is the extension point of the combinatorial Kalman (18b), and its comment
 says so.
 
-The library links the Kalman core, the bridge (`wire_hit`), the seed library (`to_kalman_state(seed)`) and
+The library links the Kalman core, the bridge (`located_hit`), the seed library (`to_kalman_state(seed)`) and
 `sand_geoinfo` (the plane type of the road), each as a public dependency. It needs neither the fit service, since the
 session it uses is a core type made by the module, nor a time windows library, which does not exist yet. The module
 links the library; no library links the module, and the library tests (`tracker_finding`) do not link it.
@@ -537,7 +537,8 @@ One meaning per term, in the whole chain.
 | view, view index | The wires of a station with the same direction, antiparallel wires included (angle folded into [-pi/2, pi/2)); the index is the position in `views()` of the station, by angle: U, X, V on the drift geometry. Local to its station |
 | plane | The wires of a station at one z, within the one plane tolerance of geoinfo; every wire lies in a plane, both ends at that z. A site of a fit is on a plane. Its index is its position in `planes()` of its station; its position along z in the tracker is `plane::along_z` (`get_plane_by_z_order()`), the only plane numbering over the tracker |
 | wire place | `tracker_info::wire_place`: station index along z, view index, plane index in the station, plane position along z in the tracker, wire index (the running identifier of the wire, 0 to `wire_count() - 1`, counted along z) |
-| wire hit | `kalman::wire_hit` of the bridge: a hit of the store with its Kalman wire, its wire of geoinfo, its TDC and crossing interval, and its wire place, as the seeding and the track finding use it |
+| wire hit | `sand::tracker::wire_hit` (`include/tracker/wire_hit.h`): a hit of the store `tracker_hits_store`, one per digit, with its digit, channel, TDC and crossing interval. Not a `reco::hit` |
+| located hit | `kalman::located_hit` of the bridge, made by `make_located_hit` from a key of the store: a wire hit with its Kalman wire, its wire of geoinfo and its wire place, as the seeding and the track finding use it. Named so since step 7b (before: `kalman::wire_hit`), so that "wire hit" has one meaning |
 | site | Kalman: a z where the fit has measurements, with its candidates, all on the plane of the site |
 | candidate | Kalman: one possible measurement of a site, a wire with its TDC and a side (+1 or -1); a digit gives two candidates, one per side. The DAF gives each a weight |
 | seed | A starting state for the fit (position, direction, time, q/p at a z) with its covariance and the keys of its hits |
@@ -601,7 +602,7 @@ used only by tests are step 7.
 | Today | Target |
 |---|---|
 | `seeding_utilities`: `station_layout`, `wire_place` | removed (step 2): geoinfo `place()` |
-| `seeding_utilities`: `seed_hit` | removed (step 3): bridge `wire_hit` |
+| `seeding_utilities`: `seed_hit` | removed (step 3): bridge `located_hit` |
 | `seeding_utilities`: `wire_group`, `make_groups` | `utilities/wire_groups.hpp/.cpp` |
 | `seeding_utilities`: `station_point`, `point_config`, `make_station_points` | `utilities/station_points.hpp/.cpp` |
 | `seeding_utilities`: `bending_frame`, `make_bending_frame` | `utilities/bending_frame.hpp/.cpp`, on `dir_3d` (step 4) |
@@ -628,7 +629,7 @@ used only by tests are step 7.
 | `spill_slicer/make_time_windows.hpp` | time windows library, `time_windows.hpp/.cpp`; its checks of the settings and of the hits removed (spill slicer and hit builder check them) |
 | `seed_finder/seed_finder.hpp/.cpp` | unchanged role; `counters()` removed (no user); stale "default" text of its Doxygen fixed (inventory C9) |
 | `track_finder/tracker_track_finder.hpp/.cpp` (`tracker_track_finder`) | `track_finder/track_finder.hpp/.cpp` (`track_finder`); `settings`, its copy into `finder_config` (removed, step 5) and `configuration()` removed; planes from geoinfo (step 5) |
-| `track_finder/finding.hpp/.cpp` | finding library (step 5); `finder_hit` replaced by `wire_hit` (step 3); sentinels from `settings_checks.h` |
+| `track_finder/finding.hpp/.cpp` | finding library (step 5); `finder_hit` replaced by `located_hit` (step 3); sentinels from `settings_checks.h` |
 | `track_finder/road_daf.hpp/.cpp` | finding library (step 5); `in_time_gate` moves to the time windows library |
 | `track_finder/settings_check.cpp` | removed: the checks move to `finding.cpp` and `road_daf.cpp` (step 5), the helpers to `settings_checks.h` (step 7) |
 | `ideal_tracks/tracker_ideal_tracks.hpp/.cpp` (`tracker_ideal_tracks`) | `validation/ideal_tracks/` (step 6); class `ideal_tracks` (step 7); sites from geoinfo planes |
@@ -666,9 +667,9 @@ What each step adds to that:
 |---|---|---|
 | 1. One measurement model in the core | The inverses of the wire time model, the wire normal and the measurement variance in `measurement.hpp`; the drift relation in `drift_model.hpp`; `crossing_time` moved to `measurement.hpp`; every copy (inventory D1, D2, D3) calls them | No formula of the time model, the normal or the variance outside `measurement.hpp/.cpp` and `drift_model.hpp`; outputs identical |
 | 2. Geometry | `station_layout`, `wire_place`, the track finder planes, the ideal tracks grouping and `mc_truth::wire_planes` replaced by geoinfo; the same-plane check of the DAF and `s_wire_plane_tolerance` removed, as preconditions guaranteed by the geoinfo planes; the checks of the order of the planes over the stations and of the length of the wires moved to geoinfo | No geometry definition and no plane tolerance outside geoinfo; outputs identical (the inventory comparison shows the places agree) |
-| 3. Split of the engine | Fit service and bridge as two libraries; `wire_hit` and `is_electron` in the bridge; `seed_fit_interface` in the seed library; `make_hit` in the hit builder; the seed library no longer links the fit service | Target graph as in section "Layers"; outputs identical |
+| 3. Split of the engine | Fit service and bridge as two libraries; `wire_hit` (now `located_hit`) and `is_electron` in the bridge; `seed_fit_interface` in the seed library; `make_hit` in the hit builder; the seed library no longer links the fit service | Target graph as in section "Layers"; outputs identical |
 | 4. Vectors and tools | `pos_3d` and `dir_3d` instead of `std::array<double,3>` in the interfaces of the core and of seeding; no hand-written dot or cross; `atan2` of a wire replaced by `wire::angle()`; the RK4 inner loop keeps components only with a timing measurement. The other hand-written tools: ROOT Cholesky in the DAF, `boost::container::static_vector` in the material code with Boost declared in the CMake of the core, the medians, the list joins (`fmt::join`) | No `std::array<double,3>` in a public interface of the chain and no hand-written tool of inventory 4.2 left; the timing measurement written in the commit; the undeclared Boost use of geoinfo reported to its maintainers; outputs identical |
-| 5. Track-finding library | `finding` and `road_daf` in `sand_tracker_finding`; checks split by file; the module reads into the library settings, no copy (`wire_hit` replaced `finder_hit` at step 3) | The track finder module only reads, calls and writes; outputs identical |
+| 5. Track-finding library | `finding` and `road_daf` in `sand_tracker_finding`; checks split by file; the module reads into the library settings, no copy (`wire_hit`, now `located_hit`, replaced `finder_hit` at step 3) | The track finder module only reads, calls and writes; outputs identical |
 | 6. Validation separate | Validation library, MC truth under validation, ideal tracks moved, `validation_summary.py` to `tools/`; the folders of the validation modules and the split of the two large files by role, decided here from the code; `stations_with_digits` branch removed and the validations on `place().station_index` | No module → module link; the folders and files of the modules described in this page; the one changed output (the removed branch) declared in the commit, all other outputs identical |
 | 7. Configuration, checks and errors uniform, cleanup | `settings_checks.h` used by every owner of settings; every module reads with `cfg.at`; checks once, at the source: no per-call check of settings in `daf_fit`, `propagate`, `make_time_windows`, the crossing interval of a hit checked by the hit builder only; `std::invalid_argument` for every configuration error, including the `UFW_ASSERT` on the input store (inventory C12) and the "no field" of the seed service; messages with fmt; the time tests of the time windows library; dead code and test-only accessors removed with their tests; names (the four classes and targets of section "Layers"), with every job of the repository updated; contracts in the headers, each with a test; chain tests moved to framework group 500 | Every public function of the chain has its contract in its header and a test; the job configurations changed only in the renamed module keys, and the merge request announces the new keys; outputs otherwise identical |
 

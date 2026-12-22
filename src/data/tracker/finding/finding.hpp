@@ -34,17 +34,17 @@
 
 namespace sand::tracker::finding {
 
-  /// The hits of one time window: kalman::wire_hit, whose place.plane_along_z is the position of the plane of the
+  /// The hits of one time window: kalman::located_hit, whose place.plane_along_z is the position of the plane of the
   /// wire in the planes ordered by z (sand::geoinfo::tracker_info::get_plane_by_z_order()) and place.wire_index the
   /// identifier of the wire (hits with the same identifier share it)
   struct window_hits {
-    std::vector<sand::tracker::kalman::wire_hit> hits; ///< The hits, in the order of the window (by time)
+    std::vector<sand::tracker::kalman::located_hit> hits; ///< The hits, in the order of the window (by time)
 
     /// Position in hits of the hit at a position of the store, or nullopt if the hit is not in the window
     std::optional<std::size_t> find(std::size_t store_position) const;
 
     /// Add a hit (its store position must not be in the window already)
-    void add(const sand::tracker::kalman::wire_hit& h);
+    void add(const sand::tracker::kalman::located_hit& h);
 
    private:
     std::unordered_map<std::size_t, std::size_t> m_by_store; ///< Store position -> position in hits

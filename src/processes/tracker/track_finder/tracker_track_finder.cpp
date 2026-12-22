@@ -299,7 +299,7 @@ namespace sand::tracker {
     for (std::size_t iw = 0; iw < windows.size(); ++iw) {
       finding::window_hits wh;
       for (auto const& key : keys[iw]) {
-        wh.add(kf::make_wire_hit(key, hits, tracker));
+        wh.add(kf::make_located_hit(key, hits, tracker));
       }
       finding::reseeder const reseed = [&](const std::vector<std::size_t>& free) {
         std::vector<tracker_hits_index> free_keys;

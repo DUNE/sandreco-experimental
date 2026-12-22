@@ -80,7 +80,7 @@ namespace sand::tracker::seeding {
    *                 same station and view on different wires
    * @return The groups
    */
-  std::vector<wire_group> make_groups(const std::vector<sand::tracker::kalman::wire_hit>& hits,
+  std::vector<wire_group> make_groups(const std::vector<sand::tracker::kalman::located_hit>& hits,
                                       const std::function<bool(std::size_t, std::size_t)>& adjacent);
 
   /// Settings of the station points (keys `points.*` of sand::tracker::seeding::seed_builder); NaN until set.
@@ -258,7 +258,7 @@ namespace sand::tracker::seeding {
    * @pre cfg passes check(): its owner, the module or the global that reads the configuration, checks it there
    */
   fit_result fit_seed(const sand::tracker::kalman::state& initial,
-                      const std::vector<sand::tracker::kalman::wire_hit>& wires, sand::tracker::kalman::session& kfs,
+                      const std::vector<sand::tracker::kalman::located_hit>& wires, sand::tracker::kalman::session& kfs,
                       const fit_config& cfg, const sand::dir_3d& shift);
 
 } // namespace sand::tracker::seeding

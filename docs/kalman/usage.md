@@ -41,8 +41,8 @@ tracker types in `src/data/tracker/kalman_bridge/` (`<kalman_bridge/...>`):
 - the bridge, `sand_tracker_kalman_bridge`: `track_conversion.hpp` (the conversions between `kalman::track` and
   `sand::tracker::track`, [Conversion to tracker::track](#conversion-to-trackertrack), and the copy of a state into
   the arrays of a stored state), `hypothesis_summary.hpp` (`add_hypothesis_fit()`), `hypothesis.hpp`
-  (`hypothesis_from_pdg()`, `is_electron()`) and `kalman_wire.hpp` (`to_wire_geometry()`, and `wire_hit`, a hit with
-  its wire and its place in the geometry, from `make_wire_hit()`). It depends on the core, on
+  (`hypothesis_from_pdg()`, `is_electron()`) and `kalman_wire.hpp` (`to_wire_geometry()`, and `located_hit`, a hit with
+  its wire and its place in the geometry, from `make_located_hit()`). It depends on the core, on
   `sand_geoinfo` and on `sand_particle_table`, not on the fit service: the seed library and the validation link it
   alone.
 

@@ -249,8 +249,8 @@ equal, bit for bit, to `seed_quality()` recomputed with a session of the engine.
 
 Another seeder goes in its own pair of files and namespace, next to the triplets, and uses the utilities only.
 
-The hits, for the seeders as for the track finding, are `sand::tracker::kalman::wire_hit` of the bridge
-(`kalman_bridge/kalman_wire.hpp`, `make_wire_hit()`): a hit of the store with its wire as a Kalman wire and as the
+The hits, for the seeders as for the track finding, are `sand::tracker::kalman::located_hit` of the bridge
+(`kalman_bridge/kalman_wire.hpp`, `make_located_hit()`): a hit of the store with its wire as a Kalman wire and as the
 wire of the geometry, the TDC and crossing interval of the hit, and the place of the wire in `sand::geoinfo`
 (station and view, plane in its station and along z in the tracker, identifier of the wire). The track finding
 numbers its planes as `get_plane_by_z_order()` of the tracker, so the plane of a hit is its `place.plane_along_z`.

@@ -70,7 +70,7 @@ namespace sand::tracker::seeding {
 
   } // namespace
 
-  std::vector<wire_group> make_groups(const std::vector<kf::wire_hit>& hits,
+  std::vector<wire_group> make_groups(const std::vector<kf::located_hit>& hits,
                                       const std::function<bool(std::size_t, std::size_t)>& adjacent) {
     std::size_t const n = hits.size();
     std::vector<double> nx(n), ny(n), c(n);
@@ -263,7 +263,8 @@ namespace sand::tracker::seeding {
       std::vector<int> sides;        ///< Sign of the distance of closest approach
     };
 
-    std::optional<evaluation> evaluate(const kf::state& s, const std::vector<kf::wire_hit>& wires, kf::session& kfs) {
+    std::optional<evaluation> evaluate(const kf::state& s, const std::vector<kf::located_hit>& wires,
+                                       kf::session& kfs) {
       auto const& cal = kfs.calibration();
       evaluation e;
       e.residuals.reserve(wires.size());
@@ -288,7 +289,7 @@ namespace sand::tracker::seeding {
   namespace {
 
     /// One Gauss-Newton fit from the state start, with the prior centred on initial
-    fit_result fit_from(const kf::state& initial, const kf::state& start, const std::vector<kf::wire_hit>& wires,
+    fit_result fit_from(const kf::state& initial, const kf::state& start, const std::vector<kf::located_hit>& wires,
                         kf::session& kfs, const fit_config& cfg) {
       fit_result r;
       if (wires.empty()) {
@@ -376,7 +377,7 @@ namespace sand::tracker::seeding {
 
   } // namespace
 
-  fit_result fit_seed(const kf::state& initial, const std::vector<kf::wire_hit>& wires, kf::session& kfs,
+  fit_result fit_seed(const kf::state& initial, const std::vector<kf::located_hit>& wires, kf::session& kfs,
                       const fit_config& cfg, const sand::dir_3d& shift) {
     std::vector<fit_result> fits;
     std::string reason;

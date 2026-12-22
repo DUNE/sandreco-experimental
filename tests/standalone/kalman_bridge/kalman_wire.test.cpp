@@ -18,7 +18,7 @@
 #include <string>
 #include <vector>
 
-// sand::tracker::kalman::to_wire_geometry() and make_wire_hit() on the drift geometry of the sandreco test data: the
+// sand::tracker::kalman::to_wire_geometry() and make_located_hit() on the drift geometry of the sandreco test data: the
 // Kalman wire has the ends of the wire of the geometry, bit for bit; a wire hit has the position of its hit in the
 // store, its wire (as a Kalman wire and as the wire of the geometry), the maximum drift radius of the wire, the TDC and
 // the crossing interval of the hit, and the place of its wire, field by field, for the first and the last wire of
@@ -87,7 +87,7 @@ BOOST_AUTO_TEST_CASE(wire_hit_of_a_key) {
   for (std::size_t i = 0; i != wires.size(); ++i) {
     auto const& w  = *wires[i];
     auto const& h  = hits[i];
-    auto const wh  = kf::make_wire_hit(hits.key(i), hits, t);
+    auto const wh  = kf::make_located_hit(hits.key(i), hits, t);
     auto const g   = kf::to_wire_geometry(w);
     auto const& pl = t.place(w);
     BOOST_TEST(wh.hit == i);
@@ -115,7 +115,7 @@ BOOST_AUTO_TEST_CASE(channel_of_no_wire) {
   none.head                = sand::pos_3d(0., 0., 0.);
   none.tail                = sand::pos_3d(1., 0., 0.);
   hits.push_back(hit_on(none, 0));
-  BOOST_CHECK_THROW(kf::make_wire_hit(hits.key(0), hits, t), ufw::exception);
+  BOOST_CHECK_THROW(kf::make_located_hit(hits.key(0), hits, t), ufw::exception);
 }
 
 FIX_TEST_EXIT

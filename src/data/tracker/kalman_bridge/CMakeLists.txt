@@ -5,7 +5,7 @@
 #    compile-time check of the two layouts;
 #  - hypothesis_summary.hpp: the summary of a fit for one mass hypothesis, add_hypothesis_fit();
 #  - hypothesis.hpp: the particle hypothesis of a PDG code with sand::particle_table, and is_electron();
-#  - kalman_wire.hpp: the wires of sand::geoinfo as Kalman wires, and wire_hit, a hit with its wire and its place in
+#  - kalman_wire.hpp: the wires of sand::geoinfo as Kalman wires, and located_hit, a hit with its wire and its place in
 #    the geometry, as the seeding and the track finding use it.
 # It holds no global: the fit service, the global sand::tracker::kalman::engine, is sand_tracker_kalman_engine.
 
