@@ -30,10 +30,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <filesystem>
 #include <functional>
 #include <limits>
-#include <mutex>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -316,62 +314,7 @@ namespace sand::tracker {
       return tm::other;
     }
 
-    /// Statistics of the summary of a sample of values: core, median, half width 16-84%, tails.
-    ufw::json sample_summary(const std::vector<double>& v, bool pull) {
-      auto const c       = val::core(v, val::s_core_sigmas, val::s_core_iterations);
-      ufw::json j        = ufw::json::object();
-      j["n"]             = c.n;
-      j["core_mean"]     = c.mean;
-      j["core_sigma"]    = c.sigma;
-      j["median"]        = val::quantile(v, 0.5);
-      j["half_width_68"] = (val::quantile(v, 0.84) - val::quantile(v, 0.16)) / 2.;
-      if (pull) {
-        j["tail_3"] = val::tail_fraction(v, 3.);
-      } else {
-        std::vector<double> scaled;
-        scaled.reserve(v.size());
-        for (double x : v) {
-          scaled.push_back(c.sigma > 0. ? (x - c.mean) / c.sigma : val::s_nan);
-        }
-        j["tail_3"] = val::tail_fraction(scaled, 3.);
-      }
-      return j;
-    }
-
-    /// NaN as null in the summary: JSON has no NaN.
-    void nan_to_null(ufw::json& j) {
-      if (j.is_object() || j.is_array()) {
-        for (auto& x : j) {
-          nan_to_null(x);
-        }
-      } else if (j.is_number_float() && !std::isfinite(j.get<double>())) {
-        j = nullptr;
-      }
-    }
-
     const char* const s_pull_names[tt::state_size] = {"x", "y", "tx", "ty", "qop", "t"};
-
-    /// Output paths held by the instances of the module alive in the program, as absolute normal paths.
-    std::set<std::string> s_paths_in_use;
-    std::mutex s_paths_mutex; ///< Guards s_paths_in_use
-
-    /// Absolute normal form of `path`, to compare two spellings of the same file.
-    std::string normal_path(const std::string& path) {
-      try {
-        return std::filesystem::weakly_canonical(std::filesystem::absolute(path)).string();
-      } catch (const std::filesystem::filesystem_error& e) {
-        UFW_ERROR("{}: invalid output path '{}': {}", s_name, path, e.what());
-      }
-    }
-
-    /// Logs a failure to write an output at the end of the job, without throwing: it runs in a destructor.
-    void log_write_failure(std::string_view what, const std::string& path, std::string_view reason) noexcept {
-      try {
-        UFW_ERROR("{}: the {} '{}' could not be written: {}", s_name, what, path, reason);
-      } catch (...) {
-        // UFW_ERROR logs, then throws: the log is what is wanted
-      }
-    }
 
   } // namespace
 
@@ -425,8 +368,8 @@ namespace sand::tracker {
       }
     }
 
-    claim_output(m_root_path);
-    claim_output(m_summary_path);
+    m_claims.claim(s_name, m_root_path);
+    m_claims.claim(s_name, m_summary_path);
     m_summary.open(m_summary_path, std::ios::out | std::ios::trunc);
     if (!m_summary) {
       UFW_ERROR("{}: cannot open the summary file '{}' for writing.", s_name, m_summary_path);
@@ -437,17 +380,6 @@ namespace sand::tracker {
       UFW_ERROR("{}: cannot open the ROOT file '{}' for writing.", s_name, m_root_path);
     }
     book();
-  }
-
-  void tracker_validation::claim_output(const std::string& path) {
-    auto const key = normal_path(path);
-    std::lock_guard<std::mutex> const lock(s_paths_mutex);
-    if (!s_paths_in_use.insert(key).second) {
-      UFW_ERROR("{}: the output file '{}' is already written by this or another instance of {}; give each instance its "
-                "own output.root and output.summary.",
-                s_name, path, s_name);
-    }
-    m_claimed_paths.push_back(key);
   }
 
   void tracker_validation::book() {
@@ -994,14 +926,14 @@ namespace sand::tracker {
       }
       ufw::json j       = {{"tracks", rows.size()}, {"not_fitted", not_fitted}, {"fits", fits}, {"ok", ok}};
       j["success_rate"] = fits > 0 ? static_cast<double>(ok) / fits : val::s_nan;
-      j["dp_over_p"]    = sample_summary(dp, false);
+      j["dp_over_p"]    = val::sample_summary(dp, val::tail_scale::core_sigmas);
       j["pulls"]        = ufw::json::object();
       for (std::size_t k = 0; k < tt::state_size; ++k) {
-        j["pulls"][s_pull_names[k]] = sample_summary(pulls[k], true);
+        j["pulls"][s_pull_names[k]] = val::sample_summary(pulls[k], val::tail_scale::values);
       }
       j["residuals"] = ufw::json::object();
       for (std::size_t k = 0; k < tt::state_size; ++k) {
-        j["residuals"][s_pull_names[k]] = sample_summary(residuals[k], false);
+        j["residuals"][s_pull_names[k]] = val::sample_summary(residuals[k], val::tail_scale::core_sigmas);
       }
       j["chi2_ndf_median"] = val::quantile(chi2, 0.5);
       double sum           = 0.;
@@ -1054,8 +986,8 @@ namespace sand::tracker {
         auto const& v                             = hyp_values[sp][code];
         ufw::json j                               = {{"fits", c[0]}, {"ok", c[1]}};
         j["chi2_ndf_median"]                      = val::quantile(v[0], 0.5);
-        j["dp_over_p"]                            = sample_summary(v[1], false);
-        j["pull_qop"]                             = sample_summary(v[2], true);
+        j["dp_over_p"]                            = val::sample_summary(v[1], val::tail_scale::core_sigmas);
+        j["pull_qop"]                             = val::sample_summary(v[2], val::tail_scale::values);
         s["hypotheses"][sp][std::to_string(code)] = j;
       }
     }
@@ -1123,7 +1055,7 @@ namespace sand::tracker {
     e["versus_loss_fraction"]   = binned(by_loss);
     s["electrons"]              = e;
 
-    nan_to_null(s);
+    val::nan_to_null(s);
     m_summary << s.dump(1) << '\n';
     m_summary.close();
   }
@@ -1134,36 +1066,21 @@ namespace sand::tracker {
       try {
         write_summary();
         if (m_summary.fail()) {
-          log_write_failure("summary", m_summary_path, "the stream failed");
+          val::log_write_failure(s_name, "summary", m_summary_path, "the stream failed");
         } else {
           UFW_INFO("{}: {} events, {} tracks, {} reconstructable particles; summary in {}.", s_name, m_events,
                    m_track_rows.size(), m_particle_rows.size(), m_summary_path);
         }
       } catch (const std::exception& e) {
-        log_write_failure("summary", m_summary_path, e.what());
+        val::log_write_failure(s_name, "summary", m_summary_path, e.what());
       } catch (...) {
-        log_write_failure("summary", m_summary_path, "unknown exception");
+        val::log_write_failure(s_name, "summary", m_summary_path, "unknown exception");
       }
     }
     if (m_file) {
-      try {
-        m_file->Write(nullptr, TObject::kOverwrite);
-        bool failed = m_file->TestBit(TFile::kWriteError);
-        m_file->Close();
-        failed = failed || m_file->TestBit(TFile::kWriteError);
-        if (failed) {
-          log_write_failure("ROOT file", m_root_path, "ROOT reported a write error");
-        }
-      } catch (const std::exception& e) {
-        log_write_failure("ROOT file", m_root_path, e.what());
-      } catch (...) {
-        log_write_failure("ROOT file", m_root_path, "unknown exception");
-      }
+      val::close_root_file(s_name, *m_file, m_root_path);
     }
-    std::lock_guard<std::mutex> const lock(s_paths_mutex);
-    for (auto const& key : m_claimed_paths) {
-      s_paths_in_use.erase(key);
-    }
+    // m_claims frees the output paths
   }
 
 } // namespace sand::tracker

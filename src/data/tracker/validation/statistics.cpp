@@ -75,4 +75,25 @@ namespace sand::tracker::validation {
     return n > 0 ? static_cast<double>(out) / static_cast<double>(n) : s_nan;
   }
 
+  ufw::json sample_summary(const std::vector<double>& values, tail_scale tail) {
+    auto const c       = core(values, s_core_sigmas, s_core_iterations);
+    ufw::json j        = ufw::json::object();
+    j["n"]             = c.n;
+    j["core_mean"]     = c.mean;
+    j["core_sigma"]    = c.sigma;
+    j["median"]        = quantile(values, 0.5);
+    j["half_width_68"] = (quantile(values, 0.84) - quantile(values, 0.16)) / 2.;
+    if (tail == tail_scale::values) {
+      j["tail_3"] = tail_fraction(values, 3.);
+    } else {
+      std::vector<double> scaled;
+      scaled.reserve(values.size());
+      for (double x : values) {
+        scaled.push_back(c.sigma > 0. ? (x - c.mean) / c.sigma : s_nan);
+      }
+      j["tail_3"] = tail_fraction(scaled, 3.);
+    }
+    return j;
+  }
+
 } // namespace sand::tracker::validation

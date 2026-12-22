@@ -1,5 +1,7 @@
 #pragma once
 
+#include <ufw/config.hpp>
+
 #include <cstddef>
 #include <limits>
 #include <vector>
@@ -7,7 +9,7 @@
 /**
  * @file statistics.hpp
  * @brief The statistics of a sample of values used by the summaries of the validation modules: the core mean and rms,
- *        the quantiles and the tail fractions.
+ *        the quantiles, the tail fractions, and the JSON summary of a sample.
  *
  * Library sand_tracker_validation (src/data/tracker/validation), used by the validation modules
  * sand::tracker::tracker_validation and sand::tracker::seed_validation; the definitions are those of
@@ -66,5 +68,26 @@ namespace sand::tracker::validation {
    * @pre limit >= 0
    */
   double tail_fraction(const std::vector<double>& values, double limit);
+
+  /// The values the tail of sample_summary() is counted on
+  enum class tail_scale {
+    values,     ///< The values themselves: |x| > 3 (pulls; every quantity of the seed validation)
+    core_sigmas ///< The values in units of the core: |x - core mean| / core sigma > 3, NaN if core sigma <= 0
+  };
+
+  /**
+   * @brief The statistics of a sample in a summary: "n" (finite values), "core_mean" and "core_sigma" (core() with
+   *        s_core_sigmas and s_core_iterations), "median", "half_width_68" (half the distance between the quantiles
+   *        0.16 and 0.84, the central 68%, one sigma of a Gaussian) and "tail_3" (tail_fraction() beyond 3 of the
+   *        values or of the values in units of the core, as tail says).
+   *
+   * The track validation counts the tail of the pulls on the values and that of dp/p and of the residuals in units of
+   * the core; the seed validation counts every tail on the values (docs/tracker/validation.md).
+   *
+   * @param values The sample, in any order
+   * @param tail   What the tail is counted on
+   * @return A JSON object with the six keys; NaN where a statistic cannot be computed (nan_to_null() writes them)
+   */
+  ufw::json sample_summary(const std::vector<double>& values, tail_scale tail);
 
 } // namespace sand::tracker::validation

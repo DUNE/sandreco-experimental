@@ -27,9 +27,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <filesystem>
 #include <map>
-#include <mutex>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -198,20 +196,6 @@ namespace sand::tracker {
       }
     }
 
-    /// Statistics of a sample: core, median, half width 16-84%
-    ufw::json sample_summary(const std::vector<double>& v) {
-      auto const c       = val::core(v, val::s_core_sigmas, val::s_core_iterations);
-      ufw::json j        = ufw::json::object();
-      j["n"]             = c.n;
-      j["core_mean"]     = c.mean;
-      j["core_sigma"]    = c.sigma;
-      // Quantiles 0.16 and 0.84: the central 68% (one sigma of a Gaussian); tail beyond 3 core sigma
-      j["median"]        = val::quantile(v, 0.5);
-      j["half_width_68"] = (val::quantile(v, 0.84) - val::quantile(v, 0.16)) / 2.;
-      j["tail_3"]        = val::tail_fraction(v, 3.);
-      return j;
-    }
-
     /// Fraction of the values with |x| <= limit, NaN counted as outside; NaN for an empty sample
     double fraction_within(const std::vector<double>& v, double limit) {
       if (v.empty()) {
@@ -222,16 +206,6 @@ namespace sand::tracker {
         n += std::abs(x) <= limit;
       }
       return static_cast<double>(n) / static_cast<double>(v.size());
-    }
-
-    void nan_to_null(ufw::json& j) {
-      if (j.is_object() || j.is_array()) {
-        for (auto& x : j) {
-          nan_to_null(x);
-        }
-      } else if (j.is_number_float() && !std::isfinite(j.get<double>())) {
-        j = nullptr;
-      }
     }
 
     /// Position of x in the bins of edges, the last one open; -1 below the first edge or for NaN
@@ -245,25 +219,6 @@ namespace sand::tracker {
         }
       }
       return static_cast<int>(edges.size()) - 1;
-    }
-
-    std::set<std::string> s_paths_in_use;
-    std::mutex s_paths_mutex;
-
-    std::string normal_path(const std::string& path) {
-      try {
-        return std::filesystem::weakly_canonical(std::filesystem::absolute(path)).string();
-      } catch (const std::filesystem::filesystem_error& e) {
-        UFW_ERROR("{}: invalid output path '{}': {}", s_name, path, e.what());
-      }
-    }
-
-    void log_write_failure(std::string_view what, const std::string& path, std::string_view reason) noexcept {
-      try {
-        UFW_ERROR("{}: the {} '{}' could not be written: {}", s_name, what, path, reason);
-      } catch (...) {
-        // UFW_ERROR logs, then throws: the log is what is wanted
-      }
     }
 
     /**
@@ -300,8 +255,8 @@ namespace sand::tracker {
     m_summary_path = text(cfg.at("output").at("summary"), "output.summary");
     check_common(m_min_purity, m_cut, m_root_path, m_summary_path);
 
-    claim_output(m_root_path);
-    claim_output(m_summary_path);
+    m_claims.claim(s_name, m_root_path);
+    m_claims.claim(s_name, m_summary_path);
     m_summary.open(m_summary_path, std::ios::out | std::ios::trunc);
     if (!m_summary) {
       UFW_ERROR("{}: cannot open the summary file '{}' for writing.", s_name, m_summary_path);
@@ -374,17 +329,6 @@ namespace sand::tracker {
     m_pairs_tree->Branch("dt", &pr.dt);
     m_pairs_tree->Branch("sigma", &pr.sigma);
     m_pairs_tree->Branch("dt_true", &pr.dt_true);
-  }
-
-  void seed_validation::claim_output(const std::string& path) {
-    auto const key = normal_path(path);
-    std::lock_guard<std::mutex> const lock(s_paths_mutex);
-    if (!s_paths_in_use.insert(key).second) {
-      UFW_ERROR("{}: the output file '{}' is already written by this or another instance of {}; give each instance its "
-                "own output.root and output.summary.",
-                s_name, path, s_name);
-    }
-    m_claimed_paths.push_back(key);
   }
 
   void seed_validation::run() {
@@ -692,14 +636,14 @@ namespace sand::tracker {
       j["seeds"]          = rows.size();
       j["with_truth"]     = with_truth;
       j["charge_correct"] = with_truth > 0 ? static_cast<double>(charge) / static_cast<double>(with_truth) : val::s_nan;
-      j["dp_over_p"]      = sample_summary(dp);
+      j["dp_over_p"]      = val::sample_summary(dp, val::tail_scale::values);
       // Reporting thresholds: each is part of the definition of its key, whose name carries the value
       j["dp_over_p_within_20"] = fraction_within(dp, 0.2);
       j["t_within_2"]          = fraction_within(res[tt::T], 2.);
       j["t_within_5"]          = fraction_within(res[tt::T], 5.);
       for (std::size_t k = 0; k < tt::state_size; ++k) {
-        j["residual_" + std::string(s_par_names[k])] = sample_summary(res[k]);
-        j["pull_" + std::string(s_par_names[k])]     = sample_summary(pull[k]);
+        j["residual_" + std::string(s_par_names[k])] = val::sample_summary(res[k], val::tail_scale::values);
+        j["pull_" + std::string(s_par_names[k])]     = val::sample_summary(pull[k], val::tail_scale::values);
       }
       return j;
     };
@@ -758,7 +702,7 @@ namespace sand::tracker {
     s["pairs_same_interaction"]        = pairs(same);
     s["pairs_different_interactions"]  = pairs(different);
 
-    nan_to_null(s);
+    val::nan_to_null(s);
     m_summary << s.dump(1) << '\n';
     m_summary.close();
   }
@@ -769,36 +713,21 @@ namespace sand::tracker {
       try {
         write_summary();
         if (m_summary.fail()) {
-          log_write_failure("summary", m_summary_path, "the stream failed");
+          val::log_write_failure(s_name, "summary", m_summary_path, "the stream failed");
         } else {
           UFW_INFO("{}: {} events, {} seeds, {} reconstructable particles; summary in {}.", s_name, m_events,
                    m_seed_rows.size(), m_particle_rows.size(), m_summary_path);
         }
       } catch (const std::exception& e) {
-        log_write_failure("summary", m_summary_path, e.what());
+        val::log_write_failure(s_name, "summary", m_summary_path, e.what());
       } catch (...) {
-        log_write_failure("summary", m_summary_path, "unknown exception");
+        val::log_write_failure(s_name, "summary", m_summary_path, "unknown exception");
       }
     }
     if (m_file) {
-      try {
-        m_file->Write(nullptr, TObject::kOverwrite);
-        bool failed = m_file->TestBit(TFile::kWriteError);
-        m_file->Close();
-        failed = failed || m_file->TestBit(TFile::kWriteError);
-        if (failed) {
-          log_write_failure("ROOT file", m_root_path, "ROOT reported a write error");
-        }
-      } catch (const std::exception& e) {
-        log_write_failure("ROOT file", m_root_path, e.what());
-      } catch (...) {
-        log_write_failure("ROOT file", m_root_path, "unknown exception");
-      }
+      val::close_root_file(s_name, *m_file, m_root_path);
     }
-    std::lock_guard<std::mutex> const lock(s_paths_mutex);
-    for (auto const& key : m_claimed_paths) {
-      s_paths_in_use.erase(key);
-    }
+    // m_claims frees the output paths
   }
 
 } // namespace sand::tracker

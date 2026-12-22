@@ -1,6 +1,7 @@
 #pragma once
 
 #include <validation/association.hpp>
+#include <validation/output_files.hpp>
 
 #include <kalman/session.hpp>
 
@@ -84,7 +85,6 @@ namespace sand::tracker {
     void run() override;
 
    private:
-    void claim_output(const std::string& path);
     void write_summary();
 
     // No defaults: the settings start not set (NaN, s_unset_count) and come from the keys
@@ -93,7 +93,7 @@ namespace sand::tracker {
     std::string m_label;                      ///< Label of the sample in the summary
     std::string m_root_path;                  ///< Path of the ROOT file
     std::string m_summary_path;               ///< Path of the JSON summary
-    std::vector<std::string> m_claimed_paths; ///< Output paths reserved by claim_output(), freed by the destructor
+    validation::output_claims m_claims;       ///< The output paths of this instance, held until the destructor
 
     std::unique_ptr<TFile> m_file;            ///< The ROOT file; owns the trees and the efficiencies
     TTree* m_seeds_tree{nullptr};             ///< Ntuple of the seeds
