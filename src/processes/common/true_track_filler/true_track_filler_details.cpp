@@ -267,18 +267,18 @@ namespace sand::common::true_track_details {
     // Energy at momentum `p` for a particle of mass `mass` [MeV].
     double energy(const mom_3d& p, double mass) { return std::sqrt(p.Mag2() + mass * mass); }
 
-    // Adds the energy deposit of each hit of the primary itself, in every hit collection, to the dE_vis of the segment
+    // Adds the energy deposit of each hit of the particle itself, in every hit collection, to the dE_vis of the segment
     // whose time interval contains the time of the midpoint of the hit. The segments are in time order; a hit before
     // the first one or after the last one (rounding of the times) goes to that segment.
-    void add_visible_energy(std::vector<mc::true_track::segment>& segments, const EDEPTrajectory& primary) {
+    void add_visible_energy(std::vector<mc::true_track::segment>& segments, const EDEPTrajectory& particle) {
       if (segments.empty()) {
-        if (!primary.GetHitMap().empty()) {
-          UFW_DEBUG("Primary {} has hits but no segments: its visible energy is in no segment.", primary.GetId());
+        if (!particle.GetHitMap().empty()) {
+          UFW_DEBUG("Particle {} has hits but no segments: its visible energy is in no segment.", particle.GetId());
         }
         return;
       }
       const auto ends_before = [](const mc::true_track::segment& s, double t) { return s.dT.latest() < t; };
-      for (const auto& [component, hits] : primary.GetHitMap()) {
+      for (const auto& [component, hits] : particle.GetHitMap()) {
         for (const auto& hit : hits) {
           const double time = 0.5 * (hit.GetStart().T() + hit.GetStop().T());
           auto it           = std::lower_bound(segments.begin(), segments.end(), time, ends_before);
@@ -324,9 +324,15 @@ namespace sand::common::true_track_details {
     if (path.find("Mylar") != std::string::npos) {
       return std::nullopt;
     }
+    // A point in a supermodule but in none of its modules (one volume below the tracker) is not in a layer either:
+    // skipping it keeps drift_info::id from logging an error for it.
+    const geo_path partial = tracker.partial_path(path, gi);
+    if (partial.find('/') == std::string::npos) {
+      return std::nullopt;
+    }
     geo_id id;
     try {
-      id = tracker.id(tracker.partial_path(path, gi));
+      id = tracker.id(partial);
     } catch (const std::exception&) {
       // a volume of the tracker that is not a cell or a straw (a target, a frame)
       return std::nullopt;
@@ -356,11 +362,11 @@ namespace sand::common::true_track_details {
     return layer_module{module << 8 | id.ecal.plane, module};
   }
 
-  void add_own_hits(const EDEPTrajectory& primary, root_tgeomanager::tgeonav& navigator, const geoinfo& gi,
+  void add_own_hits(const EDEPTrajectory& particle, root_tgeomanager::tgeonav& navigator, const geoinfo& gi,
                     hit_summary& summary) {
     const auto tracker = [&gi](const geo_path& path) { return tracker_layer(gi, path); };
     const auto ecal    = [&gi](const geo_path& path) { return ecal_layer(gi, path); };
-    for (const auto& [component, hits] : primary.GetHitMap()) {
+    for (const auto& [component, hits] : particle.GetHitMap()) {
       detector_summary& detector = detector_of(summary, component);
       // GRAIN is one volume of LAr, and the other collections are outside SAND: only the tracker and the ECAL have
       // layers and modules
@@ -392,43 +398,44 @@ namespace sand::common::true_track_details {
     }
   }
 
-  void add_family_hits(const EDEPTrajectory& trajectory, hit_summary& summary) {
+  void add_family_hits(const EDEPTrajectory& trajectory, hit_summary& summary, bool is_particle) {
     for (const auto& [component, hits] : trajectory.GetHitMap()) {
       detector_summary& detector = detector_of(summary, component);
-      // the primary is the only trajectory of the family without a parent: the same rule as true_track_filler::run()
-      double& energy = trajectory.GetParentId() == -1 ? detector.dE_vis_primary : detector.dE_vis_secondary;
+      double& energy = is_particle ? detector.dE_vis : detector.dE_vis_secondary;
       for (const auto& hit : hits) {
         energy += hit.GetEnergyDeposit();
       }
       detector.n_hits_family += static_cast<int>(hits.size());
     }
     for (const auto& child : trajectory.GetChildrenTrajectories()) {
-      add_family_hits(child, summary);
+      add_family_hits(child, summary, false);
     }
   }
 
-  mc::true_track make_true_track(const EDEPTrajectory& primary, root_tgeomanager::tgeonav& navigator) {
-    const vec_4d p0 = primary.GetInitialMomentum();
+  mc::true_track make_true_track(const EDEPTrajectory& particle, root_tgeomanager::tgeonav& navigator) {
+    const vec_4d p0 = particle.GetInitialMomentum();
     const mom_4d p_start(p0.X(), p0.Y(), p0.Z(), p0.T());
 
-    const std::vector<EDEPTrajectoryPoint> points = primary.GetTrajectoryPointsVect();
+    const std::vector<EDEPTrajectoryPoint> points = particle.GetTrajectoryPointsVect();
     if (points.empty()) {
-      UFW_WARN("Primary {} (PDG {}) has no trajectory points: begin, end and p_end are undefined.", primary.GetId(),
-               primary.GetPDGCode());
+      UFW_WARN("Particle {} (PDG {}) has no trajectory points: begin, end and p_end are undefined.", particle.GetId(),
+               particle.GetPDGCode());
       mc::true_track track(vec_4d(undefined, undefined, undefined, undefined));
-      track.track_id = primary.GetId();
-      track.pdg      = primary.GetPDGCode();
-      track.p_start  = p_start;
+      track.track_id  = particle.GetId();
+      track.parent_id = particle.GetParentId();
+      track.pdg       = particle.GetPDGCode();
+      track.p_start   = p_start;
       track.p_end    = mom_4d(undefined, undefined, undefined, undefined);
       return track;
     }
 
     mc::true_track track(points.front().GetPosition());
-    track.track_id = primary.GetId();
-    track.pdg      = primary.GetPDGCode();
-    track.p_start  = p_start;
+    track.track_id  = particle.GetId();
+    track.parent_id = particle.GetParentId();
+    track.pdg       = particle.GetPDGCode();
+    track.p_start   = p_start;
 
-    // The mass of the primary, for every energy of the track, so that they are consistent with p_start.
+    // The mass of the particle, for every energy of the track, so that they are consistent with p_start.
     const double mass = p_start.M();
 
     // Segments from each pair of consecutive trajectory points, in step order: one segment if the straight line
@@ -447,7 +454,7 @@ namespace sand::common::true_track_details {
       segments = make_segments(points.front(), points.front(), false, navigator);
       segments.front().dE = 0;
     }
-    add_visible_energy(segments, primary);
+    add_visible_energy(segments, particle);
     for (const auto& s : segments) {
       track.push(s);
     }
@@ -473,25 +480,25 @@ namespace sand::common::true_track_details {
     track.n_tracker_hits_family    = summary.tracker.n_hits_family;
     track.n_tracker_layers         = static_cast<int>(summary.tracker.layers.size());
     track.n_tracker_modules        = static_cast<int>(summary.tracker.modules.size());
-    track.dE_vis_tracker_primary   = summary.tracker.dE_vis_primary;
+    track.dE_vis_tracker           = summary.tracker.dE_vis;
     track.dE_vis_tracker_secondary = summary.tracker.dE_vis_secondary;
 
     track.n_ecal_hits           = summary.ecal.n_hits;
     track.n_ecal_hits_family    = summary.ecal.n_hits_family;
     track.n_ecal_layers         = static_cast<int>(summary.ecal.layers.size());
     track.n_ecal_modules        = static_cast<int>(summary.ecal.modules.size());
-    track.dE_vis_ecal_primary   = summary.ecal.dE_vis_primary;
+    track.dE_vis_ecal           = summary.ecal.dE_vis;
     track.dE_vis_ecal_secondary = summary.ecal.dE_vis_secondary;
 
     track.n_grain_hits           = summary.grain.n_hits;
     track.n_grain_hits_family    = summary.grain.n_hits_family;
-    track.dE_vis_grain_primary   = summary.grain.dE_vis_primary;
+    track.dE_vis_grain           = summary.grain.dE_vis;
     track.dE_vis_grain_secondary = summary.grain.dE_vis_secondary;
 
     // every hit collection, the ones SAND does not know (e.g. the MPD) included
     track.dE_vis = 0;
     for (const detector_summary* detector : {&summary.tracker, &summary.ecal, &summary.grain, &summary.other}) {
-      track.dE_vis += detector->dE_vis_primary + detector->dE_vis_secondary;
+      track.dE_vis += detector->dE_vis + detector->dE_vis_secondary;
     }
   }
 

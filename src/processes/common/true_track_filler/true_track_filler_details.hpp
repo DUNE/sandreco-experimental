@@ -24,18 +24,18 @@ namespace sand::common::true_track_details {
     std::uint32_t module;
   };
 
-  /// What the hits of one context say about one primary particle in one detector (tracker, ECAL, GRAIN, or the
+  /// What the hits of one context say about one particle in one detector (tracker, ECAL, GRAIN, or the
   /// collections SAND does not know).
   struct detector_summary {
-    int n_hits              = 0; // hits of the primary itself (tracker and ECAL: those found in a layer)
-    int n_hits_family       = 0; // hits of the primary and of its descendants
-    double dE_vis_primary   = 0; //[MeV]
+    int n_hits              = 0; // hits of the particle itself (tracker and ECAL: those found in a layer)
+    int n_hits_family       = 0; // hits of the particle and of its descendants
+    double dE_vis           = 0; //[MeV] hits of the particle itself
     double dE_vis_secondary = 0; //[MeV]
     std::set<std::uint32_t> layers;
     std::set<std::uint32_t> modules;
   };
 
-  /// What the hits of one context say about one primary particle.
+  /// What the hits of one context say about one particle.
   struct hit_summary {
     detector_summary tracker;
     detector_summary ecal;
@@ -63,19 +63,20 @@ namespace sand::common::true_track_details {
   /// \return OTHER if no volume above the point is a region root.
   subdetector_t classify(const root_tgeomanager::tgeonav& navigator);
 
-  /// Adds to \p summary the hits of the primary itself: hit keys and, for the tracker and the ECAL, layers and modules.
-  void add_own_hits(const EDEPTrajectory& primary, root_tgeomanager::tgeonav& navigator, const geoinfo& gi,
+  /// Adds to \p summary the hits of the particle itself: hit keys and, for the tracker and the ECAL, layers and
+  /// modules.
+  void add_own_hits(const EDEPTrajectory& particle, root_tgeomanager::tgeonav& navigator, const geoinfo& gi,
                     hit_summary& summary);
 
   /// Adds to \p summary the visible energy and the number of the hits of \p trajectory and of all its descendants,
-  /// per detector: dE_vis_primary (hits of the primary, ParentId == -1), dE_vis_secondary (hits of its descendants)
-  /// and n_hits_family.
-  void add_family_hits(const EDEPTrajectory& trajectory, hit_summary& summary);
+  /// per detector: dE_vis (hits of the particle of the track, \p is_particle true), dE_vis_secondary (hits of its
+  /// descendants) and n_hits_family.
+  void add_family_hits(const EDEPTrajectory& trajectory, hit_summary& summary, bool is_particle = true);
 
-  /// Builds the true_track of one primary: identity, 4-momenta, begin and the segments between consecutive trajectory
+  /// Builds the true_track of one particle: identity, 4-momenta, begin and the segments between consecutive trajectory
   /// points, cut where the line crosses from one region of SAND to another, so that each segment lies in one region.
-  /// Each segment has its true energy loss (dE) and the visible energy of the hits of the primary in it (dE_vis).
-  mc::true_track make_true_track(const EDEPTrajectory& primary, root_tgeomanager::tgeonav& navigator);
+  /// Each segment has its true energy loss (dE) and the visible energy of the hits of the particle in it (dE_vis).
+  mc::true_track make_true_track(const EDEPTrajectory& particle, root_tgeomanager::tgeonav& navigator);
 
   /// Copies into \p track the hit keys and, per detector, the counts and the visible energies of \p summary; dE_vis
   /// is the visible energy of the family in every hit collection.

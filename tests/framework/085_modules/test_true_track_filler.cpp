@@ -18,10 +18,10 @@
 namespace sand::test {
 
   /// Checks the physics of the true tracks built by sand::common::true_track_filler, context by context: identity and
-  /// momentum of each track against the primary particles of TG4Event; start, end, segments and energy losses against
-  /// the trajectory points; entry into and exit from every region; hit keys, layer and module counts and visible
-  /// energies against the hits of the trajectory. The first failed check stops the job with UFW_ERROR, so the ctest
-  /// fails.
+  /// momentum of each track against the trajectories and primary particles of TG4Event; start, end, segments and energy
+  /// losses against the trajectory points; entry into and exit from every region; hit keys, layer and module counts and
+  /// visible energies against the hits of the trajectory. The first failed check stops the job with UFW_ERROR, so the
+  /// ctest fails.
   class true_track_filler_test : public ufw::process {
    public:
     true_track_filler_test();
@@ -71,9 +71,13 @@ namespace sand::test {
       int n_modules;
     };
 
-    // Identity and momentum at the vertex, against the primary particles of TG4Event: a source independent of the
-    // trajectory tree that the filler reads.
-    void check_primaries(const mc::true_tracks& tracks, const TG4Event& event) {
+    // Identity and momentum at the vertex, against the trajectories of TG4Event (one per particle saved by edep-sim)
+    // and the primary particles of TG4Event: sources independent of the trajectory tree that the filler reads.
+    void check_identity(const mc::true_tracks& tracks, const TG4Event& event) {
+      std::map<int, const TG4Trajectory*> trajectories;
+      for (const auto& trajectory : event.Trajectories) {
+        trajectories[trajectory.GetTrackId()] = &trajectory;
+      }
       std::map<int, const TG4PrimaryParticle*> primaries;
       for (const auto& vertex : event.Primaries) {
         for (const auto& particle : vertex.Particles) {
@@ -83,30 +87,48 @@ namespace sand::test {
           }
         }
       }
-      if (tracks.size() != primaries.size()) {
-        UFW_ERROR("{} true tracks for {} tracked primary particles.", tracks.size(), primaries.size());
+      if (tracks.size() != trajectories.size()) {
+        UFW_ERROR("{} true tracks for {} edep-sim trajectories.", tracks.size(), trajectories.size());
       }
 
       std::set<int> seen;
+      std::size_t n_primaries = 0;
       for (const auto& track : tracks) {
         if (!seen.insert(track.track_id).second) {
           UFW_ERROR("Track id {} appears twice.", track.track_id);
         }
-        const auto it = primaries.find(track.track_id);
-        if (it == primaries.end()) {
-          UFW_ERROR("Track {} (PDG {}) is not a primary particle.", track.track_id, track.pdg);
+        const auto it = trajectories.find(track.track_id);
+        if (it == trajectories.end()) {
+          UFW_ERROR("Track {} (PDG {}) has no edep-sim trajectory.", track.track_id, track.pdg);
         }
-        const TG4PrimaryParticle& particle = *it->second;
-        if (track.pdg != particle.GetPDGCode()) {
-          UFW_ERROR("Track {}: PDG {}, primary particle PDG {}.", track.track_id, track.pdg, particle.GetPDGCode());
+        const TG4Trajectory& trajectory = *it->second;
+        if (track.pdg != trajectory.GetPDGCode() || track.parent_id != trajectory.GetParentId()) {
+          UFW_ERROR("Track {}: PDG {} and parent {}, trajectory PDG {} and parent {}.", track.track_id, track.pdg,
+                    track.parent_id, trajectory.GetPDGCode(), trajectory.GetParentId());
         }
-        const TLorentzVector& p = particle.GetMomentum();
+        const TLorentzVector& p = trajectory.GetInitialMomentum();
         if (!close(track.p_start.Px(), p.Px()) || !close(track.p_start.Py(), p.Py())
             || !close(track.p_start.Pz(), p.Pz()) || !close(track.p_start.E(), p.E())) {
-          UFW_ERROR("Track {}: p_start ({}, {}, {}, {}) MeV, primary particle ({}, {}, {}, {}) MeV.", track.track_id,
+          UFW_ERROR("Track {}: p_start ({}, {}, {}, {}) MeV, trajectory ({}, {}, {}, {}) MeV.", track.track_id,
                     track.p_start.Px(), track.p_start.Py(), track.p_start.Pz(), track.p_start.E(), p.Px(), p.Py(),
                     p.Pz(), p.E());
         }
+        // a primary is a tracked primary particle, with its PDG code
+        const auto primary = primaries.find(track.track_id);
+        if ((track.parent_id == -1) != (primary != primaries.end())) {
+          UFW_ERROR("Track {}: parent {}, but it is{} a primary particle.", track.track_id, track.parent_id,
+                    primary == primaries.end() ? " not" : "");
+        }
+        if (primary != primaries.end()) {
+          ++n_primaries;
+          if (track.pdg != primary->second->GetPDGCode()) {
+            UFW_ERROR("Track {}: PDG {}, primary particle PDG {}.", track.track_id, track.pdg,
+                      primary->second->GetPDGCode());
+          }
+        }
+      }
+      if (n_primaries != primaries.size()) {
+        UFW_ERROR("{} primary tracks for {} tracked primary particles.", n_primaries, primaries.size());
       }
     }
 
@@ -215,7 +237,7 @@ namespace sand::test {
     // Hits of one detector, counted here independently of the filler.
     struct detector_hits {
       int n_family     = 0; // hits of the particle and of its descendants
-      double primary   = 0; //[MeV] hits of the particle itself
+      double own       = 0; //[MeV] hits of the particle itself
       double secondary = 0; //[MeV] hits of its descendants
     };
 
@@ -237,7 +259,7 @@ namespace sand::test {
         auto& d = detectors[detector_index(component)];
         d.n_family += static_cast<int>(hits.size());
         for (const auto& hit : hits) {
-          (is_particle ? d.primary : d.secondary) += hit.GetEnergyDeposit();
+          (is_particle ? d.own : d.secondary) += hit.GetEnergyDeposit();
         }
       }
       for (const auto& child : trajectory.GetChildrenTrajectories()) {
@@ -259,7 +281,7 @@ namespace sand::test {
     }
 
     // Hit keys, layer and module counts and visible energies against the hits of the trajectory of the particle
-    // itself.
+    // itself and of its descendants.
     void check_hits(const mc::true_track& track, const EDEPTrajectory& trajectory) {
       std::size_t n_tracker = 0;
       std::size_t n_ecal    = 0;
@@ -324,25 +346,24 @@ namespace sand::test {
       struct members {
         const char* name;
         int n_family;
-        double primary;
+        double own;
         double secondary;
         std::size_t n_own;
       };
       const members stored[3] = {
-          {"tracker", track.n_tracker_hits_family, track.dE_vis_tracker_primary, track.dE_vis_tracker_secondary,
+          {"tracker", track.n_tracker_hits_family, track.dE_vis_tracker, track.dE_vis_tracker_secondary,
            track.tracker_hits().size()},
-          {"ecal", track.n_ecal_hits_family, track.dE_vis_ecal_primary, track.dE_vis_ecal_secondary,
-           track.ecal_hits().size()},
-          {"grain", track.n_grain_hits_family, track.dE_vis_grain_primary, track.dE_vis_grain_secondary,
+          {"ecal", track.n_ecal_hits_family, track.dE_vis_ecal, track.dE_vis_ecal_secondary, track.ecal_hits().size()},
+          {"grain", track.n_grain_hits_family, track.dE_vis_grain, track.dE_vis_grain_secondary,
            track.grain_hits().size()},
       };
       for (std::size_t i = 0; i < 3; ++i) {
         const auto& m = stored[i];
         const auto& w = walked[i];
-        if (m.n_family != w.n_family || !close(m.primary, w.primary) || !close(m.secondary, w.secondary)) {
-          UFW_ERROR("Track {}, {}: n_hits_family {}, dE_vis primary {} and secondary {} MeV; the hits walked here give "
+        if (m.n_family != w.n_family || !close(m.own, w.own) || !close(m.secondary, w.secondary)) {
+          UFW_ERROR("Track {}, {}: n_hits_family {}, dE_vis {} and secondary {} MeV; the hits walked here give "
                     "{}, {} and {} MeV.",
-                    track.track_id, m.name, m.n_family, m.primary, m.secondary, w.n_family, w.primary, w.secondary);
+                    track.track_id, m.name, m.n_family, m.own, m.secondary, w.n_family, w.own, w.secondary);
         }
         // the family includes the particle itself
         if (static_cast<std::size_t>(m.n_family) < m.n_own) {
@@ -353,7 +374,7 @@ namespace sand::test {
       // dE_vis: the family in every hit collection, the ones SAND does not know included
       double family_energy = 0;
       for (const auto& w : walked) {
-        family_energy += w.primary + w.secondary;
+        family_energy += w.own + w.secondary;
       }
       if (!close(track.dE_vis, family_energy)) {
         UFW_ERROR("Track {}: dE_vis = {} MeV, the hits of the family walked here have {} MeV.", track.track_id,
@@ -385,7 +406,7 @@ namespace sand::test {
     const auto& tracks = get<mc::true_tracks>("tracks");
     const auto& edep   = instance<edep_reader>();
 
-    check_primaries(tracks, edep.event());
+    check_identity(tracks, edep.event());
 
     std::size_t n_segments = 0;
     for (const auto& track : tracks) {
