@@ -102,8 +102,8 @@ namespace sand::tracker {
    *   `electron_dp_over_p_vs_loss_fraction` (fitted primary matches).
    *
    * The JSON summary `output.summary` holds the main numbers of the job (one sample); the script
-   * src/processes/tracker/validation/validation_summary.py compares two summaries or prints a table of several. Both
-   * files are written at the end of the job.
+   * tools/validation_summary.py compares two summaries or prints a table of several. Both files are written at the end
+   * of the job.
    *
    * \subsection Configuration
    * Every key is required and there is no default in the code. A missing key throws the exception of ufw::json::at(),

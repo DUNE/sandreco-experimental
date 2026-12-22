@@ -44,7 +44,7 @@ reference value and justification, are in the Configuration section of the Doxyg
 files.
 
 The module writes a ROOT file with histograms and two ntuples, and a JSON summary of the main numbers of the job (one
-sample). Both are written at the end of the job. The script `validation_summary.py`, next to the module, compares two
+sample). Both are written at the end of the job. The script `tools/validation_summary.py` compares two
 summaries (`compare a.json b.json`: every number that differs) or prints a Markdown table of a group of fits over
 several summaries (`table --group primary/along *.json`). The framework test `409_tracker_validation` runs the module
 after `tracker_ideal_tracks` on the test sample of the image, and `409_tracker_validation_output` checks the two files.

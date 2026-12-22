@@ -721,7 +721,7 @@ the core widths of the pulls (mean and rms iterated within 3 rms, as in those st
 The numbers come from the module `sand::tracker::tracker_validation` run after `tracker_ideal_tracks` in the same job
 (issue [181](https://baltig.infn.it/dune/sandreco/-/issues/181); definitions in
 [Tracker: validation against the Monte Carlo truth](../tracker/validation.md)): the groups `primary/along` and
-`primary/against` of its JSON summaries, one per sample, tabulated with `validation_summary.py table` (options
+`primary/against` of its JSON summaries, one per sample, tabulated with `tools/validation_summary.py table` (options
 `--group primary/along`, `--group primary/against`, and `--fields qop` for the q/p pull). A first version of these
 numbers came from an external study script; the module reproduces it exactly: for each of the 53497 tracks of the 28
 samples the status, direction, sites, hits, true momentum, dp/p, the six pulls, chi2, ndf and the fraction of correct
