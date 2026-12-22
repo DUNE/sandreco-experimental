@@ -20,7 +20,7 @@
 namespace sand::test {
 
   /**
-   * Reads back the digits, the store of tracker hits and the tracks written by 404_tracker_hits_write.json and checks
+   * Reads back the digits, the store of tracker hits and the tracks written by 504_tracker_hits_write.json and checks
    * them against the csv recorded by the write run, bit for bit:
    * - every hit of the store, by position;
    * - every track, the keys of its hits and the hypothesis summaries included; the summaries pass

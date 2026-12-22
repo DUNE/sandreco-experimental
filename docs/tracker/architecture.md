@@ -596,7 +596,7 @@ used only by tests are step 7.
 | `track_conversion`: `add_hypothesis_fit` and the summary composition | bridge, `hypothesis_summary.hpp/.cpp` |
 | `track_conversion`: `to_wire_geometry` | bridge, `kalman_wire.hpp/.cpp` |
 | `track_conversion`: `to_kalman_state(seed)`, `set_seed_state`, `seed_quality` ×2, `seed_quality_result`, `seed_quality_status`, `wire_lookup`, `s_seed_time_hypothesis` | seeding, `seed_fit_interface.hpp/.cpp` |
-| `track_conversion`: `to_kalman_track` ×2, `refit_weights`, `to_kalman_state(track, site)`, `to_kalman_direction` | removed: the refit-from-file path has no user besides tests; test 405 keeps the write and read check of the format, without the refit |
+| `track_conversion`: `to_kalman_track` ×2, `refit_weights`, `to_kalman_state(track, site)`, `to_kalman_direction` | removed: the refit-from-file path has no user besides tests; test 505 keeps the write and read check of the format, without the refit |
 
 ### Seeding (`src/data/tracker/seeding`)
 

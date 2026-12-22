@@ -15,8 +15,8 @@
 #include <memory>
 #include <string>
 
-// Checks the files written by sand::tracker::seed_validation at the end of the job 412_tracker_seed_finder.json (ctest
-// 412_tracker_seed_validation_output, which requires that job as a fixture): the JSON summary and the ROOT file exist
+// Checks the files written by sand::tracker::seed_validation at the end of the job 512_tracker_seed_finder.json (ctest
+// 512_tracker_seed_validation_output, which requires that job as a fixture): the JSON summary and the ROOT file exist
 // and agree with each other and with the seeds of the job. The 11 seeds of the 3 events are those that the check of
 // the job writes to test/tracker_seed_finder.csv (3, 8 and 0 per event). The truth of the 3 events fixes 5
 // reconstructable particles: 4 primaries, 3 with at least one seed, the pi+ of event 0 without (its only seed at
@@ -26,8 +26,8 @@
 
 namespace {
 
-  constexpr const char* s_summary = "412_seed_validation.json";
-  constexpr const char* s_root    = "412_seed_validation.root";
+  constexpr const char* s_summary = "512_seed_validation.json";
+  constexpr const char* s_root    = "512_seed_validation.root";
 
   ufw::json read_summary() {
     std::ifstream in(s_summary);
@@ -39,7 +39,7 @@ namespace {
 
 BOOST_AUTO_TEST_CASE(summary) {
   auto const s = read_summary();
-  BOOST_TEST(s.at("label").get<std::string>() == "412 test sample");
+  BOOST_TEST(s.at("label").get<std::string>() == "512 test sample");
   BOOST_TEST(s.at("events").get<int>() == 3);
   BOOST_TEST(s.at("windows").get<int>() == 3);
   BOOST_TEST(s.at("settings").at("min_hits").get<int>() == 10);

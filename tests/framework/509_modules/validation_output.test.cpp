@@ -15,18 +15,18 @@
 #include <memory>
 #include <string>
 
-// Checks the files written by sand::tracker::tracker_validation at the end of the job 409_tracker_validation.json
-// (ctest 409_tracker_validation_output, which requires that job as a fixture): the JSON summary and the ROOT file exist
+// Checks the files written by sand::tracker::tracker_validation at the end of the job 509_tracker_validation.json
+// (ctest 509_tracker_validation_output, which requires that job as a fixture): the JSON summary and the ROOT file exist
 // and their numbers are those fixed by the truth of the 4 events of the test sample, the same as in
-// 406_tracker_ideal_tracks.json. The tracks are those of tracker_ideal_tracks, built from the truth with min_hits 5,
+// 506_tracker_ideal_tracks.json. The tracks are those of tracker_ideal_tracks, built from the truth with min_hits 5,
 // and the reconstructable particles have the same cut (5 digits, one station): every track is the primary match of its
 // particle, with purity 1, and the efficiency is 1. The two electron tracks are not fitted (issue 174). The fit
 // numbers themselves are only checked to be sane.
 
 namespace {
 
-  constexpr const char* s_summary = "409_tracker_validation.json";
-  constexpr const char* s_root    = "409_tracker_validation.root";
+  constexpr const char* s_summary = "509_tracker_validation.json";
+  constexpr const char* s_root    = "509_tracker_validation.root";
 
   ufw::json read_summary() {
     std::ifstream in(s_summary);
@@ -38,7 +38,7 @@ namespace {
 
 BOOST_AUTO_TEST_CASE(summary) {
   auto const s = read_summary();
-  BOOST_TEST(s.at("label").get<std::string>() == "409 test sample");
+  BOOST_TEST(s.at("label").get<std::string>() == "509 test sample");
   BOOST_TEST(s.at("events").get<int>() == 4);
   BOOST_TEST(s.at("settings").at("genie").get<bool>());
   BOOST_TEST(s.at("settings").at("min_hits").get<int>() == 5);

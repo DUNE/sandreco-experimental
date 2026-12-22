@@ -23,7 +23,7 @@
 namespace sand::test {
 
   /**
-   * Checks the tracks of sand::tracker::tracker_ideal_tracks (406_tracker_ideal_tracks.json) against the truth of the
+   * Checks the tracks of sand::tracker::tracker_ideal_tracks (506_tracker_ideal_tracks.json) against the truth of the
    * digits, recomputed with sand::tracker::mc_truth::make_event_truth().
    *
    * In each context:

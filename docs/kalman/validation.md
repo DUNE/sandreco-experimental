@@ -37,8 +37,8 @@ All are run by ctest. The table lists them by the page and section they check.
   `043_material_table` check `sand::material_table`; they are described in the README of the material component.
 - Tracks from the truth: the standalone test `tracker_mc_truth` (`tests/standalone/mc_truth/`, links only
   `sand_tracker_mc_truth`) checks the truth of the digits and of the particles on constructed data; the framework test
-  `406_tracker_ideal_tracks` (`tests/framework/406_tracker_ideal_tracks.json`, check module
-  `sand::test::ideal_tracks_check` in `406_modules/`) runs `drift_fast_digi`, `tracker_hit_builder` and
+  `506_tracker_ideal_tracks` (`tests/framework/506_tracker_ideal_tracks.json`, check module
+  `sand::test::ideal_tracks_check` in `506_modules/`) runs `drift_fast_digi`, `tracker_hit_builder` and
   `tracker_ideal_tracks` with the `"stations"` model on the test events of the image.
 
 | Page and section | Test | Executable | What it checks |
@@ -146,7 +146,7 @@ All are run by ctest. The table lists them by the page and section they check.
 | [Tracks from the truth](usage.md#tracks-from-the-truth) | `trajectory/end_volumes` | `tracker_mc_truth` | `end_volume_kind()` on paths of the drift geometry of the samples: targets (C3H6 and C), drift cells (gas and wires), mylar, frames, modules and the tracker node itself inside the envelope; a straw and the target, view and frame of a generic station; outside it, the volume around the tracker, GRAIN, a sibling whose name starts with that of the tracker, and an empty tracker path; the full path of the tracker or its path relative to the root of the geometry, with or without a final `/`. |
 | [Tracks from the truth](usage.md#tracks-from-the-truth) | `trajectory/stop_in_a_target` | `tracker_mc_truth` | A proton ending at rest in a C target stops in the tracker; at rest outside the envelope it does not; ending in an inelastic interaction in the target it is in the tracker but does not stop. |
 | [Tracks from the truth](usage.md#tracks-from-the-truth) | `lookups/crossing_and_particle` | `tracker_mc_truth` | `crossing_at()`, `event_truth::find()`, and `stops_in_tracker()` from the end volume and the end at rest. |
-| [Tracks from the truth](usage.md#tracks-from-the-truth) | `406_tracker_ideal_tracks` | `406_tracker_ideal_tracks` | On 4 events: one track per true charged particle with at least `min_hits` digits (11), each digit of a track owned by its particle and in the order of the motion, two hits (both sides) per digit, sites monotonic in z, `validate()` of every track; the e± tracks (2) not fitted with the reason of the module and no hypothesis summary; the others fitted or failed with the true \|PDG\| as hypothesis, against the motion exactly when the particle stops in the tracker; at least one track fitted and one fitted against the motion. |
+| [Tracks from the truth](usage.md#tracks-from-the-truth) | `506_tracker_ideal_tracks` | `506_tracker_ideal_tracks` | On 4 events: one track per true charged particle with at least `min_hits` digits (11), each digit of a track owned by its particle and in the order of the motion, two hits (both sides) per digit, sites monotonic in z, `validate()` of every track; the e± tracks (2) not fitted with the reason of the module and no hypothesis summary; the others fitted or failed with the true \|PDG\| as hypothesis, against the motion exactly when the particle stops in the tracker; at least one track fitted and one fitted against the motion. |
 
 `daf_toy_study` is not run by ctest: it is the manual study of the deterministic annealing filter on the
 toy of `kalman_daf` ([Deterministic annealing filter on toy tracks](#deterministic-annealing-filter-on-toy-tracks)), built with the tests and run by hand.

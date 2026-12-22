@@ -39,7 +39,7 @@ foreach(TEST_FILE ${TEST_FILES})
             add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/${TEST_ID}_modules")
         endif()
         add_test(NAME ${JSON_NAME} COMMAND ufwrun ${CMAKE_CURRENT_SOURCE_DIR}/${TEST_FILE})
-        # A check of the files that a job writes at its end (e.g. 409_modules) requires the job as a fixture: it does
+        # A check of the files that a job writes at its end (e.g. 509_modules) requires the job as a fixture: it does
         # not run, and so does not read the files of an earlier run, if the job fails
         set_tests_properties(${JSON_NAME} PROPERTIES FIXTURES_SETUP ${JSON_NAME})
         # Collect group IDs

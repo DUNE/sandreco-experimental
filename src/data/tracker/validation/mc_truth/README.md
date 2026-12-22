@@ -105,5 +105,5 @@ for (auto const& p : truth.particles) {     // charged particles that own a digi
 `tests/standalone/mc_truth` (executable `tracker_mc_truth`) checks the steps on constructed digits, deposits and
 trajectory points: the owner and the shared digits, ties and NaN times, the order along the motion, the crossings in
 both directions and on the boundary of two deposits, the true momentum at an inelastic end against the end at rest and
-the decay in flight, and the lookups. The framework test `406_tracker_ideal_tracks` uses `make_event_truth()` on the
+the decay in flight, and the lookups. The framework test `506_tracker_ideal_tracks` uses `make_event_truth()` on the
 test sample of the image to check the tracks of `tracker_ideal_tracks`.

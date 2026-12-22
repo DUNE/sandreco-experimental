@@ -481,7 +481,7 @@ Doxygen block of the module
 every key is required, and the Configuration section gives the type, unit, range, reference value and justification of
 each one ([Configuration of the chain](../tracker/configuration.md)).
 
-The framework test `406_tracker_ideal_tracks` runs it after the digitization and `tracker_hit_builder`.
+The framework test `506_tracker_ideal_tracks` runs it after the digitization and `tracker_hit_builder`.
 
 ## Public interface and namespace detail
 

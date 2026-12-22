@@ -6,7 +6,7 @@ target_link_libraries(sand_test_tracker_seed_finder_check PRIVATE ROOT::GenVecto
                                                                   sand_tracker_kalman_engine sand_tracker_seeding
                                                                   sand_tracker_time_windows)
 
-# Check of the files written by seed_validation at the end of the job 412_tracker_seed_finder.json: a Boost test run
+# Check of the files written by seed_validation at the end of the job 512_tracker_seed_finder.json: a Boost test run
 # after the job, in the directory where the job writes them (the build directory of tests/framework).
 find_package(Boost COMPONENTS unit_test_framework REQUIRED)
 
@@ -16,6 +16,6 @@ target_include_directories(tracker_seed_validation_output PRIVATE "${CMAKE_SOURC
 target_link_libraries(tracker_seed_validation_output PRIVATE Boost::unit_test_framework ufw::ufw ROOT::RIO ROOT::Tree
                                                              ROOT::Hist)
 
-add_test(NAME 412_tracker_seed_validation_output COMMAND tracker_seed_validation_output
+add_test(NAME 512_tracker_seed_validation_output COMMAND tracker_seed_validation_output
          WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/..)
-set_tests_properties(412_tracker_seed_validation_output PROPERTIES FIXTURES_REQUIRED 412_tracker_seed_finder)
+set_tests_properties(512_tracker_seed_validation_output PROPERTIES FIXTURES_REQUIRED 512_tracker_seed_finder)

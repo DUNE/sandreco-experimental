@@ -46,8 +46,8 @@ files.
 The module writes a ROOT file with histograms and two ntuples, and a JSON summary of the main numbers of the job (one
 sample). Both are written at the end of the job. The script `tools/validation_summary.py` compares two
 summaries (`compare a.json b.json`: every number that differs) or prints a Markdown table of a group of fits over
-several summaries (`table --group primary/along *.json`). The framework test `409_tracker_validation` runs the module
-after `tracker_ideal_tracks` on the test sample of the image, and `409_tracker_validation_output` checks the two files.
+several summaries (`table --group primary/along *.json`). The framework test `509_tracker_validation` runs the module
+after `tracker_ideal_tracks` on the test sample of the image, and `509_tracker_validation_output` checks the two files.
 
 ## Truth of the digits
 
@@ -280,5 +280,5 @@ digits, stations, momentum and angle at production, found, seeds) and `pairs`, a
 `efficiency_theta`. The JSON summary holds `seeds`, `efficiency` by group, `efficiency_versus_momentum` and
 `efficiency_versus_theta`, `matched` by group, `matched_versus_momentum`, `windows`, `windows_with_two_interactions`
 (windows with matched seeds of two or more interactions),
-`pairs_same_interaction` and `pairs_different_interactions`. The framework test `412_tracker_seed_finder` runs the
-module on the test sample of the image and `412_tracker_seed_validation_output` checks the two files.
+`pairs_same_interaction` and `pairs_different_interactions`. The framework test `512_tracker_seed_finder` runs the
+module on the test sample of the image and `512_tracker_seed_validation_output` checks the two files.

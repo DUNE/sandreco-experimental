@@ -96,7 +96,7 @@ ufw cannot include or extend a configuration file. A job is one JSON file, and i
 (`ufw-loglevel`, `ufw-basepath`, `ufw-ldpath`, `ufw-ignore-errors`, `ufw-env`), `globals`, `contexts` and `run`:
 nothing merges another file into it. A job therefore carries the complete block of each module: every key of the
 table of the module, with the reference value or the value of its own scenario. For example, the block of the spill
-slicer in the framework test 410:
+slicer in the framework test 510:
 
 ```json
 "run" : [
@@ -108,9 +108,9 @@ slicer in the framework test 410:
 ]
 ```
 
-The framework tests of the chain (406, 409 to 414) carry complete blocks; some of their values are those of their
-scenario (the labels and the output files of the validations, `min_hits` 5 of `tracker_ideal_tracks` in 406 and 409,
-the `reconstructable` cut of the validations of 409 and 414).
+The framework tests of the chain (506, 509 to 514) carry complete blocks; some of their values are those of their
+scenario (the labels and the output files of the validations, `min_hits` 5 of `tracker_ideal_tracks` in 506 and 509,
+the `reconstructable` cut of the validations of 509 and 514).
 
 ## The global of the seeds
 

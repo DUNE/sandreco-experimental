@@ -18,7 +18,7 @@ not copied, split or changed. It follows the pattern of the ECAL and GRAIN slice
 `sand::grain::spill_slicer`). The requirements and products are in the Doxygen block of the module
 (`src/processes/tracker/spill_slicer/spill_slicer.cpp`), and so are its keys: every key is
 required, and the Configuration section gives the type, unit, range, reference value and justification of each one
-([Configuration of the chain](configuration.md)). The block of the framework test 410:
+([Configuration of the chain](configuration.md)). The block of the framework test 510:
 
 ```json
 {
@@ -166,7 +166,7 @@ for (std::size_t w = 0; w < windows.size(); ++w) {
 - `tracker_spill_slicer_config` (standalone, `tests/standalone/spill_slicer`): the configuration of the module; valid values are accepted;
   a configuration that is not an object, a missing `margin` or `min_hits`, and invalid values of `margin` (negative,
   NaN, infinite, not a number) and `min_hits` (below 1, not an integer) are rejected with `std::invalid_argument`.
-- `410_tracker_spill_slicer` and `411_tracker_spill_slicer_rerun` (framework): digitization, `tracker_hit_builder`
+- `510_tracker_spill_slicer` and `511_tracker_spill_slicer_rerun` (framework): digitization, `tracker_hit_builder`
   and the slicer on the first three events of the test sample of the image; each has one window that contains all its
   hits, the windows agree with an independent check of the rules above, and a second run of the chain gives the same
   windows bit for bit.
@@ -229,7 +229,7 @@ stored seeds whose quality fails (`seeds.quality_failures`, 0 for a seeder that 
 
 **Rule for every seeder**: the `chi2` and `ndf` of a seed are those of `seed_quality()` on its state and hits; a
 seeder may use any chi2 of its own to search, but never publishes it. Its module tests repeat the check of
-`sand::test::tracker_seed_finder_check` (`tests/framework/412_modules`): ndf >= 1, ndf = hits - 6, and chi2 and ndf
+`sand::test::tracker_seed_finder_check` (`tests/framework/512_modules`): ndf >= 1, ndf = hits - 6, and chi2 and ndf
 equal, bit for bit, to `seed_quality()` recomputed with a session of the engine.
 
 ### Module
@@ -458,7 +458,7 @@ study material is outside the repository (issue 189).
 - `kalman_session` (`tests/standalone/kalman`): `session::propagate_in_field()` ignores the material of the session
   and accepts the massless hypothesis.
 - `tracker_validation_library` (`tests/standalone/validation`): residuals, pulls, dp/p and charge of a seed.
-- `412_tracker_seed_finder`, `413_tracker_seed_finder_rerun` and `412_tracker_seed_validation_output` (framework):
+- `512_tracker_seed_finder`, `513_tracker_seed_finder_rerun` and `512_tracker_seed_validation_output` (framework):
   digitization, hit builder, slicer and seed finder on the first three events of the test sample of the image; the seeds
   agree with an independent check (hits in their window, finite state, positive diagonal covariance, time in the window;
   ndf >= 1, ndf = hits - 6, `seed_quality()` recomputed with a session of the engine ok and its chi2 and ndf equal bit
@@ -1008,12 +1008,12 @@ The efficiencies of the guns change by at most 0.5 points (µ 100% in all; π 95
   type, invalid values, `min_wires` 6 refused and 7 accepted, `road_first_stations`
   above 0 with `road_passes` 1 refused; `configure()` gets the global of the seeds, so the test runs in a context with
   it.
-- `414_tracker_track_finder` (framework): digitization, hit builder, slicer, seed finder and track finder on four
-  events of the test sample of the image, checked by an independent module (`tests/framework/414_modules`): every
+- `514_tracker_track_finder` (framework): digitization, hit builder, slicer, seed finder and track finder on four
+  events of the test sample of the image, checked by an independent module (`tests/framework/514_modules`): every
   track fitted with the pion hypothesis along the motion, valid, with ndf >= 1 and chi2 / ndf within `max_chi2_ndf`,
   sites ordered along the motion, hits in one window and on at least `min_wires` wires, no hit on two tracks; the
   number of tracks of each event is pinned (1, 3, 0, 2: the third event is a shower without seeds), so that a change
   that changes them is seen. The validation runs on the found tracks.
 - `seed_finder` is unchanged by the move of its pipeline into `seeding::build_seeds()` (now
-  `seeding::triplets::build_triplet_seeds()`): the seeds of the 412 test, and of 28 particle guns of 1000 events, 868
+  `seeding::triplets::build_triplet_seeds()`): the seeds of the 512 test, and of 28 particle guns of 1000 events, 868
   single interactions and 250 spills (337 501 seeds), are identical bit for bit before and after.

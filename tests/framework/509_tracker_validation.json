@@ -66,8 +66,8 @@
         "reconstructable" : { "min_hits" : 5, "min_stations_with_digits" : 1 },
         "electrons" : { "photon_threshold" : 10.0 },
         "genie" : true,
-        "label" : "409 test sample",
-        "output" : { "root" : "409_tracker_validation.root", "summary" : "409_tracker_validation.json" },
+        "label" : "509 test sample",
+        "output" : { "root" : "509_tracker_validation.root", "summary" : "509_tracker_validation.json" },
         "binning" : {
           "momentum" : [40, 0.0, 4000.0],
           "theta" : [36, 0.0, 3.141592653589793],

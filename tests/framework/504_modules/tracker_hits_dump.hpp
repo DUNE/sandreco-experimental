@@ -1,7 +1,7 @@
 #pragma once
 
-// Text form of the tracker hits and tracks, shared by the framework tests 404_tracker_hits_write and
-// 405_tracker_hits_read: the write run records it in a csv file, the read run compares the read-back objects with it.
+// Text form of the tracker hits and tracks, shared by the framework tests 504_tracker_hits_write and
+// 505_tracker_hits_read: the write run records it in a csv file, the read run compares the read-back objects with it.
 // Doubles are written as their bit patterns, so the comparison is bit for bit; fields are separated by ';' and the
 // csv by ','.
 

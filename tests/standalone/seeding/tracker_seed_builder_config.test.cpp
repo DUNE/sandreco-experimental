@@ -16,8 +16,8 @@
 
 // The configuration of the global sand::tracker::seeding::seed_builder: valid configurations are accepted; a missing
 // key, a value of the wrong type and invalid values (the limits of the ranges) are rejected with std::invalid_argument,
-// whose message names the builder and the key. The values read are checked by the seeds of the framework tests 412 and
-// 413. The construction needs a context with sand::geoinfo (the tracker and the field); a sand::geoinfo without a
+// whose message names the builder and the key. The values read are checked by the seeds of the framework tests 512 and
+// 513. The construction needs a context with sand::geoinfo (the tracker and the field); a sand::geoinfo without a
 // field is tracker_seed_builder_no_field.
 
 namespace {
