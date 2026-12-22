@@ -398,11 +398,6 @@ namespace sand::tracker {
 
     auto const truth = mc::make_event_truth(tree, digits, geo, navigator, table);
 
-    // Stations of the tracker, by address
-    std::map<const void*, int> station_index;
-    for (std::size_t k = 0; k < tracker.stations().size(); ++k) {
-      station_index[tracker.stations()[k].get()] = static_cast<int>(k);
-    }
     auto const digit_of = [&](std::size_t key) {
       if (key >= hits.size()) {
         UFW_ERROR("{}: a track has the hit {}, beyond the {} hits of the store.", s_name, key, hits.size());
@@ -423,7 +418,7 @@ namespace sand::tracker {
       double theta_production{val::s_nan};
       double photon_fraction{val::s_nan};
       double loss_fraction{val::s_nan};
-      std::set<int> stations_with_digits;
+      std::set<std::size_t> stations_with_digits; // indices along z (wire_place::station_index)
       bool reconstructable{false};
     };
     std::map<int, particle_info> info;
@@ -462,7 +457,7 @@ namespace sand::tracker {
         }
       }
       for (std::size_t d : p.digits) {
-        pi.stations_with_digits.insert(station_index.at(tracker.wire_at(digits[d].channel()).parent));
+        pi.stations_with_digits.insert(tracker.place(tracker.wire_at(digits[d].channel())).station_index);
       }
       pi.reconstructable = val::reconstructable(p.charge, p.digits.size(), pi.stations_with_digits.size(), m_cut);
       if (m_names.find(p.pdg) == m_names.end()) {

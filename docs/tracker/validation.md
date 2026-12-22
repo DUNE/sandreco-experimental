@@ -75,9 +75,9 @@ The **hits** of a track are its distinct digits: a digit enters a site twice, on
 
 A true particle is **reconstructable** if it is charged and owns at least `reconstructable.min_hits` digits in at least
 `reconstructable.min_stations_with_digits` **stations with digits**. The stations with digits of a particle are the
-tracker stations where it owns at least one digit (the parent station of the wire of the digit, by index in
-`sand::geoinfo::tracker_info::stations()`), not every station it crosses: a station crossed without an owned digit does
-not count.
+tracker stations where it owns at least one digit (the station of the wire of the digit, by its index along z,
+`sand::geoinfo::tracker_info::place()` of the wire), not every station it crosses: a station crossed without an owned
+digit does not count.
 
 The **efficiency** is the fraction of the reconstructable particles that have a primary match. It is given in total,
 per species (`mu+`, `pi-`, `proton`, ...: the names of the particle table), for the primary particles of edep-sim (no
