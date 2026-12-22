@@ -1,0 +1,33 @@
+{
+  "ufw" : {
+    "ufw-loglevel" : "info",
+    "ufw-basepath" : "/usr/local/share/sandreco/data",
+    "ufw-ldpath" : ["/usr/local/lib64"]
+  },
+  "globals" : {
+    "sand::geoinfo" : { },
+    "sand::root_tgeomanager" : { "geometry" : "test/SAND_opt3_DRIFT1.sand-events-in-sand_inner_volume.2.edep.root" }
+  },
+  "contexts" : {
+    "keys" : 10,
+    "locals" : {
+      "sand::edep_reader" : { "uri" : "test/SAND_opt3_DRIFT1.sand-events-in-sand_inner_volume.2.edep.root" }
+    }
+  },
+  "run" : [
+    {
+      "sand::common::true_track_filler" : {},
+      "reqs" : {},
+      "prods" : { "tracks" : "true_tracks" }
+    },
+    {
+      "sand::test::true_track_filler_test" : {},
+      "reqs" : { "tracks" : "true_tracks" },
+      "prods" : {}
+    },
+    {
+      "sand::root::tree_streamer" : { "uri" : "test/true_tracks.root", "tree" : "t" },
+      "write" : ["true_tracks"]
+    }
+  ]
+}
