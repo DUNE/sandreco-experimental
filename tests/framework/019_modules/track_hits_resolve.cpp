@@ -216,10 +216,22 @@ namespace sand::test {
     // Guard against a vacuous pass: the read-back stores must not be empty.
     UFW_ASSERT(total > 0, "The track's hit stores must not read back empty.");
 
-    // Through the single-container interface, the track must visit every hit of its stores.
-    std::size_t visited = 0;
-    tr.for_each_hit([&](const reco::hit&) { ++visited; });
-    UFW_ASSERT(visited == total, "for_each_hit must visit all {} hits, was {}.", total, visited);
+    // Through the single-container interface, the track must visit exactly its GRAIN and ECAL hits, each once: the
+    // tracker hits, read through tracker_hits() above, are not a reco::hit.
+    std::map<const reco::hit*, std::size_t> visited;
+    tr.for_each_hit([&](const reco::hit& h) { ++visited[&h]; });
+    const std::size_t n_reco = gh.size() + eh.size();
+    UFW_ASSERT(n_reco > 0 && th.size() > 0, "The GRAIN, ECAL and tracker stores must not read back empty.");
+    UFW_ASSERT(visited.size() == n_reco,
+               "for_each_hit must visit the {} GRAIN and ECAL hits, visited {} distinct hits.", n_reco, visited.size());
+    for (std::size_t i = 0; i < gh.size(); ++i) {
+      const auto it = visited.find(&gh.at(i));
+      UFW_ASSERT(it != visited.end() && it->second == 1, "for_each_hit must visit GRAIN hit {} once.", i);
+    }
+    for (std::size_t i = 0; i < eh.size(); ++i) {
+      const auto it = visited.find(&eh.at(i));
+      UFW_ASSERT(it != visited.end() && it->second == 1, "for_each_hit must visit ECAL hit {} once.", i);
+    }
 
     // Report the value mismatches, if any, in one summary: which members are lost, and how often.
     UFW_ASSERT(errs.empty(), "Value mismatches against the csv: {}", errs.summary());
