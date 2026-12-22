@@ -18,9 +18,6 @@ namespace sand::tracker::kalman {
   }
 
   namespace {
-    /// p [MeV] = kappa * B [T] * R [mm] for a unit charge: the field is a number in tesla, see state.hpp
-    constexpr double kappa = CLHEP::c_light * CLHEP::tesla;
-
     /// Field [T] at the global position (x, y, z) [mm], read through the probe
     sand::dir_3d field_at(sand::field_probe& probe, double x, double y, double z) {
       return probe.field_at(sand::pos_3d(x, y, z));
@@ -37,7 +34,7 @@ namespace sand::tracker::kalman {
       double const ay = (1. + ty * ty) * b.x() - tx * ty * b.y() - tx * b.z();
       double const mq = hyp.mass / hyp.abs_charge;       // m/|q|: 1/beta = sqrt(1 + m^2/p^2), p = |q|/|q/p|
       double const g  = std::sqrt(1. + mq * mq * q * q); // 1/beta
-      double const kq = sigma * kappa * q;
+      double const kq = sigma * s_kappa * q;
 
       f[X]   = tx;
       f[Y]   = ty;
@@ -56,10 +53,10 @@ namespace sand::tracker::kalman {
       A(Y, TY)   = 1.;
       A(TX, TX)  = kq * (tx / nv * ax + nv * dax_dtx);
       A(TX, TY)  = kq * (ty / nv * ax + nv * dax_dty);
-      A(TX, QOP) = sigma * kappa * nv * ax;
+      A(TX, QOP) = sigma * s_kappa * nv * ax;
       A(TY, TX)  = kq * (tx / nv * ay + nv * day_dtx);
       A(TY, TY)  = kq * (ty / nv * ay + nv * day_dty);
-      A(TY, QOP) = sigma * kappa * nv * ay;
+      A(TY, QOP) = sigma * s_kappa * nv * ay;
       A(T, TX)   = sigma * tx / nv * g / CLHEP::c_light;
       A(T, TY)   = sigma * ty / nv * g / CLHEP::c_light;
       A(T, QOP)  = sigma * nv * (mq * mq * q / g) / CLHEP::c_light;

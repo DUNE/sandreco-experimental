@@ -1,12 +1,10 @@
 #include "triplet_seeding.hpp"
 #include "seed_fit_interface.hpp"
 
+#include <kalman/propagator.hpp>
 #include <kalman/state.hpp>
 #include <kalman_bridge/kalman_wire.hpp>
 #include <time_windows/time_windows.hpp>
-
-#include <Geant4/CLHEP/Units/PhysicalConstants.h>
-#include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
 #include <ufw/utils.hpp>
 
@@ -122,7 +120,7 @@ namespace sand::tracker::seeding::triplets {
     st.par[kf::T]   = 0.;
     st.par[kf::QOP] = 0.;
     if (!straight) {
-      double const p_t = CLHEP::c_light * CLHEP::tesla * frame.field * R;
+      double const p_t = kf::s_kappa * frame.field * R;
       double const p   = p_t * norm;
       // The centre is on the side of v x B for a positive charge
       sand::dir_3d const toc = (cw - w[2]) * frame.w + (cv - v[2]) * frame.v;

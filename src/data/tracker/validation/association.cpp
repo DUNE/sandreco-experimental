@@ -6,6 +6,7 @@
 #include <limits>
 #include <map>
 #include <stdexcept>
+#include <utility>
 
 namespace sand::tracker::validation {
 
@@ -83,6 +84,21 @@ namespace sand::tracker::validation {
     return su::first(
         {su::integer("reconstructable.min_hits", cut.min_hits, std::size_t{1}, top),
          su::integer("reconstructable.min_stations_with_digits", cut.min_stations_with_digits, std::size_t{1}, top)});
+  }
+
+  std::optional<std::string> check_common_settings(double min_purity, const reconstructable_cut& cut,
+                                                   const std::string& root_path, const std::string& summary_path) {
+    namespace su = sand::utils;
+    if (auto p = su::first({su::number("min_purity", min_purity, 0., false, 1.), check(cut)})) {
+      return p;
+    }
+    for (auto const& [key, path] : {std::pair<const char*, const std::string&>{"output.root", root_path},
+                                    std::pair<const char*, const std::string&>{"output.summary", summary_path}}) {
+      if (path.empty()) {
+        return std::string("'") + key + "' must be a nonempty path, got \"\".";
+      }
+    }
+    return std::nullopt;
   }
 
   bool reconstructable(double charge, std::size_t hits, std::size_t stations_with_digits,

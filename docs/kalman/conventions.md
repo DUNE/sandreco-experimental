@@ -28,7 +28,7 @@ The magnetic field of a job is owned by `sand::geoinfo` and configured by its `"
 (`src/data/common/magnetic_field/README.md`). The core reads it through a `sand::field_probe`. The field is a number
 in tesla everywhere, as the probe returns it; it is not converted to the CLHEP internal unit (where `CLHEP::tesla` =
 0.001). The curvature constant
-`kappa` is therefore derived, not written:
+`kappa` is therefore derived, not written (`s_kappa` in `propagator.hpp`, used by the propagator and by the seeding):
 
 ```
 kappa = CLHEP::c_light * CLHEP::tesla = 0.299792458   [MeV / (mm T)]
@@ -60,7 +60,7 @@ the others are defined where they appear.
 | t | time at which the track crosses a plane | ns | | `state::par[T]`; read: `t()` |
 | m | mass of the particle hypothesis | MeV | | `particle_hypothesis::mass`; argument `hyp` of `propagate()`, from `hypothesis_from_pdg()` (bridge) |
 | beta, E | velocity over c; energy | MeV (E) | | 1/beta: `g` (`detail::derivatives()`) |
-| c, kappa | `CLHEP::c_light`; curvature constant `CLHEP::c_light * CLHEP::tesla` | mm/ns, MeV/(mm T) | | `CLHEP::c_light`; `kappa` (`propagator.cpp`) |
+| c, kappa | `CLHEP::c_light`; curvature constant `CLHEP::c_light * CLHEP::tesla` | mm/ns, MeV/(mm T) | | `CLHEP::c_light`; `s_kappa` (`propagator.hpp`) |
 | B = (Bx, By, Bz) | magnetic field | T | 3 | `sand::dir_3d`, from `sand::field_probe::field_at()` to `detail::derivatives()` |
 | sigma | sign of p_z: the `direction` of the state | | | `state::direction` |
 | x(z), x_{k\|j} | state vector (x, y, tx, ty, q/p, t) at z; on plane k, using the measurements up to plane j | | 6 | `state::par` (`vector_t`) |

@@ -251,19 +251,6 @@ namespace sand::tracker {
     using tt                          = sand::tracker::track;
     using sand::tracker::tracker_validation_internal::s_pull_names;
 
-    /// The checks of the settings shared by the validations, once all the keys are read: NaN, s_unset_count and an
-    /// empty path (not set) fail them.
-    void check_common(double min_purity, const val::reconstructable_cut& cut, const std::string& root_path,
-                      const std::string& summary_path) {
-      su::check(s_name, su::first({su::number("min_purity", min_purity, 0., false, 1.), val::check(cut)}));
-      for (auto const& [key, p] : {std::pair<const char*, const std::string&>{"output.root", root_path},
-                                   std::pair<const char*, const std::string&>{"output.summary", summary_path}}) {
-        if (p.empty()) {
-          UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a nonempty path, got \"\".", s_name, key));
-        }
-      }
-    }
-
     /// Polar angle from +z of a direction of slopes tx, ty and sign of p_z direction [rad].
     double polar_angle(double tx, double ty, int direction) {
       double const a = std::atan(std::hypot(tx, ty));
@@ -318,7 +305,7 @@ namespace sand::tracker {
     }
 
     // The ranges, once all the keys are read: NaN, the sentinels and an empty path (not set) fail them
-    check_common(m_min_purity, m_cut, m_root_path, m_summary_path);
+    su::check(s_name, val::check_common_settings(m_min_purity, m_cut, m_root_path, m_summary_path));
     su::check(s_name, su::number("electrons.photon_threshold", m_photon_threshold, 0., true));
     for (auto const* name : s_axis_names) {
       auto const it = m_axes.find(name);

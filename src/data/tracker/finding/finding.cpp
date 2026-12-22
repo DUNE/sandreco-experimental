@@ -21,7 +21,7 @@ namespace sand::tracker::finding {
     // min_wires: at least one degree of freedom, 6 parameters + 1; s_unset_count (0) fails. The DAF weights are in
     // [0, 1]: a threshold of 1 or more would assign no hit
     return su::first({su::number("used_weight", cfg.used_weight, 0., true, 1., false),
-                      su::integer("min_wires", cfg.min_wires, static_cast<std::size_t>(kf::s_dim) + 1),
+                      su::integer("min_wires", cfg.min_wires, static_cast<std::size_t>(kf::s_min_measurements)),
                       su::number("max_chi2_ndf", cfg.max_chi2_ndf, 0., false),
                       su::number("max_used_fraction", cfg.max_used_fraction, 0., true, 1.),
                       su::integer("max_iterations", cfg.max_iterations, 1)});
@@ -172,7 +172,7 @@ namespace sand::tracker::finding {
       }
     }
     // 6 parameters: at least 7 sites for one degree of freedom
-    if (out.track.sites.size() < kf::s_dim + 1) {
+    if (out.track.sites.size() < kf::s_min_measurements) {
       return std::nullopt;
     }
     out.outcome = kfs.fit(out.track, out.prior, out.direction);

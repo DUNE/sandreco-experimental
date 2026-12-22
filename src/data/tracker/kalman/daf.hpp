@@ -32,6 +32,9 @@ namespace sand::tracker::kalman {
     prediction, ///< From the prediction of the seed, propagated without updates, at the first temperature
   };
 
+  /// Least number of measurements of a fit with one degree of freedom: one more than the parameters of the state
+  inline constexpr unsigned int s_min_measurements = s_dim + 1;
+
   /// The value of daf_config::initial_weights that is not set: neither equal nor prediction
   inline constexpr daf_initial_weights s_unset_initial_weights = static_cast<daf_initial_weights>(-1);
 

@@ -151,21 +151,6 @@ namespace sand::tracker {
 
     using sand::tracker::seed_validation_internal::s_par_names;
 
-    /// The checks of the settings shared by the validations, once all the keys are read: NaN, s_unset_count and an
-    /// empty path (not set) fail them.
-    void check_common(double min_purity, const val::reconstructable_cut& cut, const std::string& root_path,
-                      const std::string& summary_path) {
-      su::check(s_name, su::first({su::number("min_purity", min_purity, 0., false, 1.), val::check(cut)}));
-      for (auto const& [key, p] : {std::pair<const char*, const std::string&>{"output.root", root_path},
-                                   std::pair<const char*, const std::string&>{"output.summary", summary_path}}) {
-        if (p.empty()) {
-          UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a nonempty path, got \"\".", s_name, key));
-        }
-      }
-    }
-
-
-
     /**
      * The least number of views over the stations of the hits of a seed: the distinct views
      * (sand::geoinfo::tracker_info::views()) of the wires of its hits in each station. The seed does not
@@ -198,7 +183,7 @@ namespace sand::tracker {
     m_label                        = su::text(cfg, s_name, "label");
     m_root_path                    = su::text(cfg, s_name, "output.root");
     m_summary_path                 = su::text(cfg, s_name, "output.summary");
-    check_common(m_min_purity, m_cut, m_root_path, m_summary_path);
+    su::check(s_name, val::check_common_settings(m_min_purity, m_cut, m_root_path, m_summary_path));
 
     m_claims.claim(s_name, m_root_path);
     m_claims.claim(s_name, m_summary_path);

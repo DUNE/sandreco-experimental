@@ -199,7 +199,7 @@ namespace sand::tracker::finding {
                 pass, r.sites.size(), r.sites.empty() ? 0. : r.sites.front().z, r.sites.empty() ? 0. : r.sites.back().z,
                 static_cast<int>(r.downstream), static_cast<int>(r.upstream));
       // 6 parameters: at least 7 sites for one degree of freedom
-      if (r.sites.size() < kf::s_dim + 1) {
+      if (r.sites.size() < kf::s_min_measurements) {
         break;
       }
       auto const these = road_hits(r);

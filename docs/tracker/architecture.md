@@ -518,7 +518,8 @@ Where step 6 departs from this page as it was, and why:
   values (as [validation.md](validation.md) says). Whether the seed validation should count in units of the core is a
   change of an output, left to an issue of its own.
 - The reading helpers (`number`, `count`, `text`) and `check_common` stay copied in the two validation modules until
-  step 7 (`settings_checks.h`, `cfg.at`); step 7a replaced the helpers with `settings_reader.h`. The common part of
+  step 7 (`settings_checks.h`, `cfg.at`); step 7a replaced the helpers with `settings_reader.h`, step 7b the two
+  copies of `check_common` with `check_common_settings()` of the validation library. The common part of
   the truth of each particle in `run()` (production, stations with digits, reconstructable) stays in each module: the
   rest of that block differs between them.
 - A track validation and a seed validation writing the same file now stop at configuration (one registry), as two

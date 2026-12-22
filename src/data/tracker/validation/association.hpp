@@ -101,6 +101,19 @@ namespace sand::tracker::validation {
   std::optional<std::string> check(const reconstructable_cut& cut);
 
   /**
+   * @brief The first problem of the settings shared by the validation modules, once all their keys are read: a minimum
+   *        purity not in (0, 1] (NaN, not set, included), a problem of the cuts (check(const reconstructable_cut&)),
+   *        an empty output path (not set). The message names the keys of the modules; the owner adds its name.
+   * @param min_purity   Key min_purity
+   * @param cut          Keys reconstructable.min_hits and reconstructable.min_stations_with_digits
+   * @param root_path    Key output.root
+   * @param summary_path Key output.summary
+   * @return Nothing if the settings are valid
+   */
+  std::optional<std::string> check_common_settings(double min_purity, const reconstructable_cut& cut,
+                                                   const std::string& root_path, const std::string& summary_path);
+
+  /**
    * @brief Whether a true particle is reconstructable: charged, with at least cut.min_hits owned digits in at least
    *        cut.min_stations_with_digits stations.
    * @param charge   Charge of the particle [e]

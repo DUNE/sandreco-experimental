@@ -49,9 +49,9 @@ namespace sand::tracker::seeding {
                                    const wire_lookup& wire_of, kalman::session& kf) {
     constexpr char const* name = "sand::tracker::seeding::seed_quality";
     // ndf = hits - s_dim must be at least 1: the hits must outnumber the parameters x, y, tx, ty, q/p, t
-    if (s.hits.size() < kalman::s_dim + 1) {
+    if (s.hits.size() < kalman::s_min_measurements) {
       UFW_EXCEPT(std::invalid_argument, fmt::format("{}: the seed has {} hits, at least {} are needed (ndf >= 1)", name,
-                                                    s.hits.size(), kalman::s_dim + 1));
+                                                    s.hits.size(), kalman::s_min_measurements));
     }
     std::vector<std::size_t> positions;
     positions.reserve(s.hits.size());

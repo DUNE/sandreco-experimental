@@ -208,6 +208,25 @@ BOOST_AUTO_TEST_CASE(reconstructable_cut) {
   BOOST_TEST(val::check(val::reconstructable_cut{}).has_value());
 }
 
+// The settings shared by the validation modules: the first problem, with the key, in the order min_purity, cuts, paths.
+BOOST_AUTO_TEST_CASE(common_settings) {
+  val::reconstructable_cut const cut{10, 2};
+  double const nan = std::numeric_limits<double>::quiet_NaN();
+  BOOST_TEST(!val::check_common_settings(0.5, cut, "a.root", "a.json").has_value());
+  BOOST_TEST(!val::check_common_settings(1., cut, "a.root", "a.json").has_value());
+  auto const problem = [&](double purity, const val::reconstructable_cut& c, const std::string& root,
+                           const std::string& summary) {
+    return val::check_common_settings(purity, c, root, summary).value_or("");
+  };
+  BOOST_TEST(problem(0., cut, "a.root", "a.json").find("'min_purity'") != std::string::npos);
+  BOOST_TEST(problem(nan, cut, "a.root", "a.json").find("'min_purity'") != std::string::npos);
+  BOOST_TEST(problem(1.5, cut, "a.root", "a.json").find("'min_purity'") != std::string::npos);
+  BOOST_TEST(problem(0.5, {}, "a.root", "a.json") == val::check(val::reconstructable_cut{}).value());
+  BOOST_TEST(problem(0.5, cut, "", "a.json") == "'output.root' must be a nonempty path, got \"\".");
+  BOOST_TEST(problem(0.5, cut, "a.root", "") == "'output.summary' must be a nonempty path, got \"\".");
+  BOOST_TEST(problem(0., cut, "", "").find("'min_purity'") != std::string::npos);
+}
+
 BOOST_AUTO_TEST_CASE(dp_over_p_and_pulls_on_a_known_state) {
   mc::plane_crossing truth;
   truth.x   = 10.;

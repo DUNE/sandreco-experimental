@@ -49,6 +49,10 @@
 
 namespace sand::tracker::kalman {
 
+  /// Curvature constant kappa = CLHEP::c_light * CLHEP::tesla [MeV / (mm T)]: p = kappa |q| B R, with the field B a
+  /// number in tesla (see state.hpp)
+  inline constexpr double s_kappa = CLHEP::c_light * CLHEP::tesla;
+
   /**
    * @brief Settings of the Runge-Kutta propagation.
    *
