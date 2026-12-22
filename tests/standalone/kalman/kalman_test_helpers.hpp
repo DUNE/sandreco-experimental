@@ -10,6 +10,7 @@
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
+#include <cmath>
 #include <utility>
 #include <vector>
 
@@ -45,6 +46,14 @@ namespace sand::tracker::kalman::test {
   inline double segment_radiation_lengths(sand::material_probe& material, const state& in, double z_target) {
     return material.radiation_lengths(sand::pos_3d(in.par[X], in.par[Y], in.z), in.par[TX], in.par[TY], in.direction,
                                       z_target);
+  }
+
+  /**
+   * Momentum of a state for a particle hypothesis, p = |q| / |q/p| [MeV] (docs/kalman/conventions.md, section
+   * "State x and covariance C"). The state must not be straight (q/p != 0).
+   */
+  inline double momentum_of(const state& s, const particle_hypothesis& hyp) {
+    return hyp.abs_charge / std::abs(s.par[QOP]);
   }
 
   /**

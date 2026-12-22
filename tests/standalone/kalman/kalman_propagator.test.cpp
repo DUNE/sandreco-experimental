@@ -19,6 +19,7 @@
 using namespace sand::tracker::kalman;
 using sand::tracker::kalman::test::alpha;
 using sand::tracker::kalman::test::mu;
+using sand::tracker::kalman::test::momentum_of;
 using sand::tracker::kalman::test::proton;
 using sand::tracker::kalman::test::uniform_probe;
 
@@ -66,7 +67,6 @@ BOOST_AUTO_TEST_CASE(helix_in_uniform_field) {
     BOOST_CHECK_CLOSE(res->out.par[Y], y, 1e-6);
     BOOST_CHECK_CLOSE(res->out.par[TY], ty, 1e-6);
     BOOST_CHECK_CLOSE(res->out.par[T], s / (beta * CLHEP::c_light), 1e-6);
-    BOOST_CHECK_CLOSE(res->path_length, s, 1e-4);
   }
 }
 
@@ -81,9 +81,8 @@ BOOST_AUTO_TEST_CASE(alpha_time_of_flight_and_momentum) {
   uniform_probe ub(B, 0., 0.);
   auto& bf      = ub.probe;
   auto const in = make_state(0., 0., 0., 0., q / p, 0.);
-  BOOST_CHECK_CLOSE(momentum(in, he), p, 1e-12);
-  BOOST_CHECK_CLOSE(momentum(in, mu), p / 2., 1e-12); // the same q/p read as a unit charge
-  BOOST_CHECK_EQUAL(momentum(make_state(0., 0., 0., 0., 0., 0.), he), HUGE_VAL);
+  BOOST_CHECK_CLOSE(momentum_of(in, he), p, 1e-12);
+  BOOST_CHECK_CLOSE(momentum_of(in, mu), p / 2., 1e-12); // the same q/p read as a unit charge
   auto const res = propagate(in, z1, he, bf, {10., 1e3});
   BOOST_REQUIRE(res);
   double const R    = p / (kappa * q * B);
@@ -93,7 +92,7 @@ BOOST_AUTO_TEST_CASE(alpha_time_of_flight_and_momentum) {
   BOOST_CHECK_CLOSE(res->out.par[Y], R - root, 1e-6);
   BOOST_CHECK_CLOSE(res->out.par[TY], z1 / root, 1e-6);
   BOOST_CHECK_CLOSE(res->out.par[T], s / (beta * CLHEP::c_light), 1e-6);
-  BOOST_CHECK_CLOSE(momentum(res->out, he), p, 1e-12);
+  BOOST_CHECK_CLOSE(momentum_of(res->out, he), p, 1e-12);
   // The unit-charge formula sqrt(1 + m^2 (q/p)^2) would give a time about twice as long for this alpha
   double const beta_unit = 1. / std::sqrt(1. + he.mass * he.mass * (q / p) * (q / p));
   BOOST_CHECK_GT(s / (beta_unit * CLHEP::c_light) / res->out.par[T], 1.9);
@@ -253,7 +252,6 @@ BOOST_AUTO_TEST_CASE(straight_track_time_independent_of_mass) {
   auto const rpr = propagate(in, 1000., proton, bf, cfg);
   BOOST_REQUIRE(rmu && rpr);
   double const length = 1000. * std::sqrt(1. + 0.3 * 0.3 + 0.4 * 0.4);
-  BOOST_CHECK_CLOSE(rmu->path_length, length, 1e-9);
   BOOST_CHECK_CLOSE(rmu->out.par[T], 2. + length / CLHEP::c_light, 1e-9);
   BOOST_CHECK_EQUAL(rmu->out.par[T], rpr->out.par[T]);
   BOOST_CHECK_EQUAL(rmu->F(T, QOP), rpr->F(T, QOP));
@@ -264,7 +262,7 @@ BOOST_AUTO_TEST_CASE(straight_track_time_independent_of_mass) {
 //   z = zc + R cos phi_h,  y = yc + R sin phi_h,  x = x0 + sign(q) R tan(lambda_dip) (phi_h - phi_h0),
 // travelled with phi_h increasing for a positive charge. The state built from the helix parameters is propagated with
 // the Runge-Kutta propagator to another point of the helix and compared with it; the inverse relations, |v| and the
-// path length are checked too. The same q/p gives the same trajectory for a unit charge and for an alpha.
+// momentum are checked too. The same q/p gives the same trajectory for a unit charge and for an alpha.
 BOOST_AUTO_TEST_CASE(helix_parametrisation) {
   double const B = 0.6, R = 2000., x0 = 100., zc = 300., yc = -50., dphi = 0.3;
   uniform_probe ub(B, 0., 0.);
@@ -286,7 +284,7 @@ BOOST_AUTO_TEST_CASE(helix_parametrisation) {
           in.par[T]    = 0.;
           in.direction = -sq * std::sin(phi0) > 0 ? +1 : -1;
           // p_perp = kappa |q| B R and p = p_perp / cos lambda_dip
-          BOOST_CHECK_CLOSE(momentum(in, hyp), kappa * hyp.abs_charge * B * R / cl, 1e-10);
+          BOOST_CHECK_CLOSE(momentum_of(in, hyp), kappa * hyp.abs_charge * B * R / cl, 1e-10);
           // |v| = 1 / (cos lambda_dip |sin phi_h|)
           double const nv = std::sqrt(1. + in.par[TX] * in.par[TX] + in.par[TY] * in.par[TY]);
           BOOST_CHECK_CLOSE(nv, 1. / (cl * std::abs(std::sin(phi0))), 1e-10);
@@ -300,7 +298,6 @@ BOOST_AUTO_TEST_CASE(helix_parametrisation) {
           BOOST_CHECK_SMALL(o[Y] - (yc + R * std::sin(phi1)), 1e-5);
           BOOST_CHECK_SMALL(o[TX] - (-sq * tl / std::sin(phi1)), 1e-8);
           BOOST_CHECK_SMALL(o[TY] - (-std::cos(phi1) / std::sin(phi1)), 1e-8);
-          BOOST_CHECK_CLOSE(res->path_length, R * dphi / cl, 1e-2); // trapezoidal rule on |v|: 1e-4 relative
           // Inverse relations on the propagated state: sigma, tan lambda_dip, phi_h, 1/R~
           int const sg = res->out.direction;
           BOOST_CHECK_EQUAL(sg, in.direction);

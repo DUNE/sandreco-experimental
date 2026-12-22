@@ -577,7 +577,7 @@ Every file and main type of the inventory (section 1), and where it goes. "Remov
 | `filter.hpp/.cpp` | core, unchanged |
 | `track.hpp` | core, unchanged |
 | `daf.hpp/.cpp` | core; ROOT Cholesky (step 4, after a finiteness check); the same-plane check and its `s_plane_tolerance` removed (a precondition); no per-call settings check; variance from the model |
-| `session.hpp/.cpp` | core; `session::wire_time` removed (used only by tests) |
+| `session.hpp/.cpp` | core; `session::wire_time` and `session::has_material` removed (used only by tests) |
 
 ### Engine library (`src/data/tracker/kalman`, target `sand_tracker_kalman_engine`)
 

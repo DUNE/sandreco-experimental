@@ -67,7 +67,6 @@ namespace {
   /// The two propagations are identical, bit for bit
   void check_identical(const std::optional<propagation_result>& a, const std::optional<propagation_result>& b) {
     BOOST_REQUIRE(a && b);
-    BOOST_CHECK_EQUAL(a->path_length, b->path_length);
     for (unsigned int i = 0; i < s_dim; ++i) {
       BOOST_CHECK_EQUAL(a->out.par[i], b->out.par[i]);
       for (unsigned int j = 0; j < s_dim; ++j) {
@@ -552,7 +551,6 @@ BOOST_AUTO_TEST_CASE(empty_budget) {
   for (auto* mb : {&empty, &outside}) {
     auto const res = propagate(in, 1500., mu, bf.probe, mb->probe, t_tracker, prop);
     BOOST_REQUIRE(res);
-    BOOST_CHECK_EQUAL(res->path_length, ref->path_length);
     for (unsigned int i = 0; i < s_dim; ++i) {
       BOOST_CHECK_EQUAL(res->out.par[i], ref->out.par[i]);
       for (unsigned int j = 0; j < s_dim; ++j) {

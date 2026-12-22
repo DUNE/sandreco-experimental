@@ -71,10 +71,8 @@ namespace sand::tracker::kalman {
 
   /// Output of propagate().
   struct propagation_result {
-    state out;             ///< State on the target plane, covariance transported as F C F^T
-    matrix_t F;            ///< Transport Jacobian
-    double path_length{0}; ///< Length travelled [mm]; not used by the library (the material step takes the path in
-                           ///< each layer from its thickness and the slopes)
+    state out;  ///< State on the target plane, covariance transported as F C F^T
+    matrix_t F; ///< Transport Jacobian
   };
 
   namespace detail {
@@ -149,8 +147,7 @@ namespace sand::tracker::kalman {
    *
    * The covariance is accumulated step by step as C <- F_k C F_k^T + Q_k, so the returned covariance includes the
    * noise. The returned F is the product of all the Jacobians, field and material steps, without noise, as the
-   * smoother expects. path_length is the total length in the field. With no layers crossed the result is the one of
-   * the field-only propagate(), bit for bit.
+   * smoother expects. With no layers crossed the result is the one of the field-only propagate(), bit for bit.
    *
    * See docs/kalman/propagation.md, section "Material effects".
    */

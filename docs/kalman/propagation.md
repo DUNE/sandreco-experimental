@@ -82,19 +82,12 @@ field at both is what makes the scheme a true fourth-order Runge-Kutta also in a
 stage 2 reused for stage 3 the error would decrease only as step^2 (the test `fourth_order_in_non_uniform_field`
 checks the order). For a uniform field the two are identical. A negative step propagates towards smaller z.
 
-**Time of flight and path length.** The time t is integrated with the other components, so `propagate()` returns
-the time on the target plane for the particle hypothesis. The path length is accumulated with the trapezoidal rule on
-ds/dz over each step:
-
-```
-path_length += |step| * (|v(z)| + |v(z + step)|) / 2
-```
-
-It is exact for a straight track. It is returned in `propagation_result::path_length` and is not used by the library:
-the material step takes the path in each layer from its thickness and the slopes ([Material effects](#material-effects)).
+**Time of flight.** The time t is integrated with the other components, so `propagate()` returns the time on the
+target plane for the particle hypothesis. The path length is not computed: the material step takes the path in each
+layer from its thickness and the slopes ([Material effects](#material-effects)).
 
 **Implementation.** `propagator.hpp`, `propagator.cpp`: `propagate()` does the Runge-Kutta loop and returns a
-`propagation_result` (`out`, `F`, `path_length`), or nothing if the track becomes too steep (|tx| or |ty| above
+`propagation_result` (`out`, `F`), or nothing if the track becomes too steep (|tx| or |ty| above
 `max_slope`); `detail::derivatives()` computes phi (output `f`) and A, with m/|q| in the local `mq`. `propagate()`
 throws `std::invalid_argument` if `max_step` or `max_slope` is not positive ([Configuration](usage.md#configuration)). The comparison with the
 edep-sim truth is in [Propagator against the edep-sim truth](validation.md#propagator-against-the-edep-sim-truth).

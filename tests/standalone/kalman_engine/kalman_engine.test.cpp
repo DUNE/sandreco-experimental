@@ -364,8 +364,7 @@ BOOST_AUTO_TEST_CASE(material_model_none) {
   engine const kf(full_config());
   BOOST_CHECK(kf.material() == nullptr);
   auto s = kf.make_session();
-  BOOST_REQUIRE(static_cast<bool>(s));
-  BOOST_CHECK(!s.has_material());
+  BOOST_CHECK(static_cast<bool>(s));
 }
 
 namespace {
@@ -566,7 +565,7 @@ BOOST_AUTO_TEST_CASE(material_model_stations) {
   BOOST_REQUIRE(kf.material() != nullptr);
   BOOST_CHECK_EQUAL(kf.material()->description(), "stations (" + std::to_string(n_tracker_layers()) + " layers)");
   auto s = kf.make_session();
-  BOOST_REQUIRE(s.has_material());
+  BOOST_REQUIRE(static_cast<bool>(s));
 
   auto const& L = dynamic_cast<const station_material_budget&>(*kf.material()).layers();
   sand::uniform_field const field(sand::dir_3d(bx, by, bz));
@@ -639,7 +638,7 @@ BOOST_AUTO_TEST_CASE(fit_with_station_material) {
     wire_geometry const w{{x0 - 2000. * ux, y0 - 2000. * uy, z}, {x0 + 2000. * ux, y0 + 2000. * uy, z}};
     double d, len;
     detail::wire_distance(current.par, w, d, len);
-    double const tdc    = s.wire_time(current, w, d >= 0 ? +1 : -1).value;
+    double const tdc    = wire_time(current, w, d >= 0 ? +1 : -1, s.calibration()).value;
     std::size_t const k = trk.sites.size();
     trk.sites.push_back({z, {{w, tdc, +1, 2u * k + 1u}, {w, tdc, -1, 2u * k}}});
   }

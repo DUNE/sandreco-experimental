@@ -149,7 +149,7 @@ Used in track finding, with the wire position as measurement (value 0) and a fla
 
 **Implementation.** `drift_model.hpp`: `drift_model`. `measurement.hpp`, `measurement.cpp`: `wire_geometry`,
 `reco_calibration`, `prediction`, `wire_time()`, `wire_position()`; `detail::wire_distance()` computes d and L.
-`session::wire_time()` calls `wire_time()` with the calibration of the session. The normal n is
+A session gives its calibration to `wire_time()` with `session::calibration()`. The normal n is
 `wire_geometry::normal()`.
 
 **Inverses of the time model.** The same file has the time model solved for its other quantities; the other libraries

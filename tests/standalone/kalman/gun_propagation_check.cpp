@@ -108,6 +108,7 @@ int main(int argc, char** argv) {
           continue;
         }
         step.add(b.Position.Z() - a.Position.Z());
+        path.add((b.Position.Vect() - a.Position.Vect()).Mag());
         for (int w = 0; w < 2; ++w) {
           double const p = w == 0 ? a.Momentum.Mag() : 0.5 * (a.Momentum.Mag() + b.Momentum.Mag());
           state s;
@@ -123,9 +124,6 @@ int main(int argc, char** argv) {
           if (!r) {
             continue;
           }
-          if (w == 0) {
-            path.add(r->path_length);
-          }
           dx[w].add(r->out.par[X] - b.Position.X());
           dy[w].add(r->out.par[Y] - b.Position.Y());
           dt[w].add(r->out.par[T] - b.Position.T());
@@ -135,8 +133,8 @@ int main(int argc, char** argv) {
       }
     }
   }
-  std::printf("events: %ld, pairs of points: %.0f, mean step in z %.1f mm (rms %.1f), mean path length %.1f mm (rms "
-              "%.1f)\n",
+  std::printf("events: %ld, pairs of points: %.0f, mean step in z %.1f mm (rms %.1f), mean distance between the points "
+              "%.1f mm (rms %.1f)\n",
               n, step.n, step.mean(), step.rms(), path.mean(), path.rms());
   char const* label[2] = {"p at start point", "average p of the two points"};
   for (int w = 0; w < 2; ++w) {

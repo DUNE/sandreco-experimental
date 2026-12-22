@@ -665,13 +665,11 @@ BOOST_AUTO_TEST_CASE(session_fit_with_own_material) {
 
   // The toy material, held by the session
   session with(sand::field_probe(c.bf.field), sand::material_probe(c.mb.budget), prop, cal, standard_daf());
-  BOOST_CHECK(with.has_material());
   auto const a = fit_with(with);
   check_identical(a, reference(c.mb.probe));
 
   // No material: as an empty budget passed by hand
   session without(sand::field_probe(c.bf.field), prop, cal, standard_daf());
-  BOOST_CHECK(!without.has_material());
   fixed_material empty({});
   auto const b = fit_with(without);
   check_identical(b, reference(empty.probe));
@@ -744,7 +742,7 @@ BOOST_AUTO_TEST_CASE(hypothesis_from_track) {
       double sum = 0.;
       for (auto const* x : {&st[k - 1], &st[k]}) {
         double const v = std::sqrt(1. + x->par[TX] * x->par[TX] + x->par[TY] * x->par[TY]);
-        double const p = momentum(*x, t.hypothesis);
+        double const p = momentum_of(*x, t.hypothesis);
         sum += 0.5 * v * std::sqrt(1. + t.hypothesis.mass * t.hypothesis.mass / (p * p));
       }
       tof += std::abs(st[k].z - st[k - 1].z) * sum / CLHEP::c_light;
@@ -754,7 +752,7 @@ BOOST_AUTO_TEST_CASE(hypothesis_from_track) {
   double const expected = time_of_flight(as_proton) - time_of_flight(as_muon);
   double const elapsed  = (p1.par[T] - p0.par[T]) - (m1.par[T] - m0.par[T]);
   // Order of magnitude without the fit: the 1.47 m of the toy at 1 GeV/c, (1/beta_p - 1/beta_mu) L / c = 1.79 ns
-  double const p_start  = momentum(hits.front().truth, proton);
+  double const p_start  = momentum_of(hits.front().truth, proton);
   double const estimate = 1470. * CLHEP::mm / CLHEP::c_light
                         * (std::sqrt(1. + proton.mass * proton.mass / (p_start * p_start))
                            - std::sqrt(1. + mu.mass * mu.mass / (p_start * p_start)));
@@ -873,7 +871,7 @@ BOOST_AUTO_TEST_CASE(stopping_proton_against_the_motion) {
     auto const& truth = c.hits.front().truth;
     double const pull = (first.par[QOP] - truth.par[QOP]) / std::sqrt(first.cov(QOP, QOP));
     BOOST_CHECK_MESSAGE(std::abs(pull) < 3., "track " << k << ": q/p pull on the first site " << pull);
-    dp.add(momentum(first, proton) / momentum(truth, proton) - 1.);
+    dp.add(momentum_of(first, proton) / momentum_of(truth, proton) - 1.);
     if (k == 0) {
       std::string trend;
       for (double r : rel) {

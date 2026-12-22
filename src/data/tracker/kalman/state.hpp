@@ -32,7 +32,7 @@
  *  - x, y   : position on the plane [mm]
  *  - tx, ty : slopes dx/dz, dy/dz
  *  - q/p    : charge over momentum [1/MeV], charge in units of e. The curvature depends on q/p only; the momentum
- *             p = |q| / |q/p| needs the absolute charge of the particle hypothesis (momentum(), particle.hpp)
+ *             p = |q| / |q/p| needs the absolute charge of the particle hypothesis (particle.hpp)
  *  - t      : time at which the particle crosses the plane [ns]
  *
  * The time parameter is the track time on the reference plane: the track t0, in the sense used by the
@@ -93,32 +93,6 @@ namespace sand::tracker::kalman {
     vector_t par{};     ///< (x, y, tx, ty, q/p, t)
     sym_matrix_t cov{}; ///< Covariance of par
     int direction{+1};  ///< Sign of p_z
-
-    /// Sign of q/p, that is the sign of the charge: +1, -1, or 0 for a straight track
-    int charge() const { return par[QOP] > 0 ? +1 : (par[QOP] < 0 ? -1 : 0); }
-    /// Unit vector of the direction of motion, including the sign of p_z
-    void direction_cosines(double& ux, double& uy, double& uz) const {
-      double const n = std::sqrt(1. + par[TX] * par[TX] + par[TY] * par[TY]);
-      ux             = direction * par[TX] / n;
-      uy             = direction * par[TY] / n;
-      uz             = direction / n;
-    }
   };
-
-  /**
-   * @brief Momentum of the state for a particle hypothesis: p = |q| / |q/p|.
-   *
-   * A free function of the state and of the hypothesis, rather than a member of state, because the state carries
-   * only q/p: the momentum needs the absolute charge, which is part of the hypothesis (an alpha has |q| = 2). The mass
-   * of the hypothesis is not used.
-   *
-   * See docs/kalman/conventions.md, section "State x and covariance C".
-   * @param s   State
-   * @param hyp Particle hypothesis; only hyp.abs_charge is used
-   * @return Momentum [MeV]; HUGE_VAL for q/p = 0 (straight track)
-   */
-  inline double momentum(const state& s, const particle_hypothesis& hyp) {
-    return s.par[QOP] != 0 ? hyp.abs_charge / std::abs(s.par[QOP]) : HUGE_VAL;
-  }
 
 } // namespace sand::tracker::kalman

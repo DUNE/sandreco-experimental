@@ -25,9 +25,9 @@ namespace sand::tracker::kalman {
    *
    * A session holds its own sand::field_probe, optionally its own sand::material_probe, and copies of the
    * reconstruction calibration, of the propagation settings and of the settings of the deterministic annealing
-   * filter. propagate(), wire_time() and fit() are the
-   * free functions of the library (propagate(), wire_time(), daf_fit()) with these arguments. The operations that use
-   * neither the field nor the calibration (wire_position(), update(), smooth()) stay free functions.
+   * filter. propagate() and fit() are the free functions of the library (propagate(), daf_fit()) with these
+   * arguments. The other operations (wire_position(), wire_time(), update(), smooth()) stay free functions; wire_time()
+   * takes the calibration, which calibration() returns.
    *
    * \par Particle hypothesis
    * The session holds no particle hypothesis: propagate() takes it as an argument, and fit() takes it from the track
@@ -65,9 +65,9 @@ namespace sand::tracker::kalman {
    * make_session(), the engine, which owns its material budget. They are global data of the job.
    *
    * \par Unbound session
-   * A default-constructed or moved-from session is unbound: operator bool returns false, has_material() returns
-   * false, and propagate(), fit(), calibration(), propagator_settings() and daf_settings() throw. wire_time() throws
-   * too, since it needs the calibration. Moving a session moves both probes: the source has neither.
+   * A default-constructed or moved-from session is unbound: operator bool returns false, and propagate(), fit(),
+   * calibration(), propagator_settings() and daf_settings() throw. Moving a session moves both probes: the source has
+   * neither.
    *
    * In a process:
    * \code{.cpp}
@@ -140,8 +140,8 @@ namespace sand::tracker::kalman {
      * @param z_target Target plane [mm]
      * @param hyp      Particle hypothesis: time of flight and, with material, energy loss and scattering angle
      * @return As the material overload of sand::tracker::kalman::propagate() with the material probe of the session
-     *         and the radiation lengths of this propagation (see Traversed radiation lengths above); without material
-     *         (has_material() false), as the field-only sand::tracker::kalman::propagate()
+     *         and the radiation lengths of this propagation (see Traversed radiation lengths above); without material,
+     *         as the field-only sand::tracker::kalman::propagate()
      * @throws std::logic_error if the session is unbound; otherwise as sand::tracker::kalman::propagate(): with
      *         material, std::invalid_argument for a hypothesis lighter than s_min_heavy_particle_mass (electrons and
      *         positrons until issue 174); without material the energy loss is not used, and the hypothesis needs only
@@ -186,9 +186,8 @@ namespace sand::tracker::kalman {
      * @param trk  Track: hypothesis and sites are the input, fit is overwritten with the result
      * @param seed Seed (prior) with its covariance
      * @param dir  Direction of the fit: sites given along the motion (the default) or against it, as in daf_fit()
-     * @return As sand::tracker::kalman::daf_fit() with the material probe of the session; without material
-     *         (has_material() false), as daf_fit() with an empty sand::fixed_material_budget. trk.fit is valid only if
-     *         the outcome is ok.
+     * @return As sand::tracker::kalman::daf_fit() with the material probe of the session; without material, as
+     *         daf_fit() with an empty sand::fixed_material_budget. trk.fit is valid only if the outcome is ok.
      * @throws std::logic_error if the session is unbound; std::invalid_argument, as daf_fit(), for a hypothesis
      *         lighter than s_min_heavy_particle_mass (electrons and positrons until issue 174), with or without
      *         material
@@ -214,16 +213,6 @@ namespace sand::tracker::kalman {
                     fit_direction dir = fit_direction::along_motion);
 
     /**
-     * @brief Predicted TDC time for a wire, with the calibration of the session.
-     * @param s    State on the wire plane
-     * @param w    Wire
-     * @param side Left-right hypothesis: +1 or -1
-     * @return As sand::tracker::kalman::wire_time()
-     * @throws std::logic_error if the session is unbound
-     */
-    prediction wire_time(const state& s, const wire_geometry& w, int side) const;
-
-    /**
      * @brief Reconstruction calibration of the session.
      * @throws std::logic_error if the session is unbound
      */
@@ -243,9 +232,6 @@ namespace sand::tracker::kalman {
 
     /// Whether the session is bound, that is whether its field probe is
     explicit operator bool() const { return static_cast<bool>(m_probe); }
-
-    /// Whether the session has a material of its own, used by propagate(in, z_target, hyp) and fit(trk, seed)
-    bool has_material() const { return static_cast<bool>(m_material); }
 
    private:
     /// Throw std::logic_error if the session is unbound

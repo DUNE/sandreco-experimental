@@ -72,10 +72,10 @@ copies its settings into them.
 
 **Session.** Header `session.hpp`, target `sand_tracker_kalman` (the core). `sand::tracker::kalman::session` is the
 working instance of the fit for one caller. It holds its own `sand::field_probe`, its own `sand::material_probe` when
-the engine has a material (`has_material()`), and copies of the calibration, of the propagation settings and of the
-settings of the deterministic annealing filter. It does the operations that use them: `propagate(state, z_target,
-hyp)`, `wire_time(state, wire, side)` and `fit(track, seed)`, which call the free functions `propagate()`,
-`wire_time()` and `daf_fit()` with these arguments. `propagate()` and `fit()` use the material of the session; a
+the engine has a material, and copies of the calibration, of the propagation settings and of the settings of the
+deterministic annealing filter. It does the operations that use the field and the material: `propagate(state,
+z_target, hyp)` and `fit(track, seed)`, which call the free functions `propagate()` and `daf_fit()` with these
+arguments; `calibration()` gives the calibration to the free `wire_time()`. `propagate()` and `fit()` use the material of the session; a
 session without material (`"none"`) propagates in the field only, exactly as the field-only `propagate()`, and fits as
 `daf_fit()` with an empty `sand::fixed_material_budget`.
 
@@ -94,9 +94,8 @@ studies use them with a `sand::fixed_material_budget`. The caller keeps that pro
   modules;
 - movable, not copyable, as `sand::field_probe` and `sand::material_probe`; a move moves both probes;
 - it must not outlive the engine (which owns the material) and `sand::geoinfo`, both global data of the job;
-- a default-constructed or moved-from session is unbound and has no material: `operator bool` and `has_material()`
-  are false, and `propagate()`, `wire_time()`, `fit()`, `calibration()`, `propagator_settings()` and `daf_settings()`
-  throw `std::logic_error`.
+- a default-constructed or moved-from session is unbound and has no material: `operator bool` is false, and
+  `propagate()`, `fit()`, `calibration()`, `propagator_settings()` and `daf_settings()` throw `std::logic_error`.
 
 A session can also be built directly, `session(probe, propagator_config, reco_calibration, daf_config)` without
 material or `session(probe, material, propagator_config, reco_calibration, daf_config)` with a material probe, both
@@ -140,8 +139,8 @@ The rule recommended to that module, from the studies of [Fit direction](validat
 - against the motion the seed is on the last site and needs a q/p within about 10-50%; the q/p errors of the
   stopping protons are too small until the straggling is added (issue [170](https://baltig.infn.it/dune/sandreco/-/issues/170)).
 
-The operations that use neither the field nor the calibration stay free functions: `wire_position()`, `update()`,
-`smooth()`. The free `propagate()`, `wire_time()` and `daf_fit()` stay available with explicit arguments.
+The operations that use neither the field nor the material stay free functions: `wire_position()`, `wire_time()`
+(with `session::calibration()`), `update()`, `smooth()`. The free `propagate()`, `wire_time()` and `daf_fit()` stay available with explicit arguments.
 `wire_side()`, `drift_radius()` and `crossing_time()`, the inverses of the time model, are free functions too
 ([Measurement prediction h](measurement_update.md#measurement-prediction-h)).
 
@@ -281,7 +280,7 @@ auto prop = m_kf.propagate(current, w.z(), hyp); // with the material of the eng
 if (!prop) {
   // track lost
 }
-auto const pred = m_kf.wire_time(prop->out, w, side);
+auto const pred = wire_time(prop->out, w, side, m_kf.calibration());
 auto const upd  = update(prop->out, pred, tdc, cal.time_variance());
 steps.push_back({prop->out, upd.out, prop->F});
 current = upd.out;

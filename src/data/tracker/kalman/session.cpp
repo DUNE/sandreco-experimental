@@ -95,11 +95,6 @@ namespace sand::tracker::kalman {
     return daf_fit(trk, seed, m_probe, material, m_calibration, m_propagator, m_daf, dir);
   }
 
-  prediction session::wire_time(const state& s, const wire_geometry& w, int side) const {
-    check_bound();
-    return kalman::wire_time(s, w, side, m_calibration);
-  }
-
   const reco_calibration& session::calibration() const {
     check_bound();
     return m_calibration;

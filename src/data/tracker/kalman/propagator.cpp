@@ -104,11 +104,8 @@ namespace sand::tracker::kalman {
       detail::derivatives(s4, sigma, hyp, b4, f4, A4);
       matrix_t const J4 = A4 * (res.F + h * J3);
 
-      double const nv0 = std::sqrt(1. + s[TX] * s[TX] + s[TY] * s[TY]);
       s += h / 6. * (f1 + 2. * f2 + 2. * f3 + f4);
       res.F += h / 6. * (J1 + 2. * J2 + 2. * J3 + J4);
-      double const nv1 = std::sqrt(1. + s[TX] * s[TX] + s[TY] * s[TY]);
-      res.path_length += 0.5 * (nv0 + nv1) * std::abs(h);
       z += h;
 
       if (std::abs(s[TX]) > cfg.max_slope || std::abs(s[TY]) > cfg.max_slope) {
@@ -152,7 +149,6 @@ namespace sand::tracker::kalman {
       cur.par = mat->par;
       cur.cov = ROOT::Math::Similarity(mat->F, seg->out.cov) + mat->noise;
       res.F   = mat->F * seg->F * res.F;
-      res.path_length += seg->path_length;
     }
     auto const last = propagate(cur, z_target, hyp, probe, cfg);
     if (!last) {
@@ -160,7 +156,6 @@ namespace sand::tracker::kalman {
     }
     res.out = last->out;
     res.F   = last->F * res.F;
-    res.path_length += last->path_length;
     return res;
   }
 
