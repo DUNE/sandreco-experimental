@@ -306,7 +306,7 @@ weights and the smoothing itself.
 
 `kalman::track` is internal to the library ([Engine and session](#engine-and-session), paragraph "Track"). The persistent track is
 `sand::tracker::track` (`include/tracker/track.h`), which holds plain types only and keys into the store of tracker
-hits, `tracker_hits` (`include/tracker/hit.h`, one hit per digit, filled by the module
+hits, `tracker_hits` (`sand::tracker::wire_hit`, `include/tracker/wire_hit.h`, one hit per digit, filled by the module
 `sand::tracker::tracker_hit_builder`). The conversions are in the engine layer, header `track_conversion.hpp`.
 
 One convention links the two: the `id` of a candidate is the position of its hit in the `tracker_hits` store, which is
