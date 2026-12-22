@@ -1,10 +1,14 @@
 #include <make_time_windows.hpp>
 #include <spill_slicer.hpp>
 
+#include <common/utils/settings_reader.h>
+
 #include <ufw/context.hpp>
 #include <ufw/factory.hpp>
 
 #include <cmath>
+#include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string_view>
 
@@ -37,10 +41,10 @@ namespace sand::tracker {
    * samples.
    *
    * \subsection Configuration
-   * Every key is required and there is no default in the code. A missing key throws the exception of ufw::json::at(),
-   * to which ufw adds the name of the task; a value of the wrong type or out of its range throws std::invalid_argument
-   * with a message that names the module and the key. The reference values are those of the studies, with their
-   * justification; a job or a test may set other values for its scenario (docs/tracker/configuration.md).
+   * Every key is required and there is no default in the code: a missing key, a value of the wrong type or out of its
+   * range throws std::invalid_argument with a message that names the module and the key. The reference values are
+   * those of the studies, with their justification; a job or a test may set other values for its scenario
+   * (docs/tracker/configuration.md).
    *
    * | Name       | Type     | Unit | Range | Description                                                              |
    * |------------|----------|------|-------|--------------------------------------------------------------------------|
@@ -92,39 +96,22 @@ namespace sand::tracker {
 
   namespace {
 
-    constexpr std::string_view s_name = "sand::tracker::spill_slicer";
+    namespace su = sand::utils;
 
+    constexpr std::string_view s_name = "sand::tracker::spill_slicer";
 
   } // namespace
 
   void spill_slicer::configure(const ufw::config& cfg) {
     process::configure(cfg);
-    // Every key is required: no defaults in the code. The types are checked as the keys are read, the ranges once
-    // all the keys are read, so that a key left out of the reading fails them with its value not set
-    auto const& margin = cfg.at("margin");
-    if (!margin.is_number()) {
-      UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: 'margin' must be a number [ns], got {}.", s_name, margin.dump()));
-    }
-    m_margin = margin.get<double>();
-
-    auto const& min_hits = cfg.at("min_hits");
-    // Non-negative, so that the conversion keeps the value
-    if (!min_hits.is_number_integer() || min_hits.get<long long>() < 0) {
-      UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: 'min_hits' must be a non-negative integer, got {}.", s_name, min_hits.dump()));
-    }
-    m_min_hits = min_hits.get<std::size_t>();
-
-    // The ranges: NaN (not set) fails the first, 0 (not set) the second
-    if (!std::isfinite(m_margin) || !(m_margin >= 0.)) {
-      UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: 'margin' must be a finite number >= 0 [ns], got {}.", s_name, m_margin));
-    }
-    if (m_min_hits < 1) {
-      UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: 'min_hits' must be an integer of at least 1, got {}.", s_name, m_min_hits));
-    }
+    // Every key is required: no defaults in the code. The types are checked as the keys are read
+    // (common/utils/settings_reader.h), the ranges once all the keys are read, so that a key left out of the reading
+    // fails them with its value not set (NaN, s_unset_count)
+    m_margin   = su::number(cfg, s_name, "margin");
+    m_min_hits = su::integer<std::size_t>(cfg, s_name, "min_hits");
+    su::check(s_name, su::first({su::number("margin", m_margin, 0., true),
+                                 su::integer("min_hits", m_min_hits, std::size_t{1},
+                                             std::numeric_limits<std::size_t>::max())}));
   }
 
   /// \brief Fills the windows of the hits of the current context.
