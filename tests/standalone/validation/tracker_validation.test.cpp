@@ -4,7 +4,7 @@
 #include <test_helpers.hpp>
 
 #include <tracker_validation.hpp>
-#include <validation_metrics.hpp>
+#include <validation/validation_metrics.hpp>
 
 #include <tracker/hit.h>
 #include <tracker/seed.h>
