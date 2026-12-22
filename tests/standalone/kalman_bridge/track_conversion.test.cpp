@@ -17,6 +17,7 @@
 #include <kalman_bridge/track_conversion.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <map>
@@ -449,6 +450,77 @@ BOOST_AUTO_TEST_CASE(candidate_outside_the_store) {
   sites.front().candidates[0].id = ev.hits.size();
   track trk{mu, sites, {}};
   BOOST_CHECK_THROW(to_tracker_track(trk, 13, +1, fit_direction::along_motion, ev.hits), std::out_of_range);
+}
+
+// Every status of the DAF maps to the status of the same name in sand::tracker::track, with its value in the file
+// format; a value outside the enumeration is an error.
+BOOST_AUTO_TEST_CASE(every_daf_status) {
+  using ts = tracker_track::fit_status;
+  struct status_case {
+    daf_status in;
+    ts out;
+    int stored;
+  };
+  status_case const cases[] = {{daf_status::ok, ts::ok, 1},
+                               {daf_status::invalid_input, ts::invalid_input, 3},
+                               {daf_status::propagation_failed, ts::propagation_failed, 4},
+                               {daf_status::not_positive_definite, ts::not_positive_definite, 5},
+                               {daf_status::no_measurements, ts::no_measurements, 6}};
+  for (auto const& c : cases) {
+    BOOST_CHECK(to_tracker_status(c.in) == c.out);
+    BOOST_CHECK_EQUAL(static_cast<int>(to_tracker_status(c.in)), c.stored);
+  }
+  BOOST_CHECK_THROW(to_tracker_status(static_cast<daf_status>(99)), std::invalid_argument);
+}
+
+// write_stored_state() puts each parameter at its state_index and the covariance element (i, j), i >= j, at
+// i (i + 1) / 2 + j; read_stored_state() gives the state back bit for bit and leaves z and direction alone.
+BOOST_AUTO_TEST_CASE(stored_state_layout_and_round_trip) {
+  state st;
+  st.z         = 1234.5;
+  st.direction = -1;
+  for (unsigned int i = 0; i < s_dim; ++i) {
+    st.par[i] = (i + 1.) / 3.;
+    for (unsigned int j = 0; j <= i; ++j) {
+      st.cov(i, j) = (10. * i + j + 1.) / 7.;
+    }
+  }
+  std::array<double, tracker_track::state_size> values{};
+  std::array<double, tracker_track::covariance_size> covariance{};
+  write_stored_state(st, values, covariance);
+  // The layout, element by element by hand
+  BOOST_CHECK_EQUAL(values[tracker_track::X], st.par[X]);
+  BOOST_CHECK_EQUAL(values[tracker_track::Y], st.par[Y]);
+  BOOST_CHECK_EQUAL(values[tracker_track::TX], st.par[TX]);
+  BOOST_CHECK_EQUAL(values[tracker_track::TY], st.par[TY]);
+  BOOST_CHECK_EQUAL(values[tracker_track::QOP], st.par[QOP]);
+  BOOST_CHECK_EQUAL(values[tracker_track::T], st.par[T]);
+  BOOST_CHECK_EQUAL(covariance[0], st.cov(X, X));
+  BOOST_CHECK_EQUAL(covariance[1], st.cov(Y, X));
+  BOOST_CHECK_EQUAL(covariance[2], st.cov(Y, Y));
+  BOOST_CHECK_EQUAL(covariance[9], st.cov(TY, TY));
+  BOOST_CHECK_EQUAL(covariance[12], st.cov(QOP, TX));
+  BOOST_CHECK_EQUAL(covariance[15], st.cov(T, X));
+  BOOST_CHECK_EQUAL(covariance[19], st.cov(T, QOP));
+  BOOST_CHECK_EQUAL(covariance[20], st.cov(T, T));
+  for (unsigned int i = 0; i < s_dim; ++i) {
+    for (unsigned int j = 0; j <= i; ++j) {
+      BOOST_CHECK_EQUAL(covariance[i * (i + 1) / 2 + j], st.cov(i, j));
+    }
+  }
+  // The round trip
+  state back;
+  back.z         = -5.;
+  back.direction = +1;
+  read_stored_state(values, covariance, back);
+  BOOST_CHECK_EQUAL(back.z, -5.);
+  BOOST_CHECK_EQUAL(back.direction, +1);
+  for (unsigned int i = 0; i < s_dim; ++i) {
+    BOOST_CHECK_EQUAL(back.par[i], st.par[i]);
+    for (unsigned int j = 0; j < s_dim; ++j) {
+      BOOST_CHECK_EQUAL(back.cov(i, j), st.cov(i, j));
+    }
+  }
 }
 
 FIX_TEST_EXIT

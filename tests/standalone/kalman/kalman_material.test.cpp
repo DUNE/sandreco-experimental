@@ -1227,6 +1227,24 @@ BOOST_AUTO_TEST_CASE(mixture_capacity) {
   BOOST_CHECK_THROW(
       (sand::tracker::kalman::material_mixture{{0.1, a}, {0.1, a}, {0.1, a}, {0.1, a}, {0.1, a}, {0.1, a}, {0.1, a}}),
       std::bad_alloc);
+  // add_component() checks the capacity of the mixture of material effects too
+  sand::tracker::kalman::material_mixture effects;
+  for (std::size_t k = 0; k < max_energy_loss_components; ++k) {
+    add_component(effects, {1. / max_energy_loss_components, a});
+  }
+  BOOST_CHECK_THROW(add_component(effects, {0.1, a}), std::length_error);
+  BOOST_CHECK_EQUAL(effects.size(), max_energy_loss_components);
+}
+
+// energy_loss_sign(): +1 (energy lost) when the propagation goes along the motion, sign(z_to - z_from) == direction;
+// -1 (energy gained) against it. Equal planes count as a step towards larger z: +1 for direction +1, -1 for -1.
+BOOST_AUTO_TEST_CASE(energy_loss_sign_cases) {
+  BOOST_CHECK_EQUAL(energy_loss_sign(+1, 100., 200.), +1);
+  BOOST_CHECK_EQUAL(energy_loss_sign(+1, 200., 100.), -1);
+  BOOST_CHECK_EQUAL(energy_loss_sign(-1, 200., 100.), +1);
+  BOOST_CHECK_EQUAL(energy_loss_sign(-1, 100., 200.), -1);
+  BOOST_CHECK_EQUAL(energy_loss_sign(+1, 150., 150.), +1);
+  BOOST_CHECK_EQUAL(energy_loss_sign(-1, 150., 150.), -1);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
