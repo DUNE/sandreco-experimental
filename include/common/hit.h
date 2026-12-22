@@ -13,7 +13,7 @@ namespace sand::reco {
    * The accessors are virtual so a hit can be used polymorphically through the base
    * interface, e.g. when a record holds keys into several stores.
    */
-  class hit : public shared_object {
+  class hit : public truth<truth_index>, public shared_object {
    public:
     using time = timerange;
 

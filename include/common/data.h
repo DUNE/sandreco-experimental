@@ -113,6 +113,8 @@ namespace sand {
 
 } // namespace sand
 
+UFW_DECLARE_UNMANAGED_DATA(sand::truth_adapter);
+
 namespace sand {
 
   /**
