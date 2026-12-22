@@ -2,6 +2,7 @@
 
 
 #include <common/timerange.h>
+#include <common/utils/settings_reader.h>
 #include <geoinfo/geoinfo.hpp>
 #include <kalman_engine/engine.hpp>
 #include <kalman_bridge/hypothesis.hpp>
@@ -72,10 +73,10 @@ namespace sand::tracker {
    * field of the finder: the iteration and the seed of a track are not stored.
    *
    * \subsection Configuration
-   * Every key is required and there is no default in the code. A missing key throws the exception of ufw::json::at(),
-   * to which ufw adds the name of the task; a value of the wrong type or out of its range throws std::invalid_argument
-   * with a message that names the module and the key. The reference values are those of the studies, with their
-   * justification; a job or a test may set other values for its scenario (docs/tracker/configuration.md).
+   * Every key is required and there is no default in the code: a missing key, a value of the wrong type or out of its
+   * range throws std::invalid_argument with a message that names the module and the key. The reference values are
+   * those of the studies, with their justification; a job or a test may set other values for its scenario
+   * (docs/tracker/configuration.md).
    *
    * | Name                   | Type     | Unit     | Range              | Description                            |
    * |------------------------|----------|----------|--------------------|----------------------------------------|
@@ -207,52 +208,9 @@ namespace sand::tracker {
 
   namespace {
 
+    namespace su = sand::utils;
+
     constexpr std::string_view s_name = "sand::tracker::tracker_track_finder";
-
-
-    /// The number of the key; its range is checked by tracker_track_finder::check().
-    double number(const ufw::json& cfg, const char* key) {
-      auto const& j = cfg.at(key);
-      if (!j.is_number()) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be a number, got {}.", s_name, key, j.dump()));
-      }
-      return j.get<double>();
-    }
-
-    /// The integer of the key, in [lower, INT_MAX]; the range of the setting is checked by tracker_track_finder::check
-    int integer(const ufw::json& cfg, const char* key, int lower = std::numeric_limits<int>::min()) {
-      auto const& j      = cfg.at(key);
-      constexpr auto top = std::numeric_limits<int>::max();
-      if (!j.is_number_integer() || j.get<long long>() < lower || j.get<long long>() > top) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: '{}' must be an integer in [{}, {}], got {}.", s_name, key, lower, top, j.dump()));
-      }
-      return j.get<int>();
-    }
-
-    /// The boolean of the key.
-    bool boolean(const ufw::json& cfg, const char* key) {
-      auto const& j = cfg.at(key);
-      if (!j.is_boolean()) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("{}: '{}' must be true or false, got {}.", s_name, key, j.dump()));
-      }
-      return j.get<bool>();
-    }
-
-    /// The position of the string of the key in names.
-    std::size_t choice(const ufw::json& cfg, const char* key, std::initializer_list<const char*> names) {
-      auto const& j = cfg.at(key);
-      std::size_t k = 0;
-      for (auto const* n : names) {
-        if (j.is_string() && j.get<std::string>() == n) {
-          return k;
-        }
-        ++k;
-      }
-      UFW_EXCEPT(std::invalid_argument, fmt::format("{}: '{}' must be one of \"{}\", got {}.", s_name, key,
-                                                    fmt::join(names, "\", \""), j.dump()));
-    }
 
   } // namespace
 
@@ -273,26 +231,25 @@ namespace sand::tracker {
   void tracker_track_finder::configure(const ufw::config& cfg) {
     namespace kf = sand::tracker::kalman;
     process::configure(cfg);
-    // Every key is required: no defaults in the code. The types are checked here, the ranges by check()
+    // Every key is required: no defaults in the code. The types are checked as the keys are read
+    // (common/utils/settings_reader.h), the ranges by check()
     settings s;
-    s.algorithm           = static_cast<algorithm_kind>(choice(cfg, "algorithm", {"road_daf"}));
-    s.direction           = choice(cfg, "direction", {"along", "against"}) == 0 ? kf::fit_direction::along_motion
-                                                                                : kf::fit_direction::against_motion;
-    s.road.sigmas               = number(cfg, "road_sigmas");
-    s.road.time_tolerance       = number(cfg, "road_time_tolerance");
-    s.road.max_missing_stations = integer(cfg, "max_missing_stations");
-    s.road.passes               = integer(cfg, "road_passes");
-    s.road.first_stations       = integer(cfg, "road_first_stations");
-    s.finder.used_weight        = number(cfg, "used_weight");
-    // Non-negative, so that the conversion keeps the value
-    s.finder.min_wires         = static_cast<std::size_t>(integer(cfg, "min_wires", 0));
-    s.finder.max_chi2_ndf      = number(cfg, "max_chi2_ndf");
-    s.finder.max_used_fraction = number(cfg, "max_used_fraction");
-    s.finder.max_iterations    = integer(cfg, "max_iterations");
-    s.finder.allow_shared_hits = boolean(cfg, "allow_shared_hits");
-    if (auto const problem = check(s)) {
-      UFW_EXCEPT(std::invalid_argument, fmt::format("{}: {}", s_name, *problem));
-    }
+    s.algorithm = su::choice<algorithm_kind>(cfg, s_name, "algorithm", {{"road_daf", algorithm_kind::road_daf}});
+    s.direction = su::choice<kf::fit_direction>(
+        cfg, s_name, "direction",
+        {{"along", kf::fit_direction::along_motion}, {"against", kf::fit_direction::against_motion}});
+    s.road.sigmas               = su::number(cfg, s_name, "road_sigmas");
+    s.road.time_tolerance       = su::number(cfg, s_name, "road_time_tolerance");
+    s.road.max_missing_stations = su::integer<int>(cfg, s_name, "max_missing_stations");
+    s.road.passes               = su::integer<int>(cfg, s_name, "road_passes");
+    s.road.first_stations       = su::integer<int>(cfg, s_name, "road_first_stations");
+    s.finder.used_weight        = su::number(cfg, s_name, "used_weight");
+    s.finder.min_wires          = su::integer<std::size_t>(cfg, s_name, "min_wires");
+    s.finder.max_chi2_ndf       = su::number(cfg, s_name, "max_chi2_ndf");
+    s.finder.max_used_fraction  = su::number(cfg, s_name, "max_used_fraction");
+    s.finder.max_iterations     = su::integer<int>(cfg, s_name, "max_iterations");
+    s.finder.allow_shared_hits  = su::boolean(cfg, s_name, "allow_shared_hits");
+    su::check(s_name, check(s));
     m_settings = s;
     // The global is built at its first instance<>(): here, so that its configuration is checked before any event
     instance<seeding::seed_builder>();

@@ -1,5 +1,4 @@
 #include "finding.hpp"
-#include "check_helpers.hpp"
 
 #include <ufw/utils.hpp>
 
@@ -16,18 +15,16 @@
 namespace sand::tracker::finding {
 
   namespace kf = sand::tracker::kalman;
+  namespace su = sand::utils;
 
   std::optional<std::string> check(const finder_config& cfg) {
-    // min_wires: at least one degree of freedom, 6 parameters + 1; s_unset_count (0) fails
-    long long const min_wires = cfg.min_wires > static_cast<std::size_t>(std::numeric_limits<int>::max())
-                                  ? std::numeric_limits<long long>::max()
-                                  : static_cast<long long>(cfg.min_wires);
-    // The DAF weights are in [0, 1]: a threshold of 1 or more would assign no hit
-    return detail::first({detail::number("used_weight", cfg.used_weight, 0., true, 1., false),
-                          detail::integer("min_wires", min_wires, static_cast<long long>(kf::s_dim) + 1),
-                          detail::number("max_chi2_ndf", cfg.max_chi2_ndf, 0., false),
-                          detail::number("max_used_fraction", cfg.max_used_fraction, 0., true, 1.),
-                          detail::integer("max_iterations", cfg.max_iterations, 1)});
+    // min_wires: at least one degree of freedom, 6 parameters + 1; s_unset_count (0) fails. The DAF weights are in
+    // [0, 1]: a threshold of 1 or more would assign no hit
+    return su::first({su::number("used_weight", cfg.used_weight, 0., true, 1., false),
+                      su::integer("min_wires", cfg.min_wires, static_cast<std::size_t>(kf::s_dim) + 1),
+                      su::number("max_chi2_ndf", cfg.max_chi2_ndf, 0., false),
+                      su::number("max_used_fraction", cfg.max_used_fraction, 0., true, 1.),
+                      su::integer("max_iterations", cfg.max_iterations, 1)});
   }
 
   std::optional<std::size_t> window_hits::find(std::size_t store_position) const {
