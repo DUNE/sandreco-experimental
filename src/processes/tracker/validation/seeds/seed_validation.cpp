@@ -8,6 +8,8 @@
 #include <particle_table/particle_table.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
 #include <seeding/seed_fit_interface.hpp>
+#include <validation/comparison.hpp>
+#include <validation/statistics.hpp>
 #include <tracker/digi.h>
 #include <tracker/hit.h>
 #include <tracker/seed.h>
@@ -44,7 +46,7 @@ namespace sand::tracker {
    *        and a JSON summary.
    *
    * The sibling of sand::tracker::tracker_validation for the seeds, with the same definitions where they apply
-   * (validation_metrics.hpp, docs/tracker/validation.md, section "Seeds"):
+   * (library sand_tracker_validation, docs/tracker/validation.md, section "Seeds"):
    * - association by the majority of the hits of the seed (its distinct digits; a digit counts for its owner), matched
    *   at purity >= `min_purity`; among the matched seeds of a particle the primary match is the one of highest purity,
    *   the others are clones, which for seeds are expected: a particle crossing many stations has several seeds;
@@ -198,7 +200,7 @@ namespace sand::tracker {
 
     /// Statistics of a sample: core, median, half width 16-84%
     ufw::json sample_summary(const std::vector<double>& v) {
-      auto const c       = val::core(v);
+      auto const c       = val::core(v, val::s_core_sigmas, val::s_core_iterations);
       ufw::json j        = ufw::json::object();
       j["n"]             = c.n;
       j["core_mean"]     = c.mean;

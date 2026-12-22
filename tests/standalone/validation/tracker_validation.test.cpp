@@ -4,7 +4,9 @@
 #include <test_helpers.hpp>
 
 #include <tracker_validation.hpp>
-#include <validation/validation_metrics.hpp>
+#include <validation/association.hpp>
+#include <validation/comparison.hpp>
+#include <validation/statistics.hpp>
 
 #include <tracker/hit.h>
 #include <tracker/seed.h>
@@ -29,13 +31,13 @@
 #include <string>
 #include <vector>
 
-// The definitions of the validation of the tracks against the truth (src/processes/tracker/validation,
-// docs/tracker/validation.md) on constructed cases: the association of a track with a particle (clear owner, tie,
-// below the threshold, shared digits, digits without owner), matched, clone and fake tracks, the reconstructable cut,
-// dp/p and the pulls on a known state, the residuals and pulls of a seed, the left-right side against the Kalman
-// library, the core statistics and quantiles, the radiated fractions, and the configuration of the module (rejected
-// values and missing keys; the files of a job without events). The module itself,
-// with the truth of a real sample, is exercised by the framework test 409_tracker_validation.
+// The definitions of the validation of the tracks against the truth (library sand_tracker_validation,
+// src/data/tracker/validation, docs/tracker/validation.md) on constructed cases: the association of a track with a
+// particle (clear owner, tie, below the threshold, shared digits, digits without owner), matched, clone and fake
+// tracks, the reconstructable cut, dp/p and the pulls on a known state, the residuals and pulls of a seed, the
+// left-right side against the Kalman library, the core statistics and quantiles, and the configuration of the module
+// (rejected values and missing keys; the files of a job without events). The module itself, with the truth of a real
+// sample, is exercised by the framework test 409_tracker_validation.
 
 namespace val = sand::tracker::validation;
 namespace mc  = sand::tracker::mc_truth;
@@ -314,18 +316,18 @@ BOOST_AUTO_TEST_CASE(core_statistics_quantiles_and_tails) {
     v.push_back(-1.);
     v.push_back(1.);
   }
-  auto c = val::core(v);
+  auto c = val::core(v, val::s_core_sigmas, val::s_core_iterations);
   BOOST_TEST(c.mean == 0., tt::tolerance(1e-12));
   BOOST_TEST(c.sigma == 1., tt::tolerance(1e-12));
   BOOST_TEST(c.n == 100u);
   v.push_back(100.);
   v.push_back(std::nan(""));
-  c = val::core(v);
+  c = val::core(v, val::s_core_sigmas, val::s_core_iterations);
   BOOST_TEST(c.n == 101u); // the NaN is not counted
   BOOST_TEST(c.mean == 0., tt::tolerance(1e-12));
   BOOST_TEST(c.sigma == 1., tt::tolerance(1e-12));
-  BOOST_TEST(std::isnan(val::core({1.}).mean));
-  BOOST_TEST(std::isnan(val::core({}).sigma));
+  BOOST_TEST(std::isnan(val::core({1.}, val::s_core_sigmas, val::s_core_iterations).mean));
+  BOOST_TEST(std::isnan(val::core({}, val::s_core_sigmas, val::s_core_iterations).sigma));
 
   // Quantiles linearly interpolated between order statistics, as numpy.quantile
   std::vector<double> q{4., 1., 3., 2., std::nan("")};
@@ -337,22 +339,6 @@ BOOST_AUTO_TEST_CASE(core_statistics_quantiles_and_tails) {
 
   BOOST_TEST(val::tail_fraction({-4., 3., 2.9, 0., 3.1, std::nan("")}, 3.) == 0.4);
   BOOST_TEST(std::isnan(val::tail_fraction({}, 3.)));
-}
-
-BOOST_AUTO_TEST_CASE(radiated_and_lost_fractions) {
-  std::vector<val::emitted_photon> const photons{{1., 50.}, {2., 9.9}, {3., 10.}, {4., 300.}, {6., 100.}};
-  // Window [1, 4] ns, threshold 10 MeV: 50 + 10 + 300
-  BOOST_TEST(val::radiated_fraction(photons, 1., 4., 10., 1000.) == 0.36, tt::tolerance(1e-12));
-  BOOST_TEST(val::radiated_fraction(photons, 1., 4., 0., 1000.) == 0.3699, tt::tolerance(1e-12));
-  BOOST_TEST(val::radiated_fraction(photons, 4.5, 5., 10., 1000.) == 0.);
-  BOOST_TEST(std::isnan(val::radiated_fraction(photons, 1., 4., 10., 0.)));
-  BOOST_TEST(std::isnan(val::radiated_fraction(photons, std::nan(""), 4., 10., 1000.)));
-
-  double const me = 0.51099891;
-  BOOST_TEST(val::energy_loss_fraction(1000., 400., me)
-                 == (std::hypot(1000., me) - std::hypot(400., me)) / std::hypot(1000., me),
-             tt::tolerance(1e-14));
-  BOOST_TEST(val::energy_loss_fraction(500., 500., 105.66) == 0.);
 }
 
 BOOST_AUTO_TEST_CASE(configuration_errors) {

@@ -9,8 +9,10 @@ gives. The requirements and output names are in the Doxygen block of the module.
 
 It is a validation module: it reads the truth library `sand_tracker_mc_truth`, which no reconstruction component may use
 (the ctest `mc_truth_boundary`; allow-list in `tests/code_rules/check_mc_truth_boundary.py`). The functions that
-implement the definitions are in `validation_metrics.hpp` of the module, checked by the standalone test
-`tracker_validation`.
+implement the definitions are in the library `sand_tracker_validation` (`src/data/tracker/validation`:
+`association.hpp`, `comparison.hpp`, `statistics.hpp`), shared with the seed validation, and the energy lost by a true
+particle in `mc_truth/energy_loss.hpp` of the truth library; the standalone tests `tracker_validation` and
+`tracker_mc_truth` check them.
 
 ## Running it
 
@@ -223,7 +225,7 @@ may be incomplete.
 The module `sand::tracker::seed_validation` (`src/processes/tracker/validation/seeds/`) is the sibling of
 `tracker_validation` for the seeds of `sand::tracker::seed_finder` (issue 189; the algorithm and the measured numbers
 are in `docs/tracker/pattern_recognition.md`, section "Seeds"). It uses the definitions above where they apply, with
-the same functions of `validation_metrics.hpp`, and is bound by the same rule: validation only.
+the same functions of the library `sand_tracker_validation`, and is bound by the same rule: validation only.
 
 ```json
 {

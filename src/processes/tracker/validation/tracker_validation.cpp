@@ -7,9 +7,12 @@
 #include <kalman_bridge/hypothesis.hpp>
 #include <kalman_bridge/kalman_wire.hpp>
 #include <kalman/measurement.hpp>
+#include <mc_truth/energy_loss.hpp>
 #include <mc_truth/mc_truth.hpp>
 #include <particle_table/particle_table.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
+#include <validation/comparison.hpp>
+#include <validation/statistics.hpp>
 
 #include <TDirectory.h>
 #include <TEfficiency.h>
@@ -315,7 +318,7 @@ namespace sand::tracker {
 
     /// Statistics of the summary of a sample of values: core, median, half width 16-84%, tails.
     ufw::json sample_summary(const std::vector<double>& v, bool pull) {
-      auto const c       = val::core(v);
+      auto const c       = val::core(v, val::s_core_sigmas, val::s_core_iterations);
       ufw::json j        = ufw::json::object();
       j["n"]             = c.n;
       j["core_mean"]     = c.mean;
@@ -614,9 +617,9 @@ namespace sand::tracker {
           auto const& last  = p.digit_states.back();
           double const mass = table.mass(p.pdg);
           if (first && last) {
-            pi.loss_fraction = val::energy_loss_fraction(first->p, last->p, mass);
+            pi.loss_fraction = mc::energy_loss_fraction(first->p, last->p, mass);
           }
-          std::vector<val::emitted_photon> photons;
+          std::vector<mc::emitted_photon> photons;
           for (auto const& child : tr->GetChildrenTrajectories()) {
             if (child.GetPDGCode() != 22) {
               continue;
@@ -629,7 +632,7 @@ namespace sand::tracker {
           double const t_a = truth.digits[p.digits.front()].time;
           double const t_b = truth.digits[p.digits.back()].time;
           pi.photon_fraction =
-              first ? val::radiated_fraction(photons, t_a, t_b, m_photon_threshold, std::hypot(first->p, mass))
+              first ? mc::radiated_fraction(photons, t_a, t_b, m_photon_threshold, std::hypot(first->p, mass))
                     : val::s_nan;
         }
       }

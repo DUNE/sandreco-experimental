@@ -3,6 +3,7 @@
 
 #include <test_helpers.hpp>
 
+#include <mc_truth/energy_loss.hpp>
 #include <mc_truth/mc_truth.hpp>
 
 #include <TG4Trajectory.h>
@@ -345,6 +346,24 @@ BOOST_AUTO_TEST_CASE(crossing_and_particle) {
   BOOST_TEST(e.find(3) == &e.particles[0]);
   BOOST_TEST(e.find(5) == nullptr);
   BOOST_TEST(e.find(9) == nullptr);
+}
+
+// The energy a true particle loses (energy_loss.hpp): the photons of a time window above a threshold, over the energy
+// at the start of the window; the fraction of the energy lost between two momenta.
+BOOST_AUTO_TEST_CASE(radiated_and_lost_fractions) {
+  std::vector<emitted_photon> const photons{{1., 50.}, {2., 9.9}, {3., 10.}, {4., 300.}, {6., 100.}};
+  // Window [1, 4] ns, threshold 10 MeV: 50 + 10 + 300
+  BOOST_TEST(radiated_fraction(photons, 1., 4., 10., 1000.) == 0.36, tt::tolerance(1e-12));
+  BOOST_TEST(radiated_fraction(photons, 1., 4., 0., 1000.) == 0.3699, tt::tolerance(1e-12));
+  BOOST_TEST(radiated_fraction(photons, 4.5, 5., 10., 1000.) == 0.);
+  BOOST_TEST(std::isnan(radiated_fraction(photons, 1., 4., 10., 0.)));
+  BOOST_TEST(std::isnan(radiated_fraction(photons, std::nan(""), 4., 10., 1000.)));
+
+  double const me = 0.51099891;
+  BOOST_TEST(energy_loss_fraction(1000., 400., me)
+                 == (std::hypot(1000., me) - std::hypot(400., me)) / std::hypot(1000., me),
+             tt::tolerance(1e-14));
+  BOOST_TEST(energy_loss_fraction(500., 500., 105.66) == 0.);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <validation/validation_metrics.hpp>
+#include <validation/association.hpp>
 
 #include <tracker/digi.h>
 #include <tracker/hit.h>
