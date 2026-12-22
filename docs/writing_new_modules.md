@@ -243,20 +243,31 @@ and its store.
 Objects of several related stores may need to be consumed together, polymorphically, through a
 common base. The convention in this codebase is one store per concrete type (here: one per
 subdetector hit type — `SAND_SHARED_COLLECTION(sand::grain, hit, grain_hits)` and
-equivalents for `sand::tracker` and `sand::ecal`; the element types derive from `sand::reco::hit`, whose accessors are
-virtual precisely so this works; the grain and ECAL ones are still stubs, the tracker one is filled by the module
-`sand::tracker::tracker_hit_builder`, one hit per digit). A record that spans the stores holds **one vector of typed
-keys per store** and exposes a facade that iterates over them as if they were a single container
-of the base type. `sand::reco::track` is the reference example:
+equivalents for `sand::tracker` and `sand::ecal`). The element types of GRAIN and ECAL derive from `sand::reco::hit`,
+whose accessors are virtual precisely so this works; they are still stubs. The element type of the tracker,
+`sand::tracker::wire_hit` (`include/tracker/wire_hit.h`, filled by the module `sand::tracker::tracker_hit_builder`, one
+hit per digit), does **not** derive from `sand::reco::hit`: the centre, axis and time of a `reco::hit` describe a
+reconstructed particle, while a tracker hit is a measurement on a wire. It knows its digit, the channel of the wire,
+the TDC and the interval of times in which the particle can have crossed the plane of the wire, not where along the
+wire, at which distance or on which side the particle passed.
+
+A record that spans the stores holds **one vector of typed keys per store** and exposes a facade that iterates over
+the stores whose elements are a `reco::hit` as if they were a single container of the base type.
+`sand::reco::track` is the reference example:
 
 ```cpp
 track.push(k);                                   // k: a grain_hits_index minted by an insertion
-trk.for_each_hit([](const reco::hit& h) {  // resolves each key against its store,
+trk.for_each_hit([](const reco::hit& h) {  // resolves each key of GRAIN and ECAL against its store,
   h.width();                               // calls through the virtual base
 });
+for (const auto& k : trk.tracker_hits()) { // the tracker hits, not visited by for_each_hit
+  const auto& h = *k;                      // a sand::tracker::wire_hit
+  h.crossing_interval();
+}
 ```
 
-The key vectors stream as plain integers, exactly like any other key. The order in which
+`for_each_hit` and `accumulate_on_hits` visit the GRAIN and ECAL hits only; the tracker hits are read through
+`tracker_hits()`. The key vectors stream as plain integers, exactly like any other key. The order in which
 `for_each_hit` visits the stores is **unspecified**; a defined ordering (e.g. along the track)
 is a property of a view over the keys, not of the raw iteration.
 

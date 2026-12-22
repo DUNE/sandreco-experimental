@@ -1,7 +1,7 @@
 #pragma once
 
 #include <common/data.h>
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 
 #include <ufw/utils.hpp>
 

@@ -9,7 +9,7 @@
 #include <geoinfo/tracker_info.hpp>
 #include <particle_table/particle_table.hpp>
 
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 #include <tracker/track.h>
 
 #include <cstddef>
@@ -124,7 +124,7 @@ namespace sand::tracker::kalman {
   };
 
   /// The wire of a hit, as the measurement models take it
-  using wire_lookup = std::function<wire_geometry(const sand::tracker::hit&)>;
+  using wire_lookup = std::function<wire_geometry(const sand::tracker::wire_hit&)>;
 
   /**
    * @brief A tracker track as a Kalman track, ready for a refit.

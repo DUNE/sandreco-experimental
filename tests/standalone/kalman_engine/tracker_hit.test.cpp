@@ -9,14 +9,17 @@
 #include <geoinfo/tracker_info.hpp>
 
 #include <tracker/digi.h>
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 
+#include <cmath>
+#include <cstddef>
+#include <limits>
 #include <random>
-#include <stdexcept>
 
 // sand::tracker::kalman::make_hit() and crossing_time(): the hit of a digit on a known wire, against a hand
 // calculation. The numbers are chosen so that every quantity is exact in binary floating point (a 3-4-5 wire 2000 mm
-// long, drift velocity 1/16 mm/ns, wire velocity 200 mm/ns), so the checks are exact.
+// long, drift velocity 1/16 mm/ns, wire velocity 200 mm/ns), so the checks are exact. And the default constructed
+// sand::tracker::wire_hit, which is invalid.
 
 namespace {
 
@@ -43,26 +46,16 @@ BOOST_AUTO_TEST_CASE(hit_of_a_known_wire) {
   sand::tracker::digi const d(w.daq_channel, 500., 1.5);
   auto const h = sand::tracker::kalman::make_hit(7, d, w, cal);
 
-  // Specific quantities
+  // The quantities of the digit
   BOOST_TEST(h.digit() == 7u);
   BOOST_TEST(h.channel().raw == w.daq_channel.raw);
   BOOST_TEST(h.tdc() == 500.);
 
-  // Base quantities: centre = midpoint, axis = unit vector head -> tail, width = maximum radius
-  BOOST_TEST(h.centre().x() == 0.);
-  BOOST_TEST(h.centre().y() == 900.);
-  BOOST_TEST(h.centre().z() == 3000.);
-  BOOST_TEST(h.axis().x() == 0.6);
-  BOOST_TEST(h.axis().y() == 0.8);
-  BOOST_TEST(h.axis().z() == 0.);
-  BOOST_TEST(h.width() == 5.);
-  BOOST_TEST(h.max_radius() == h.width()); // the same value, stored once
-
   // Crossing time by hand: maximum drift time 5 / (1/16) = 80 ns, propagation along the whole wire 2000 / 200 =
   // 10 ns, offset 12 ns. earliest = 500 - (80 + 10 + 12) = 398 ns, latest = 500 - 12 = 488 ns, best = 443 ns.
-  BOOST_TEST(h.t().earliest() == 398.);
-  BOOST_TEST(h.t().latest() == 488.);
-  BOOST_TEST(h.t().best() == 443.);
+  BOOST_TEST(h.crossing_interval().earliest() == 398.);
+  BOOST_TEST(h.crossing_interval().latest() == 488.);
+  BOOST_TEST(h.crossing_interval().best() == 443.);
 }
 
 BOOST_AUTO_TEST_CASE(crossing_time_contains_the_true_time) {
@@ -82,11 +75,14 @@ BOOST_AUTO_TEST_CASE(crossing_time_contains_the_true_time) {
   BOOST_TEST(sand::tracker::kalman::crossing_time(302., radius, length, cal).earliest() == 200.);
 }
 
-BOOST_AUTO_TEST_CASE(zero_length_wire_is_rejected) {
-  auto w = known_wire();
-  w.tail = w.head;
-  sand::tracker::digi const d(w.daq_channel, 500., 1.5);
-  BOOST_CHECK_THROW(sand::tracker::kalman::make_hit(0, d, w, cal), std::invalid_argument);
+BOOST_AUTO_TEST_CASE(default_constructed_hit_is_invalid) {
+  // The hit that ROOT constructs before reading: no digit, NaN TDC and interval
+  sand::tracker::wire_hit const h;
+  BOOST_TEST(h.digit() == std::numeric_limits<std::size_t>::max());
+  BOOST_TEST(std::isnan(h.tdc()));
+  BOOST_TEST(std::isnan(h.crossing_interval().earliest()));
+  BOOST_TEST(std::isnan(h.crossing_interval().best()));
+  BOOST_TEST(std::isnan(h.crossing_interval().latest()));
 }
 
 FIX_TEST_EXIT

@@ -1,7 +1,7 @@
 #include <common/track.h>
 #include <ecal/hit.h>
 #include <grain/hit.h>
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>
@@ -26,9 +26,10 @@ namespace sand::test {
   //
   // The numeric columns hold the bit pattern of the value, so the read-back values can be
   // compared bit by bit instead of within a tolerance (doubles printed in decimal would need 17
-  // significant digits to round-trip exactly). The last column holds the grain dummy float,
-  // the tracker accessors (digit, channel, maximum radius and TDC, see tracker_dummy()),
-  // or the real ECAL energy.
+  // significant digits to round-trip exactly). The GRAIN and ECAL rows hold the quantities of
+  // reco::hit (centre, axis, time, width) and a last column with the grain dummy float or the
+  // real ECAL energy. The tracker rows hold the quantities of tracker::wire_hit: digit, raw
+  // channel, TDC and crossing interval (earliest, best, latest).
   struct track_hits_fill : public ufw::process {
     track_hits_fill();
     void run() override;
@@ -53,12 +54,6 @@ namespace sand::test {
       return std::to_string(b);
     }
 
-    // The tracker accessors in the dummy column: digit, raw channel, maximum radius (the base width, read through
-    // max_radius()) and TDC (bit patterns of the doubles), separated by ';' (the csv separator is ',').
-    std::string tracker_dummy(const sand::tracker::hit& h) {
-      return std::to_string(h.digit()) + ';' + std::to_string(h.channel().raw) + ';' + bits(h.max_radius()) + ';'
-           + bits(h.tdc());
-    }
 
   } // namespace
 
@@ -87,10 +82,12 @@ namespace sand::test {
     std::ofstream csv(csv_file, ctx == 0 ? std::ios::trunc : std::ios::app);
     UFW_ASSERT(csv, "The csv file {} could not be opened for writing.", csv_file.string());
     if (ctx == 0) {
-      csv << "context,store,index,cx,cy,cz,ax,ay,az,t_earliest,t_best,t_latest,width,dummy\n";
+      // Two kinds of rows: reco::hit (GRAIN, ECAL) and tracker::wire_hit (tracker)
+      csv << "context,store,index,cx|digit,cy|channel,cz|tdc,ax|earliest,ay|best,az|latest,t_earliest,t_best,"
+             "t_latest,width,dummy\n";
     }
 
-    // Write one csv row for each hit as it is pushed.
+    // Write one csv row for each GRAIN or ECAL hit as it is pushed.
     auto emit = [&](const char* store_name, std::size_t i, const reco::hit& h, const std::string& dummy) {
       const auto c = h.centre();
       const auto a = h.axis();
@@ -115,15 +112,11 @@ namespace sand::test {
     for (std::size_t i = 0; i < n_tracker; ++i) {
       sand::channel_id ch;
       ch.raw = raw_channel(gen);
-      auto h = sand::tracker::hit{digit_index(gen),
-                                  ch,
-                                  pos_3d(real(gen), real(gen), real(gen)),
-                                  dir_3d(real(gen), real(gen), real(gen)),
-                                  reco::timerange(real(gen), 1.0),
-                                  realw(gen),
-                                  real(gen)};
+      auto h = sand::tracker::wire_hit{digit_index(gen), ch, real(gen), reco::timerange(real(gen), 1.0)};
       tkeys.push_back(th.push_back(h));
-      emit("tracker", i, h, tracker_dummy(h));
+      const auto& t = h.crossing_interval();
+      csv << ctx << ",tracker," << i << ',' << h.digit() << ',' << h.channel().raw << ',' << bits(h.tdc()) << ','
+          << bits(t.earliest()) << ',' << bits(t.best()) << ',' << bits(t.latest()) << "\n";
     }
     std::vector<sand::ecal::ecal_hits_index> ekeys;
     for (std::size_t i = 0; i < n_ecal; ++i) {
