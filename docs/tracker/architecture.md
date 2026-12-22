@@ -149,7 +149,7 @@ Targets and folders, bottom to top:
 | 6 | `sand_tracker_spill_slicer`, `sand_tracker_hit_builder`, `sand_tracker_seed_finder`, `sand_tracker_track_finder` | modules | `src/processes/tracker/<module>` |
 | 7 | `sand_tracker_mc_truth` | library | `src/data/tracker/validation/mc_truth` |
 | 7 | `sand_tracker_validation` | library | `src/data/tracker/validation` |
-| 7 | `sand_tracker_track_validation`, `sand_tracker_seed_validation`, `sand_tracker_ideal_tracks` | modules | under `src/processes/tracker/validation`, folders decided at step 6 |
+| 7 | `sand_tracker_track_validation`, `sand_tracker_seed_validation`, `sand_tracker_ideal_tracks` | modules | `src/processes/tracker/validation/<module>`: `track_validation`, `seed_validation`, `ideal_tracks` (step 6) |
 
 **Library and class names go together.** ufw looks for the library of a module or global as `lib` followed by the
 class name with `::` replaced by `_` (for example `libsand_tracker_hit_builder.so` for `sand::tracker::hit_builder`).
@@ -234,7 +234,7 @@ step 2, except the last one:
 | `mc_truth::wire_planes` (distinct z within 1e-6 mm) | 3.4, D17 | the planes of geoinfo |
 | the same-plane check of the DAF (`s_plane_tolerance`, 1e-3 mm) | D9 | removed: a precondition of the DAF contract, guaranteed by the planes of geoinfo |
 | `kalman::s_wire_plane_tolerance` (1 µm) | D9 | removed with its users: the track finder planes, and the checks of `wire_geometry` (ends at the same z, length not zero), which are preconditions guaranteed by geoinfo |
-| the station index by position in `stations()` in both validations | 3.6 | `place().station_index` (along z), at step 6: the track validation writes the index in the `stations_with_digits` branch, which is removed there |
+| the station index by position in `stations()` in both validations | 3.6 | `place().station_index` (along z), since step 6; the `stations_with_digits` branch of the track validation, which wrote the old index, removed at step 6 |
 
 On the three geometries compared in the inventory (drift v2026.03.06, the drift and STT test geometries),
 `station_layout` and `place()` agree wire by wire, and so do the planes, so step 2 was checked bit for bit.
@@ -425,40 +425,69 @@ Thin modules: they read their configuration, call the libraries and write their 
 ### Layer 7: validation
 
 Everything used only for validation: separate folders and targets, on the allow-list of the MC truth boundary
-(`tests/code_rules/check_mc_truth_boundary.py`).
+(`tests/code_rules/check_mc_truth_boundary.py`: `src/data/tracker/validation`, `src/processes/tracker/validation` and
+`tests`). In this layer since step 6.
 
-**MC truth** (`sand_tracker_mc_truth`, folder `src/data/tracker/validation/mc_truth`; the target keeps its name).
-Truth per digit and per particle, the crossings of the planes of geoinfo and the true state on a plane.
-`wire_planes` and `s_plane_tolerance` go (layer 1).
+**MC truth** (`sand_tracker_mc_truth`, folder `src/data/tracker/validation/mc_truth`; the target keeps its name, and
+its headers are still reached as `<mc_truth/...>`). Truth per digit and per particle, the crossings of the planes of
+geoinfo and the true state on a plane (`mc_truth.hpp`); the energy a true particle loses along its motion, the
+fractions lost and radiated in photons (`energy_loss.hpp`, since step 6). `wire_planes` and `s_plane_tolerance` went
+at step 2 (layer 1).
 
 **Validation library** (`sand_tracker_validation`, folder `src/data/tracker/validation`, namespace
-`sand::tracker::validation`). Today's `validation_metrics` and the code the two validation modules copy from each
-other (inventory D13, D14). This removes the only module → module link.
+`sand::tracker::validation`, headers `<validation/...>`). The former `validation_metrics` of the track validation and
+the code the two validation modules copied from each other (inventory D13, D14). It removed the only module → module
+link: the seed validation linked the track validation for `validation_metrics.cpp`.
 
 | File | Purpose |
 |---|---|
-| `association.hpp/.cpp` | Track to particle association, track classes, the reconstructable cut |
+| `association.hpp/.cpp` | Track or seed to particle association, track classes, the reconstructable cut |
 | `comparison.hpp/.cpp` | Comparison of a fitted or seed state with the truth: residuals, pulls, side, hypothesis |
-| `statistics.hpp/.cpp` | Statistics of a sample for the summaries: core, quantiles (ROOT `TMath::Quantiles` where it gives the same values), tails, the JSON summary of a sample |
-| `output_files.hpp/.cpp` | The output paths of the validation modules: one registry of the paths in use, claimed at configuration, and the report of a write failure at the end of the job |
+| `statistics.hpp/.cpp` | Statistics of a sample for the summaries: core (`s_core_sigmas`, `s_core_iterations`), quantiles, tails, the JSON summary of a sample (`sample_summary`, with the scale of its tail) |
+| `output_files.hpp/.cpp` | The output files of the validation modules: one registry of the paths in use (`output_claims`, claimed at configuration, freed by the destructor), the JSON of a summary (`nan_to_null`), the end of the ROOT file and the report of a write failure |
 
-`validation_summary.py`, the script that tabulates the JSON summaries ([validation.md](validation.md)), moves to
-`tools/`. It is a tool for people and has users, so rule 9 keeps it.
+Links: `sand_tracker_validation` links `sand_tracker_mc_truth` (public, its headers use the truth types) and ROOT
+RIO; the track and seed validations link it, and neither links the other.
 
-**Modules** (under `src/processes/tracker/validation`):
+`validation_summary.py`, the script that tabulates the JSON summaries ([validation.md](validation.md)), is in
+`tools/` since step 6. It is a tool for people and has users, so rule 9 keeps it.
 
-| Module (target) | Purpose |
-|---|---|
-| track validation (`sand_tracker_track_validation`, class `track_validation`) | Efficiency, purity, resolutions and pulls of the tracks |
-| seed validation (`sand_tracker_seed_validation`) | The same for the seeds; views of a seed from `views()` of geoinfo |
-| ideal tracks (`sand_tracker_ideal_tracks`, class `ideal_tracks`) | Tracks built and fitted from the MC truth, the reference of the validation |
+**Modules** (`src/processes/tracker/validation/<module>`, since step 6). Classes, targets, source files and keys keep
+their names until step 7, which renames them (section "Layers"); the folders already have the names of step 7.
 
-The folder of each module and the split of the two large files (`tracker_validation.cpp`, 1163 lines, and
-`seed_validation.cpp`, 812 lines) by role are decided at phase-3 step 6, from the code, once the copies have moved
-to the validation library.
+| Module (target) | Folder | Files | Purpose |
+|---|---|---|---|
+| track validation (`sand_tracker_tracker_validation`, class `tracker_validation`; step 7: `sand_tracker_track_validation`, `track_validation`) | `track_validation` | `tracker_validation.hpp/.cpp` (Doxygen of the module, configuration, `run()`, end of the job), `tracker_validation_output.cpp` (the histograms and trees of the output file, `book()`), `tracker_validation_summary.cpp` (the JSON summary, `write_summary()`), `tracker_validation_internal.hpp` (names shared by these files) | Efficiency, purity, resolutions and pulls of the tracks |
+| seed validation (`sand_tracker_seed_validation`) | `seed_validation` | `seed_validation.hpp/.cpp` (Doxygen, configuration, `book()`, `run()`, end of the job), `seed_validation_summary.cpp` (the JSON summary, with the bins and fractions only it uses), `seed_validation_internal.hpp` | The same for the seeds; views of a seed from `views()` of geoinfo |
+| ideal tracks (`sand_tracker_tracker_ideal_tracks`, class `tracker_ideal_tracks`; step 7: `sand_tracker_ideal_tracks`, `ideal_tracks`) | `ideal_tracks` | `tracker_ideal_tracks.hpp/.cpp`, not split | Tracks built and fitted from the MC truth, the reference of the validation |
 
-The track validation keeps the number of stations with digits of a particle and no longer writes the
-`stations_with_digits` branch.
+`run()` of the track validation (about 330 lines) stays whole: its parts (truth of the particles, association, rows
+of the tracks, rows of the particles) share local variables and lambdas, and splitting it would mean new member
+functions with new interfaces, not a role already apart. Both validations number the stations along z
+(`place().station_index`) and keep the number of stations with digits of a particle; the track validation no longer
+writes the `stations_with_digits` branch (step 6, the one changed output of the step).
+
+Where step 6 departs from this page as it was, and why:
+
+- `energy_loss_fraction`, `radiated_fraction` and `emitted_photon` went to the truth library (`energy_loss.hpp`), not
+  to `comparison`: they describe the true particle and compare nothing with the reconstruction.
+- The quantiles and the polar angles stay ours: `TMath::Quantiles` (type 7), `TMath::Median`, `TVector3::Theta()`
+  and `TLorentzVector::P()` compute the same quantities but not the same bits (measured on random samples:
+  differences in 3 to 24 % of the quantiles and in 5 to 19 % of the angles and momenta), so they would change the
+  outputs.
+- The core of the summaries takes its width and iterations as named constants (`s_core_sigmas`, `s_core_iterations`)
+  passed explicitly, instead of default arguments.
+- `sample_summary` keeps the two definitions of the tail of the two modules, made explicit by `tail_scale`: the track
+  validation counts the tail of dp/p and of the residuals in units of the core, the seed validation every tail on the
+  values (as [validation.md](validation.md) says). Whether the seed validation should count in units of the core is a
+  change of an output, left to an issue of its own.
+- The reading helpers (`number`, `count`, `text`) and `check_common` stay copied in the two validation modules until
+  step 7 (`settings_checks.h`, `cfg.at`). The common part of the truth of each particle in `run()` (production,
+  stations with digits, reconstructable) stays in each module: the rest of that block differs between them.
+- A track validation and a seed validation writing the same file now stop at configuration (one registry), as two
+  instances of one module already did; the message names the module that holds the path.
+- The end of the ROOT file (`close_root_file`) is tested only when it succeeds: a write error of ROOT cannot be
+  produced in a test (ROOT does not open `/dev/full`).
 
 ## Glossary
 
@@ -546,12 +575,12 @@ used only by tests are step 7.
 | `triplet_seeding.hpp/.cpp` | unchanged role; on geoinfo places and `dir_3d`; its `dot`, `cross` removed (step 4) |
 | `seed_builder.hpp/.cpp` | unchanged role; `layout()` removed; reads with `cfg.at`, its JSON helpers removed |
 
-### MC truth (`src/data/tracker/mc_truth`)
+### MC truth (`src/data/tracker/mc_truth` before step 6)
 
-| Today | Target |
+| Before | Target |
 |---|---|
-| `mc_truth.hpp/.cpp` | `src/data/tracker/validation/mc_truth`; `wire_planes`, `s_plane_tolerance` removed (geoinfo planes) |
-| `README.md` | moves with it |
+| `mc_truth.hpp/.cpp` | `src/data/tracker/validation/mc_truth` (step 6); `wire_planes`, `s_plane_tolerance` removed (geoinfo planes, step 2); `energy_loss.hpp/.cpp` added (step 6) |
+| `README.md` | moved with it (step 6) |
 
 ### Modules (`src/processes/tracker`)
 
@@ -565,12 +594,12 @@ used only by tests are step 7.
 | `track_finder/finding.hpp/.cpp` | finding library (step 5); `finder_hit` replaced by `wire_hit` (step 3); sentinels from `settings_checks.h` |
 | `track_finder/road_daf.hpp/.cpp` | finding library (step 5); `in_time_gate` moves to the time windows library |
 | `track_finder/settings_check.cpp` | removed: the checks move to `finding.cpp` and `road_daf.cpp` (step 5), the helpers to `settings_checks.h` (step 7) |
-| `ideal_tracks/tracker_ideal_tracks.hpp/.cpp` (`tracker_ideal_tracks`) | under `validation/` (`ideal_tracks`); sites from geoinfo planes |
-| `validation/tracker_validation.hpp/.cpp` (`tracker_validation`) | under `validation/` (`track_validation`), split by role at step 6; `stations_with_digits` branch removed |
-| `validation/validation_metrics.hpp/.cpp` | validation library, `association` and `comparison` |
-| `validation/validation_summary.py` | `tools/` |
-| `validation/seeds/seed_validation.hpp/.cpp` | under `validation/`, split by role at step 6; `least_views` on geoinfo `views()` |
-| the copies in both validations: `sample_summary`, `nan_to_null`, `normal_path`, `log_write_failure`, `claim_output` and its registry | validation library, `statistics` and `output_files` |
+| `ideal_tracks/tracker_ideal_tracks.hpp/.cpp` (`tracker_ideal_tracks`) | `validation/ideal_tracks/` (step 6); class `ideal_tracks` (step 7); sites from geoinfo planes |
+| `validation/tracker_validation.hpp/.cpp` (`tracker_validation`) | `validation/track_validation/`, split by role (step 6); class `track_validation` (step 7); `stations_with_digits` branch removed (step 6) |
+| `validation/validation_metrics.hpp/.cpp` | validation library, `association`, `comparison` and `statistics`; the energy fractions to `mc_truth/energy_loss` (step 6) |
+| `validation/validation_summary.py` | `tools/` (step 6) |
+| `validation/seeds/seed_validation.hpp/.cpp` | `validation/seed_validation/`, split by role (step 6); `least_views` on geoinfo `views()` |
+| the copies in both validations: `sample_summary`, `nan_to_null`, `normal_path`, `log_write_failure`, `claim_output` and its registry, the end of the ROOT file | validation library, `statistics` and `output_files` (step 6) |
 | `clustering/` | unchanged, outside the chain |
 
 ### Tests and text

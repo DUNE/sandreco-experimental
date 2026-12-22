@@ -217,9 +217,10 @@ reads and writes it (`ufw::json`) and a script can compare two of them without R
 it once and runs all the entries in one thread, over the contexts one after the other; `ufw::process` has no
 end-of-job call (only `configure()`, `run()` and the destructor), so the destructor is where the job ends for a
 process. Two entries of the module in one job (two track collections, say) are two instances: each must name its own
-`output.root` and `output.summary`, and a path already held by a living instance stops the job at configuration. A
-failure to write at the end (a full disk, say) cannot stop the job any more: it is logged as an error and the files
-may be incomplete.
+`output.root` and `output.summary`, and a path already held by a living instance stops the job at configuration. The
+registry of the paths (`output_files.hpp` of the library) is one for the track and the seed validation: a seed
+validation cannot write a file of a track validation either. A failure to write at the end (a full disk, say) cannot
+stop the job any more: it is logged as an error and the files may be incomplete.
 
 ## Seeds
 
