@@ -14,9 +14,10 @@ The truth does not exist on real data. A reconstruction component (seed, track f
 library they use) must not use this library, directly or through another library: its results would look good on
 simulation and could not be reproduced on data. Only these may use it:
 
-- the module `tracker_ideal_tracks` (`src/processes/tracker/ideal_tracks`);
-- the module `tracker_validation` (`src/processes/tracker/validation`), the validation of the tracks against the
-  truth ([docs/tracker/validation.md](../../../../../docs/tracker/validation.md));
+- the validation modules (`src/processes/tracker/validation`): `tracker_ideal_tracks`, the tracks built from the
+  truth; `tracker_validation` and `seed_validation`, the validation of the tracks and of the seeds against the truth
+  ([docs/tracker/validation.md](../../../../../docs/tracker/validation.md));
+- the validation library `sand_tracker_validation` (`src/data/tracker/validation`);
 - tests: standalone tests and framework test modules (`tests/`).
 
 The ctest `mc_truth_boundary` enforces it. It fails, naming the target and its link path, when a target outside the

@@ -426,7 +426,7 @@ if (!q.ok()) {
 ## Tracks from the truth
 
 Until a track finder exists, the module `sand::tracker::tracker_ideal_tracks`
-(`src/processes/tracker/ideal_tracks/`) is the way to fit tracks in a job: the "ideal pattern recognition", where the
+(`src/processes/tracker/validation/ideal_tracks/`) is the way to fit tracks in a job: the "ideal pattern recognition", where the
 hits of each track are assigned by the Monte Carlo truth, and the fit is the one of this library. It is the input of
 the validation of the fit on simulated events ([Fits of truth-assigned tracks](validation.md#fits-of-truth-assigned-tracks)).
 
@@ -476,7 +476,7 @@ The output has one track per particle that passes the cut, fitted or not, in inc
 record its particle: the owner of its hits gives it back, and the module `tracker_validation` compares the tracks with
 the truth ([Tracker: validation against the Monte Carlo truth](../tracker/validation.md)). The requirements are in the
 Doxygen block of the module
-(`src/processes/tracker/ideal_tracks/tracker_ideal_tracks.cpp`), and so are its keys:
+(`src/processes/tracker/validation/ideal_tracks/tracker_ideal_tracks.cpp`), and so are its keys:
 every key is required, and the Configuration section gives the type, unit, range, reference value and justification of
 each one ([Configuration of the chain](../tracker/configuration.md)).
 

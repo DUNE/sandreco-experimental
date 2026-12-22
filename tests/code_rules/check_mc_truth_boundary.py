@@ -40,10 +40,12 @@ HEADER_FOLDER = "mc_truth"
 #: The allow-list, the only place where it is kept: (directory relative to the repository root, reason). A target
 #: is allowed if its source directory is one of these or lies below one; a code file likewise.
 ALLOWED = [
-    ("src/data/tracker/validation", "the libraries of the validation: the Monte Carlo truth itself (mc_truth)"),
-    ("src/processes/tracker/ideal_tracks", "tracker_ideal_tracks: tracks built from the truth, a validation module"),
+    ("src/data/tracker/validation",
+     "the libraries of the validation: sand_tracker_validation and the Monte Carlo truth itself (mc_truth)"),
     ("tests", "standalone tests and framework test modules: they compare the reconstruction with the truth"),
-    ("src/processes/tracker/validation", "tracker_validation: validation of the tracks against the truth"),
+    ("src/processes/tracker/validation",
+     "the validation modules: tracker_validation and seed_validation (the tracks and the seeds against the truth) and "
+     "tracker_ideal_tracks (tracks built from the truth)"),
 ]
 
 #: Folders whose code files are scanned for includes, relative to the repository root. tests/ is allowed as a whole.

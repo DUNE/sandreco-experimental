@@ -1,8 +1,9 @@
 # Tracker: validation against the Monte Carlo truth
 
-The module `sand::tracker::tracker_validation` (`src/processes/tracker/validation/`) compares a collection of tracks
-with the Monte Carlo truth of the event: which true particle each track belongs to, how many true particles are found,
-how many tracks are clones or fakes, and how well the fit measures the state at the start of the track. It works on the
+The module `sand::tracker::tracker_validation` (`src/processes/tracker/validation/track_validation/`) compares a
+collection of tracks with the Monte Carlo truth of the event: which true particle each track belongs to, how many true
+particles are found, how many tracks are clones or fakes, and how well the fit measures the state at the start of the
+track. It works on the
 tracks of any step of the tracker chain, chosen in the configuration: the tracks built from the truth by
 `tracker_ideal_tracks` today, those of the track finder and of the final fit later. This page defines every number it
 gives. The requirements and output names are in the Doxygen block of the module.
@@ -39,8 +40,8 @@ After the digitization, `tracker_hit_builder` and the step that makes the tracks
 Every key is required; a missing key, a wrong type or a value out of range stops the job at configuration with
 `std::invalid_argument` ([Configuration of the chain](configuration.md)). The keys, with their type, unit, range,
 reference value and justification, are in the Configuration section of the Doxygen block of the module
-(`src/processes/tracker/validation/tracker_validation.cpp`); a job sets its own label and
-output files.
+(`src/processes/tracker/validation/track_validation/tracker_validation.cpp`); a job sets its own label and output
+files.
 
 The module writes a ROOT file with histograms and two ntuples, and a JSON summary of the main numbers of the job (one
 sample). Both are written at the end of the job. The script `validation_summary.py`, next to the module, compares two
@@ -222,10 +223,11 @@ may be incomplete.
 
 ## Seeds
 
-The module `sand::tracker::seed_validation` (`src/processes/tracker/validation/seeds/`) is the sibling of
-`tracker_validation` for the seeds of `sand::tracker::seed_finder` (issue 189; the algorithm and the measured numbers
-are in `docs/tracker/pattern_recognition.md`, section "Seeds"). It uses the definitions above where they apply, with
-the same functions of the library `sand_tracker_validation`, and is bound by the same rule: validation only.
+The module `sand::tracker::seed_validation` (`src/processes/tracker/validation/seed_validation/`) is the sibling of
+`tracker_validation` for the seeds of `sand::tracker::seed_finder` (issue 189; the algorithm and the measured
+numbers are in `docs/tracker/pattern_recognition.md`, section "Seeds"). It uses the definitions above where they
+apply, with the same functions of the library `sand_tracker_validation`, and is bound by the same rule: validation
+only.
 
 ```json
 {
@@ -243,7 +245,7 @@ the same functions of the library `sand_tracker_validation`, and is bound by the
 
 Every key is required, as for `tracker_validation`; the keys, with their type, unit, range, reference value and
 justification, are in the Configuration section of the Doxygen block of the module
-(`src/processes/tracker/validation/seeds/seed_validation.cpp`).
+(`src/processes/tracker/validation/seed_validation/seed_validation.cpp`).
 
 - **Association.** The hits of a seed are its distinct digits; the seed belongs to the particle that owns most of them
   ([Association](#association)); matched at purity >= `min_purity`. Among the matched seeds of a particle the one

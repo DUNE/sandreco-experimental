@@ -66,11 +66,11 @@ The Configuration section of the Doxygen block of each module, in the `run` sect
 - `sand::tracker::tracker_track_finder`:
   `src/processes/tracker/track_finder/tracker_track_finder.cpp`;
 - `sand::tracker::tracker_ideal_tracks`:
-  `src/processes/tracker/ideal_tracks/tracker_ideal_tracks.cpp`;
+  `src/processes/tracker/validation/ideal_tracks/tracker_ideal_tracks.cpp`;
 - `sand::tracker::tracker_validation`:
-  `src/processes/tracker/validation/tracker_validation.cpp`;
+  `src/processes/tracker/validation/track_validation/tracker_validation.cpp`;
 - `sand::tracker::seed_validation`:
-  `src/processes/tracker/validation/seeds/seed_validation.cpp`.
+  `src/processes/tracker/validation/seed_validation/seed_validation.cpp`.
 
 The global of the seeds, `sand::tracker::seeding::seed_builder`, in the `globals` section of a job:
 `src/data/tracker/seeding/seed_builder.hpp`.
