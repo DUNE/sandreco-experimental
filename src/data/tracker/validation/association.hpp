@@ -3,6 +3,7 @@
 #include <mc_truth/mc_truth.hpp>
 #include <validation/statistics.hpp>
 
+#include <common/utils/settings_checks.h>
 #include <tracker/track.h>
 
 #include <cstddef>
@@ -76,8 +77,8 @@ namespace sand::tracker::validation {
    */
   std::vector<track_class> classify(const std::vector<association>& assoc);
 
-  /// The value of a count setting that is not set: 0, below the range of each (>= 1)
-  inline constexpr std::size_t s_unset_count = 0;
+  // The value of a count setting that is not set (common/utils/settings_checks.h)
+  using sand::utils::s_unset_count;
 
   /**
    * @brief Cuts of a reconstructable true particle: the denominator of the efficiency.

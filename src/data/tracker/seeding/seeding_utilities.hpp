@@ -8,6 +8,7 @@
 #include <magnetic_field/magnetic_field.hpp>
 
 #include <common/sand.h>
+#include <common/utils/settings_checks.h>
 
 #include <array>
 #include <cstddef>
@@ -42,15 +43,10 @@
 
 namespace sand::tracker::seeding {
 
-  /// A quiet NaN; also the value of a floating-point setting that is not set, which fails every range check
-  inline constexpr double s_nan = std::numeric_limits<double>::quiet_NaN();
-
-  /// Value of an integer setting that is not set: below the range of every integer setting (all are >= 0), so that a
-  /// key forgotten in the reading code fails the check() of the settings
-  inline constexpr int s_unset_int = -1;
-
-  /// Value of a count setting (std::size_t) that is not set: 0, below the range of every count setting (all are >= 1)
-  inline constexpr std::size_t s_unset_count = 0;
+  // A quiet NaN, and the values of a setting that is not set (common/utils/settings_checks.h)
+  using sand::utils::s_nan;
+  using sand::utils::s_unset_count;
+  using sand::utils::s_unset_int;
 
   /**
    * @brief A group of hits of one view of one station whose wires are adjacent: the wires a particle lights crossing

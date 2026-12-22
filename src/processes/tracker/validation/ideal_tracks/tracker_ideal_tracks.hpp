@@ -3,6 +3,7 @@
 #include <kalman/particle.hpp>
 #include <kalman/session.hpp>
 
+#include <common/utils/settings_checks.h>
 #include <tracker/digi.h>
 #include <tracker/hit.h>
 #include <tracker/track.h>
@@ -28,9 +29,6 @@ namespace sand::tracker {
     /// The value of the direction that is not set: no rule
     static constexpr direction_rule s_unset_direction = static_cast<direction_rule>(-1);
 
-    /// The value of a floating setting that is not set: quiet NaN
-    static constexpr double s_nan = std::numeric_limits<double>::quiet_NaN();
-
     /// Reason stored in a track of an electron or positron, which is not fitted
     static constexpr const char* s_electron_reason =
         "not fitted: electron and positron hypotheses are not supported until the electron energy-loss model exists "
@@ -49,10 +47,10 @@ namespace sand::tracker {
     // come from the keys. An empty m_hypotheses is a valid value (the hypothesis of the true particle): the key is
     // required, so it is never left empty for lack of a setting
     std::size_t m_min_hits{0};          ///< Minimum number of digits owned by a particle for a track, >= 1
-    double m_sigma_position{s_nan};     ///< Seed smearing of x and y [mm]
-    double m_sigma_slope{s_nan};        ///< Seed smearing of tx and ty
-    double m_sigma_qop_relative{s_nan}; ///< Seed smearing of q/p, relative to |q/p|
-    double m_sigma_time{s_nan};         ///< Seed smearing of t [ns]
+    double m_sigma_position{sand::utils::s_nan};     ///< Seed smearing of x and y [mm]
+    double m_sigma_slope{sand::utils::s_nan};        ///< Seed smearing of tx and ty
+    double m_sigma_qop_relative{sand::utils::s_nan}; ///< Seed smearing of q/p, relative to |q/p|
+    double m_sigma_time{sand::utils::s_nan};         ///< Seed smearing of t [ns]
     std::vector<int> m_hypotheses;      ///< Configured hypotheses (positive PDG codes); empty: the true particle's
     direction_rule m_direction{s_unset_direction}; ///< Direction of the fits
 

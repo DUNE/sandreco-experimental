@@ -1,5 +1,7 @@
 #pragma once
 
+#include <common/utils/settings_checks.h>
+
 #include <ufw/config.hpp>
 
 #include <cstddef>
@@ -18,8 +20,9 @@
 
 namespace sand::tracker::validation {
 
-  /// A quiet NaN: the value of a statistic of an empty sample, and of a quantity that cannot be computed
-  inline constexpr double s_nan = std::numeric_limits<double>::quiet_NaN();
+  // A quiet NaN (common/utils/settings_checks.h): the value of a statistic of an empty sample, and of a quantity that
+  // cannot be computed
+  using sand::utils::s_nan;
 
   /// Robust centre and width of a sample: mean and rms iterated within k rms (core()).
   struct core_statistics {

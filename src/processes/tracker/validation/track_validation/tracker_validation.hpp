@@ -3,6 +3,7 @@
 #include <validation/association.hpp>
 #include <validation/output_files.hpp>
 
+#include <common/utils/settings_checks.h>
 #include <tracker/digi.h>
 #include <tracker/hit.h>
 #include <tracker/track.h>
@@ -28,12 +29,9 @@ namespace sand::tracker {
   /// Validation of a collection of tracks against the Monte Carlo truth. See the .cpp.
   class tracker_validation : public ufw::process {
    public:
-    /// The value of axis::bins that is not set: -1, below the range (>= 1)
-    static constexpr int s_unset_bins = -1;
-
-    /// Binning of a histogram axis: number of bins and range; the members start not set (s_unset_bins, NaN)
+    /// Binning of a histogram axis: number of bins and range; the members start not set (s_unset_int, NaN)
     struct axis {
-      int bins{s_unset_bins};        ///< Number of bins, >= 1
+      int bins{sand::utils::s_unset_int}; ///< Number of bins, >= 1
       double min{validation::s_nan}; ///< Lower edge
       double max{validation::s_nan}; ///< Upper edge, > min
     };

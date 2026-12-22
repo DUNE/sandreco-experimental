@@ -7,6 +7,7 @@
 #include <kalman/track.hpp>
 #include <kalman_bridge/kalman_wire.hpp>
 
+#include <common/utils/settings_checks.h>
 #include <tracker/seed.h>
 
 #include <cstddef>
@@ -78,12 +79,10 @@ namespace sand::tracker::finding {
    */
   using reseeder = std::function<std::vector<sand::tracker::seed>(const std::vector<std::size_t>& free_hits)>;
 
-  /// The value of a floating setting that is not set: quiet NaN, which fails every check of a range
-  inline constexpr double s_nan = std::numeric_limits<double>::quiet_NaN();
-  /// The value of an int setting that is not set: -1, below the range of each (>= 0 or >= 1)
-  inline constexpr int s_unset_int = -1;
-  /// The value of a count setting that is not set: 0, below the range of each (>= 7)
-  inline constexpr std::size_t s_unset_count = 0;
+  // The values of a setting that is not set (common/utils/settings_checks.h)
+  using sand::utils::s_nan;
+  using sand::utils::s_unset_count;
+  using sand::utils::s_unset_int;
 
   /**
    * @brief Settings of the common part of the track finder (keys of sand::tracker::tracker_track_finder).
