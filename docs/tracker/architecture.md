@@ -602,7 +602,7 @@ used only by tests are step 7.
 | `track_conversion`: `to_tracker_track` ×2, `to_tracker_direction`, `to_tracker_status`, layout checks | bridge, `track_conversion.hpp/.cpp`, with one state copy |
 | `track_conversion`: `add_hypothesis_fit` and the summary composition | bridge, `hypothesis_summary.hpp/.cpp` |
 | `track_conversion`: `to_wire_geometry` | bridge, `kalman_wire.hpp/.cpp` |
-| `track_conversion`: `to_kalman_state(seed)`, `set_seed_state`, `seed_quality` ×2, `seed_quality_result`, `seed_quality_status`, `wire_lookup`, `s_seed_time_hypothesis` | seeding, `seed_fit_interface.hpp/.cpp` (after step 7b `seed_quality_status` removed: `ok()` is an empty reason) |
+| `track_conversion`: `to_kalman_state(seed)`, `set_seed_state`, `seed_quality` ×2, `seed_quality_result`, `seed_quality_status`, `wire_lookup`, `s_seed_time_hypothesis` | seeding, `seed_fit_interface.hpp/.cpp` (after step 7b `seed_quality_status` removed: `ok()` is an empty reason; `wire_lookup` removed: `seed_quality()` takes the located hits of the seed) |
 | `track_conversion`: `to_kalman_track` ×2, `refit_weights`, `to_kalman_state(track, site)`, `to_kalman_direction` | removed: the refit-from-file path has no user besides tests; test 505 keeps the write and read check of the format, without the refit |
 
 ### Seeding (`src/data/tracker/seeding`)
@@ -726,7 +726,9 @@ Step 7 is done in three parts, each with its own "done":
   identical. A second pass (base 19856421): `energy_loss` and `ionisation_energy_loss()` removed, the callers call
   `bethe_bloch()` for the rate and `bohr_energy_variance()` for the variance; `midpoint_status` and `midpoint_solution` removed,
   `detail::midpoint_iteration()` returns the energy if the iteration converged (`std::optional<double>`); `seed_quality_status` removed, `ok()` of
-  `seed_quality_result` is an empty reason.
+  `seed_quality_result` is an empty reason; `wire_lookup` removed, `seed_quality()` takes the located
+  hits of the seed, one per key and in its order (the triplet seeder has them; the overload with the geometry builds
+  them).
 - **7c**: the renames of classes, targets and module keys.
 
 ## Open items

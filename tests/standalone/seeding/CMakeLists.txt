@@ -10,9 +10,9 @@ add_executable(tracker_triplet_seeding tracker_triplet_seeding.test.cpp)
 add_test_with_libs(tracker_triplet_seeding sand_tracker_seeding sand_tracker_kalman)
 
 # The seed as the Kalman fit takes it (seed_fit_interface.hpp): the state conversions and seed_quality(), on
-# constructed wires
+# constructed wires; its overload with the geometry on the test data
 add_executable(seed_quality seed_quality.test.cpp)
-add_test_with_libs(seed_quality sand_tracker_seeding sand_tracker_kalman)
+add_test_with_libs(seed_quality sand_tracker_seeding sand_tracker_kalman sand_geoinfo sand_root_tgeomanager)
 
 # The configuration of the global: needs a context with geoinfo
 add_executable(tracker_seed_builder_config tracker_seed_builder_config.test.cpp)

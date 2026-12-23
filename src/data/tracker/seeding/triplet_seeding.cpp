@@ -11,11 +11,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdint>
 #include <limits>
 #include <map>
 #include <optional>
-#include <unordered_map>
 #include <utility>
 
 namespace sand::tracker::seeding::triplets {
@@ -194,12 +192,9 @@ namespace sand::tracker::seeding::triplets {
     std::vector<seed> output;
     // The hits, with their wires
     std::vector<kf::located_hit> in;
-    std::unordered_map<std::uint64_t, kf::wire_geometry> geometry_of; // channel -> wire, for seed_quality()
     for (auto const& key : keys) {
       in.push_back(kf::make_located_hit(key, hits, tracker));
-      geometry_of.emplace(hits[key.get()].channel().raw, in.back().wire);
     }
-    wire_lookup const lookup = [&](const sand::tracker::wire_hit& h) { return geometry_of.at(h.channel().raw); };
     auto const groups =
         make_groups(in, [&](std::size_t a, std::size_t b) { return in[a].geometry->is_adjacent(in[b].geometry); });
     // Points, station by station; their groups as positions in groups
@@ -296,16 +291,14 @@ namespace sand::tracker::seeding::triplets {
           seed sd;
           set_seed_state(sd, fit.state);
           sd.window = window;
-          std::vector<std::size_t> pos;
-          for (auto m : wires) {
-            pos.push_back(in[m].hit);
-          }
-          std::sort(pos.begin(), pos.end());
-          for (auto p : pos) {
-            sd.hits.push_back(hits.key(p));
+          // The hits of the fit are by position in in, which need not be the order in the store
+          std::sort(fit_in.begin(), fit_in.end(),
+                    [](const kf::located_hit& a, const kf::located_hit& b) { return a.hit < b.hit; });
+          for (auto const& h : fit_in) {
+            sd.hits.push_back(hits.key(h.hit));
           }
           // The stored quality is the one of the contract; the chi2 of the fit only steered the search
-          auto const q = seed_quality(sd, hits, lookup, kfs);
+          auto const q = seed_quality(sd, fit_in, kfs);
           if (!q.ok()) {
             // A failure that depends on the data: the triplet gives no seed
             ++quality_failed;

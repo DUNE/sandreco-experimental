@@ -2,6 +2,7 @@
 #include <boost/test/included/unit_test.hpp>
 
 #include <test_helpers.hpp>
+#include <tracker_test_context.hpp>
 
 // The sandreco data headers first: common/version.h must precede the ufw headers
 #include <tracker/wire_hit.h>
@@ -10,9 +11,14 @@
 
 #include "kalman/kalman_test_helpers.hpp"
 
+#include <geoinfo/geoinfo.hpp>
+#include <geoinfo/tracker_info.hpp>
 #include <kalman/measurement.hpp>
 #include <kalman/session.hpp>
 #include <seeding/seed_fit_interface.hpp>
+
+#include <ufw/context.hpp>
+#include <ufw/utils.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -32,11 +38,13 @@
 //   track and for the same wires on the other side of it.
 // - The conversions of the seed state: to_kalman_state() and set_seed_state() map the six parameters and the
 //   covariance through the same table, both ways, bit for bit.
-// - The errors of the call throw: fewer than 7 hits, a key outside the store, a hit twice, a state that is not finite,
-//   a bad direction, an unbound session.
+// - The errors of the call throw: fewer than 7 hits, hits that are not one per key of the seed in its order, a hit
+//   twice, a state that is not finite, a bad direction, an unbound session.
 // - The failures that depend on the data are returned with a reason, and do not throw: a propagation that
 //   fails (a state too steep for the propagator; a momentum so low that the track curls before the planes of the
 //   wires) and a residual that is not finite (a TDC that is not finite).
+// - The overload with the geometry, on the drift geometry of the sandreco test data: the result of the other overload
+//   on the hits built with make_located_hit(), bit for bit; a key outside the store and a channel of no wire throw.
 
 namespace kf = sand::tracker::kalman;
 namespace sd = sand::tracker::seeding;
@@ -121,11 +129,35 @@ namespace {
       return s;
     }
 
-    /// The wire of a hit: the wire of its channel
-    sd::wire_lookup lookup() const {
-      return [this](const sand::tracker::wire_hit& h) { return wires.at(h.channel().raw); };
+    /// The hits of the keys of a seed with their wires, in the order of the keys: hit i is on wire i (its channel)
+    std::vector<kf::located_hit> located(const sand::tracker::tracker_hits& hits, const sand::tracker::seed& s) const {
+      std::vector<kf::located_hit> out;
+      for (auto const& k : s.hits) {
+        auto const& h = hits[k.get()];
+        out.push_back({k.get(), wires.at(h.channel().raw), nullptr, 10., h.tdc(), h.crossing_interval(), {}});
+      }
+      return out;
     }
   };
+
+  /// The tracker of the sandreco test data: the geometry and sand::geoinfo only (tracker_test_context.hpp)
+  const sand::geoinfo::tracker_info& test_tracker() {
+    static ufw::context ctx;
+    static bool const initialized = [] {
+      std::string const data_dir = SAND_IMAGE_DATA_DIR;
+      ufw::config::set_basepath(data_dir);
+      ctx.init(ufw::json{
+          {"globals",
+           {{"sand::root_tgeomanager",
+             {{"geometry", data_dir + "/test/SAND_opt3_DRIFT1.sand-events-in-sand_inner_volume.2.edep.root"}}},
+            {"sand::geoinfo", sand::test::tracker_geoinfo_config()}}},
+          {"contexts", {{"keys", 1}}}});
+      ctx.before_run();
+      return true;
+    }();
+    (void)initialized;
+    return ctx.instance<sand::geoinfo>().tracker();
+  }
 
 } // namespace
 
@@ -136,7 +168,7 @@ BOOST_AUTO_TEST_CASE(exact_tdc_give_zero_chi2) {
   BOOST_TEST(std::count(c.sides.begin(), c.sides.end(), -1) > 0);
   auto const hits = c.store(c.tdc);
   auto const s    = c.seed(hits);
-  auto const q    = sd::seed_quality(s, hits, c.lookup(), c.kfs);
+  auto const q    = sd::seed_quality(s, c.located(hits, s), c.kfs);
   BOOST_TEST(q.chi2 == 0.);
   BOOST_TEST(q.ndf == 3);
 }
@@ -149,7 +181,7 @@ BOOST_AUTO_TEST_CASE(known_shifts_give_their_chi2) {
     auto t = c.tdc;
     t[4] += sigma;
     auto const hits = c.store(t);
-    auto const q    = sd::seed_quality(c.seed(hits), hits, c.lookup(), c.kfs);
+    auto const q    = sd::seed_quality(c.seed(hits), c.located(hits, c.seed(hits)), c.kfs);
     BOOST_TEST(std::abs(q.chi2 - 1.) < 1e-9, "chi2 " << q.chi2);
     BOOST_TEST(q.ndf == 3);
   }
@@ -160,7 +192,7 @@ BOOST_AUTO_TEST_CASE(known_shifts_give_their_chi2) {
     t[7] += 3. * sigma;
     BOOST_TEST(c.sides[0] != c.sides[7]);
     auto const hits = c.store(t);
-    auto const q    = sd::seed_quality(c.seed(hits), hits, c.lookup(), c.kfs);
+    auto const q    = sd::seed_quality(c.seed(hits), c.located(hits, c.seed(hits)), c.kfs);
     BOOST_TEST(std::abs(q.chi2 - 13.) < 1e-9, "chi2 " << q.chi2);
   }
   // A shift of the drift distance by 1 mm: (1 mm / v_d / sigma)^2
@@ -168,7 +200,7 @@ BOOST_AUTO_TEST_CASE(known_shifts_give_their_chi2) {
     auto t = c.tdc;
     t[2] += s_cal.drift.time(1.);
     auto const hits    = c.store(t);
-    auto const q       = sd::seed_quality(c.seed(hits), hits, c.lookup(), c.kfs);
+    auto const q       = sd::seed_quality(c.seed(hits), c.located(hits, c.seed(hits)), c.kfs);
     double const shift = s_cal.drift.time(1.) / sigma;
     BOOST_TEST(std::abs(q.chi2 - shift * shift) < 1e-9, "chi2 " << q.chi2);
   }
@@ -177,7 +209,7 @@ BOOST_AUTO_TEST_CASE(known_shifts_give_their_chi2) {
     auto const hits = c.store(c.tdc);
     auto s          = c.seed(hits);
     s.state[sand::tracker::track::T] += sigma;
-    auto const q = sd::seed_quality(s, hits, c.lookup(), c.kfs);
+    auto const q = sd::seed_quality(s, c.located(hits, s), c.kfs);
     BOOST_TEST(std::abs(q.chi2 - 9.) < 1e-9, "chi2 " << q.chi2);
   }
 }
@@ -206,7 +238,7 @@ BOOST_AUTO_TEST_CASE(the_distance_is_unsigned) {
     BOOST_TEST(plus > 0);
     BOOST_TEST(minus > 0);
     auto const hits = c.store(t);
-    auto const q    = sd::seed_quality(c.seed(hits), hits, c.lookup(), c.kfs);
+    auto const q    = sd::seed_quality(c.seed(hits), c.located(hits, c.seed(hits)), c.kfs);
     BOOST_TEST(q.chi2 < 1e-9, "sign " << sign << ": chi2 " << q.chi2);
     BOOST_TEST(q.ndf == 3);
   }
@@ -255,7 +287,7 @@ BOOST_AUTO_TEST_CASE(errors) {
   constructed c;
   auto const hits  = c.store(c.tdc);
   auto const good  = c.seed(hits);
-  auto const check = [&](const sand::tracker::seed& s) { return sd::seed_quality(s, hits, c.lookup(), c.kfs); };
+  auto const check = [&](const sand::tracker::seed& s) { return sd::seed_quality(s, c.located(hits, s), c.kfs); };
   // Six hits: ndf would be 0
   {
     auto s = good;
@@ -274,13 +306,22 @@ BOOST_AUTO_TEST_CASE(errors) {
     s.hits.pop_back();
     BOOST_TEST(check(s).ndf == 1);
   }
-  // A key outside the store
+  // Hits that are not one per key of the seed, in its order: one missing, one more, two swapped, one of another key
   {
-    auto s      = good;
-    auto larger = c.store(c.tdc); // keys are made by a store: one more hit gives the key hits.size()
-    larger.push_back(sand::tracker::wire_hit(larger[0]));
-    s.hits.push_back(larger.key(hits.size()));
-    BOOST_CHECK_THROW(check(s), std::out_of_range);
+    auto const given = c.located(hits, good);
+    auto fewer       = given;
+    fewer.pop_back();
+    BOOST_CHECK_THROW(sd::seed_quality(good, fewer, c.kfs), std::invalid_argument);
+    auto more = given;
+    more.push_back(given.front());
+    BOOST_CHECK_THROW(sd::seed_quality(good, more, c.kfs), std::invalid_argument);
+    auto swapped = given;
+    std::swap(swapped[0], swapped[1]);
+    BOOST_CHECK_THROW(sd::seed_quality(good, swapped, c.kfs), std::invalid_argument);
+    auto other   = given;
+    other[3].hit = 8;
+    BOOST_CHECK_THROW(sd::seed_quality(good, other, c.kfs), std::invalid_argument);
+    BOOST_CHECK_NO_THROW(sd::seed_quality(good, given, c.kfs));
   }
   // A hit twice
   {
@@ -303,7 +344,7 @@ BOOST_AUTO_TEST_CASE(errors) {
   // An unbound session
   {
     kf::session unbound;
-    BOOST_CHECK_THROW(sd::seed_quality(good, hits, c.lookup(), unbound), std::logic_error);
+    BOOST_CHECK_THROW(sd::seed_quality(good, c.located(hits, good), unbound), std::logic_error);
   }
 }
 
@@ -311,7 +352,7 @@ BOOST_AUTO_TEST_CASE(failures_of_the_data_are_a_status) {
   constructed c;
   auto const hits  = c.store(c.tdc);
   auto const good  = c.seed(hits);
-  auto const check = [&](const sand::tracker::seed& s) { return sd::seed_quality(s, hits, c.lookup(), c.kfs); };
+  auto const check = [&](const sand::tracker::seed& s) { return sd::seed_quality(s, c.located(hits, s), c.kfs); };
   auto const ok    = check(good);
   BOOST_TEST(ok.ok());
   BOOST_TEST(ok.reason.empty());
@@ -343,12 +384,68 @@ BOOST_AUTO_TEST_CASE(failures_of_the_data_are_a_status) {
     recorded[4]    = std::numeric_limits<double>::quiet_NaN();
     auto const bad = c.store(c.tdc, recorded);
     sd::seed_quality_result q;
-    BOOST_CHECK_NO_THROW(q = sd::seed_quality(c.seed(bad), bad, c.lookup(), c.kfs));
+    BOOST_CHECK_NO_THROW(q = sd::seed_quality(c.seed(bad), c.located(bad, c.seed(bad)), c.kfs));
     BOOST_TEST(!q.ok());
     BOOST_TEST(q.reason.find("the residual of hit 4 is not finite") != std::string::npos);
     BOOST_TEST(std::isnan(q.chi2));
     BOOST_TEST(q.ndf == 0);
   }
+}
+
+BOOST_AUTO_TEST_CASE(overload_with_the_geometry) {
+  constructed c;
+  auto const& t = test_tracker();
+  // Hits on the first and last wire of the first four stations along z, with TDC that only need to be told apart;
+  // with no_wire the first hit has a channel that is not a wire of the geometry, with extra one more hit at the end
+  auto const store = [&](bool no_wire, bool extra) {
+    sand::tracker::tracker_hits hits;
+    for (std::size_t k = 0; k != 4; ++k) {
+      auto const& st = *t.get_station_by_z_order(k);
+      for (auto const* w : {st.wires.front().get(), st.wires.back().get()}) {
+        double const tdc    = 100. + static_cast<double>(hits.size());
+        sand::channel_id ch = w->daq_channel;
+        if (no_wire && hits.size() == 0) {
+          ch.link    = 255;
+          ch.channel = 0xffffff;
+        }
+        hits.push_back(
+            sand::tracker::wire_hit(hits.size(), ch, tdc, sand::reco::timerange(tdc - 10., tdc - 20., tdc - 5.)));
+      }
+    }
+    if (extra) {
+      hits.push_back(sand::tracker::wire_hit(hits[0]));
+    }
+    return hits;
+  };
+  auto const hits = store(false, false);
+  // A straight state upstream of the first station, the keys in the order of the store
+  kf::state st;
+  st.z            = t.get_station_by_z_order(0)->wires.front()->head.z() - 10.;
+  st.direction    = +1;
+  st.par[kf::QOP] = 1. / 1000.;
+  sand::tracker::seed s;
+  sd::set_seed_state(s, st);
+  std::vector<kf::located_hit> located;
+  for (std::size_t i = 0; i < hits.size(); ++i) {
+    s.hits.push_back(hits.key(i));
+    located.push_back(kf::make_located_hit(hits.key(i), hits, t));
+  }
+  auto const from_geometry = sd::seed_quality(s, hits, t, c.kfs);
+  auto const from_located  = sd::seed_quality(s, located, c.kfs);
+  BOOST_TEST(from_geometry.ok());
+  BOOST_TEST(from_geometry.reason == from_located.reason);
+  BOOST_TEST(from_geometry.chi2 == from_located.chi2);
+  BOOST_TEST(from_geometry.ndf == from_located.ndf);
+  BOOST_TEST(from_geometry.ndf == 2);
+  // A key outside the store: keys are made by a store, one more hit gives the key hits.size()
+  {
+    auto const larger = store(false, true);
+    auto outside      = s;
+    outside.hits.push_back(larger.key(hits.size()));
+    BOOST_CHECK_THROW(sd::seed_quality(outside, hits, t, c.kfs), std::out_of_range);
+  }
+  // A hit whose channel is not a wire of the geometry
+  BOOST_CHECK_THROW(sd::seed_quality(s, store(true, false), t, c.kfs), ufw::exception);
 }
 
 FIX_TEST_EXIT

@@ -5,12 +5,13 @@
 
 #include <geoinfo/tracker_info.hpp>
 #include <kalman/measurement.hpp>
+#include <kalman_bridge/kalman_wire.hpp>
 #include <kalman/particle.hpp>
 #include <kalman/session.hpp>
 #include <kalman/state.hpp>
 
-#include <functional>
 #include <string>
+#include <vector>
 
 /**
  * @file seed_fit_interface.hpp
@@ -24,9 +25,6 @@
  */
 
 namespace sand::tracker::seeding {
-
-  /// The wire of a hit, as the measurement models take it
-  using wire_lookup = std::function<kalman::wire_geometry(const sand::tracker::wire_hit&)>;
 
   /**
    * @brief The particle hypothesis of the time of a seed: massless, |q| = 1, so that the time of flight between two
@@ -86,30 +84,36 @@ namespace sand::tracker::seeding {
    * The covariance of the seed is not used: the state is exact, and the chi2 has no term for its uncertainty nor
    * for the multiple scattering between the seed plane and the wires.
    *
-   * The failures that depend on the data are returned, not thrown, as for kalman::daf_fit(): a propagation to the
-   * plane of a wire that fails (for example a state too steep for the propagator) or a residual that is not finite
-   * (a TDC that is not finite). The result then has a reason naming the hit and the failure, chi2 NaN and ndf 0. The errors of the call (the seed, the keys, the session)
-   * still throw.
+   * The failures that depend on the data are returned, not thrown, as for kalman::daf_fit(): a propagation to the plane
+   * of a wire that fails (for example a state too steep for the propagator) or a residual that is not finite (a TDC
+   * that is not finite). The result then has a reason naming the hit and the failure, chi2 NaN and ndf 0. The errors of
+   * the call (the seed, the keys, the session) still throw.
    *
-   * @param s       The seed: state on its plane z, direction z_direction, hits
-   * @param hits    The `tracker_hits` store the keys of the seed point into
-   * @param wire_of The wire of a hit
-   * @param kf      Session: field, Runge-Kutta settings and calibration
+   * @param s    The seed: state on its plane z, direction z_direction, hits
+   * @param hits The hits of the seed with their wires (kalman::make_located_hit()), one per key of s.hits and in the
+   *             same order: the chi2 is summed in that order
+   * @param kf   Session: field, Runge-Kutta settings and calibration
    * @return chi2 and ndf if ok(), the reason of the failure otherwise
    * @throws std::invalid_argument if the seed has fewer than 7 hits (ndf < 1), a hit twice, a state that is not
-   *         finite or a z_direction that is not +1 or -1
-   * @throws std::out_of_range if a key of the seed is not the position of a hit in the store
+   *         finite or a z_direction that is not +1 or -1, or if the hits are not one per key of the seed in its order
+   *         (located_hit::hit against the position of the key)
    * @throws std::logic_error if the session is unbound
    */
-  seed_quality_result seed_quality(const sand::tracker::seed& s, const sand::tracker::tracker_hits& hits,
-                                   const wire_lookup& wire_of, kalman::session& kf);
+  seed_quality_result seed_quality(const sand::tracker::seed& s,
+                                   const std::vector<sand::tracker::kalman::located_hit>& hits, kalman::session& kf);
 
   /**
-   * @brief Quality of a seed, with the wires from the geometry: seed_quality() with the wire of
-   *        geo.wire_at(hit.channel()).
-   * @throws as seed_quality(); ufw::exception (from sand::geoinfo::tracker_info::wire_at()) if the channel of a hit
-   *         is not a wire of the geometry. wire_at() searches the stations: a caller that evaluates many seeds can
-   *         give a faster wire_lookup to the other overload.
+   * @brief Quality of a seed, with the wires from the geometry: seed_quality() on the hits of the keys of the seed,
+   *        built with kalman::make_located_hit().
+   * @param s    The seed
+   * @param hits The `tracker_hits` store the keys of the seed point into
+   * @param geo  The tracker of the geometry
+   * @param kf   Session
+   * @throws std::out_of_range if a key of the seed is not the position of a hit in the store
+   * @throws ufw::exception (from sand::geoinfo::tracker_info::wire_at()) if the channel of a hit is not a wire of the
+   *         geometry. wire_at() searches the stations: a caller that has the located hits already, as the triplet
+   *         seeder, gives them to the other overload.
+   * @throws as the other overload
    */
   seed_quality_result seed_quality(const sand::tracker::seed& s, const sand::tracker::tracker_hits& hits,
                                    const sand::geoinfo::tracker_info& geo, kalman::session& kf);

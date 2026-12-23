@@ -391,13 +391,14 @@ converts it and computes its quality, in `seeding/seed_fit_interface.hpp`, with 
 
 - `to_kalman_state(seed)` gives the `kalman::state` that starts the fit (the same layout table as the tracks);
   `set_seed_state(seed, state)` writes a state into a seed;
-- `seed_quality(seed, hits, wire_lookup, session)` (an overload takes `sand::geoinfo::tracker_info`) returns `{reason,
-  chi2, ndf}`, the only source of the chi2 and ndf of a seed. Each hit is predicted with the measurement model
-  of the DAF, `wire_time()` with the side the sign of the distance d (so the drift term is |d| / v_d: no left-right
-  choice), on the state propagated to its wire by `session::propagate_in_field()` at beta = 1 (`s_seed_time_hypothesis`,
-  the hypothesis of the time of a seed); chi2 is the sum of the squared TDC residuals over `time_resolution^2`, and ndf
-  = hits - 6. The state is exact: no covariance, multiple scattering or energy loss. A seed with fewer than 7 hits is
-  refused (`std::invalid_argument`), as are a hit twice and a state not finite. The failures that depend on the data are
+- `seed_quality(seed, located_hits, session)` (the hits as `located_hit`, one per key of the seed and in its order; an
+  overload takes the store and `sand::geoinfo::tracker_info` and builds them) returns `{reason, chi2, ndf}`, the only
+  source of the chi2 and ndf of a seed. Each hit is predicted with the measurement model of the DAF, `wire_time()` with
+  the side the sign of the distance d (so the drift term is |d| / v_d: no left-right choice), on the state propagated to
+  its wire by `session::propagate_in_field()` at beta = 1 (`s_seed_time_hypothesis`, the hypothesis of the time of a
+  seed); chi2 is the sum of the squared TDC residuals over `time_resolution^2`, and ndf = hits - 6. The state is exact:
+  no covariance, multiple scattering or energy loss. A seed with fewer than 7 hits is refused (`std::invalid_argument`),
+  as are a hit twice, a state not finite and hits that do not match the keys. The failures that depend on the data are
   returned, not thrown, as for `daf_fit()`: the propagation to the plane of a wire fails (for example a state too steep
   for the propagator) or a residual is not finite (a TDC that is not finite); the result then has a reason naming the
   hit and the failure, chi2 NaN and ndf 0, and a seeder drops the seed. chi2 and ndf are valid only if `ok()`, which is

@@ -206,9 +206,11 @@ views of the stations of a seed).
 
 ### Quality of a seed: seeding::seed_quality()
 
-`sand::tracker::seeding::seed_quality(seed, hits, wire_lookup, session)` (`seeding/seed_fit_interface.hpp`, library
+`sand::tracker::seeding::seed_quality(seed, located_hits, session)` (`seeding/seed_fit_interface.hpp`, library
 `sand_tracker_seeding`, next to the seed conversions `to_kalman_state(seed)` and `set_seed_state()`) returns
-{reason, chi2, ndf}; an overload takes `sand::geoinfo::tracker_info` for the wires. For each hit the seed state
+{reason, chi2, ndf}. The hits are `kalman::located_hit`, one per key of the seed and in the order of `seed.hits`, so
+that the chi2 is summed in that order; the triplet seeder has them already. An overload takes the store and
+`sand::geoinfo::tracker_info`, checks the keys and builds them with `make_located_hit()`. For each hit the seed state
 is propagated with the session, field only (`session::propagate_in_field()`, beta = 1), to the plane of its wire, and
 the TDC is compared with the measurement model of the DAF:
 
@@ -219,12 +221,12 @@ readout end, the calibration of the session, and sigma_t = `calibration.time_res
 the DAF. The distance is unsigned: no left-right choice is made; `kalman::wire_time()` takes a side, and the side used
 is the sign of d, which gives exactly |d|. The state is taken as exact: its covariance is not used, and there is no
 multiple scattering and no energy loss (field-only propagation). A seed with fewer than 7 hits (ndf < 1), a hit twice,
-a key outside the store or a state that is not finite is refused with `std::invalid_argument` (`std::out_of_range` for
-the key). The failures that depend on the data are returned, not thrown, as for the DAF (`daf_outcome`): a propagation to
-the plane of a wire that fails (for example a state too steep for the propagator) and a residual that is not finite
-(a TDC that is not finite), with a reason naming the hit and the failure, chi2 NaN and ndf 0 (`ok()` is an empty
-reason).
-The seed finder and the reseeding of the track finder drop such a seed, count it (in the debug log of the seed finder
+a state that is not finite, or hits that are not one per key of the seed in its order are refused with
+`std::invalid_argument`; the overload with the geometry refuses a key outside the store with `std::out_of_range`. The
+failures that depend on the data are returned, not thrown, as for the DAF (`daf_outcome`): a propagation to the plane
+of a wire that fails (for example a state too steep for the propagator) and a residual that is not finite (a TDC that
+is not finite), with a reason naming the hit and the failure, chi2 NaN and ndf 0 (`ok()` is an empty reason). The
+seed finder and the reseeding of the track finder drop such a seed, count it (in the debug log of the seed finder
 and the log of each event of the track finder) and log its reason with UFW_DEBUG; `seed_validation` counts the
 stored seeds whose quality fails (`seeds.quality_failures`, 0 for a seeder that keeps the rule below).
 
@@ -452,10 +454,12 @@ study material is outside the repository (issue 189).
 - `seed_quality` (standalone, `tests/standalone/seeding`): `seeding::seed_quality()` alone on a constructed track
   of nine wires: exact TDC give chi2 = 0 and ndf = 3; TDC shifted by known amounts give their chi2 (1, 4 + 9,
   (1 mm / v_d / sigma_t)^2, and 9 for the time of the seed late by sigma_t); TDC written from the unsigned distance
-  fit wires on both sides of the track; the seed conversions; the errors (6 hits, a key outside the store, a hit
-  twice, a state not finite, a bad direction, an unbound session); the failures of the data, returned with their reason
-  without an exception: a state too steep and a state that curls before the wires (a failed propagation), a TDC that
-  is not finite (a residual not finite, the reason naming the hit), with chi2 NaN and ndf 0.
+  fit wires on both sides of the track; the seed conversions; the errors (6 hits, hits that are not one per key of
+  the seed in its order, a hit twice, a state not finite, a bad direction, an unbound session); the failures of the
+  data, returned with their reason without an exception: a state too steep and a state that curls before the wires (a
+  failed propagation), a TDC that is not finite (a residual not finite, the reason naming the hit), with chi2 NaN and
+  ndf 0; the overload with the geometry on the test geometry: the result of the other overload bit for bit, a key
+  outside the store and a channel of no wire refused.
 - `kalman_session` (`tests/standalone/kalman`): `session::propagate_in_field()` ignores the material of the session
   and accepts the massless hypothesis.
 - `tracker_validation_library` (`tests/standalone/validation`): residuals, pulls, dp/p and charge of a seed.
