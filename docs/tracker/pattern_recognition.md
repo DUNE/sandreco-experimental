@@ -208,7 +208,7 @@ views of the stations of a seed).
 
 `sand::tracker::seeding::seed_quality(seed, hits, wire_lookup, session)` (`seeding/seed_fit_interface.hpp`, library
 `sand_tracker_seeding`, next to the seed conversions `to_kalman_state(seed)` and `set_seed_state()`) returns
-{status, reason, chi2, ndf}; an overload takes `sand::geoinfo::tracker_info` for the wires. For each hit the seed state
+{reason, chi2, ndf}; an overload takes `sand::geoinfo::tracker_info` for the wires. For each hit the seed state
 is propagated with the session, field only (`session::propagate_in_field()`, beta = 1), to the plane of its wire, and
 the TDC is compared with the measurement model of the DAF:
 
@@ -220,9 +220,10 @@ the DAF. The distance is unsigned: no left-right choice is made; `kalman::wire_t
 is the sign of d, which gives exactly |d|. The state is taken as exact: its covariance is not used, and there is no
 multiple scattering and no energy loss (field-only propagation). A seed with fewer than 7 hits (ndf < 1), a hit twice,
 a key outside the store or a state that is not finite is refused with `std::invalid_argument` (`std::out_of_range` for
-the key). The failures that depend on the data are a status, not an exception, as for the DAF (`daf_outcome`):
-`propagation_failed` (the propagation to the plane of a wire fails, for example a state too steep for the
-propagator) and `residual_not_finite` (a TDC that is not finite), with a reason naming the hit, chi2 NaN and ndf 0.
+the key). The failures that depend on the data are returned, not thrown, as for the DAF (`daf_outcome`): a propagation to
+the plane of a wire that fails (for example a state too steep for the propagator) and a residual that is not finite
+(a TDC that is not finite), with a reason naming the hit and the failure, chi2 NaN and ndf 0 (`ok()` is an empty
+reason).
 The seed finder and the reseeding of the track finder drop such a seed, count it (in the debug log of the seed finder
 and the log of each event of the track finder) and log its reason with UFW_DEBUG; `seed_validation` counts the
 stored seeds whose quality fails (`seeds.quality_failures`, 0 for a seeder that keeps the rule below).
@@ -452,9 +453,9 @@ study material is outside the repository (issue 189).
   of nine wires: exact TDC give chi2 = 0 and ndf = 3; TDC shifted by known amounts give their chi2 (1, 4 + 9,
   (1 mm / v_d / sigma_t)^2, and 9 for the time of the seed late by sigma_t); TDC written from the unsigned distance
   fit wires on both sides of the track; the seed conversions; the errors (6 hits, a key outside the store, a hit
-  twice, a state not finite, a bad direction, an unbound session); the failures of the data, returned as a status
-  without an exception: a state too steep and a state that curls before the wires (`propagation_failed`), a TDC that
-  is not finite (`residual_not_finite`, the reason naming the hit), with chi2 NaN and ndf 0.
+  twice, a state not finite, a bad direction, an unbound session); the failures of the data, returned with their reason
+  without an exception: a state too steep and a state that curls before the wires (a failed propagation), a TDC that
+  is not finite (a residual not finite, the reason naming the hit), with chi2 NaN and ndf 0.
 - `kalman_session` (`tests/standalone/kalman`): `session::propagate_in_field()` ignores the material of the session
   and accepts the massless hypothesis.
 - `tracker_validation_library` (`tests/standalone/validation`): residuals, pulls, dp/p and charge of a seed.
@@ -832,8 +833,8 @@ to the next) and composed the Jacobians. On the seed finder alone (40 single int
 `build_triplet_seeds` from 90.3 G to 64.3 G instructions (-29%): the propagations fall by 43%, the products of the
 Jacobians add 5 G. It changes the seeds: the Runge-Kutta steps are shorter, which moves the curved states of the fit (up
 to tens of mm in x for low momenta), and 2.2 - 5.5% of the seeds get other hits (seed finder, 6 samples). Some of the
-fitted states then fail the propagation of `seeding::seed_quality()`, which then threw (it now returns the status
-`propagation_failed`, and the seed is dropped). Not proposed: it saves less than a third of the seeding, in the seed
+fitted states then fail the propagation of `seeding::seed_quality()`, which then threw (it now returns the failure
+with its reason, and the seed is dropped). Not proposed: it saves less than a third of the seeding, in the seed
 finder and in the reseeding alike, and changes the seeds of the seed finder. The cost is the number of triplet fits, so
 a larger gain needs fewer fits (fewer triplets of the free hits, or fewer starts and iterations per fit), a change of
 the seeding left to a later issue.

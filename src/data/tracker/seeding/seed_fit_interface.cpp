@@ -74,10 +74,9 @@ namespace sand::tracker::seeding {
     auto const& cal       = kf.calibration();
     double const variance = cal.time_variance();
     seed_quality_result q;
-    // A failure that depends on the data: the status and the reason, chi2 NaN and ndf 0
-    auto const failure = [](seed_quality_status status, std::string reason) {
+    // A failure that depends on the data: the reason, chi2 NaN and ndf 0
+    auto const failure = [](std::string reason) {
       seed_quality_result f;
-      f.status = status;
       f.reason = std::move(reason);
       f.chi2   = std::numeric_limits<double>::quiet_NaN();
       return f;
@@ -87,16 +86,14 @@ namespace sand::tracker::seeding {
       kalman::wire_geometry const w = wire_of(h);
       auto const p                  = kf.propagate_in_field(st, w.z(), s_seed_time_hypothesis);
       if (!p) {
-        return failure(seed_quality_status::propagation_failed,
-                       fmt::format("{}: the propagation of the seed from z = {} mm to the plane z = {} mm of the wire "
+        return failure(fmt::format("{}: the propagation of the seed from z = {} mm to the plane z = {} mm of the wire "
                                    "of hit {} failed",
                                    name, st.z, w.z(), k.get()));
       }
       // The unsigned distance: the side is the one of the state
       double const r = h.tdc() - kalman::wire_time(p->out, w, kalman::wire_side(p->out, w), cal).value;
       if (!std::isfinite(r)) {
-        return failure(seed_quality_status::residual_not_finite,
-                       fmt::format("{}: the residual of hit {} is not finite (TDC {} ns)", name, k.get(), h.tdc()));
+        return failure(fmt::format("{}: the residual of hit {} is not finite (TDC {} ns)", name, k.get(), h.tdc()));
       }
       q.chi2 += r * r / variance;
     }

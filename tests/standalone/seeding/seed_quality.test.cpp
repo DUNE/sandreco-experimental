@@ -34,7 +34,7 @@
 //   covariance through the same table, both ways, bit for bit.
 // - The errors of the call throw: fewer than 7 hits, a key outside the store, a hit twice, a state that is not finite,
 //   a bad direction, an unbound session.
-// - The failures that depend on the data are returned with a status and a reason, and do not throw: a propagation that
+// - The failures that depend on the data are returned with a reason, and do not throw: a propagation that
 //   fails (a state too steep for the propagator; a momentum so low that the track curls before the planes of the
 //   wires) and a residual that is not finite (a TDC that is not finite).
 
@@ -314,7 +314,6 @@ BOOST_AUTO_TEST_CASE(failures_of_the_data_are_a_status) {
   auto const check = [&](const sand::tracker::seed& s) { return sd::seed_quality(s, hits, c.lookup(), c.kfs); };
   auto const ok    = check(good);
   BOOST_TEST(ok.ok());
-  BOOST_TEST((ok.status == sd::seed_quality_status::ok));
   BOOST_TEST(ok.reason.empty());
   // A state too steep for the propagator: a slope above its max_slope
   {
@@ -323,8 +322,7 @@ BOOST_AUTO_TEST_CASE(failures_of_the_data_are_a_status) {
     sd::seed_quality_result q;
     BOOST_CHECK_NO_THROW(q = check(s));
     BOOST_TEST(!q.ok());
-    BOOST_TEST((q.status == sd::seed_quality_status::propagation_failed));
-    BOOST_TEST(!q.reason.empty());
+    BOOST_TEST(q.reason.find("the propagation of the seed") != std::string::npos);
     BOOST_TEST(std::isnan(q.chi2));
     BOOST_TEST(q.ndf == 0);
   }
@@ -335,7 +333,8 @@ BOOST_AUTO_TEST_CASE(failures_of_the_data_are_a_status) {
     s.state[sand::tracker::track::QOP] = -1.;
     sd::seed_quality_result q;
     BOOST_CHECK_NO_THROW(q = check(s));
-    BOOST_TEST((q.status == sd::seed_quality_status::propagation_failed));
+    BOOST_TEST(!q.ok());
+    BOOST_TEST(q.reason.find("the propagation of the seed") != std::string::npos);
     BOOST_TEST(std::isnan(q.chi2));
   }
   // A TDC that is not finite: the residual of its hit is not finite
@@ -345,8 +344,8 @@ BOOST_AUTO_TEST_CASE(failures_of_the_data_are_a_status) {
     auto const bad = c.store(c.tdc, recorded);
     sd::seed_quality_result q;
     BOOST_CHECK_NO_THROW(q = sd::seed_quality(c.seed(bad), bad, c.lookup(), c.kfs));
-    BOOST_TEST((q.status == sd::seed_quality_status::residual_not_finite));
-    BOOST_TEST(q.reason.find("hit 4") != std::string::npos);
+    BOOST_TEST(!q.ok());
+    BOOST_TEST(q.reason.find("the residual of hit 4 is not finite") != std::string::npos);
     BOOST_TEST(std::isnan(q.chi2));
     BOOST_TEST(q.ndf == 0);
   }
