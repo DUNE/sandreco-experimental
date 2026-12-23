@@ -161,8 +161,9 @@ for (std::size_t w = 0; w < windows.size(); ++w) {
 
 - `tracker_time_windows` (standalone, `tests/standalone/time_windows`, links the library): the algorithm and the
   adapter on constructed hits: overlapping and separate intervals, a gap below, at and above the margin, identical
-  start times (order by key), a single hit, an empty store, `min_hits`, invalid windows; and the two time tests,
-  `in_half_open_interval` and `in_closed_interval`, at their ends and with a NaN time.
+  start times (order by key), a single hit, an empty store, `min_hits`, invalid windows. The two time tests,
+  `in_half_open_interval` of the triplet seeder and `in_closed_interval` of the road, are in the unnamed namespaces of
+  `triplet_seeding.cpp` and `road_daf.cpp`: the tests of the seeder and of the finding reach them through the chain.
 - `tracker_spill_slicer_config` (standalone, `tests/standalone/spill_slicer`): the configuration of the module; valid values are accepted;
   a configuration that is not an object, a missing `margin` or `min_hits`, and invalid values of `margin` (negative,
   NaN, infinite, not a number) and `min_hits` (below 1, not an integer) are rejected with `std::invalid_argument`.

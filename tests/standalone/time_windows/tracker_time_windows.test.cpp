@@ -290,28 +290,4 @@ BOOST_AUTO_TEST_CASE(hits_per_window_rejects_invalid_windows) {
   BOOST_CHECK_THROW(hits_per_window(store, to_timeranges({sand::reco::timerange()})), ufw::exception);
 }
 
-// The time test of the seeds against their window: the window [earliest, latest) is half-open, a NaN time fails
-BOOST_AUTO_TEST_CASE(half_open_interval) {
-  using sand::tracker::in_half_open_interval;
-  BOOST_TEST(in_half_open_interval(90., 100., 500., 10.));
-  BOOST_TEST(!in_half_open_interval(std::nextafter(90., 0.), 100., 500., 10.));
-  BOOST_TEST(in_half_open_interval(std::nextafter(510., 0.), 100., 500., 10.));
-  BOOST_TEST(!in_half_open_interval(510., 100., 500., 10.)); // half-open, as the window
-  BOOST_TEST(in_half_open_interval(100., 100., 500., 0.));
-  BOOST_TEST(!in_half_open_interval(500., 100., 500., 0.));
-  BOOST_TEST(!in_half_open_interval(std::numeric_limits<double>::quiet_NaN(), 100., 500., 10.));
-}
-
-// The time gate of the track finding on the crossing interval of a hit: both ends included, a NaN time fails
-BOOST_AUTO_TEST_CASE(closed_interval) {
-  using sand::tracker::in_closed_interval;
-  double const earliest = 100., latest = 340., tolerance = 10.;
-  BOOST_TEST(in_closed_interval(90., earliest, latest, tolerance));
-  BOOST_TEST(!in_closed_interval(std::nextafter(90., 0.), earliest, latest, tolerance));
-  BOOST_TEST(in_closed_interval(350., earliest, latest, tolerance));
-  BOOST_TEST(!in_closed_interval(std::nextafter(350., 1000.), earliest, latest, tolerance));
-  BOOST_TEST(in_closed_interval(200., earliest, latest, 0.));
-  BOOST_TEST(!in_closed_interval(std::numeric_limits<double>::quiet_NaN(), earliest, latest, tolerance));
-}
-
 FIX_TEST_EXIT

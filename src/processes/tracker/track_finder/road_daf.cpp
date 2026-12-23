@@ -2,7 +2,6 @@
 
 #include <kalman_engine/kalman/measurement.hpp>
 #include <seeding/seed_fit_interface.hpp>
-#include <time_windows/time_windows.hpp>
 
 #include <ufw/utils.hpp>
 
@@ -35,6 +34,14 @@ namespace sand::tracker::finding {
   }
 
   namespace {
+
+    // Whether a time is compatible with a closed interval [earliest, latest]: earliest - tolerance <= t <=
+    // latest + tolerance, false for a NaN time. The time gate of the road: a predicted crossing time against the
+    // crossing-time interval of a hit (sand::tracker::wire_hit::crossing_interval(), the times at which a particle can
+    // cross the plane of the wire given the TDC), whose ends are both possible times; the tolerance is >= 0.
+    bool in_closed_interval(double t, double earliest, double latest, double tolerance) {
+      return t >= earliest - tolerance && t <= latest + tolerance;
+    }
 
     /// Why a direction of the road stopped
     enum class road_stop {
@@ -156,8 +163,8 @@ namespace sand::tracker::finding {
         kf::site site{pl.z, {}};
         for (auto k : on_plane) {
           auto const& h = hits.hits[k];
-          if (sand::tracker::in_closed_interval(current->t(), h.crossing_interval.earliest(),
-                                                h.crossing_interval.latest(), cfg.time_tolerance)
+          if (in_closed_interval(current->t(), h.crossing_interval.earliest(), h.crossing_interval.latest(),
+                                 cfg.time_tolerance)
               && in_distance_gate(*current, h.wire, h.max_radius, cfg.sigmas)) {
             site.candidates.push_back({h.wire, h.tdc, +1, h.hit});
             site.candidates.push_back({h.wire, h.tdc, -1, h.hit});
@@ -178,7 +185,7 @@ namespace sand::tracker::finding {
      * visits the planes at or after it in z order, upstream the planes before it in reverse order. On each plane with
      * available hits the current state is propagated to the plane with the session (field and material of the
      * session, hypothesis hyp); the hits of the plane that pass the distance gate and the time gate
-     * (in_distance_gate(), sand::tracker::in_closed_interval() with the predicted time) make a site, each hit with its
+     * (in_distance_gate(), in_closed_interval() with the predicted time) make a site, each hit with its
      * two side candidates (id: the position of the hit in the store). A plane without gated hit has no site: it is
      * crossed. When the walk passes an anchor, the current state becomes that anchor, whose covariance is the narrower
      * one of a fit.

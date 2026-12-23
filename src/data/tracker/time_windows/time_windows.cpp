@@ -83,12 +83,4 @@ namespace sand::tracker {
     return result;
   }
 
-  bool in_half_open_interval(double t, double earliest, double latest, double tolerance) {
-    return t >= earliest - tolerance && t < latest + tolerance;
-  }
-
-  bool in_closed_interval(double t, double earliest, double latest, double tolerance) {
-    return t >= earliest - tolerance && t <= latest + tolerance;
-  }
-
 } // namespace sand::tracker

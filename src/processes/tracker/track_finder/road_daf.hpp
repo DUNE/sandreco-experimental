@@ -71,7 +71,7 @@ namespace sand::tracker::finding {
    *    gate: |c| <= rho max_radius + sigmas sqrt(H C H^T), with c the signed distance of the predicted crossing from
    *    the wire in the wire plane and H its derivative (kalman::wire_position()), C the covariance of the state and
    *    rho = sqrt(1 + t_n^2), t_n the slope of the track across the wire (a drift radius r is the distance rho r in the
-   *    wire plane). The time gate: sand::tracker::in_closed_interval() of the predicted time with the crossing interval
+   *    wire plane). The time gate: the closed interval (road_daf.cpp) of the predicted time with the crossing interval
    *    of the hit and time_tolerance. A direction stops at the end of the planes, when more than max_missing_stations
    *    consecutive stations have no gated hit, when a propagation fails, or, with a limit, when it enters the station
    *    after its first first_stations stations (the station of the seed included); the reason is in the debug log.
