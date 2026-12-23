@@ -40,7 +40,7 @@ All are run by ctest. The table lists them by the page and section they check.
   `sand_tracker_mc_truth`) checks the truth of the digits and of the particles on constructed data; the framework test
   `506_tracker_ideal_tracks` (`tests/framework/506_tracker_ideal_tracks.json`, check module
   `sand::test::ideal_tracks_check` in `506_modules/`) runs `drift_fast_digi`, `hit_builder` and
-  `tracker_ideal_tracks` with the `"stations"` model on the test events of the image.
+  `ideal_tracks` with the `"stations"` model on the test events of the image.
 
 | Page and section | Test | Executable | What it checks |
 |---------|------|------------|----------------|
@@ -366,7 +366,7 @@ of the angles of the 645 layers is 10.09 mrad, that of the 81 stations (each tak
 applied once to the 0.971 X0 of the line 12.23 mrad, 21% more. A station is almost only its target (0.0209 of 0.0214
 X0 in graphite), so taking it whole changes little; the deficit comes from the logarithm of the thin layers.
 
-**Fits.** The truth-assigned tracks of the particle-gun samples (module `tracker_ideal_tracks` with
+**Fits.** The truth-assigned tracks of the particle-gun samples (module `ideal_tracks` with
 `tracker_validation`, issues 180 and 181: `drift_fast_digi`, `min_hits` 10, seed 180), muons, pions and protons, 1000
 events each, on the first site. The study versions of the library, without any switch, give every number of the
 summaries bit for bit. Variants:
@@ -468,7 +468,7 @@ the radiation lengths T traversed by the track, approximated by `sand::material_
 material along the straight line of the seed from the first to the last site, computed once per fit
 ([Process noise matrix Q](propagation.md#process-noise-matrix-q)). The same jobs as in
 [Material scan and Highland per layer](#material-scan-and-highland-per-layer) (28 particle-gun samples, 1000 events
-each, `tracker_ideal_tracks` with `tracker_validation`, seed 180, uniform 0.6 T field, `"stations"`), run with the
+each, `ideal_tracks` with `tracker_validation`, seed 180, uniform 0.6 T field, `"stations"`), run with the
 library before the change ("per layer"), with the change ("track T") and with the study variant of issue 178 that fixes
 T = 0.62 for every track ("fixed 0.62").
 
@@ -711,7 +711,7 @@ tracks of the diffuse seeds.
 
 ## Fits of truth-assigned tracks
 
-Issue [180](https://baltig.infn.it/dune/sandreco/-/issues/180). The module `sand::tracker::tracker_ideal_tracks`
+Issue [180](https://baltig.infn.it/dune/sandreco/-/issues/180). The module `sand::tracker::ideal_tracks`
 ([Tracks from the truth](usage.md#tracks-from-the-truth)) in a full job on the 28 particle-gun samples: digitization
 by `sand::drift::drift_fast_digi` (drift velocity 0.05 mm/ns, wire velocity 200 mm/ns, TDC resolution 3.5 ns,
 integration time 100 ns, dead time 50 ns), `hit_builder`, then the module with `min_hits` 10 and its defaults
@@ -721,7 +721,7 @@ field is uniform, 0.6 T along x, the material model `"stations"`, the engine con
 which the fits are compared: on the first site along the motion, the success rate, the core mean and sigma of dp/p and
 the core widths of the pulls (mean and rms iterated within 3 rms, as in those studies).
 
-The numbers come from the module `sand::tracker::tracker_validation` run after `tracker_ideal_tracks` in the same job
+The numbers come from the module `sand::tracker::tracker_validation` run after `ideal_tracks` in the same job
 (issue [181](https://baltig.infn.it/dune/sandreco/-/issues/181); definitions in
 [Tracker: validation against the Monte Carlo truth](../tracker/validation.md)): the groups `primary/along` and
 `primary/against` of its JSON summaries, one per sample, tabulated with `tools/validation_summary.py table` (options

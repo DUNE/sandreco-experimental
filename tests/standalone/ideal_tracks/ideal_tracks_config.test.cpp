@@ -1,11 +1,11 @@
-#define BOOST_TEST_MODULE tracker_ideal_tracks_config
+#define BOOST_TEST_MODULE ideal_tracks_config
 #include <boost/test/included/unit_test.hpp>
 
 #include <common/version.h>
 
 #include <test_helpers.hpp>
 
-#include <processes/tracker/validation/ideal_tracks/tracker_ideal_tracks.hpp>
+#include <processes/tracker/validation/ideal_tracks/ideal_tracks.hpp>
 
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>
@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-// The configuration of sand::tracker::tracker_ideal_tracks: a configuration is accepted, with an empty or a nonempty
+// The configuration of sand::tracker::ideal_tracks: a configuration is accepted, with an empty or a nonempty
 // list of hypotheses; a missing key, a value of the wrong type and values out of range are rejected with
 // std::invalid_argument, with a message that names the module and the key. configure() checks the hypotheses against
 // the particle table: it needs a context with the global sand::particle_table.
@@ -48,7 +48,7 @@ namespace {
   std::string error_of(const ufw::json& cfg) {
     context();
     try {
-      sand::tracker::tracker_ideal_tracks p;
+      sand::tracker::ideal_tracks p;
       p.configure(ufw::config(cfg));
     } catch (const std::invalid_argument& e) {
       return e.what();
@@ -79,7 +79,7 @@ BOOST_AUTO_TEST_CASE(missing_keys_are_rejected) {
     std::replace(key.begin(), key.end(), '/', '.');
     auto const what = error_of(cfg);
     BOOST_TEST_INFO(path << ": " << what);
-    BOOST_TEST(contains(what, "sand::tracker::tracker_ideal_tracks: missing required key '" + key));
+    BOOST_TEST(contains(what, "sand::tracker::ideal_tracks: missing required key '" + key));
   }
 }
 
@@ -90,7 +90,7 @@ BOOST_AUTO_TEST_CASE(hypotheses_must_be_charged_particles_of_the_table) {
     cfg["hypotheses"] = {211, code};
     auto const what   = error_of(cfg);
     BOOST_TEST_INFO(code << ": " << what);
-    BOOST_TEST(contains(what, "sand::tracker::tracker_ideal_tracks: 'hypotheses' holds " + std::to_string(code)));
+    BOOST_TEST(contains(what, "sand::tracker::ideal_tracks: 'hypotheses' holds " + std::to_string(code)));
   }
 }
 
@@ -119,7 +119,7 @@ BOOST_AUTO_TEST_CASE(invalid_values_are_rejected) {
     auto const what                    = error_of(cfg);
     auto const key                     = path.substr(1, path.find('/', 1) - 1);
     BOOST_TEST_INFO(path << " = " << bad.dump() << ": " << what);
-    BOOST_TEST(contains(what, "sand::tracker::tracker_ideal_tracks"));
+    BOOST_TEST(contains(what, "sand::tracker::ideal_tracks"));
     BOOST_TEST(contains(what, "'" + key));
   }
 }

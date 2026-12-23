@@ -5,7 +5,7 @@ collection of tracks with the Monte Carlo truth of the event: which true particl
 particles are found, how many tracks are clones or fakes, and how well the fit measures the state at the start of the
 track. It works on the
 tracks of any step of the tracker chain, chosen in the configuration: the tracks built from the truth by
-`tracker_ideal_tracks` today, those of the track finder and of the final fit later. This page defines every number it
+`ideal_tracks` today, those of the track finder and of the final fit later. This page defines every number it
 gives. The requirements and output names are in the Doxygen block of the module.
 
 It is a validation module: it reads the truth library `sand_tracker_mc_truth`, which no reconstruction component may use
@@ -54,7 +54,7 @@ The module writes a ROOT file with histograms and two ntuples, and a JSON summar
 sample). Both are written at the end of the job. The script `tools/validation_summary.py` compares two
 summaries (`compare a.json b.json`: every number that differs) or prints a Markdown table of a group of fits over
 several summaries (`table --group primary/along *.json`). The framework test `509_tracker_validation` runs the module
-after `tracker_ideal_tracks` on the test sample of the image, and `509_tracker_validation_output` checks the two files.
+after `ideal_tracks` on the test sample of the image, and `509_tracker_validation_output` checks the two files.
 
 ## Truth of the digits
 
@@ -105,7 +105,7 @@ The **true state** there is that of the associated particle on the plane of the 
 (`particle_truth::digit_states`): from the first digit of the site that the particle owns, the state of the deposit
 that set its TDC. If the particle owns no digit of the site, its crossing of the plane closest in time to the fitted
 time of the site (to the true time of the first digit of the site if the track is not fitted). For the tracks of
-`tracker_ideal_tracks` this is the state of the first digit of the particle on that plane, as in the study of issue 180.
+`ideal_tracks` this is the state of the first digit of the particle on that plane, as in the study of issue 180.
 
 ## Fit quality
 

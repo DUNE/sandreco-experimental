@@ -26,13 +26,13 @@ class TGeoNavigator;
  *        digit, the hits of each particle along its motion, and its true state on each wire plane it crosses.
  *
  * Library sand_tracker_mc_truth, with the validation in src/data/tracker/validation. It is the truth of the "ideal
- * pattern recognition" (module sand::tracker::tracker_ideal_tracks) and of the validation of the fitted tracks. It
+ * pattern recognition" (module sand::tracker::ideal_tracks) and of the validation of the fitted tracks. It
  * depends on the edep-sim reader, the geometry and the particle table, and not on the Kalman library; the Kalman
  * library does not depend on it.
  *
  * For validation only: the truth does not exist on real data, and no reconstruction component may use this library,
  * directly or through another library. Only the directories of the allow-list (ALLOWED in
- * tests/code_rules/check_mc_truth_boundary.py: tracker_ideal_tracks, the validation of the fitted tracks, tests) may
+ * tests/code_rules/check_mc_truth_boundary.py: ideal_tracks, the validation of the fitted tracks, tests) may
  * link it or include this header; the ctest mc_truth_boundary checks both.
  *
  * Track ids are those of the edep-sim trajectories (EDEPTrajectory::GetId(), the contributor of the hit segments): in

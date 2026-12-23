@@ -635,7 +635,7 @@ digitization (`drift_fast_digi`, seed 189), `hit_builder`, the slicer (margin 10
 track finder. Geometry `nd_hall_with_lar_tms_sand_drift1_v2026.03.06`, uniform field 0.6 T along x. Samples: 28
 particle guns of 1000 events (e±, µ±, π± and protons from 100 MeV to 4 GeV), 868 single interactions (1124
 reconstructable primaries) and 250 spills (565 reconstructable primaries). The resolutions are compared with
-`tracker_ideal_tracks` (issue 181: the DAF on the true hits of each particle, with its true hypothesis) on the same
+`ideal_tracks` (issue 181: the DAF on the true hits of each particle, with its true hypothesis) on the same
 events.
 
 Every number of this section is measured with the reference values of the modules: the seed covariance per

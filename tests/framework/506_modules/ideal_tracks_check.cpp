@@ -23,7 +23,7 @@
 namespace sand::test {
 
   /**
-   * Checks the tracks of sand::tracker::tracker_ideal_tracks (506_tracker_ideal_tracks.json) against the truth of the
+   * Checks the tracks of sand::tracker::ideal_tracks (506_tracker_ideal_tracks.json) against the truth of the
    * digits, recomputed with sand::tracker::mc_truth::make_event_truth().
    *
    * In each context:
@@ -178,7 +178,7 @@ namespace sand::test {
     }
 
    private:
-    /// The reason of sand::tracker::tracker_ideal_tracks for the tracks of electrons and positrons
+    /// The reason of sand::tracker::ideal_tracks for the tracks of electrons and positrons
     static constexpr const char* s_electron_reason =
         "not fitted: electron and positron hypotheses are not supported until the electron energy-loss model exists "
         "(issue 174)";

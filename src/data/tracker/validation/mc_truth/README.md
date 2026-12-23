@@ -6,7 +6,7 @@ particle loses along its motion (the fraction lost between two points, the fract
 the module `sand::tracker::tracker_validation`, its only user: `energy_loss.hpp` in
 `src/processes/tracker/validation/track_validation`.
 
-It is the truth of the "ideal pattern recognition" (module `sand::tracker::tracker_ideal_tracks`) and of the
+It is the truth of the "ideal pattern recognition" (module `sand::tracker::ideal_tracks`) and of the
 validation of the fitted tracks: which particle each digit belongs to, which digits each particle made, in which
 order, and where the particle was on each wire plane. It is a library of functions, not framework data: a process calls
 `make_event_truth()` with the objects of its context.
@@ -17,7 +17,7 @@ The truth does not exist on real data. A reconstruction component (seed, track f
 library they use) must not use this library, directly or through another library: its results would look good on
 simulation and could not be reproduced on data. Only these may use it:
 
-- the validation modules (`src/processes/tracker/validation`): `tracker_ideal_tracks`, the tracks built from the
+- the validation modules (`src/processes/tracker/validation`): `ideal_tracks`, the tracks built from the
   truth; `tracker_validation` and `seed_validation`, the validation of the tracks and of the seeds against the truth
   ([docs/tracker/validation.md](../../../../../docs/tracker/validation.md));
 - the validation library `sand_tracker_validation_truth_comparison` (`src/data/tracker/validation`);
@@ -107,4 +107,4 @@ for (auto const& p : truth.particles) {     // charged particles that own a digi
 trajectory points: the owner and the shared digits, ties and NaN times, the order along the motion, the crossings in
 both directions and on the boundary of two deposits, the true momentum at an inelastic end against the end at rest and
 the decay in flight, and the lookups. The framework test `506_tracker_ideal_tracks` uses `make_event_truth()` on the
-test sample of the image to check the tracks of `tracker_ideal_tracks`.
+test sample of the image to check the tracks of `ideal_tracks`.

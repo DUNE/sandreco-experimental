@@ -17,7 +17,7 @@
 namespace sand::tracker {
 
   /// Tracks of the true charged particles from the truth of the digits, fitted with the Kalman engine. See the .cpp.
-  class tracker_ideal_tracks : public ufw::process {
+  class ideal_tracks : public ufw::process {
    public:
     /// Direction of the fits: the configuration key "direction"
     enum class direction_rule {
@@ -38,7 +38,7 @@ namespace sand::tracker {
     static constexpr const char* s_no_seed_reason =
         "not fitted: the true particle has no state on the plane of the site of the seed";
 
-    tracker_ideal_tracks();
+    ideal_tracks();
     void configure(const ufw::config& cfg) override;
     void run() override;
 
@@ -68,4 +68,4 @@ namespace sand::tracker {
 
 } // namespace sand::tracker
 
-UFW_REGISTER_PROCESS(sand::tracker::tracker_ideal_tracks)
+UFW_REGISTER_PROCESS(sand::tracker::ideal_tracks)

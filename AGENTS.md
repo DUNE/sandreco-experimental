@@ -61,7 +61,7 @@ All printing and error reporting goes through the ufw macros (`ufw/utils.hpp`) â
 - The rule applies to the whole repository.
 
 ### Monte Carlo truth
-`sand_tracker_mc_truth` is for validation only: no reconstruction component may use it, directly or through another library. Only its allow-list (`ALLOWED` in `tests/code_rules/check_mc_truth_boundary.py`: `tracker_ideal_tracks`, the validation of issue 181, tests) may link it or include its headers; the ctest `mc_truth_boundary` enforces it.
+`sand_tracker_mc_truth` is for validation only: no reconstruction component may use it, directly or through another library. Only its allow-list (`ALLOWED` in `tests/code_rules/check_mc_truth_boundary.py`: `ideal_tracks`, the validation of issue 181, tests) may link it or include its headers; the ctest `mc_truth_boundary` enforces it.
 
 ## Dependencies
 Critical external libraries: `ROOT`, `ufw`, `spdlog`, `pybind11`, `duneanaobj`, `Boost` (tests). Complex data libraries like `sand_geoinfo` are internal dependencies listed in each module's `target_link_libraries`.

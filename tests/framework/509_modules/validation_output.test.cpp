@@ -18,7 +18,7 @@
 // Checks the files written by sand::tracker::tracker_validation at the end of the job 509_tracker_validation.json
 // (ctest 509_tracker_validation_output, which requires that job as a fixture): the JSON summary and the ROOT file exist
 // and their numbers are those fixed by the truth of the 4 events of the test sample, the same as in
-// 506_tracker_ideal_tracks.json. The tracks are those of tracker_ideal_tracks, built from the truth with min_hits 5,
+// 506_tracker_ideal_tracks.json. The tracks are those of ideal_tracks, built from the truth with min_hits 5,
 // and the reconstructable particles have the same cut (5 digits, one station): every track is the primary match of its
 // particle, with purity 1, and the efficiency is 1. The two electron tracks are not fitted (issue 174). The fit
 // numbers themselves are only checked to be sane.

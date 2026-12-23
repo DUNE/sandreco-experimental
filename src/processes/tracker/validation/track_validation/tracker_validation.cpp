@@ -56,7 +56,7 @@ namespace sand::tracker {
    * A validation module, not a reconstruction step: it reads the Monte Carlo truth, which does not exist on real data.
    * It is on the allow-list of sand_tracker_mc_truth (ALLOWED in tests/code_rules/check_mc_truth_boundary.py). The
    * input is any sand::tracker::tracks collection, chosen with the requirement `tracks`: the tracks of
-   * sand::tracker::tracker_ideal_tracks today, those of the track finder or of the final fit later. The definitions of
+   * sand::tracker::ideal_tracks today, those of the track finder or of the final fit later. The definitions of
    * every metric are in docs/tracker/validation.md; in brief:
    *
    * - **Truth.** sand::tracker::mc_truth::make_event_truth() on the digits: each digit belongs to its owner, the

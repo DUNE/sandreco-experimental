@@ -1,4 +1,4 @@
-#include <tracker_ideal_tracks.hpp>
+#include <ideal_tracks.hpp>
 
 #include <edep_reader/edep_reader.hpp>
 #include <geoinfo/geoinfo.hpp>
@@ -32,7 +32,7 @@
 namespace sand::tracker {
 
   /**
-   * \class sand::tracker::tracker_ideal_tracks
+   * \class sand::tracker::ideal_tracks
    *
    * \brief Tracks of the true charged particles, with the hits assigned by the Monte Carlo truth (the "ideal pattern
    * recognition"), fitted with the Kalman engine.
@@ -158,7 +158,7 @@ namespace sand::tracker {
    * Example:
    * \code{.json}
    * {
-   *   "sand::tracker::tracker_ideal_tracks" : {
+   *   "sand::tracker::ideal_tracks" : {
    *     "min_hits" : 10,
    *     "seed_smearing" : { "position" : 1.0, "slope" : 0.01, "qop_relative" : 0.1, "time" : 2.0 },
    *     "hypotheses" : [],
@@ -169,7 +169,7 @@ namespace sand::tracker {
    * }
    * \endcode
    */
-  tracker_ideal_tracks::tracker_ideal_tracks()
+  ideal_tracks::ideal_tracks()
     : process({{"digi", "sand::tracker::digits"}, {"hits", "sand::tracker::tracker_hits"}},
               {{"tracks", "sand::tracker::tracks"}}) {}
 
@@ -177,11 +177,11 @@ namespace sand::tracker {
 
     namespace su = sand::utils;
 
-    constexpr std::string_view s_name = "sand::tracker::tracker_ideal_tracks";
+    constexpr std::string_view s_name = "sand::tracker::ideal_tracks";
 
   } // namespace
 
-  void tracker_ideal_tracks::configure(const ufw::config& cfg) {
+  void ideal_tracks::configure(const ufw::config& cfg) {
     namespace kf = sand::tracker::kalman;
     process::configure(cfg);
     // Every key is required: no defaults in the code. The types are checked as the keys are read
@@ -239,7 +239,7 @@ namespace sand::tracker {
   }
 
   /// \brief Makes and fits the track of each true charged particle with at least min_hits digits.
-  void tracker_ideal_tracks::run() {
+  void ideal_tracks::run() {
     namespace kf       = sand::tracker::kalman;
     auto const& digits = get<sand::tracker::digits>("digi");
     auto const& hits   = get<sand::tracker::tracker_hits>("hits");
@@ -398,4 +398,4 @@ namespace sand::tracker {
 
 } // namespace sand::tracker
 
-UFW_REGISTER_DYNAMIC_PROCESS_FACTORY(sand::tracker::tracker_ideal_tracks)
+UFW_REGISTER_DYNAMIC_PROCESS_FACTORY(sand::tracker::ideal_tracks)

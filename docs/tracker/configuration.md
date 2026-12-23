@@ -41,7 +41,7 @@ are written once, in the Configuration section of the Doxygen block of the modul
   a floating member starts at quiet NaN, an integer member at a named sentinel below its range (`s_unset_int`, -1,
   or `s_unset_count`, 0), an enumeration at a named value outside its enumerators (such as
   `track_finder::s_unset_direction`), an output path empty. A boolean has no initializer. A list that is
-  valid when empty (`hypotheses` of `tracker_ideal_tracks`: the true particle) has no sentinel; its key is required.
+  valid when empty (`hypotheses` of `ideal_tracks`: the true particle) has no sentinel; its key is required.
 - **Checks once, at configuration.** Each settings struct has one owner that fills it from the job configuration: the
   seed builder in its constructor, the modules in `configure()`. The owner checks the type of each key as it reads it,
   then the ranges and the consistency of the settings once, after reading all the keys. A key forgotten in the reading
@@ -73,8 +73,8 @@ The Configuration section of the Doxygen block of each module, in the `run` sect
   `src/processes/tracker/seed_finder/seed_finder.cpp`;
 - `sand::tracker::track_finder`:
   `src/processes/tracker/track_finder/track_finder.cpp`;
-- `sand::tracker::tracker_ideal_tracks`:
-  `src/processes/tracker/validation/ideal_tracks/tracker_ideal_tracks.cpp`;
+- `sand::tracker::ideal_tracks`:
+  `src/processes/tracker/validation/ideal_tracks/ideal_tracks.cpp`;
 - `sand::tracker::tracker_validation`:
   `src/processes/tracker/validation/track_validation/tracker_validation.cpp`;
 - `sand::tracker::seed_validation`:
@@ -87,7 +87,7 @@ The globals, in the `globals` section of a job:
   the track and the seed validation: `src/data/tracker/validation/truth_comparison.hpp`.
 
 One reference value changes how a key is written in a job rather than what it does: `hypotheses` of
-`tracker_ideal_tracks` is `[]`, which means "fit with the hypothesis of the true particle". Before issue 193 this was
+`ideal_tracks` is `[]`, which means "fit with the hypothesis of the true particle". Before issue 193 this was
 the meaning of the absent key; the key is now required.
 
 The reference values are the former defaults of the code, unchanged. With them, the chain gives the same seeds, tracks
@@ -112,7 +112,7 @@ slicer in the framework test 510:
 ```
 
 The framework tests of the chain (506, 509 to 514) carry complete blocks; some of their values are those of their
-scenario (the labels and the output files of the validations, `min_hits` 5 of `tracker_ideal_tracks` in 506 and 509,
+scenario (the labels and the output files of the validations, `min_hits` 5 of `ideal_tracks` in 506 and 509,
 the `reconstructable` cut of the validations of 509 and 514).
 
 ## The global of the seeds
@@ -185,7 +185,7 @@ The messages of the modules and of the global therefore always start with their 
 ## Tests
 
 The configuration tests of each module (`tracker_spill_slicer_config`, `tracker_seed_builder_config`,
-`track_finder_config`, `tracker_ideal_tracks_config`, `tracker_seed_validation_config`, `tracker_validation`)
+`track_finder_config`, `ideal_tracks_config`, `tracker_seed_validation_config`, `tracker_validation`)
 configure it with the values of their own scenario and check, for each key, a missing key, a value of the wrong type
 and a value out of its range (the values read are checked too, except by `track_finder_config`: the module
 keeps them private): each case checks that the exception is `std::invalid_argument`
@@ -200,7 +200,7 @@ the tests use the reference values.
 ## Modules outside the chain
 
 The convention covers the tracker chain: the spill slicer, the global of the seeds and the seed finder, the track
-finder, `tracker_ideal_tracks`, `tracker_validation`, the seed validation and the settings structures they use. The
+finder, `ideal_tracks`, `tracker_validation`, the seed validation and the settings structures they use. The
 tracker hit builder and the clustering have no settings, and the drift digitization already requires its keys. Other
 modules still have defaults in the code (`cfg.value(key, default)`) and keep them for now: the fast reconstruction
 (`src/processes/fast`), the GRAIN modules (spill slicer, optical simulation, volume reconstruction, voxels to point
