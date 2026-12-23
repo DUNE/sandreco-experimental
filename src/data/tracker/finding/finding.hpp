@@ -118,12 +118,6 @@ namespace sand::tracker::finding {
     std::vector<std::size_t> new_seeds; ///< Seeds of each iteration (the input seeds first), summed over the calls
   };
 
-  /// An accepted track: the refitted candidate and the iteration that found it
-  struct accepted_track {
-    candidate track;       ///< The track, refitted on its assigned hits
-    std::size_t iteration; ///< Iteration, from 0 (the input seeds); for the log only, not stored in the output
-  };
-
   /**
    * @brief Find the tracks of one time window.
    *
@@ -154,13 +148,14 @@ namespace sand::tracker::finding {
    * @param kfs   Session, given to the step and used by the refit
    * @param cfg   Settings
    * @param counters Counters, incremented
-   * @return The accepted tracks, in the order of acceptance
+   * @return The accepted tracks, each refitted on its assigned hits, in the order of acceptance (counters.accepted
+   *         counts them by iteration)
    * @pre cfg passes check(): its owner, the module or the global that reads the configuration, checks it there
    * @throws std::invalid_argument if a hit of a seed is not in the window
    */
-  std::vector<accepted_track> find_tracks(const std::vector<sand::tracker::seed>& seeds, const window_hits& hits,
-                                          const algorithm_step& step, const reseeder& reseed,
-                                          sand::tracker::kalman::session& kfs, const finder_config& cfg,
-                                          finder_counters& counters);
+  std::vector<candidate> find_tracks(const std::vector<sand::tracker::seed>& seeds, const window_hits& hits,
+                                     const algorithm_step& step, const reseeder& reseed,
+                                     sand::tracker::kalman::session& kfs, const finder_config& cfg,
+                                     finder_counters& counters);
 
 } // namespace sand::tracker::finding

@@ -201,10 +201,10 @@ namespace sand::tracker::finding {
 
   } // namespace
 
-  std::vector<accepted_track> find_tracks(const std::vector<seed>& seeds, const window_hits& hits,
-                                          const algorithm_step& step, const reseeder& reseed, kf::session& kfs,
-                                          const finder_config& cfg, finder_counters& counters) {
-    std::vector<accepted_track> out;
+  std::vector<candidate> find_tracks(const std::vector<seed>& seeds, const window_hits& hits,
+                                     const algorithm_step& step, const reseeder& reseed, kf::session& kfs,
+                                     const finder_config& cfg, finder_counters& counters) {
+    std::vector<candidate> out;
     std::vector<bool> used(hits.hits.size(), false);
     std::vector<seed> current = seeds;
     for (int it = 0; it < cfg.max_iterations; ++it) {
@@ -283,7 +283,7 @@ namespace sand::tracker::finding {
             used[*k] = true;
           }
         }
-        out.push_back(accepted_track{std::move(*refit), static_cast<std::size_t>(it)});
+        out.push_back(std::move(*refit));
         ++accepted;
       }
       counters.accepted[it] += accepted;

@@ -297,8 +297,7 @@ namespace sand::tracker {
         m_reseed_quality_failed += r.quality_failed;
         return std::move(r.seeds);
       };
-      for (auto& a : finding::find_tracks(seeds_of[iw], wh, step, reseed, m_session, m_finder, m_counters)) {
-        auto const& c         = a.track;
+      for (auto const& c : finding::find_tracks(seeds_of[iw], wh, step, reseed, m_session, m_finder, m_counters)) {
         int const z_direction = c.prior.direction;
         output.push_back(kf::to_tracker_track(c.track, c.outcome, s_fit_hypothesis, z_direction, c.direction, hits,
                                               m_session.calibration()));

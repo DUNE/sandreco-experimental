@@ -626,7 +626,7 @@ BOOST_AUTO_TEST_CASE(acceptance) {
   fd::finder_counters n;
   auto const found = run(cfg, n, t.step());
   BOOST_TEST_REQUIRE(found.size() == 1u);
-  auto const& refit = found[0].track;
+  auto const& refit = found[0];
   BOOST_TEST(refit.outcome.ok());
   BOOST_TEST(refit.track.sites.size() == t.a.size());
   BOOST_TEST(hit_ids(refit.track.sites).size() == t.a.size());
@@ -689,7 +689,7 @@ BOOST_AUTO_TEST_CASE(assigned_hits_and_distinct_wires) {
     fd::finder_counters n;
     auto const found = fd::find_tracks(input, hits, t.step(), none, t.kfs, finder_settings(1), n);
     BOOST_TEST_REQUIRE(found.size() == 1u);
-    BOOST_TEST(hit_ids(found[0].track.track.sites).count(on_wire.hit) == 1u);
+    BOOST_TEST(hit_ids(found[0].track.sites).count(on_wire.hit) == 1u);
   }
   // Plane 13: a second hit on the wire of the hit of a, at the same TDC. The two hits share the weight of the
   // measurement, so the threshold is lowered to 0.2 to assign both: the track then has one hit more than wires
@@ -702,7 +702,7 @@ BOOST_AUTO_TEST_CASE(assigned_hits_and_distinct_wires) {
   fd::finder_counters n;
   auto const found = fd::find_tracks(input, hits, t.step(), none, t.kfs, cfg, n);
   BOOST_TEST_REQUIRE(found.size() == 1u);
-  auto const ids = hit_ids(found[0].track.track.sites);
+  auto const ids = hit_ids(found[0].track.sites);
   BOOST_TEST(ids.size() == t.a.size() + 1);
   BOOST_TEST(ids.count(300) == 1u);
   BOOST_TEST(ids.count(t.a[13].hit) == 1u);
@@ -788,18 +788,18 @@ BOOST_AUTO_TEST_CASE(iterations_find_the_track_seeded_after_the_first) {
   fd::finder_counters n;
   auto const found = fd::find_tracks(input, t.hits, t.step(), reseed, t.kfs, finder_settings(3), n);
   BOOST_TEST_REQUIRE(found.size() == 2u);
-  BOOST_TEST(found[0].iteration == 0u);
-  BOOST_TEST(found[1].iteration == 1u);
   // The third iteration gets the seed of b again (the reseeder of the test ignores the used hits): it is skipped for
   // its used hits, no track is accepted and the search ends there
   BOOST_TEST(reseeds == 2u);
   BOOST_TEST(n.skipped_used == 2u);
+  // One track in each of the first two iterations, in the order of acceptance: a from the input seeds, b from the
+  // reseeding
   BOOST_TEST((n.accepted == std::vector<std::size_t>{1, 1, 0}));
   BOOST_TEST((n.new_seeds == std::vector<std::size_t>{2, 1, 1}));
   // Each track has exactly the hits of its particle, and no hit is shared
   std::vector<std::set<std::size_t>> on(2);
   for (std::size_t k = 0; k < 2; ++k) {
-    for (auto const& s : found[k].track.track.sites) {
+    for (auto const& s : found[k].track.sites) {
       for (auto const& c : s.candidates) {
         on[k].insert(c.id);
       }
@@ -863,7 +863,7 @@ BOOST_AUTO_TEST_CASE(shared_hits) {
     BOOST_TEST_REQUIRE(found.size() == 2u);
     std::vector<std::set<std::size_t>> on(2);
     for (std::size_t k = 0; k < 2; ++k) {
-      for (auto const& s : found[k].track.track.sites) {
+      for (auto const& s : found[k].track.sites) {
         for (auto const& cand : s.candidates) {
           on[k].insert(cand.id);
         }

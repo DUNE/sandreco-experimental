@@ -728,7 +728,8 @@ Step 7 is done in three parts, each with its own "done":
   `detail::midpoint_iteration()` returns the energy if the iteration converged (`std::optional<double>`); `seed_quality_status` removed, `ok()` of
   `seed_quality_result` is an empty reason; `wire_lookup` removed, `seed_quality()` takes the located
   hits of the seed, one per key and in its order (the triplet seeder has them; the overload with the geometry builds
-  them).
+  them); `accepted_track` removed, `find_tracks()` returns the candidates (the tracks of each iteration are counted
+  in `finder_counters::accepted`).
 - **7c**: the renames of classes, targets and module keys.
 
 ## Open items
