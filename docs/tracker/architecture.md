@@ -729,7 +729,7 @@ Step 7 is done in three parts, each with its own "done":
   `seed_quality_result` is an empty reason; `wire_lookup` removed, `seed_quality()` takes the located
   hits of the seed, one per key and in its order (the triplet seeder has them; the overload with the geometry builds
   them); `accepted_track` removed, `find_tracks()` returns the candidates (the tracks of each iteration are counted
-  in `finder_counters::accepted`).
+  in `finder_counters::accepted`); `row_t` removed, the same type as `vector_t`.
 - **7c**: the renames of classes, targets and module keys.
 
 ## Open items

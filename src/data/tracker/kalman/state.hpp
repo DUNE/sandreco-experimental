@@ -82,7 +82,6 @@ namespace sand::tracker::kalman {
   using vector_t     = ROOT::Math::SVector<double, s_dim>;        ///< State vector
   using matrix_t     = ROOT::Math::SMatrix<double, s_dim, s_dim>; ///< General 6 x 6 matrix (Jacobians)
   using sym_matrix_t = ROOT::Math::SMatrix<double, s_dim, s_dim, ROOT::Math::MatRepSym<double, s_dim>>; ///< Covariance
-  using row_t        = ROOT::Math::SVector<double, s_dim>; ///< A 1 x s_dim measurement matrix, stored as a vector
 
   /**
    * @brief Track state on the plane z: parameters, covariance and direction of motion.

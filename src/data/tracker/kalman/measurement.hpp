@@ -130,7 +130,7 @@ namespace sand::tracker::kalman {
   /// Predicted measurement and its derivative with respect to the state.
   struct prediction {
     double value{0}; ///< Predicted measurement
-    row_t H{};       ///< d(value)/d(state)
+    vector_t H{};    ///< d(value)/d(state): a 1 x 6 row, stored as a vector
   };
 
   /**

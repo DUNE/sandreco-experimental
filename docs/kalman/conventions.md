@@ -91,7 +91,7 @@ the others are defined where they appear.
 | sigma_t, sigma_{TDC}, sigma_x | total time resolution (`time_resolution`); TDC resolution; intrinsic spatial resolution | ns, ns, mm | | `reco_calibration::time_resolution`; `sigma_tdc` of the fast digitizations; — |
 | h_k | measurement prediction on plane k: the predicted value as a function of the state | | 6 -> 1 | `wire_time()`, `wire_position()` |
 | measured, predicted | measured value; value predicted by a measurement model, h_k(x) | | | argument `measured` of `update()`; `prediction::value` |
-| H, H_k | projection matrix: derivative row d(predicted)/dx of a measurement model; on plane k | | 1 x 6 | `prediction::H` (`row_t`, stored as a 6-vector) |
+| H, H_k | projection matrix: derivative row d(predicted)/dx of a measurement model; on plane k | | 1 x 6 | `prediction::H` (a 1 x 6 row stored as a `vector_t`) |
 | V, w, w_i | measurement variance (`reco_calibration::time_variance()` for `wire_time`); weight of the measurement; in the deterministic annealing filter, weight of candidate i of a site | | 1 x 1; scalar | arguments `variance` and `weight` of `update()`; `daf_result::weights` |
 | r, S, K | residual; its variance; Kalman gain | | scalar; scalar; 6 | `update_result::residual`; `S` (`update()`); `K` (`update()`) |
 | chi2 | chi2 increment of a measurement | | | `update_result::chi2` |
@@ -165,7 +165,7 @@ described in [Propagator f](propagation.md#propagator-f).
 
 **Implementation.** `state.hpp`: struct `state` (`z`, `par`, `cov`, `direction`, and the named accessors `x()`,
 `y()`, `tx()`, `ty()`, `qop()`, `t()` and `position()`, which read `par` and `z`: `par` is the only way to write the
-parameters, and the matrix algebra uses it with the indices), the index enum `par` and the matrix types `vector_t`, `matrix_t`, `sym_matrix_t`, `row_t`. `particle.hpp`: `particle_hypothesis`. Bridge: `kalman_bridge/hypothesis.hpp`,
+parameters, and the matrix algebra uses it with the indices), the index enum `par` and the matrix types `vector_t`, `matrix_t`, `sym_matrix_t`. `particle.hpp`: `particle_hypothesis`. Bridge: `kalman_bridge/hypothesis.hpp`,
 `hypothesis.cpp`: `hypothesis_from_pdg()`.
 
 ## Relation to the helix parametrisation

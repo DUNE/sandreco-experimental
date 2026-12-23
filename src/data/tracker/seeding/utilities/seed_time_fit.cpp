@@ -22,7 +22,7 @@ namespace sand::tracker::seeding {
     /// Predictions of the wires for a state of the seed plane
     struct evaluation {
       std::vector<double> residuals; ///< TDC - prediction [ns]
-      std::vector<kf::row_t> H;      ///< Derivatives of the predictions with respect to the state of the seed plane
+      std::vector<kf::vector_t> H;      ///< Derivatives of the predictions with respect to the state of the seed plane
       std::vector<int> sides;        ///< Sign of the distance of closest approach
     };
 

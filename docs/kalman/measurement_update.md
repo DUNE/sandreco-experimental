@@ -200,8 +200,8 @@ dt_{TDC}/dt     = 1
 
 For `wire_position` the row is H = (nx, ny, 0, 0, 0, 0) ([Measurement prediction h](#measurement-prediction-h)).
 
-**Implementation.** `wire_time()` and `wire_position()` in `measurement.cpp` fill `prediction::H` (`row_t`, a
-6-vector used as a row).
+**Implementation.** `wire_time()` and `wire_position()` in `measurement.cpp` fill `prediction::H`, a 1 x 6 row
+stored as a `vector_t`.
 
 **Approximations.** Those of the model ([Measurement prediction h](#measurement-prediction-h)): H is exact for the side-fixed straight-line model; the side is
 not a differentiable parameter and stays fixed.
