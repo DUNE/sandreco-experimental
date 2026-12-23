@@ -116,7 +116,7 @@
       "prods" : {}
     },
     {
-      "sand::tracker::tracker_validation" : {
+      "sand::tracker::track_validation" : {
         "reconstructable" : { "min_hits" : 5, "min_stations_with_digits" : 1 },
         "electrons" : { "photon_threshold" : 10.0 },
         "genie" : true,

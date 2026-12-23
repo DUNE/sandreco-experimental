@@ -75,8 +75,8 @@ The Configuration section of the Doxygen block of each module, in the `run` sect
   `src/processes/tracker/track_finder/track_finder.cpp`;
 - `sand::tracker::ideal_tracks`:
   `src/processes/tracker/validation/ideal_tracks/ideal_tracks.cpp`;
-- `sand::tracker::tracker_validation`:
-  `src/processes/tracker/validation/track_validation/tracker_validation.cpp`;
+- `sand::tracker::track_validation`:
+  `src/processes/tracker/validation/track_validation/track_validation.cpp`;
 - `sand::tracker::seed_validation`:
   `src/processes/tracker/validation/seed_validation/seed_validation.cpp`.
 
@@ -185,7 +185,7 @@ The messages of the modules and of the global therefore always start with their 
 ## Tests
 
 The configuration tests of each module (`tracker_spill_slicer_config`, `tracker_seed_builder_config`,
-`track_finder_config`, `ideal_tracks_config`, `tracker_seed_validation_config`, `tracker_validation`)
+`track_finder_config`, `ideal_tracks_config`, `tracker_seed_validation_config`, `track_validation`)
 configure it with the values of their own scenario and check, for each key, a missing key, a value of the wrong type
 and a value out of its range (the values read are checked too, except by `track_finder_config`: the module
 keeps them private): each case checks that the exception is `std::invalid_argument`
@@ -193,14 +193,14 @@ and that its message names the key. They also check the consistency checks of th
 rejected). The fit service has the same tests in `kalman_engine`, and the seed builder and the fit service each have a
 test of the missing field (`tracker_seed_builder_no_field`, `kalman_engine_no_field`). The reader and the checks have
 their own tests, `settings_reader` and `settings_checks`. The configuration tests of the
-seed builder and of the track finder, and `tracker_validation` for the cuts of a reconstructable particle, also check
+seed builder and of the track finder, and `track_validation` for the cuts of a reconstructable particle, also check
 that settings not set fail the `check()` that their owner calls. No test checks that every key is required, nor that
 the tests use the reference values.
 
 ## Modules outside the chain
 
 The convention covers the tracker chain: the spill slicer, the global of the seeds and the seed finder, the track
-finder, `ideal_tracks`, `tracker_validation`, the seed validation and the settings structures they use. The
+finder, `ideal_tracks`, `track_validation`, the seed validation and the settings structures they use. The
 tracker hit builder and the clustering have no settings, and the drift digitization already requires its keys. Other
 modules still have defaults in the code (`cfg.value(key, default)`) and keep them for now: the fast reconstruction
 (`src/processes/fast`), the GRAIN modules (spill slicer, optical simulation, volume reconstruction, voxels to point

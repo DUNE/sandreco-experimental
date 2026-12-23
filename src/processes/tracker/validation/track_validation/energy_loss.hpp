@@ -7,9 +7,9 @@
  * @brief The energy a true particle loses along its motion: the fraction of its energy lost between two points, and
  *        the fraction radiated in photons between two times.
  *
- * A file of the module sand::tracker::tracker_validation, its only user (rule 1 of docs/tracker/architecture.md):
+ * A file of the module sand::tracker::track_validation, its only user (rule 1 of docs/tracker/architecture.md):
  * quantities of the true particle, from its true momenta and its photon daughters, for the electrons
- * (docs/tracker/validation.md, section "Electrons"). Checked by the standalone test tracker_validation. For validation
+ * (docs/tracker/validation.md, section "Electrons"). Checked by the standalone test track_validation. For validation
  * only, as the Monte Carlo truth.
  */
 

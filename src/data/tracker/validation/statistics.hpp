@@ -14,8 +14,8 @@
  *        the quantiles, the tail fractions, and the JSON summary of a sample.
  *
  * Library sand_tracker_validation_truth_comparison (src/data/tracker/validation), offered by the global
- * truth_comparison to the validation modules sand::tracker::tracker_validation and sand::tracker::seed_validation; the
- * definitions are those of docs/tracker/validation.md. Checked by the standalone test tracker_validation_library on
+ * truth_comparison to the validation modules sand::tracker::track_validation and sand::tracker::seed_validation; the
+ * definitions are those of docs/tracker/validation.md. Checked by the standalone test validation_truth_comparison on
  * constructed cases.
  */
 

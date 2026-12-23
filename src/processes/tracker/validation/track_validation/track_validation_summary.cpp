@@ -1,5 +1,5 @@
-#include <tracker_validation.hpp>
-#include <tracker_validation_internal.hpp>
+#include <track_validation.hpp>
+#include <track_validation_internal.hpp>
 
 #include <kalman_engine/kalman_bridge/hypothesis.hpp>
 #include <validation/output_files.hpp>
@@ -14,8 +14,8 @@
 #include <string>
 #include <vector>
 
-// The JSON summary of sand::tracker::tracker_validation, written at the end of the job (the class is documented in
-// tracker_validation.cpp)
+// The JSON summary of sand::tracker::track_validation, written at the end of the job (the class is documented in
+// track_validation.cpp)
 
 namespace sand::tracker {
 
@@ -23,11 +23,11 @@ namespace sand::tracker {
 
     namespace val = sand::tracker::validation;
     using tt      = sand::tracker::track;
-    using sand::tracker::tracker_validation_internal::s_pull_names;
+    using sand::tracker::track_validation_internal::s_pull_names;
 
   } // namespace
 
-  void tracker_validation::write_summary() {
+  void track_validation::write_summary() {
     auto const name_of = [this](int pdg) {
       auto const it = m_names.find(pdg);
       return it != m_names.end() ? it->second : std::to_string(pdg);

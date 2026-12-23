@@ -1,5 +1,5 @@
-#include <tracker_validation.hpp>
-#include <tracker_validation_internal.hpp>
+#include <track_validation.hpp>
+#include <track_validation_internal.hpp>
 
 #include <TDirectory.h>
 #include <TEfficiency.h>
@@ -11,8 +11,8 @@
 #include <cstddef>
 #include <string>
 
-// The output file of sand::tracker::tracker_validation: its trees and histograms (the class is documented in
-// tracker_validation.cpp)
+// The output file of sand::tracker::track_validation: its trees and histograms (the class is documented in
+// track_validation.cpp)
 
 namespace sand::tracker {
 
@@ -20,11 +20,11 @@ namespace sand::tracker {
 
     namespace val = sand::tracker::validation;
     using tt      = sand::tracker::track;
-    using sand::tracker::tracker_validation_internal::s_pull_names;
+    using sand::tracker::track_validation_internal::s_pull_names;
 
   } // namespace
 
-  void tracker_validation::book() {
+  void track_validation::book() {
     TDirectory::TContext const in_file(m_file.get());
     auto const h1 = [this](const char* name, const char* title, const char* ax) {
       auto const& a = m_axes.at(ax);

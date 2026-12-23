@@ -47,7 +47,7 @@ namespace sand::tracker {
    * \brief Validation of the track seeds of sand::tracker::seed_finder against the Monte Carlo truth, into a ROOT file
    *        and a JSON summary.
    *
-   * The sibling of sand::tracker::tracker_validation for the seeds, with the same definitions where they apply
+   * The sibling of sand::tracker::track_validation for the seeds, with the same definitions where they apply
    * (library sand_tracker_validation_truth_comparison, docs/tracker/validation.md, section "Seeds"):
    * - association by the majority of the hits of the seed (its distinct digits; a digit counts for its owner), matched
    *   at purity >= `min_purity` of the global sand::tracker::validation::truth_comparison; among the matched seeds of a

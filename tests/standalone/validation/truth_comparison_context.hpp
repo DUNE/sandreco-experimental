@@ -11,7 +11,7 @@
  * @brief A ufw context for the standalone tests of the validation modules: the global
  *        sand::tracker::validation::truth_comparison with min_purity 0.5, the value of the studies of issues 181 to
  *        190. One context per test program, made at the first call: a global has one configuration per program, so the
- *        errors of its configuration are tested on the class (tracker_validation_library).
+ *        errors of its configuration are tested on the class (validation_truth_comparison).
  */
 
 namespace sand::test {

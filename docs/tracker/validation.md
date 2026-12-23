@@ -1,6 +1,6 @@
 # Tracker: validation against the Monte Carlo truth
 
-The module `sand::tracker::tracker_validation` (`src/processes/tracker/validation/track_validation/`) compares a
+The module `sand::tracker::track_validation` (`src/processes/tracker/validation/track_validation/`) compares a
 collection of tracks with the Monte Carlo truth of the event: which true particle each track belongs to, how many true
 particles are found, how many tracks are clones or fakes, and how well the fit measures the state at the start of the
 track. It works on the
@@ -13,8 +13,8 @@ It is a validation module: it reads the truth library `sand_tracker_mc_truth`, w
 implement the definitions are in the library `sand_tracker_validation_truth_comparison` (`src/data/tracker/validation`:
 `association.hpp`, `comparison.hpp`, `statistics.hpp`, `output_files.hpp`), offered by the global
 `sand::tracker::validation::truth_comparison` and shared with the seed validation; the energy lost by a true particle
-is in `energy_loss.hpp`, a file of the module. The standalone test `tracker_validation_library` checks the library and
-the global, `tracker_validation` the configuration and the files of the module and the energy loss.
+is in `energy_loss.hpp`, a file of the module. The standalone test `validation_truth_comparison` checks the library and
+the global, `track_validation` the configuration and the files of the module and the energy loss.
 
 ## Running it
 
@@ -29,7 +29,7 @@ After the digitization, `hit_builder` and the step that makes the tracks, with t
 
 ```json
 {
-  "sand::tracker::tracker_validation" : {
+  "sand::tracker::track_validation" : {
     "reconstructable" : { "min_hits" : 10, "min_stations_with_digits" : 2 },
     "electrons" : { "photon_threshold" : 10.0 },
     "genie" : false,
@@ -47,7 +47,7 @@ After the digitization, `hit_builder` and the step that makes the tracks, with t
 Every key is required; a missing key, a wrong type or a value out of range stops the job at configuration with
 `std::invalid_argument` ([Configuration of the chain](configuration.md)). The keys, with their type, unit, range,
 reference value and justification, are in the Configuration section of the Doxygen block of the module
-(`src/processes/tracker/validation/track_validation/tracker_validation.cpp`), and `min_purity` in that of the global
+(`src/processes/tracker/validation/track_validation/track_validation.cpp`), and `min_purity` in that of the global
 (`src/data/tracker/validation/truth_comparison.hpp`); a job sets its own label and output files.
 
 The module writes a ROOT file with histograms and two ntuples, and a JSON summary of the main numbers of the job (one
@@ -233,7 +233,7 @@ end (a full disk, say) cannot stop the job any more: it is logged as an error an
 ## Seeds
 
 The module `sand::tracker::seed_validation` (`src/processes/tracker/validation/seed_validation/`) is the sibling of
-`tracker_validation` for the seeds of `sand::tracker::seed_finder` (issue 189; the algorithm and the measured numbers
+`track_validation` for the seeds of `sand::tracker::seed_finder` (issue 189; the algorithm and the measured numbers
 are in `docs/tracker/pattern_recognition.md`, section "Seeds"). It uses the definitions above where they apply, with the
 same functions of the library `sand_tracker_validation_truth_comparison` and the same global, and is bound by the same
 rule: validation only.
@@ -251,7 +251,7 @@ rule: validation only.
 }
 ```
 
-Every key is required, as for `tracker_validation`; the keys, with their type, unit, range, reference value and
+Every key is required, as for `track_validation`; the keys, with their type, unit, range, reference value and
 justification, are in the Configuration section of the Doxygen block of the module
 (`src/processes/tracker/validation/seed_validation/seed_validation.cpp`).
 

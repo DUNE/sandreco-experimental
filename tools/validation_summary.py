@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare and tabulate the JSON summaries of the module sand::tracker::tracker_validation.
+"""Compare and tabulate the JSON summaries of the module sand::tracker::track_validation.
 
 compare A.json B.json [--rtol R] [--atol A]
     Print every value that differs between two summaries (numbers beyond the tolerances, other values when not

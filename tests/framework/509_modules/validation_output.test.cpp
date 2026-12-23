@@ -15,7 +15,7 @@
 #include <memory>
 #include <string>
 
-// Checks the files written by sand::tracker::tracker_validation at the end of the job 509_tracker_validation.json
+// Checks the files written by sand::tracker::track_validation at the end of the job 509_tracker_validation.json
 // (ctest 509_tracker_validation_output, which requires that job as a fixture): the JSON summary and the ROOT file exist
 // and their numbers are those fixed by the truth of the 4 events of the test sample, the same as in
 // 506_tracker_ideal_tracks.json. The tracks are those of ideal_tracks, built from the truth with min_hits 5,

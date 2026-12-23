@@ -45,7 +45,7 @@ ALLOWED = [
      "(mc_truth)"),
     ("tests", "standalone tests and framework test modules: they compare the reconstruction with the truth"),
     ("src/processes/tracker/validation",
-     "the validation modules: tracker_validation and seed_validation (the tracks and the seeds against the truth) and "
+     "the validation modules: track_validation and seed_validation (the tracks and the seeds against the truth) and "
      "ideal_tracks (tracks built from the truth)"),
 ]
 

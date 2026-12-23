@@ -475,7 +475,7 @@ study material is outside the repository (issue 189).
   outside the store and a channel of no wire refused.
 - `kalman_session` (`tests/standalone/kalman`): `session::propagate_in_field()` ignores the material of the session
   and accepts the massless hypothesis.
-- `tracker_validation_library` (`tests/standalone/validation`): residuals, pulls, dp/p and charge of a seed.
+- `validation_truth_comparison` (`tests/standalone/validation`): residuals, pulls, dp/p and charge of a seed.
 - `512_tracker_seed_finder`, `513_tracker_seed_finder_rerun` and `512_tracker_seed_validation_output` (framework):
   digitization, hit builder, slicer and seed finder on the first three events of the test sample of the image; the seeds
   agree with an independent check (hits in their window, finite state, positive diagonal covariance, time in the window;
@@ -629,7 +629,7 @@ The scan of `road_first_stations` with the final code is in "Choice of the refer
 
 ### Validation
 
-Measured with `sand::tracker::tracker_validation` (`docs/tracker/validation.md`: association, reconstructable
+Measured with `sand::tracker::track_validation` (`docs/tracker/validation.md`: association, reconstructable
 particles, clones, fakes, fit quality) on the local integration of the tracker chain (issues 181, 188, 189 and 190):
 digitization (`drift_fast_digi`, seed 189), `hit_builder`, the slicer (margin 10 ns), the seed finder and the
 track finder. Geometry `nd_hall_with_lar_tms_sand_drift1_v2026.03.06`, uniform field 0.6 T along x. Samples: 28

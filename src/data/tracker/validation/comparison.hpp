@@ -14,8 +14,8 @@
  *        same plane (residuals, pulls, dp/p, charge), and of the side chosen by the fit with the true side of a wire.
  *
  * Library sand_tracker_validation_truth_comparison (src/data/tracker/validation), offered by the global
- * truth_comparison to the validation modules sand::tracker::tracker_validation and sand::tracker::seed_validation; the
- * definitions are those of docs/tracker/validation.md. Checked by the standalone test tracker_validation_library on
+ * truth_comparison to the validation modules sand::tracker::track_validation and sand::tracker::seed_validation; the
+ * definitions are those of docs/tracker/validation.md. Checked by the standalone test validation_truth_comparison on
  * constructed cases.
  * For validation only: these functions read the Monte Carlo truth (sand_tracker_mc_truth), and no reconstruction
  * component may use them (ctest mc_truth_boundary).

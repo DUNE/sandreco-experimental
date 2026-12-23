@@ -27,7 +27,7 @@ class TEfficiency;
 namespace sand::tracker {
 
   /// Validation of a collection of tracks against the Monte Carlo truth. See the .cpp.
-  class tracker_validation : public ufw::process {
+  class track_validation : public ufw::process {
    public:
     /// Binning of a histogram axis: number of bins and range; the members start not set (s_unset_int, NaN)
     struct axis {
@@ -116,16 +116,16 @@ namespace sand::tracker {
       int nucleus_pdg{};                         ///< PDG code of the target nucleus (GENIE); 0 without GENIE
     };
 
-    tracker_validation();
-    ~tracker_validation() override;
+    track_validation();
+    ~track_validation() override;
     void configure(const ufw::config& cfg) override;
     void run() override;
 
    private:
     /// The histograms, efficiencies and trees of the output file, created in it at configure
-    /// (tracker_validation_output.cpp)
+    /// (track_validation_output.cpp)
     void book();
-    /// Writes the JSON summary of the job; called by the destructor (tracker_validation_summary.cpp)
+    /// Writes the JSON summary of the job; called by the destructor (track_validation_summary.cpp)
     void write_summary();
 
     // No defaults: the settings start not set (NaN, s_unset_count; m_genie has no initializer) and come from the keys
@@ -158,4 +158,4 @@ namespace sand::tracker {
 
 } // namespace sand::tracker
 
-UFW_REGISTER_PROCESS(sand::tracker::tracker_validation)
+UFW_REGISTER_PROCESS(sand::tracker::track_validation)

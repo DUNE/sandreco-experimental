@@ -3,7 +3,7 @@
 The Monte Carlo truth of the tracker digits and of the charged particles that made them. Library
 `sand_tracker_mc_truth`, header `<mc_truth/mc_truth.hpp>`, namespace `sand::tracker::mc_truth`. The energy a true
 particle loses along its motion (the fraction lost between two points, the fraction radiated in photons) is a file of
-the module `sand::tracker::tracker_validation`, its only user: `energy_loss.hpp` in
+the module `sand::tracker::track_validation`, its only user: `energy_loss.hpp` in
 `src/processes/tracker/validation/track_validation`.
 
 It is the truth of the "ideal pattern recognition" (module `sand::tracker::ideal_tracks`) and of the
@@ -18,7 +18,7 @@ library they use) must not use this library, directly or through another library
 simulation and could not be reproduced on data. Only these may use it:
 
 - the validation modules (`src/processes/tracker/validation`): `ideal_tracks`, the tracks built from the
-  truth; `tracker_validation` and `seed_validation`, the validation of the tracks and of the seeds against the truth
+  truth; `track_validation` and `seed_validation`, the validation of the tracks and of the seeds against the truth
   ([docs/tracker/validation.md](../../../../../docs/tracker/validation.md));
 - the validation library `sand_tracker_validation_truth_comparison` (`src/data/tracker/validation`);
 - tests: standalone tests and framework test modules (`tests/`).

@@ -116,7 +116,7 @@ namespace sand::tracker {
    *
    * (1) Hand-chosen, issue 180: the value of the studies of the ideal tracks (docs/kalman/validation.md, section "Fits
    * of truth-assigned tracks"), equal to the cut of a reconstructable particle of the validation
-   * (reconstructable.min_hits of tracker_validation).
+   * (reconstructable.min_hits of track_validation).
    *
    * (2) Hand-chosen, issue 180: the smearing of the studies of the Kalman fit (docs/kalman/validation.md, sections "Fit
    * direction" and "Fits of truth-assigned tracks").

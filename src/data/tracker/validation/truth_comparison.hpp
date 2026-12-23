@@ -27,7 +27,7 @@ namespace sand::tracker::validation {
    *
    * A global, unique complex data object (rule 12 of docs/tracker/architecture.md), configured once in "globals". It
    * offers the library of the validation (association.hpp, comparison.hpp, statistics.hpp, output_files.hpp) to the
-   * validation modules sand::tracker::tracker_validation and sand::tracker::seed_validation. For validation only: the
+   * validation modules sand::tracker::track_validation and sand::tracker::seed_validation. For validation only: the
    * library reads the Monte Carlo truth, and no reconstruction component may use it (ctest mc_truth_boundary).
    *
    * \par Output paths

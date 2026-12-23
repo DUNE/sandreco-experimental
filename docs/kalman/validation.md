@@ -367,7 +367,7 @@ applied once to the 0.971 X0 of the line 12.23 mrad, 21% more. A station is almo
 X0 in graphite), so taking it whole changes little; the deficit comes from the logarithm of the thin layers.
 
 **Fits.** The truth-assigned tracks of the particle-gun samples (module `ideal_tracks` with
-`tracker_validation`, issues 180 and 181: `drift_fast_digi`, `min_hits` 10, seed 180), muons, pions and protons, 1000
+`track_validation`, issues 180 and 181: `drift_fast_digi`, `min_hits` 10, seed 180), muons, pions and protons, 1000
 events each, on the first site. The study versions of the library, without any switch, give every number of the
 summaries bit for bit. Variants:
 
@@ -468,7 +468,7 @@ the radiation lengths T traversed by the track, approximated by `sand::material_
 material along the straight line of the seed from the first to the last site, computed once per fit
 ([Process noise matrix Q](propagation.md#process-noise-matrix-q)). The same jobs as in
 [Material scan and Highland per layer](#material-scan-and-highland-per-layer) (28 particle-gun samples, 1000 events
-each, `ideal_tracks` with `tracker_validation`, seed 180, uniform 0.6 T field, `"stations"`), run with the
+each, `ideal_tracks` with `track_validation`, seed 180, uniform 0.6 T field, `"stations"`), run with the
 library before the change ("per layer"), with the change ("track T") and with the study variant of issue 178 that fixes
 T = 0.62 for every track ("fixed 0.62").
 
@@ -721,7 +721,7 @@ field is uniform, 0.6 T along x, the material model `"stations"`, the engine con
 which the fits are compared: on the first site along the motion, the success rate, the core mean and sigma of dp/p and
 the core widths of the pulls (mean and rms iterated within 3 rms, as in those studies).
 
-The numbers come from the module `sand::tracker::tracker_validation` run after `ideal_tracks` in the same job
+The numbers come from the module `sand::tracker::track_validation` run after `ideal_tracks` in the same job
 (issue [181](https://baltig.infn.it/dune/sandreco/-/issues/181); definitions in
 [Tracker: validation against the Monte Carlo truth](../tracker/validation.md)): the groups `primary/along` and
 `primary/against` of its JSON summaries, one per sample, tabulated with `tools/validation_summary.py table` (options

@@ -1,4 +1,4 @@
-#define BOOST_TEST_MODULE tracker_validation_library
+#define BOOST_TEST_MODULE validation_truth_comparison
 #include <boost/test/included/unit_test.hpp>
 
 #include <test_helpers.hpp>

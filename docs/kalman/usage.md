@@ -480,7 +480,7 @@ table; the Kalman library does not depend on it, nor it on the Kalman library.
   the log. A hypothesis 11 in `hypotheses` is a configuration error.
 
 The output has one track per particle that passes the cut, fitted or not, in increasing track id. A track does not
-record its particle: the owner of its hits gives it back, and the module `tracker_validation` compares the tracks with
+record its particle: the owner of its hits gives it back, and the module `track_validation` compares the tracks with
 the truth ([Tracker: validation against the Monte Carlo truth](../tracker/validation.md)). The requirements are in the
 Doxygen block of the module
 (`src/processes/tracker/validation/ideal_tracks/ideal_tracks.cpp`), and so are its keys:

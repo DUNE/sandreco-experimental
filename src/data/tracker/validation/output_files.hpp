@@ -15,9 +15,9 @@ class TFile;
  *        failure to write at the end of the job.
  *
  * Library sand_tracker_validation_truth_comparison (src/data/tracker/validation), offered by the global
- * truth_comparison to the validation modules sand::tracker::tracker_validation and sand::tracker::seed_validation.
+ * truth_comparison to the validation modules sand::tracker::track_validation and sand::tracker::seed_validation.
  * One registry for both modules: two instances, of the same module or of different ones, cannot write the same file.
- * Checked by the standalone test tracker_validation_library on constructed cases.
+ * Checked by the standalone test validation_truth_comparison on constructed cases.
  */
 
 namespace sand::tracker::validation {

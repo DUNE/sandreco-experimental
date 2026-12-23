@@ -1,5 +1,5 @@
-#include <tracker_validation.hpp>
-#include <tracker_validation_internal.hpp>
+#include <track_validation.hpp>
+#include <track_validation_internal.hpp>
 #include <energy_loss.hpp>
 
 #include <edep_reader/edep_reader.hpp>
@@ -45,7 +45,7 @@
 namespace sand::tracker {
 
   /**
-   * \class sand::tracker::tracker_validation
+   * \class sand::tracker::track_validation
    *
    * \brief Validation of a collection of tracks against the Monte Carlo truth, into a ROOT file and a JSON summary.
    *
@@ -95,8 +95,8 @@ namespace sand::tracker {
    *
    * \subsection Output
    * The ROOT file `output.root` holds:
-   * - the ntuple `tracks`, one row per track (sand::tracker::tracker_validation::track_row), and the ntuple
-   *   `particles`, one row per reconstructable particle (sand::tracker::tracker_validation::particle_row);
+   * - the ntuple `tracks`, one row per track (sand::tracker::track_validation::track_row), and the ntuple
+   *   `particles`, one row per reconstructable particle (sand::tracker::track_validation::particle_row);
    * - the efficiencies (TEfficiency) `efficiency_p` and `efficiency_theta` versus the momentum and polar angle at
    *   production, and the rates per track `fake_rate_p`, `clone_rate_p` versus the true momentum at the start of the
    *   track of the associated particle;
@@ -144,13 +144,13 @@ namespace sand::tracker {
    * | `electrons.photon_threshold`               | 10.0                         | Gamma threshold of edep-sim (2)     |
    * | `genie`                                    | false                        | Not every sample has GENIE (3)      |
    * | `label`                                    | ""                           | Each job sets its own (4)           |
-   * | `output.root`                              | "tracker_validation.root"    | A file name; each job sets its own. |
-   * | `output.summary`                           | "tracker_validation.json"    | A file name; each job sets its own. |
+   * | `output.root`                              | "track_validation.root"      | A file name; each job sets its own. |
+   * | `output.summary`                           | "track_validation.json"      | A file name; each job sets its own. |
    * | `binning.momentum`                         | [40, 0.0, 4000.0]            | Presentation only (5)               |
    * | `binning.theta`                            | [36, 0.0, 3.141592653589793] | Presentation only (6)               |
    * | `binning.dp_over_p`                        | [200, -0.5, 0.5]             | Presentation only (7)               |
    * | `binning.pull`                             | [100, -10.0, 10.0]           | Presentation only (8)               |
-   * | `binning.chi2_ndf`                         | [100, 0.0, 10.0]             | Presentation only (9)              |
+   * | `binning.chi2_ndf`                         | [100, 0.0, 10.0]             | Presentation only (9)               |
    * | `binning.purity`                           | [20, 0.0, 1.0001]            | Presentation only (10)              |
    * | `binning.radiated_fraction`                | [10, 0.0, 1.0]               | Presentation only (11)              |
    *
@@ -185,7 +185,7 @@ namespace sand::tracker {
    * path already written by another instance of this module in the same program (two entries of the module in one job
    * must name their own `output.root` and `output.summary`).
    *
-   * \subsection tracker_validation_writing Writing the output
+   * \subsection track_validation_writing Writing the output
    * ufw creates one instance of the module per entry of the job, runs all of them in one thread and offers no
    * end-of-job call to a process: the files are written in the destructor, at the end of the job. A failure there is
    * logged as an error and the files may be incomplete; it cannot stop the job, which has already ended.
@@ -213,7 +213,7 @@ namespace sand::tracker {
    * Example:
    * \code{.json}
    * {
-   *   "sand::tracker::tracker_validation" : {
+   *   "sand::tracker::track_validation" : {
    *     "reconstructable" : { "min_hits" : 10, "min_stations_with_digits" : 2 },
    *     "electrons" : { "photon_threshold" : 10.0 },
    *     "genie" : false,
@@ -228,7 +228,7 @@ namespace sand::tracker {
    * }
    * \endcode
    */
-  tracker_validation::tracker_validation()
+  track_validation::track_validation()
     : process({{"digi", "sand::tracker::digits"},
                {"hits", "sand::tracker::tracker_hits"},
                {"tracks", "sand::tracker::tracks"}},
@@ -236,7 +236,7 @@ namespace sand::tracker {
 
   namespace {
 
-    constexpr std::string_view s_name = "sand::tracker::tracker_validation";
+    constexpr std::string_view s_name = "sand::tracker::track_validation";
 
     /// The histograms with a binning key, binning.<name>
     constexpr const char* s_axis_names[] = {"momentum", "theta",  "dp_over_p",        "pull",
@@ -246,7 +246,7 @@ namespace sand::tracker {
     namespace su                      = sand::utils;
     namespace mc                      = sand::tracker::mc_truth;
     using tt                          = sand::tracker::track;
-    using sand::tracker::tracker_validation_internal::s_pull_names;
+    using sand::tracker::track_validation_internal::s_pull_names;
 
     /// Polar angle from +z of a direction of slopes tx, ty and sign of p_z direction [rad].
     double polar_angle(double tx, double ty, int direction) {
@@ -255,8 +255,8 @@ namespace sand::tracker {
     }
 
     /// Kind of target of the node of a point, from the last component of its path.
-    tracker_validation::target_material target_of(std::string_view path, mc::end_volume kind) {
-      using tm = tracker_validation::target_material;
+    track_validation::target_material target_of(std::string_view path, mc::end_volume kind) {
+      using tm = track_validation::target_material;
       if (kind != mc::end_volume::target) {
         return tm::none;
       }
@@ -271,10 +271,9 @@ namespace sand::tracker {
       return tm::other;
     }
 
-
   } // namespace
 
-  void tracker_validation::configure(const ufw::config& cfg) {
+  void track_validation::configure(const ufw::config& cfg) {
     process::configure(cfg);
     // Every key is required: no defaults in the code. The types are checked as the keys are read
     // (common/utils/settings_reader.h), the ranges once all the keys are read, so that a key left out of the reading
@@ -330,7 +329,7 @@ namespace sand::tracker {
   }
 
   /// \brief Associates the tracks of the event with the true particles and fills the ntuples and histograms.
-  void tracker_validation::run() {
+  void track_validation::run() {
     namespace kf        = sand::tracker::kalman;
     auto const& digits  = get<sand::tracker::digits>("digi");
     auto const& hits    = get<sand::tracker::tracker_hits>("hits");
@@ -646,7 +645,7 @@ namespace sand::tracker {
               m_particle_rows.size() - particles_before);
   }
 
-  tracker_validation::~tracker_validation() {
+  track_validation::~track_validation() {
     // The end of the job. No exception may leave a destructor: failures are logged as errors.
     if (m_summary.is_open()) {
       try {
@@ -671,4 +670,4 @@ namespace sand::tracker {
 
 } // namespace sand::tracker
 
-UFW_REGISTER_DYNAMIC_PROCESS_FACTORY(sand::tracker::tracker_validation)
+UFW_REGISTER_DYNAMIC_PROCESS_FACTORY(sand::tracker::track_validation)
