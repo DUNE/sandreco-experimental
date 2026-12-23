@@ -1,13 +1,18 @@
-CL_KERNEL(void expectation(__global const float* system_matrix, __global const float* inverted_sensitivity_matrix, const int n_voxels, __global const float* previous_amplitude,  __global float* expectation_result) {
-    //sensor index
-    const int s_idx = get_global_id(0);
-    const int s_size = get_global_size(0);
-    
-    float e_res = 0.f;
+CL_KERNEL(__attribute__((reqd_work_group_size(N_SENSORS / 4, 1, 1)))
+void expectation(__global const float4* system_matrix, __global const float* row_mask, __global const float* normalized_amplitude,
+                 const uint n_voxels, __global float4* partial_sums)
+{
+  // Each work-group sums a block of consecutive voxels, each work-item handles 4 neighbouring sensors, so that the
+  // system matrix is read in memory order. The blocks are added together by expectation_sum.
+  const uint block = get_group_id(0);
+  const uint item = get_local_id(0);
+  const uint last = min((block + 1) * VOXELS_PER_BLOCK, n_voxels);
+  float4 sum = (float4)(0.f);
 
-    for (uint vox_idx = 0; vox_idx < n_voxels; ++vox_idx)  {
-          const int sm_idx = vox_idx * s_size + s_idx;
-          e_res += system_matrix[sm_idx] * inverted_sensitivity_matrix[vox_idx] * previous_amplitude[vox_idx];
-        }
-    expectation_result[s_idx] = (e_res <= 0.f) ? 0.f : 1.f / e_res;       
+  for (uint v_idx = block * VOXELS_PER_BLOCK; v_idx < last; ++v_idx) {
+    const float amplitude = normalized_amplitude[v_idx] * row_mask[v_idx];
+    if (amplitude == 0.f) continue; // nothing to add: no need to read the matrix
+    sum = fma(system_matrix[v_idx * (N_SENSORS / 4) + item], (float4)(amplitude), sum);
+  }
+  partial_sums[block * (N_SENSORS / 4) + item] = sum;
 })

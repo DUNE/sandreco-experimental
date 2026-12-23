@@ -82,9 +82,11 @@ namespace sand::grain {
           // Sharing load evenly among GPUs, assuming camera ids range [0, n_cameras -1]
           const size_t idev = image.camera_id % m_n_devices;
           UFW_INFO("Image id: {}, processing on device {}", image.camera_id, idev);
-          // Copy data to device buffer
-          m_image_buffers[image.camera_id].write(image.amplitude_array<float>().data(),
-                                                 cl_manager.platform().queues()[image.camera_id % m_n_devices]);
+          // Copy data to device buffer. The array is a temporary: wait for the copy before it is destroyed
+          m_image_buffers[image.camera_id]
+              .write(image.amplitude_array<float>().data(),
+                     cl_manager.platform().queues()[image.camera_id % m_n_devices])
+              .wait();
           // Start with uniform voxel score distribution
           cl_manager.previous_amplitudes()[image.camera_id % m_n_devices].write(
               starting_score.data(), cl_manager.platform().queues()[image.camera_id % m_n_devices]);
@@ -95,25 +97,45 @@ namespace sand::grain {
           for (size_t idev = 0; idev < m_n_devices; ++idev) {
             cl_manager.maximization_buffers()[idev].write(starting_maximization, cl_manager.platform().queues()[idev]);
           }
+          // Multiply amplitudes by inverted_sensitivity_matrix once, instead of doing it for each weight
+          for (size_t idev = 0; idev < m_n_devices; ++idev) {
+            cl_manager.enqueue_on_device_with_args(
+                cl_manager.multiply_matrices(), idev, cl::NullRange, cl::NDRange(n_voxels), cl::NullRange,
+                /*kernel args*/
+                cl_manager.previous_amplitudes()[idev], cl_manager.inverted_sensitivity()[idev],
+                cl_manager.normalized_amplitudes()[idev]);
+          }
           cl_manager.wait();
           for (const auto& image : slice) {
             const size_t idev = image.camera_id % m_n_devices;
-            // Expectation step
+            // Expectation step: sum over blocks of voxels...
             cl::Event ev_expectation_kernel_execution = cl_manager.enqueue_on_device_with_args(
-                cl_manager.expectation(), idev, cl::NullRange, sensors_shape, cl::NullRange,
+                cl_manager.expectation(), idev, cl::NullRange, cl_manager.expectation_global_range(),
+                cl_manager.expectation_local_range(),
                 /*kernel args*/
-                cl_manager.system_matrix(image.camera_id), cl_manager.inverted_sensitivity()[idev],
-                static_cast<int>(n_voxels), cl_manager.previous_amplitudes()[idev],
-                cl_manager.expectation_buffers()[idev]);
+                cl_manager.system_matrix(image.camera_id), cl_manager.row_mask(image.camera_id),
+                cl_manager.normalized_amplitudes()[idev], static_cast<cl_uint>(n_voxels),
+                cl_manager.partial_expectation_buffers()[idev]);
+
+            // ...then add the blocks together and divide the image by the result
+            cl::Events expectation_sum_wait_for{ev_expectation_kernel_execution};
+            cl::Event ev_expectation_sum_kernel_execution = cl_manager.enqueue_on_device_after_with_args(
+                cl_manager.expectation_sum(), idev, cl::NullRange, sensors_shape, cl::NullRange,
+                expectation_sum_wait_for,
+                /*kernel args*/
+                cl_manager.partial_expectation_buffers()[idev], static_cast<cl_uint>(cl_manager.expectation_blocks()),
+                m_image_buffers[image.camera_id], cl_manager.expectation_buffers()[idev]);
 
             // Maximization step
-            cl::Events maximization_wait_for{ev_expectation_kernel_execution};
+            cl::Events maximization_wait_for{ev_expectation_sum_kernel_execution};
             cl::Event ev_maximization_kernel_execution = cl_manager.enqueue_on_device_after_with_args(
-                cl_manager.maximization(), idev, cl::NullRange, voxel_shape, cl::NullRange, maximization_wait_for,
+                cl_manager.maximization(), idev, cl::NullRange, cl_manager.maximization_global_range(),
+                cl_manager.maximization_local_range(), maximization_wait_for,
                 /*kernel args*/
-                cl_manager.system_matrix(image.camera_id), cl_manager.inverted_sensitivity()[idev],
-                static_cast<int>(n_sensors), cl_manager.expectation_buffers()[idev], m_image_buffers[image.camera_id],
-                cl_manager.maximization_buffers()[idev]);
+                cl_manager.system_matrix(image.camera_id), cl_manager.row_mask(image.camera_id),
+                cl_manager.inverted_sensitivity()[idev], cl_manager.expectation_buffers()[idev],
+                static_cast<cl_uint>(n_voxels), cl_manager.maximization_buffers()[idev],
+                cl_manager.maximization_local_sums());
           }
           // Be sure that all GPU computations are completed
           cl_manager.wait();

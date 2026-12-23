@@ -12,34 +12,44 @@ namespace sand::grain {
     : r_platform(ufw::context::current()->instance<cl::platform>()) {
     m_n_devices  = r_platform.devices().size();
     m_voxel_size = cfg.at("voxel_size");
-    configure_expectation();
-    configure_maximization();
     configure_invert_matrix();
+    configure_multiply_matrices();
     configure_multiply_matrices_in_place();
     configure_add_matrices_in_place();
     const auto& gi       = ufw::context::current()->instance<geoinfo>();
     m_fiducial           = gi.grain().fiducial_voxels(sand::dir_3d(m_voxel_size, m_voxel_size, m_voxel_size));
     m_voxels_count       = m_fiducial.size().x() * m_fiducial.size().y() * m_fiducial.size().z();
     m_pixels_count       = gi.grain().at(0).sipm_active_areas.size();
+    UFW_ASSERT(m_pixels_count % 4 == 0, "The kernels need a multiple of 4 sensors per camera, not {}", m_pixels_count);
+    // These kernels are compiled for a given number of sensors
+    configure_expectation();
+    configure_expectation_sum();
+    configure_maximization();
     size_t voxels_bytes  = m_voxels_count * sizeof(float);
     size_t weights_bytes = m_voxels_count * m_pixels_count * sizeof(float);
     UFW_INFO("Will allocate {} MB for voxel buffers", voxels_bytes / 1024 / 1024);
     UFW_INFO("Will allocate {} MB for each system_matrix buffer", weights_bytes / 1024 / 1024);
     for (const auto& camera : gi.grain().mask_cameras()) {
       m_system_matrix_buffers[camera.id].allocate<CL_MEM_READ_ONLY>(r_platform.context(), weights_bytes);
+      m_row_mask_buffers[camera.id].allocate<CL_MEM_READ_ONLY>(r_platform.context(), voxels_bytes);
     }
     m_sensitivity_matrix_buffers          = std::vector<sand::cl::buffer>(m_n_devices);
     m_inverted_sensitivity_matrix_buffers = std::vector<sand::cl::buffer>(m_n_devices);
+    m_partial_expectation_buffers         = std::vector<sand::cl::buffer>(m_n_devices);
     m_expectation_buffers                 = std::vector<sand::cl::buffer>(m_n_devices);
     m_maximization_buffers                = std::vector<sand::cl::buffer>(m_n_devices);
     m_previous_amplitude_buffers          = std::vector<sand::cl::buffer>(m_n_devices);
+    m_normalized_amplitude_buffers        = std::vector<sand::cl::buffer>(m_n_devices);
     // TODO: see if any of these can gain CL_MEM_HOST_NO_ACCESS
     for (size_t idev = 0; idev < m_n_devices; ++idev) {
       m_sensitivity_matrix_buffers[idev].allocate<CL_MEM_READ_ONLY>(r_platform.context(), voxels_bytes);
       m_inverted_sensitivity_matrix_buffers[idev].allocate<CL_MEM_READ_WRITE>(r_platform.context(), voxels_bytes);
+      m_partial_expectation_buffers[idev].allocate<CL_MEM_READ_WRITE>(
+          r_platform.context(), expectation_blocks() * m_pixels_count * sizeof(float));
       m_expectation_buffers[idev].allocate<CL_MEM_READ_WRITE>(r_platform.context(), m_pixels_count * sizeof(float));
       m_maximization_buffers[idev].allocate<CL_MEM_READ_WRITE>(r_platform.context(), voxels_bytes);
       m_previous_amplitude_buffers[idev].allocate<CL_MEM_READ_WRITE>(r_platform.context(), voxels_bytes);
+      m_normalized_amplitude_buffers[idev].allocate<CL_MEM_READ_WRITE>(r_platform.context(), voxels_bytes);
     }
   }
 
@@ -66,6 +76,11 @@ namespace sand::grain {
                  accumulate_sensitivity.size(), sensitivity.size());
       std::transform(accumulate_sensitivity.begin(), accumulate_sensitivity.end(), sensitivity.begin(),
                      accumulate_sensitivity.begin(), std::plus<float>());
+      // Weights are never negative: a null sum means that no sensor of this camera sees the voxel
+      std::vector<float> row_mask(m_voxels_count);
+      std::transform(sensitivity.begin(), sensitivity.end(), row_mask.begin(),
+                     [](float s) { return s > 0.f ? 1.f : 0.f; });
+      m_row_mask_buffers.at(camera_id).write(row_mask, r_platform.queues()[camera_id % m_n_devices]).wait();
     }
     wait();
     // Transfer combined sensitivity matrix and generate its inverse (1/element, not the matrix inverse)
@@ -85,15 +100,29 @@ namespace sand::grain {
     const char* expectation_kernel_src =
 #include "cl_src/expectation.cl"
         ;
-    r_platform.build_program(m_expectation_program, expectation_kernel_src);
+    const std::string constants =
+        fmt::format("#define N_SENSORS {}\n#define VOXELS_PER_BLOCK {}\n", m_pixels_count, s_voxels_per_block);
+    r_platform.build_program(m_expectation_program, (constants + expectation_kernel_src).c_str());
     m_expectation_kernel = cl::Kernel(m_expectation_program, "expectation");
+  }
+
+  void volumereco_cl_manager::configure_expectation_sum() {
+    const char* expectation_sum_kernel_src =
+#include "cl_src/expectation_sum.cl"
+        ;
+    const std::string constants = fmt::format("#define N_SENSORS {}\n", m_pixels_count);
+    r_platform.build_program(m_expectation_sum_program, (constants + expectation_sum_kernel_src).c_str());
+    m_expectation_sum_kernel = cl::Kernel(m_expectation_sum_program, "expectation_sum");
   }
 
   void volumereco_cl_manager::configure_maximization() {
     const char* maximization_kernel_src =
 #include "cl_src/maximization.cl"
         ;
-    r_platform.build_program(m_maximization_program, maximization_kernel_src);
+    const std::string constants =
+        fmt::format("#define N_SENSORS {}\n#define ITEMS_PER_VOXEL {}\n#define VOXELS_PER_GROUP {}\n", m_pixels_count,
+                    s_items_per_voxel, s_voxels_per_group);
+    r_platform.build_program(m_maximization_program, (constants + maximization_kernel_src).c_str());
     m_maximization_kernel = cl::Kernel(m_maximization_program, "maximization");
   }
 
@@ -103,6 +132,14 @@ namespace sand::grain {
         ;
     r_platform.build_program(m_invert_matrix_program, invert_matrix_kernel_src);
     m_invert_matrix_kernel = cl::Kernel(m_invert_matrix_program, "invert_matrix");
+  }
+
+  void volumereco_cl_manager::configure_multiply_matrices() {
+    const char* multiply_matrices_kernel_src =
+#include "cl_src/multiply_matrices.cl"
+        ;
+    r_platform.build_program(m_multiply_matrices_program, multiply_matrices_kernel_src);
+    m_multiply_matrices_kernel = cl::Kernel(m_multiply_matrices_program, "multiply_matrices");
   }
 
   void volumereco_cl_manager::configure_multiply_matrices_in_place() {
