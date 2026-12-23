@@ -54,12 +54,11 @@ namespace {
 
   /// A hit on a constructed wire of no geometry: station, view and wire identifier as given; each view of a station
   /// is its own plane, three views per station, as in the constructed tracks of these tests. The crossing interval is
-  /// not used by the seeding: NaN.
+  /// not used by the seeding: NaN (the default sand::reco::timerange).
   kf::located_hit hand_hit(std::size_t hit, const kf::wire_geometry& wire, double tdc, std::size_t station,
                            std::size_t view, std::size_t wire_id) {
-    double const nan = std::numeric_limits<double>::quiet_NaN();
-    return kf::located_hit{hit, wire, nullptr, s_radius,
-                           tdc, nan,  nan,     {station, view, view, 3 * station + view, wire_id}};
+    return kf::located_hit{
+        hit, wire, nullptr, s_radius, tdc, sand::reco::timerange{}, {station, view, view, 3 * station + view, wire_id}};
   }
 
   /// The hit of the wire of the grid of pitch s_pitch nearest to the coordinate c (wire k at c = k pitch)

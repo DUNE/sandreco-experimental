@@ -122,7 +122,8 @@ namespace sand::tracker::finding {
         kf::site site{pl.z, {}};
         for (auto k : on_plane) {
           auto const& h = hits.hits[k];
-          if (sand::tracker::in_closed_interval(current->t(), h.earliest, h.latest, cfg.time_tolerance)
+          if (sand::tracker::in_closed_interval(current->t(), h.crossing_interval.earliest(),
+                                                h.crossing_interval.latest(), cfg.time_tolerance)
               && in_distance_gate(*current, h.wire, h.max_radius, cfg.sigmas)) {
             site.candidates.push_back({h.wire, h.tdc, +1, h.hit});
             site.candidates.push_back({h.wire, h.tdc, -1, h.hit});

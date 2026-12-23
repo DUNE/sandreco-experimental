@@ -96,8 +96,9 @@ BOOST_AUTO_TEST_CASE(wire_hit_of_a_key) {
     BOOST_TEST((wh.wire.tail() == g.tail()));
     BOOST_TEST(wh.max_radius == w.max_radius);
     BOOST_TEST(wh.tdc == h.tdc());
-    BOOST_TEST(wh.earliest == h.crossing_interval().earliest());
-    BOOST_TEST(wh.latest == h.crossing_interval().latest());
+    BOOST_TEST(wh.crossing_interval.earliest() == h.crossing_interval().earliest());
+    BOOST_TEST(wh.crossing_interval.best() == h.crossing_interval().best());
+    BOOST_TEST(wh.crossing_interval.latest() == h.crossing_interval().latest());
     BOOST_TEST(wh.place.station_index == pl.station_index);
     BOOST_TEST(wh.place.view_index == pl.view_index);
     BOOST_TEST(wh.place.plane_index == pl.plane_index);

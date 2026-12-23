@@ -1,5 +1,6 @@
 #pragma once
 
+#include <common/timerange.h>
 #include <tracker/wire_hit.h>
 
 #include <geoinfo/tracker_info.hpp>
@@ -34,9 +35,9 @@ namespace sand::tracker::kalman {
     const sand::geoinfo::tracker_info::wire* geometry;
     double max_radius; ///< Maximum drift radius of the cell [mm], sand::geoinfo::tracker_info::wire::max_radius
     double tdc;        ///< TDC [ns]
-    double
-        earliest; ///< Start of the crossing-time interval of the hit, sand::tracker::wire_hit::crossing_interval() [ns]
-    double latest; ///< End of the crossing-time interval of the hit, sand::tracker::wire_hit::crossing_interval() [ns]
+    /// Interval of the times at which the particle can have crossed the plane of the wire,
+    /// sand::tracker::wire_hit::crossing_interval() [ns]
+    sand::reco::timerange crossing_interval;
     sand::geoinfo::tracker_info::wire_place place; ///< Place of its wire, sand::geoinfo::tracker_info::place()
   };
 

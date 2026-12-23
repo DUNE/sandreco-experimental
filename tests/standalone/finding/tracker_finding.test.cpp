@@ -104,13 +104,13 @@ namespace {
   kf::located_hit make_hit(std::size_t store, const kf::wire_geometry& w, double tdc, std::size_t plane,
                            std::size_t wire_id) {
     double const earliest = tdc - (s_cal.drift.time(s_radius) + w.length() / s_cal.wire_velocity + s_cal.t0_offset);
+    double const latest   = tdc - s_cal.t0_offset;
     return {store,
             w,
             nullptr,
             s_radius,
             tdc,
-            earliest,
-            tdc - s_cal.t0_offset,
+            sand::reco::timerange(0.5 * (earliest + latest), earliest, latest),
             {plane / 3, plane % 3, plane % 3, plane, wire_id}};
   }
 
@@ -319,8 +319,7 @@ BOOST_AUTO_TEST_CASE(gates_on_a_track) {
   auto late = track[4];
   late.hit  = 100;
   late.tdc += 300.;
-  late.earliest += 300.;
-  late.latest += 300.;
+  late.crossing_interval += 300.;
   late.place.wire_index += 1;
   auto far       = track[7];
   far.hit        = 101;
