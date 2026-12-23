@@ -3,6 +3,7 @@
 
 #include <test_helpers.hpp>
 
+#include <energy_loss.hpp>
 #include <seed_validation.hpp>
 #include <tracker_validation.hpp>
 
@@ -15,6 +16,7 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -27,7 +29,8 @@
 // and missing keys, std::invalid_argument naming the key), the files of a job without events, one output file per instance (also against the seed
 // validation, which shares the registry of the paths) and a write failure at the end. The definitions are checked by
 // tracker_validation_library; the module, with the truth of a real sample, by the framework test
-// 509_tracker_validation.
+// 509_tracker_validation. The energy a true particle loses (energy_loss.hpp, a file of the module) on constructed
+// photons and momenta.
 
 namespace {
 
@@ -230,6 +233,28 @@ BOOST_AUTO_TEST_CASE(one_output_file_for_both_validations) {
     BOOST_CHECK_NO_THROW(other_files.configure(ufw::config(seeds)));
   }
   std::filesystem::remove_all(dir);
+}
+
+// The energy a true particle loses (energy_loss.hpp): the photons of a time window above a threshold, over the energy
+// at the start of the window; the fraction of the energy lost between two momenta.
+BOOST_AUTO_TEST_CASE(radiated_and_lost_fractions) {
+  using sand::tracker::mc_truth::emitted_photon;
+  using sand::tracker::mc_truth::energy_loss_fraction;
+  using sand::tracker::mc_truth::radiated_fraction;
+  namespace tt = boost::test_tools;
+  std::vector<emitted_photon> const photons{{1., 50.}, {2., 9.9}, {3., 10.}, {4., 300.}, {6., 100.}};
+  // Window [1, 4] ns, threshold 10 MeV: 50 + 10 + 300
+  BOOST_TEST(radiated_fraction(photons, 1., 4., 10., 1000.) == 0.36, tt::tolerance(1e-12));
+  BOOST_TEST(radiated_fraction(photons, 1., 4., 0., 1000.) == 0.3699, tt::tolerance(1e-12));
+  BOOST_TEST(radiated_fraction(photons, 4.5, 5., 10., 1000.) == 0.);
+  BOOST_TEST(std::isnan(radiated_fraction(photons, 1., 4., 10., 0.)));
+  BOOST_TEST(std::isnan(radiated_fraction(photons, std::nan(""), 4., 10., 1000.)));
+
+  double const me = 0.51099891;
+  BOOST_TEST(energy_loss_fraction(1000., 400., me)
+                 == (std::hypot(1000., me) - std::hypot(400., me)) / std::hypot(1000., me),
+             tt::tolerance(1e-14));
+  BOOST_TEST(energy_loss_fraction(500., 500., 105.66) == 0.);
 }
 
 FIX_TEST_EXIT

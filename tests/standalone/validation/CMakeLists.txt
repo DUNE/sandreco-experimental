@@ -6,7 +6,7 @@ add_executable(tracker_validation_library tracker_validation_library.test.cpp)
 add_test_with_libs(tracker_validation_library sand_tracker_validation sand_tracker_mc_truth ROOT::RIO ROOT::Hist)
 
 # The module tracker_validation without events: its configuration and its files; with the seed validation, for the
-# registry of the output paths that the two share
+# registry of the output paths that the two share; the energy loss of a true particle (energy_loss.hpp of the module)
 add_executable(tracker_validation tracker_validation.test.cpp)
 target_include_directories(
   tracker_validation PRIVATE ${CMAKE_SOURCE_DIR}/src/processes/tracker/validation/track_validation

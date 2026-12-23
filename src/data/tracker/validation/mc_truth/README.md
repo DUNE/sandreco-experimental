@@ -1,9 +1,10 @@
 # mc_truth
 
 The Monte Carlo truth of the tracker digits and of the charged particles that made them. Library
-`sand_tracker_mc_truth`, header `<mc_truth/mc_truth.hpp>`, namespace `sand::tracker::mc_truth`; the energy a true
-particle loses along its motion (the fraction lost between two points, the fraction radiated in photons) is in
-`<mc_truth/energy_loss.hpp>`.
+`sand_tracker_mc_truth`, header `<mc_truth/mc_truth.hpp>`, namespace `sand::tracker::mc_truth`. The energy a true
+particle loses along its motion (the fraction lost between two points, the fraction radiated in photons) is a file of
+the module `sand::tracker::tracker_validation`, its only user: `energy_loss.hpp` in
+`src/processes/tracker/validation/track_validation`.
 
 It is the truth of the "ideal pattern recognition" (module `sand::tracker::tracker_ideal_tracks`) and of the
 validation of the fitted tracks: which particle each digit belongs to, which digits each particle made, in which
