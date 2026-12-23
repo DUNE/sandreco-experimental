@@ -5,6 +5,7 @@
 #include <tracker_test_context.hpp>
 
 #include <seeding/seed_builder.hpp>
+#include <seeding/triplet_seeding.hpp>
 
 #include <ufw/config.hpp>
 

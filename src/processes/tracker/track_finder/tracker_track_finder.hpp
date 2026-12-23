@@ -5,7 +5,6 @@
 #include <kalman_engine/kalman/particle.hpp>
 #include <kalman_engine/kalman/session.hpp>
 #include <kalman_engine/kalman/track.hpp>
-#include <seeding/triplet_seeding.hpp>
 
 #include <ufw/process.hpp>
 

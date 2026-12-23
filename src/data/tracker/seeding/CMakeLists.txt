@@ -11,13 +11,15 @@
 #    set_seed_state() and seed_quality(), used by every seeder, the track finding and the validation.
 # A further seeder goes in its own pair of files and namespace, as the triplets. Each file holds the check() of its
 # settings structures, with the shared checks of common/utils/settings_checks.h.
+# Installed headers (rule 11 of docs/tracker/architecture.md): the global and the seed as the fit takes it, what the
+# modules use. The seeders and utilities/ are files of the library: seed_builder holds the settings of the seeder behind
+# a pointer, so its header does not include them; the tests reach them in the build tree.
 
-sandreco_add_complex_data(sand_tracker_seeding
-                          EXPORT_HEADERS utilities/wire_groups.hpp utilities/station_points.hpp
-                                         utilities/bending_frame.hpp utilities/seed_time_fit.hpp triplet_seeding.hpp
-                                         seed_builder.hpp seed_fit_interface.hpp)
+sandreco_add_complex_data(sand_tracker_seeding EXPORT_HEADERS seed_builder.hpp seed_fit_interface.hpp)
 
-target_sources(sand_tracker_seeding PRIVATE utilities/wire_groups.cpp utilities/station_points.cpp
+target_sources(sand_tracker_seeding PRIVATE utilities/wire_groups.hpp utilities/station_points.hpp
+                                            utilities/bending_frame.hpp utilities/seed_time_fit.hpp triplet_seeding.hpp
+                                            utilities/wire_groups.cpp utilities/station_points.cpp
                                             utilities/bending_frame.cpp utilities/seed_time_fit.cpp
                                             triplet_seeding.cpp seed_builder.cpp seed_fit_interface.cpp)
 

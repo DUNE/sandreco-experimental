@@ -1,7 +1,5 @@
 #pragma once
 
-#include "triplet_seeding.hpp"
-
 #include <common/data.h>
 #include <common/timerange.h>
 #include <kalman_engine/kalman/session.hpp>
@@ -11,10 +9,15 @@
 #include <ufw/config.hpp>
 
 #include <cstddef>
+#include <memory>
 #include <vector>
 
 namespace sand {
   class geoinfo;
+}
+
+namespace sand::tracker::seeding::triplets {
+  struct triplet_settings;
 }
 
 /**
@@ -202,6 +205,9 @@ namespace sand::tracker::seeding {
     seed_builder(const seed_builder&)             = delete;
     seed_builder& operator= (const seed_builder&) = delete;
 
+    /// Defined in the .cpp, where triplets::triplet_settings is complete
+    ~seed_builder();
+
     /**
      * @brief The seeds of a set of hits of one time window: triplets::build_triplet_seeds() with the settings of
      *        the builder, the tracker of sand::geoinfo, a field probe of sand::geoinfo bound for this call, and the
@@ -221,8 +227,10 @@ namespace sand::tracker::seeding {
                        const reco::timerange& range, sand::tracker::kalman::session& kfs) const;
 
    private:
-    triplets::triplet_settings m_settings; ///< The settings
-    const sand::geoinfo* m_geo;            ///< sand::geoinfo of the job, not owned: its tracker and its field
+    /// The settings, behind a pointer so that this header does not include triplet_seeding.hpp (rule 11 of
+    /// docs/tracker/architecture.md): the users of the global see neither the seeder nor its settings
+    std::unique_ptr<const triplets::triplet_settings> m_settings;
+    const sand::geoinfo* m_geo; ///< sand::geoinfo of the job, not owned: its tracker and its field
   };
 
 } // namespace sand::tracker::seeding
