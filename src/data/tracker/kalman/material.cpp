@@ -151,8 +151,8 @@ namespace sand::tracker::kalman {
 
   namespace detail {
 
-    midpoint_solution midpoint_iteration(double ea, const particle_hypothesis& hyp, const sand::material_layer& l,
-                                         double len, double s, int max_iterations) {
+    std::optional<double> midpoint_iteration(double ea, const particle_hypothesis& hyp, const sand::material_layer& l,
+                                             double len, double s, int max_iterations) {
       double const mass = hyp.mass;
       auto dedx_at      = [&](double e) -> double {
         if (e <= mass) {
@@ -160,19 +160,17 @@ namespace sand::tracker::kalman {
         }
         return bethe_bloch(std::sqrt(e * e - mass * mass), hyp, l);
       };
-      midpoint_solution res;
       double f0 = dedx_at(ea);
       if (!(f0 > 0.) || !std::isfinite(f0)) {
-        return res;
+        return std::nullopt;
       }
       double eb      = ea - s * len * f0;
       bool converged = false;
       for (int it = 0; it < max_iterations; ++it) {
-        res.iterations  = it + 1;
         double const em = 0.5 * (ea + eb);
         double const f  = dedx_at(em);
         if (!(f > 0.) || !std::isfinite(f) || eb <= mass) {
-          return res;
+          return std::nullopt;
         }
         double const next = ea - s * len * f;
         converged         = std::abs(next - eb) < s_midpoint_tolerance * ea;
@@ -185,15 +183,12 @@ namespace sand::tracker::kalman {
         UFW_DEBUG("sand::tracker::kalman: the implicit-midpoint iteration of the energy loss did not converge in {} "
                   "iterations (E = {} MeV, path {} mm in {}, loss sign {}): no result, as for a particle that stops",
                   max_iterations, ea, len, l.material.name, s);
-        res.status = midpoint_status::not_converged;
-        return res;
+        return std::nullopt;
       }
       if (eb <= mass) {
-        return res;
+        return std::nullopt;
       }
-      res.energy = eb;
-      res.status = midpoint_status::converged;
-      return res;
+      return eb;
     }
 
   } // namespace detail
@@ -234,11 +229,11 @@ namespace sand::tracker::kalman {
         return bethe_bloch(std::sqrt(e * e - mass * mass), hyp, l);
       };
 
-      midpoint_solution const mid = detail::midpoint_iteration(ea, hyp, l, len, s, s_max_midpoint_iterations);
-      if (mid.status != midpoint_status::converged) {
+      std::optional<double> const mid = detail::midpoint_iteration(ea, hyp, l, len, s, s_max_midpoint_iterations);
+      if (!mid) {
         return s_stopped;
       }
-      double const eb = mid.energy;
+      double const eb = *mid;
       double const em = 0.5 * (ea + eb);
       double const f  = dedx_at(em);
       if (!(f > 0.) || !std::isfinite(f)) {

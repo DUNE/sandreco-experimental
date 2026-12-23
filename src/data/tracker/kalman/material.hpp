@@ -268,20 +268,6 @@ namespace sand::tracker::kalman {
    */
   int energy_loss_sign(int direction, double z_from, double z_to);
 
-  /// Outcome of detail::midpoint_iteration(), the implicit midpoint of the energy loss of the material step.
-  enum class midpoint_status {
-    converged,    ///< The iteration converged: the energy is the solution
-    stopped,      ///< The particle stops in the layer (dE/dx not positive or energy below the mass)
-    not_converged ///< The iteration reached its maximum number of iterations without converging
-  };
-
-  /// Solution of the implicit midpoint equation of the energy loss in a layer: see detail::midpoint_iteration().
-  struct midpoint_solution {
-    double energy{0};                                 ///< Energy after the layer [MeV]; meaningful only if converged
-    int iterations{0};                                ///< Number of fixed-point iterations done
-    midpoint_status status{midpoint_status::stopped}; ///< Whether the energy is the solution
-  };
-
   namespace detail {
     /**
      * @brief Energy after a layer from the ionisation alone: the implicit midpoint equation of material_step_mixture(),
@@ -301,13 +287,14 @@ namespace sand::tracker::kalman {
      * @param length         Path length in the material [mm]
      * @param loss_sign      +1 to lose energy, -1 to gain it (see energy_loss_sign())
      * @param max_iterations Maximum number of iterations
-     * @return The energy E1 that solves E1 = E0 - loss_sign * length * dE/dx(Em), Em = (E0 + E1) / 2, dE/dx being the
-     *         bethe_bloch(), with the number of iterations; or the status stopped if dE/dx is not
-     *         positive and finite or the energy falls to the mass, or not_converged if the iteration does not converge
-     *         within max_iterations. Both are treated by the material step as a particle that stops: no result.
+     * @return The energy E1 that solves E1 = E0 - loss_sign * length * dE/dx(Em), Em = (E0 + E1) / 2, dE/dx being
+     *         bethe_bloch(), if the iteration converged; std::nullopt if dE/dx is not positive and finite or the energy
+     *         falls to the mass (the particle stops), or if the iteration does not converge within max_iterations
+     *         (logged with UFW_DEBUG). The material step treats both as a particle that stops: no result.
      */
-    midpoint_solution midpoint_iteration(double energy, const particle_hypothesis& hyp, const sand::material_layer& l,
-                                         double length, double loss_sign, int max_iterations);
+    std::optional<double> midpoint_iteration(double energy, const particle_hypothesis& hyp,
+                                             const sand::material_layer& l, double length, double loss_sign,
+                                             int max_iterations);
   } // namespace detail
 
   /// Effect of a layer on the state: output of material_step(), and of each component of material_step_mixture().
@@ -372,13 +359,13 @@ namespace sand::tracker::kalman {
    *         and finite or a negative or not finite variance of it; if traversed_radiation_lengths is negative or
    *         not finite (check_traversed_radiation_lengths()).
    *
-   * For each component, the energy after the continuous part solves E1 = E0 - loss_sign * L * dE/dx(Em) with Em = (E0 +
-   * E1) / 2 (implicit midpoint, detail::midpoint_iteration()), dE/dx being bethe_bloch(). The scheme is symmetric:
-   * losing and then gaining the energy in the same layer returns the initial energy to the precision of the iteration,
-   * so a forward and a backward propagation are exact inverses. The kept fraction z multiplies the energy after the
-   * continuous part along the motion (loss_sign = +1); against the motion the energy is first divided by z, so that the
-   * inverse property holds for it too. The new q/p is sign(q) |q| / p1. A track with q/p = 0 (infinite momentum) is
-   * left unchanged and gets no noise.
+   * For each component, the energy after the continuous part solves E1 = E0 - loss_sign * L * dE/dx(Em) with
+   * Em = (E0 + E1) / 2 (implicit midpoint, detail::midpoint_iteration()), dE/dx being bethe_bloch(). The scheme is
+   * symmetric: losing and then gaining the energy in the same layer returns the initial energy to the precision of the
+   * iteration, so a forward and a backward propagation are exact inverses. The kept fraction z multiplies the energy
+   * after the continuous part along the motion (loss_sign = +1); against the motion the energy is first divided by z,
+   * so that the inverse property holds for it too. The new q/p is sign(q) |q| / p1. A track with q/p = 0 (infinite
+   * momentum) is left unchanged and gets no noise.
    *
    * The energy-loss fluctuations add to the noise Q(q/p, q/p) = (d(q/p)/dE)^2 var(E), with var(E) =
    * bohr_energy_variance() and d(q/p)/dE = -q E / p^3, both at the midpoint Em. Since Em is the same for the two
