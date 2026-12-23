@@ -195,11 +195,11 @@ It scans every library of its search path only when that file is missing. So:
 
 - the fit service keeps its class `sand::tracker::kalman::engine`, its key in `globals` and therefore its library
   name `sand_tracker_kalman_engine`;
-- a module target is named `sand_tracker_<module>` and its class `sand::tracker::<module>`. Four classes lose the
-  doubled "tracker": `tracker_hit_builder` becomes `hit_builder`, `tracker_track_finder` becomes `track_finder`,
-  `tracker_ideal_tracks` becomes `ideal_tracks` and `tracker_validation` becomes `track_validation`. Their keys change
-  in every job configuration. Phase-3 step 7 updates every job of the repository, and its merge request must
-  announce the change to the users of the chain.
+- a module target is named `sand_tracker_<module>` and its class `sand::tracker::<module>`. Four classes lost the
+  doubled "tracker" at step 7c: `tracker_hit_builder` became `hit_builder`, `tracker_track_finder` became
+  `track_finder`, `tracker_ideal_tracks` became `ideal_tracks` and `tracker_validation` became `track_validation`.
+  Their keys changed in every job of the repository, and the merge request of step 7c announces the change to the
+  users of the chain.
 
 ### Below the chain: settings checks
 
@@ -482,7 +482,6 @@ Where step 5 departs from this page as it was, and why:
   `finding.cpp` and `road_daf.cpp` use `check_helpers.hpp`, internal to the library and not installed, which holds the
   helpers of the former `settings_check.cpp` (they differ from those of the seed library by a bound that can be
   exclusive, needed for `used_weight` < 1). The helpers of the seed library are internal to it by their documentation.
-  The sentinels stay in `finding.hpp` until step 7 too.
 - The road takes the planes as `plane_list`, the pointers to the planes of geoinfo in the order of
   `get_plane_by_z_order()`, rather than the tracker itself: the road needs only the z and the station of an ordered
   sequence of planes, and a smaller interface keeps it independent of the rest of the geometry (the tests can then
@@ -546,14 +545,14 @@ types) and ROOT RIO; the track and seed validations link it, and neither links t
 `validation_summary.py`, the script that tabulates the JSON summaries ([validation.md](validation.md)), is in
 `tools/` since step 6. It is a tool for people and has users, so rule 9 keeps it.
 
-**Modules** (`src/processes/tracker/validation/<module>`, since step 6). Classes, targets, source files and keys keep
-their names until step 7, which renames them (section "Layers"); the folders already have the names of step 7.
+**Modules** (`src/processes/tracker/validation/<module>`, since step 6). Classes, targets, source files and keys have
+the names of their folders since step 7c (section "Layers").
 
 | Module (target) | Folder | Files | Purpose |
 |---|---|---|---|
-| track validation (`sand_tracker_tracker_validation`, class `tracker_validation`; step 7: `sand_tracker_track_validation`, `track_validation`) | `track_validation` | `tracker_validation.hpp/.cpp` (Doxygen of the module, configuration, `run()`, end of the job), `tracker_validation_output.cpp` (the histograms and trees of the output file, `book()`), `tracker_validation_summary.cpp` (the JSON summary, `write_summary()`), `tracker_validation_internal.hpp` (names shared by these files), `energy_loss.hpp/.cpp` (the energy a true particle loses) | Efficiency, purity, resolutions and pulls of the tracks |
+| track validation (`sand_tracker_track_validation`, class `track_validation`) | `track_validation` | `track_validation.hpp/.cpp` (Doxygen of the module, configuration, `run()`, end of the job), `track_validation_output.cpp` (the histograms and trees of the output file, `book()`), `track_validation_summary.cpp` (the JSON summary, `write_summary()`), `track_validation_internal.hpp` (names shared by these files), `energy_loss.hpp/.cpp` (the energy a true particle loses) | Efficiency, purity, resolutions and pulls of the tracks |
 | seed validation (`sand_tracker_seed_validation`) | `seed_validation` | `seed_validation.hpp/.cpp` (Doxygen, configuration, `book()`, `run()`, end of the job), `seed_validation_summary.cpp` (the JSON summary, with the bins and fractions only it uses), `seed_validation_internal.hpp` | The same for the seeds; views of a seed from `views()` of geoinfo |
-| ideal tracks (`sand_tracker_tracker_ideal_tracks`, class `tracker_ideal_tracks`; step 7: `sand_tracker_ideal_tracks`, `ideal_tracks`) | `ideal_tracks` | `tracker_ideal_tracks.hpp/.cpp`, not split | Tracks built and fitted from the MC truth, the reference of the validation |
+| ideal tracks (`sand_tracker_ideal_tracks`, class `ideal_tracks`) | `ideal_tracks` | `ideal_tracks.hpp/.cpp`, not split | Tracks built and fitted from the MC truth, the reference of the validation |
 
 `run()` of the track validation (about 330 lines) stays whole: its parts (truth of the particles, association, rows
 of the tracks, rows of the particles) share local variables and lambdas, and splitting it would mean new member
@@ -811,7 +810,18 @@ Step 7 is done in three parts, each with its own "done":
   `sand_tracker_validation_truth_comparison` (formerly `sand_tracker_validation`), with `min_purity` (moved from the
   two modules to `globals`, a change of the job files) and the registry of the output paths. Outputs identical. The
   known exceptions to rule 12 are in section "Rules".
-- **7c**: the renames of classes, targets and module keys.
+- **7c** (done): the four modules renamed, with their targets, libraries, source files, keys and messages:
+  `sand::tracker::hit_builder` (`sand_tracker_hit_builder`), `track_finder` (`sand_tracker_track_finder`),
+  `ideal_tracks` (`sand_tracker_ideal_tracks`) and `track_validation` (`sand_tracker_track_validation`, files
+  `track_validation*.hpp/.cpp`); every job of the repository updated; the framework jobs keep their file names,
+  numbers, random seeds and output file names. The tests named after an old class renamed with it
+  (`track_finder_config`, `ideal_tracks_config`, `track_validation`, the executable `track_validation_output` of
+  `509_tracker_validation_output`, the check module `sand::test::track_finder_check` of job 514) and two after what
+  they test (`seeding_utilities`, the folder `seeding/utilities/`; `validation_truth_comparison`, the library of the
+  global). Before the renames: the check that made the validation modules fail on a leftover `min_purity` removed
+  (the key is now ignored there, like any key a module does not read; the global still rejects unknown keys), and the
+  standalone test `seed_builder_selection` of the triplet selection through `seed_builder::build()`, on hits computed
+  from known tracks on the wires of the test geometry. Outputs identical.
 
 ## Open items
 
