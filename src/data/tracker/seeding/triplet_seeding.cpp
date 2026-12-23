@@ -147,7 +147,7 @@ namespace sand::tracker::seeding::triplets {
     std::vector<triplet> make_triplets(const std::vector<station_point>& points, std::size_t last,
                                        const std::vector<bool>& used, const bending_frame& frame,
                                        const std::function<double(const std::array<std::size_t, 3>&)>& z_seed,
-                                       const triplet_config& cfg) {
+                                       const triplet_settings& cfg) {
       std::vector<triplet> result;
       auto const& p3       = points[last];
       std::size_t const s3 = p3.station;
@@ -285,7 +285,7 @@ namespace sand::tracker::seeding::triplets {
         double const vn = std::hypot(frame.v.x(), frame.v.y());
         sand::dir_3d const shift(frame.v.x() / vn, frame.v.y() / vn, 0.);
         std::optional<candidate> best;
-        for (auto& t : make_triplets(points, last, used, frame, z_seed, s.triplets)) {
+        for (auto& t : make_triplets(points, last, used, frame, z_seed, s)) {
           auto wires = wires_of(t.points);
           if (wires.size() < s.min_wires) {
             continue;
@@ -372,16 +372,12 @@ namespace sand::tracker::seeding::triplets {
 
   // The checks of the settings of the triplet seeder, with the helpers of common/utils/settings_checks.h.
 
-  std::optional<std::string> check(const triplet_config& cfg) {
-    return su::first({su::integer("triplets.max_gap", cfg.max_gap, 0),
-                      su::number("triplets.max_slope", cfg.max_slope, 0., false),
-                      su::number("triplets.max_line_chi2", cfg.max_line_chi2, 0., false)});
-  }
-
   std::optional<std::string> check(const triplet_settings& s) {
     // min_wires: at least one degree of freedom for seeding::seed_quality(), 6 parameters + 1; s_unset_count (0) fails
     return su::first(
-        {seeding::check(s.points), check(s.triplets),
+        {seeding::check(s.points), su::integer("triplets.max_gap", s.max_gap, 0),
+         su::number("triplets.max_slope", s.max_slope, 0., false),
+         su::number("triplets.max_line_chi2", s.max_line_chi2, 0., false),
          su::number("bending_frame.min_sin", s.bending_min_sin, 0., false, 1.), seeding::check(s.fit),
          su::integer("min_wires", s.min_wires, static_cast<std::size_t>(kf::s_dim) + 1),
          su::number("max_chi2_ndf", s.max_chi2_ndf, 0., false), su::number("min_momentum", s.min_momentum, 0., false),

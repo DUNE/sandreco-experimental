@@ -48,20 +48,6 @@
 
 namespace sand::tracker::seeding::triplets {
 
-  /// Settings of the triplets (keys `triplets.*` of sand::tracker::seeding::seed_builder); NaN or s_unset_int: not set.
-  struct triplet_config {
-    double max_slope{s_nan};     ///< Largest |dv/dw| between two points of a triplet, in the bending plane, > 0
-    double max_line_chi2{s_nan}; ///< Largest chi2 of the line through the three points in the non-bending plane, > 0
-    /// Stations skipped at most between the first and last station, >= 0 (above 1: not studied)
-    int max_gap{s_unset_int};
-  };
-
-  /**
-   * @brief Check the settings of the triplets.
-   * @return The first problem, naming the key of sand::tracker::seeding::seed_builder, or nothing if they are valid
-   */
-  std::optional<std::string> check(const triplet_config& cfg);
-
   namespace detail {
     /**
      * @brief The state of three points: circle in the bending plane, straight line in the non-bending coordinate
@@ -98,7 +84,13 @@ namespace sand::tracker::seeding::triplets {
    */
   struct triplet_settings {
     point_config points;     ///< Keys points.max_chi2 and points.min_crossing
-    triplet_config triplets; ///< Keys triplets.max_slope, triplets.max_line_chi2 and triplets.max_gap
+    /// Key triplets.max_slope: largest |dv/dw| between two points of a triplet, in the bending plane, > 0
+    double max_slope{s_nan};
+    /// Key triplets.max_line_chi2: largest chi2 of the line through the three points in the non-bending plane, > 0
+    double max_line_chi2{s_nan};
+    /// Key triplets.max_gap: stations skipped at most between the first and last station of a triplet, >= 0 (above 1:
+    /// not studied)
+    int max_gap{s_unset_int};
     /// Key bending_frame.min_sin: least sine of the angle of the field with z, in (0, 1]
     double bending_min_sin{s_nan};
     /// Keys fit.max_iterations, fit.convergence, fit.prior_position, fit.prior_slope, fit.prior_qop,

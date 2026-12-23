@@ -399,7 +399,7 @@ The rest of the library:
 
 | File | Purpose |
 |---|---|
-| `triplet_seeding.hpp/.cpp` | The triplet seeder: three stations, the circle in the bending plane, the seed state (`triplet_config`, `triplet_settings`, `build_triplet_seeds`; `detail::circle_state`, the triplets internal) |
+| `triplet_seeding.hpp/.cpp` | The triplet seeder: three stations, the circle in the bending plane, the seed state (`triplet_settings`, `build_triplet_seeds`; `detail::circle_state`, the triplets internal) |
 | `seed_builder.hpp/.cpp` | The seed service, a ufw global: reads and checks the seeding settings once and builds the seeds of a window |
 | `seed_fit_interface.hpp/.cpp` | How a seed enters the fit: the seed state conversions (`to_kalman_state(seed)`, `set_seed_state`), `seed_quality` with its result and status, the wire lookup it takes, and `s_seed_time_hypothesis` |
 
@@ -732,7 +732,8 @@ Step 7 is done in three parts, each with its own "done":
   them); `accepted_track` removed, `find_tracks()` returns the candidates (the tracks of each iteration are counted
   in `finder_counters::accepted`); `row_t` removed, the same type as `vector_t`; rule 10 in the triplet seeder:
   `make_triplets()` and `triplet` in the unnamed namespace of `triplet_seeding.cpp`, `circle_state()` in `detail` with
-  its test (the exception of rule 10 extended to it).
+  its test (the exception of rule 10 extended to it); `triplet_config` removed, its members and checks in
+  `triplet_settings` and `check(triplet_settings)`, in the same order and with the same messages.
 - **7c**: the renames of classes, targets and module keys.
 
 ## Open items

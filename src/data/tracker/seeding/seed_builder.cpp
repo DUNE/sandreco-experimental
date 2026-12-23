@@ -28,9 +28,9 @@ namespace sand::tracker::seeding {
       triplets::triplet_settings s;
       s.points.max_chi2        = su::number(cfg, s_name, "points.max_chi2");
       s.points.min_crossing    = su::number(cfg, s_name, "points.min_crossing");
-      s.triplets.max_gap       = su::integer<int>(cfg, s_name, "triplets.max_gap");
-      s.triplets.max_slope     = su::number(cfg, s_name, "triplets.max_slope");
-      s.triplets.max_line_chi2 = su::number(cfg, s_name, "triplets.max_line_chi2");
+      s.max_gap                = su::integer<int>(cfg, s_name, "triplets.max_gap");
+      s.max_slope              = su::number(cfg, s_name, "triplets.max_slope");
+      s.max_line_chi2          = su::number(cfg, s_name, "triplets.max_line_chi2");
       s.bending_min_sin        = su::number(cfg, s_name, "bending_frame.min_sin");
       s.fit.max_iterations     = su::integer<int>(cfg, s_name, "fit.max_iterations");
       s.fit.convergence        = su::number(cfg, s_name, "fit.convergence");
