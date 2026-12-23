@@ -17,7 +17,7 @@
  * @brief The points of a station, where the groups of adjacent wires (wire_groups.hpp) of two or three views cross,
  *        with their uncertainty, and their settings. One of the seeding utilities (seeding/utilities/). Nothing here
  * reads sand::geoinfo or the Monte Carlo truth: the seeder gives the place of each wire. Checked on constructed wires by
- * the standalone test tracker_seeding_utilities. See docs/tracker/pattern_recognition.md, section "Seeds".
+ * the standalone test seeding_utilities. See docs/tracker/pattern_recognition.md, section "Seeds".
  */
 
 namespace sand::tracker::seeding {

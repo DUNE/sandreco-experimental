@@ -441,11 +441,11 @@ study material is outside the repository (issue 189).
 
 ### Tests
 
-- `tracker_seeding_utilities` (standalone, `tests/standalone/seeding`): groups of adjacent wires; the point of two
+- `seeding_utilities` (standalone, `tests/standalone/seeding`): groups of adjacent wires; the point of two
   views and its stereo covariance (exact); the point of three views; ghosts of two particles removed by the third view,
   a missing third view flagged, and the ghost of three particles that no view removes; the bending frame of the field;
-  the time of a constructed track from exact TDCs (exact to 1e-6 ns) and on smeared toys; the window cut; the order of
-  the output for shuffled inputs.
+  the time of a constructed track from exact TDCs (exact to 1e-6 ns) and on smeared toys; the order of the output
+  for shuffled inputs.
 - `tracker_triplet_seeding` (same folder): circle, p_T and sign of q/p on constructed triplets (mirror, reversed field,
   dip, straight).
 - `tracker_seed_builder_config` (same folder): the global built in a context with `sand::geoinfo`; the values of a

@@ -17,7 +17,7 @@
  *        state and gives its time, and its settings. Nothing here depends on triplets of stations: the fit starts
  *        from any state on the seed plane. One of the seeding utilities (seeding/utilities/). Nothing here
  * reads sand::geoinfo or the Monte Carlo truth: the seeder gives the place of each wire. Checked on constructed wires by
- * the standalone test tracker_seeding_utilities. See docs/tracker/pattern_recognition.md, section "Seeds".
+ * the standalone test seeding_utilities. See docs/tracker/pattern_recognition.md, section "Seeds".
  */
 
 namespace sand::tracker::seeding {

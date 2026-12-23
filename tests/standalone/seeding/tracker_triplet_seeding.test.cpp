@@ -13,7 +13,7 @@
 #include <cmath>
 
 // The triplet seeder on constructed points (triplet_seeding.hpp): the circle of three station points and the sign of
-// q/p. The parts common to the seeders are in tracker_seeding_utilities.
+// q/p. The parts common to the seeders are in seeding_utilities.
 
 namespace sk = sand::tracker::seeding;
 namespace kf = sand::tracker::kalman;
