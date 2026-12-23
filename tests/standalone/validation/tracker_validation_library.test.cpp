@@ -14,6 +14,7 @@
 #include <tracker/track.h>
 
 #include <TFile.h>
+#include <TG4Trajectory.h>
 #include <TH1D.h>
 
 #include <ufw/config.hpp>
@@ -27,6 +28,7 @@
 #include <filesystem>
 #include <limits>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -206,6 +208,45 @@ BOOST_AUTO_TEST_CASE(reconstructable_cut) {
   BOOST_TEST(!val::reconstructable(0., 30, 5, cut));
   // Cuts not set fail the check that the validation modules run on their configuration
   BOOST_TEST(val::check(val::reconstructable_cut{}).has_value());
+}
+
+// The part of the truth of a particle common to the validations: production from the trajectory, the stations given,
+// and the cut on them.
+BOOST_AUTO_TEST_CASE(particle_info_of_a_particle) {
+  val::reconstructable_cut const cut{10, 2};
+  mc::particle_truth p;
+  p.track_id = 4;
+  p.charge   = -1.;
+  p.digits.resize(10);
+  TG4Trajectory g4;
+  g4.TrackId         = 4;
+  g4.ParentId        = -1;
+  g4.PDGCode         = 13;
+  g4.InitialMomentum = TLorentzVector(300., 0., 400., 510.);
+  EDEPTrajectory const primary(g4);
+
+  auto const a = val::make_particle_info(p, &primary, {0, 1}, cut);
+  BOOST_TEST(a.truth == &p);
+  BOOST_TEST(a.primary);
+  BOOST_TEST(a.p_production == 500.);
+  BOOST_TEST(a.theta_production == std::atan2(300., 400.));
+  BOOST_TEST((a.stations_with_digits == std::set<std::size_t>{0, 1}));
+  BOOST_TEST(a.reconstructable);
+
+  // A secondary on one station only: not a primary, not reconstructable
+  g4.ParentId = 2;
+  EDEPTrajectory const secondary(g4);
+  auto const b = val::make_particle_info(p, &secondary, {3}, cut);
+  BOOST_TEST(!b.primary);
+  BOOST_TEST(b.p_production == 500.);
+  BOOST_TEST(!b.reconstructable);
+
+  // No trajectory in the tree: not a primary, no production; the cut still applies
+  auto const c = val::make_particle_info(p, nullptr, {0, 1}, cut);
+  BOOST_TEST(!c.primary);
+  BOOST_TEST(std::isnan(c.p_production));
+  BOOST_TEST(std::isnan(c.theta_production));
+  BOOST_TEST(c.reconstructable);
 }
 
 // The settings shared by the validation modules: the first problem, with the key, in the order min_purity, cuts, paths.

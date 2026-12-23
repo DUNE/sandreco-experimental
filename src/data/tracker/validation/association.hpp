@@ -1,5 +1,6 @@
 #pragma once
 
+#include <edep_reader/EDEPTrajectory.h>
 #include <mc_truth/mc_truth.hpp>
 #include <validation/statistics.hpp>
 
@@ -8,6 +9,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -124,5 +126,33 @@ namespace sand::tracker::validation {
    */
   bool reconstructable(double charge, std::size_t hits, std::size_t stations_with_digits,
                        const reconstructable_cut& cut);
+
+  /**
+   * @brief What both validation modules need of a true particle: whether it is a primary, its momentum and polar
+   *        angle at production, the stations with its digits, and whether it is reconstructable. Each module adds what
+   *        it alone needs in a struct of its own derived from this one.
+   */
+  struct particle_info {
+    const sand::tracker::mc_truth::particle_truth* truth{nullptr}; ///< The particle in the truth of the event
+    bool primary{false};            ///< A primary of edep-sim (no parent); false without a trajectory
+    double p_production{s_nan};     ///< |p| at production [MeV]; NaN without a trajectory
+    double theta_production{s_nan}; ///< Polar angle at production, from +z [rad]; NaN without a trajectory
+    /// Stations with a digit of the particle, by their index along z (geoinfo wire_place::station_index)
+    std::set<std::size_t> stations_with_digits;
+    bool reconstructable{false}; ///< reconstructable() of the particle with the cuts
+  };
+
+  /**
+   * @brief The particle_info of a true particle.
+   * @param truth                The particle in the truth of the event
+   * @param trajectory           Its trajectory in the edep-sim tree, or nullptr if the tree has none: then primary is
+   *                             false and the production NaN
+   * @param stations_with_digits Stations with a digit of the particle (wire_place::station_index of their wires)
+   * @param cut                  Cuts of a reconstructable particle
+   * @pre cut passes check(): its owner, the module that reads the configuration, checks it there
+   */
+  particle_info make_particle_info(const sand::tracker::mc_truth::particle_truth& truth,
+                                   const EDEPTrajectory* trajectory, std::set<std::size_t> stations_with_digits,
+                                   const reconstructable_cut& cut);
 
 } // namespace sand::tracker::validation

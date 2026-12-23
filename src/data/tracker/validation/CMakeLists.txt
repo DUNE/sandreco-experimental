@@ -6,7 +6,8 @@ add_subdirectory(mc_truth)
 # sand_tracker_validation: the definitions of the validation shared by the validation modules (track validation and
 # seed validation), as functions of plain inputs. Headers reachable as <validation/...>, namespace
 # sand::tracker::validation, by role:
-#  - association.hpp: track or seed to true particle, classes matched, clone and fake, the reconstructable cut;
+#  - association.hpp: track or seed to true particle, classes matched, clone and fake, the reconstructable cut, the
+#    truth of a particle common to both validations (particle_info);
 #  - comparison.hpp: a fitted state, a seed or a hypothesis against the true state, the side of a wire;
 #  - statistics.hpp: core, quantiles and tails of a sample, the JSON summary of a sample;
 #  - output_files.hpp: one registry of the output paths of the validation modules, the JSON of a summary, the end of

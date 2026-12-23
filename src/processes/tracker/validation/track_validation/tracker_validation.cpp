@@ -359,28 +359,21 @@ namespace sand::tracker {
       return d;
     };
 
-    // What the tracks and the particles need of each true particle
-    struct particle_info {
-      const mc::particle_truth* truth{nullptr};
-      bool primary{false};
-      double p_production{val::s_nan};
-      double theta_production{val::s_nan};
-      double photon_fraction{val::s_nan};
-      double loss_fraction{val::s_nan};
-      std::set<std::size_t> stations_with_digits; // indices along z (wire_place::station_index)
-      bool reconstructable{false};
+    // What the tracks and the particles need of each true particle: the part common to the validations (primary,
+    // production, reconstructable), and the fractions of energy radiated and lost
+    struct particle_info : val::particle_info {
+      double photon_fraction{val::s_nan}; // radiated in photons, first to last digit
+      double loss_fraction{val::s_nan};   // lost, first to last digit
     };
     std::map<int, particle_info> info;
     for (auto const& p : truth.particles) {
-      particle_info pi;
-      pi.truth      = &p;
+      std::set<std::size_t> stations; // indices along z (wire_place::station_index)
+      for (std::size_t d : p.digits) {
+        stations.insert(tracker.place(tracker.wire_at(digits[d].channel())).station_index);
+      }
       auto const tr = tree.GetTrajectory(p.track_id);
+      particle_info pi{val::make_particle_info(p, tr != tree.end() ? &*tr : nullptr, std::move(stations), m_cut)};
       if (tr != tree.end()) {
-        pi.primary          = tr->GetParentId() == -1;
-        auto const& p0      = tr->GetInitialMomentum();
-        double const pt     = std::hypot(p0.X(), p0.Y());
-        pi.p_production     = std::hypot(pt, p0.Z());
-        pi.theta_production = std::atan2(pt, p0.Z());
         if (!p.digits.empty()) {
           auto const& first = p.digit_states.front();
           auto const& last  = p.digit_states.back();
@@ -405,10 +398,6 @@ namespace sand::tracker {
                     : val::s_nan;
         }
       }
-      for (std::size_t d : p.digits) {
-        pi.stations_with_digits.insert(tracker.place(tracker.wire_at(digits[d].channel())).station_index);
-      }
-      pi.reconstructable = val::reconstructable(p.charge, p.digits.size(), pi.stations_with_digits.size(), m_cut);
       if (m_names.find(p.pdg) == m_names.end()) {
         m_names[p.pdg] = table.at(p.pdg).name;
       }

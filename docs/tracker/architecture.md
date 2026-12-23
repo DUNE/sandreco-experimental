@@ -477,7 +477,7 @@ link: the seed validation linked the track validation for `validation_metrics.cp
 
 | File | Purpose |
 |---|---|
-| `association.hpp/.cpp` | Track or seed to particle association, track classes, the reconstructable cut |
+| `association.hpp/.cpp` | Track or seed to particle association, track classes, the reconstructable cut, the truth of a particle common to both validations (`particle_info`) |
 | `comparison.hpp/.cpp` | Comparison of a fitted or seed state with the truth: residuals, pulls, side, hypothesis |
 | `statistics.hpp/.cpp` | Statistics of a sample for the summaries: core (`s_core_sigmas`, `s_core_iterations`), quantiles, tails, the JSON summary of a sample (`sample_summary`, with the scale of its tail) |
 | `output_files.hpp/.cpp` | The output files of the validation modules: one registry of the paths in use (`output_claims`, claimed at configuration, freed by the destructor), the JSON of a summary (`nan_to_null`), the end of the ROOT file and the report of a write failure |

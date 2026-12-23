@@ -3,6 +3,7 @@
 #include <ufw/utils.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <map>
 #include <stdexcept>
@@ -104,6 +105,23 @@ namespace sand::tracker::validation {
   bool reconstructable(double charge, std::size_t hits, std::size_t stations_with_digits,
                        const reconstructable_cut& cut) {
     return charge != 0. && hits >= cut.min_hits && stations_with_digits >= cut.min_stations_with_digits;
+  }
+
+  particle_info make_particle_info(const sand::tracker::mc_truth::particle_truth& truth,
+                                   const EDEPTrajectory* trajectory, std::set<std::size_t> stations_with_digits,
+                                   const reconstructable_cut& cut) {
+    particle_info pi;
+    pi.truth = &truth;
+    if (trajectory != nullptr) {
+      pi.primary          = trajectory->GetParentId() == -1;
+      auto const& p0      = trajectory->GetInitialMomentum();
+      double const pt     = std::hypot(p0.X(), p0.Y());
+      pi.p_production     = std::hypot(pt, p0.Z());
+      pi.theta_production = std::atan2(pt, p0.Z());
+    }
+    pi.stations_with_digits = std::move(stations_with_digits);
+    pi.reconstructable      = reconstructable(truth.charge, truth.digits.size(), pi.stations_with_digits.size(), cut);
+    return pi;
   }
 
 } // namespace sand::tracker::validation
