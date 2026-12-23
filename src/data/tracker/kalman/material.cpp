@@ -106,11 +106,6 @@ namespace sand::tracker::kalman {
     return landau_xi(p, hyp, l, length) * max_energy_transfer(p, hyp) * (1. - 0.5 * beta2);
   }
 
-  energy_loss ionisation_energy_loss(double p, const particle_hypothesis& hyp, const sand::material_layer& l,
-                                     double length) {
-    return {bethe_bloch(p, hyp, l), bohr_energy_variance(p, hyp, l, length)};
-  }
-
   void mixture_capacity_exceeded(std::size_t capacity) {
     UFW_EXCEPT(std::length_error,
                fmt::format("sand::tracker::kalman::add_component: the mixture has already {} components", capacity));
@@ -163,7 +158,7 @@ namespace sand::tracker::kalman {
         if (e <= mass) {
           return -1.;
         }
-        return ionisation_energy_loss(std::sqrt(e * e - mass * mass), hyp, l, len).rate;
+        return bethe_bloch(std::sqrt(e * e - mass * mass), hyp, l);
       };
       midpoint_solution res;
       double f0 = dedx_at(ea);
@@ -236,7 +231,7 @@ namespace sand::tracker::kalman {
         if (e <= mass) {
           return -1.;
         }
-        return ionisation_energy_loss(std::sqrt(e * e - mass * mass), hyp, l, len).rate;
+        return bethe_bloch(std::sqrt(e * e - mass * mass), hyp, l);
       };
 
       midpoint_solution const mid = detail::midpoint_iteration(ea, hyp, l, len, s, s_max_midpoint_iterations);
@@ -278,7 +273,7 @@ namespace sand::tracker::kalman {
       // var(q/p) = (d(q/p)/dE)^2 var(E)
       double const pm     = std::sqrt(em * em - mass * mass);
       double const dq_de  = -q * em / (pm * pm * pm);
-      res.energy_variance = ionisation_energy_loss(pm, hyp, l, len).variance;
+      res.energy_variance = bohr_energy_variance(pm, hyp, l, len);
       res.noise(QOP, QOP) = dq_de * dq_de * res.energy_variance;
       if (vz > 0.) {
         // Fluctuations of z, var(E) = Ec^2 var(z) on the energy Ec that z multiplies along the motion. Along the

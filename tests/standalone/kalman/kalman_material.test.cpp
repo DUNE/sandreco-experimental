@@ -336,9 +336,6 @@ BOOST_AUTO_TEST_CASE(energy_loss_variance_vs_formula) {
     BOOST_CHECK_CLOSE(max_energy_transfer(c.p, c.hyp), tmax, 1e-3); // percent
     BOOST_CHECK_CLOSE(landau_xi(c.p, c.hyp, l, len), xi, 1e-3);
     BOOST_CHECK_CLOSE(bohr_energy_variance(c.p, c.hyp, l, len), bohr, 1e-3);
-    auto const loss = ionisation_energy_loss(c.p, c.hyp, l, len);
-    BOOST_CHECK_EQUAL(loss.rate, bethe_bloch(c.p, c.hyp, l));
-    BOOST_CHECK_EQUAL(loss.variance, bohr_energy_variance(c.p, c.hyp, l, len));
   }
   // xi has the factor q^2: an alpha has four times the xi of a unit charge with the same mass and momentum
   particle_hypothesis const alpha_q1{alpha.mass, 1.};
@@ -363,7 +360,7 @@ BOOST_AUTO_TEST_CASE(material_step_qop_noise) {
       double const em = e0 + 0.5 * res->energy_change, pm = std::sqrt(em * em - m * m);
       double const len = layer_path_length(l, par[TX], par[TY]);
       double const q   = qop > 0 ? 1. : -1.;
-      double const var = ionisation_energy_loss(pm, hyp, l, len).variance;
+      double const var = bohr_energy_variance(pm, hyp, l, len);
       BOOST_CHECK_GT(var, 0.);
       // em is the midpoint of the library to the last bits (E0 + E1)/2 against E0 + (E1 - E0)/2: 1e-10 relative
       BOOST_CHECK_CLOSE(res->energy_variance, var, 1e-8);
@@ -1112,8 +1109,8 @@ BOOST_AUTO_TEST_CASE(implicit_midpoint_iterations) {
   sand::material_layer const l = graphite(0., 4.);
   double const len             = 4.;
   auto energy = [](double p, const particle_hypothesis& hyp) { return std::sqrt(p * p + hyp.mass * hyp.mass); };
-  auto dedx   = [&](double e, const particle_hypothesis& hyp) {
-    return ionisation_energy_loss(std::sqrt(e * e - hyp.mass * hyp.mass), hyp, l, len).rate;
+  auto dedx                    = [&](double e, const particle_hypothesis& hyp) {
+    return bethe_bloch(std::sqrt(e * e - hyp.mass * hyp.mass), hyp, l);
   };
   // Typical cases: number of iterations, the same in both directions (deterministic: exact counts)
   struct typical {

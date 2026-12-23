@@ -723,7 +723,8 @@ Step 7 is done in three parts, each with its own "done":
   `used_fraction`, `assigned_hits`, `distinct_wires`, `judge`, `prune_and_refit` and `verdict` in `finding.cpp`;
   `in_distance_gate`, `build_road`, `road` and `road_stop` in `road_daf.cpp`), tested through `find_tracks()` and
   `road_daf()`, and `implicit_midpoint_energy()` removed, its tests through `detail::midpoint_iteration()`. Outputs
-  identical.
+  identical. A second pass (base 19856421): `energy_loss` and `ionisation_energy_loss()` removed, the callers call
+  `bethe_bloch()` for the rate and `bohr_energy_variance()` for the variance.
 - **7c**: the renames of classes, targets and module keys.
 
 ## Open items

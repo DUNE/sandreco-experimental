@@ -168,32 +168,12 @@ namespace sand::tracker::kalman {
    * is large (slow particles) it is the width of a Gaussian distribution; when kappa is small (fast muons and pions in
    * thin layers) the distribution is a Landau and the variance is dominated by rare collisions near Tmax, which still
    * change the momentum of the track.
+   *
+   * The material step adds it as the noise of the energy loss, at the midpoint energy: the variance over the whole
+   * range of energy transfers is the noise a Kalman filter needs (a Gaussian with the width of the Landau core was
+   * compared and rejected, see docs/kalman/propagation.md, section "Energy-loss fluctuations").
    */
   double bohr_energy_variance(double p, const particle_hypothesis& hyp, const sand::material_layer& l, double length);
-
-  /// Mean energy loss per unit length and variance of the loss over a path: a continuous energy-loss term.
-  struct energy_loss {
-    double rate;     ///< Mean energy loss per unit length dE/dx [MeV/mm]
-    double variance; ///< Variance of the energy loss over the path [MeV^2]
-  };
-
-  /**
-   * @brief Ionisation term of the energy-loss model: mean loss per unit length and variance of the loss in a layer.
-   * @param p      Momentum [MeV]
-   * @param hyp    Particle hypothesis
-   * @param l      Layer
-   * @param length Path length in the material [mm]
-   * @return rate = bethe_bloch(), variance = bohr_energy_variance(): the variance of the ionisation loss over the
-   *         whole range of energy transfers, which is the noise a Kalman filter needs (a Gaussian with the width of
-   *         the Landau core was compared and rejected, see the documentation). A non-positive rate is a stopped
-   *         particle, as for bethe_bloch().
-   *
-   * It is the continuous loss of every component of energy_loss_model(), applied by material_step_mixture().
-   *
-   * See docs/kalman/propagation.md, section "Energy-loss fluctuations".
-   */
-  energy_loss ionisation_energy_loss(double p, const particle_hypothesis& hyp, const sand::material_layer& l,
-                                     double length);
 
   /**
    * @brief Largest number of components of an energy-loss model, and so of the mixture of material effects of a layer.
@@ -210,12 +190,13 @@ namespace sand::tracker::kalman {
   /**
    * @brief One component of the energy-loss model of a layer: the ionisation and a discrete fraction of the energy.
    *
-   * Along the motion the component first loses energy by ionisation, ionisation_energy_loss() integrated through the
-   * layer, then keeps the fraction z of the energy left, E_out = z E_in, with mean `kept_fraction` and variance
-   * `kept_fraction_variance` (the form of a Bethe-Heitler component of the bremsstrahlung, issue 174). Against the
-   * motion the step is inverted: the energy is divided by the mean of z, then the ionisation loss is given back. With
-   * kept_fraction = 1 and kept_fraction_variance = 0 (the default) the component is the ionisation only, as for every
-   * particle today. The ionisation is the same for all components: they differ only in the weight and in z.
+   * Along the motion the component first loses energy by ionisation, bethe_bloch() integrated through the layer (with
+   * the variance bohr_energy_variance()), then keeps the fraction z of the energy left, E_out = z E_in, with mean
+   * `kept_fraction` and variance `kept_fraction_variance` (the form of a Bethe-Heitler component of the bremsstrahlung,
+   * issue 174). Against the motion the step is inverted: the energy is divided by the mean of z, then the ionisation
+   * loss is given back. With kept_fraction = 1 and kept_fraction_variance = 0 (the default) the component is the
+   * ionisation only, as for every particle today. The ionisation is the same for all components: they differ only in
+   * the weight and in z.
    *
    * See docs/kalman/propagation.md, section "Mixture of energy-loss components".
    */
@@ -321,7 +302,7 @@ namespace sand::tracker::kalman {
      * @param loss_sign      +1 to lose energy, -1 to gain it (see energy_loss_sign())
      * @param max_iterations Maximum number of iterations
      * @return The energy E1 that solves E1 = E0 - loss_sign * length * dE/dx(Em), Em = (E0 + E1) / 2, dE/dx being the
-     *         rate of ionisation_energy_loss(), with the number of iterations; or the status stopped if dE/dx is not
+     *         bethe_bloch(), with the number of iterations; or the status stopped if dE/dx is not
      *         positive and finite or the energy falls to the mass, or not_converged if the iteration does not converge
      *         within max_iterations. Both are treated by the material step as a particle that stops: no result.
      */
@@ -335,7 +316,7 @@ namespace sand::tracker::kalman {
     matrix_t F;              ///< Jacobian d(par out)/d(par in): identity except the q/p row
     sym_matrix_t noise;      ///< Process noise Q: multiple scattering on the slopes, energy-loss fluctuations on q/p
     double energy_change{0}; ///< E_out - E_in [MeV], negative for a loss
-    /// Variance of the energy loss in the layer [MeV^2]: energy_loss::variance at Em, plus Ec^2 var(z) for a component
+    /// Variance of the energy loss in the layer [MeV^2]: bohr_energy_variance() at Em, plus Ec^2 var(z) for a component
     /// with a kept fraction; the variance of the mixture after reduce_material_mixture()
     double energy_variance{0};
   };
@@ -391,20 +372,19 @@ namespace sand::tracker::kalman {
    *         and finite or a negative or not finite variance of it; if traversed_radiation_lengths is negative or
    *         not finite (check_traversed_radiation_lengths()).
    *
-   * For each component, the energy after the continuous part solves E1 = E0 - loss_sign * L * dE/dx(Em) with
-   * Em = (E0 + E1) / 2 (implicit midpoint, detail::midpoint_iteration()), dE/dx being the rate of
-   * ionisation_energy_loss(). The scheme is
-   * symmetric: losing and then gaining the energy in the same layer returns the initial energy to the precision of
-   * the iteration, so a forward and a backward propagation are exact inverses. The kept fraction z multiplies the
-   * energy after the continuous part along the motion (loss_sign = +1); against the motion the energy is first divided
-   * by z, so that the inverse property holds for it too. The new q/p is sign(q) |q| / p1. A track with q/p = 0 (infinite
-   * momentum) is left unchanged and gets no noise.
+   * For each component, the energy after the continuous part solves E1 = E0 - loss_sign * L * dE/dx(Em) with Em = (E0 +
+   * E1) / 2 (implicit midpoint, detail::midpoint_iteration()), dE/dx being bethe_bloch(). The scheme is symmetric:
+   * losing and then gaining the energy in the same layer returns the initial energy to the precision of the iteration,
+   * so a forward and a backward propagation are exact inverses. The kept fraction z multiplies the energy after the
+   * continuous part along the motion (loss_sign = +1); against the motion the energy is first divided by z, so that the
+   * inverse property holds for it too. The new q/p is sign(q) |q| / p1. A track with q/p = 0 (infinite momentum) is
+   * left unchanged and gets no noise.
    *
-   * The energy-loss fluctuations add to the noise Q(q/p, q/p) = (d(q/p)/dE)^2 var(E), with var(E) the variance of
-   * ionisation_energy_loss() and d(q/p)/dE = -q E / p^3, both at the midpoint Em. Since Em is the same for the two directions, a
-   * forward and a backward step through the layer add the same noise, whatever loss_sign. The variance of z adds
-   * (d(q/p)/dE)^2 Ec^2 var(z) at the output energy, Ec being the energy to which z applies, propagated through the
-   * continuous part against the motion.
+   * The energy-loss fluctuations add to the noise Q(q/p, q/p) = (d(q/p)/dE)^2 var(E), with var(E) =
+   * bohr_energy_variance() and d(q/p)/dE = -q E / p^3, both at the midpoint Em. Since Em is the same for the two
+   * directions, a forward and a backward step through the layer add the same noise, whatever loss_sign. The variance of
+   * z adds (d(q/p)/dE)^2 Ec^2 var(z) at the output energy, Ec being the energy to which z applies, propagated through
+   * the continuous part against the motion.
    *
    * Multiple scattering is the same for all components: the Highland angle at the mean midpoint momentum of the
    * components that do not stop, weighted by their weights (for one component, its own midpoint momentum), with the

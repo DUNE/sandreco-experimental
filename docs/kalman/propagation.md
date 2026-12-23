@@ -440,7 +440,7 @@ The noise is not differentiated.
 
 **Implementation.** `material.hpp`, `material.cpp`: `layer_path_length()`, `highland_theta0()`, `scattering_noise()`,
 `density_effect_delta()`, `bethe_bloch()`, `max_energy_transfer()`, `landau_xi()`, `bohr_energy_variance()`,
-`ionisation_energy_loss()`, `energy_loss_sign()` and `material_step()`, which take a `sand::material_layer`, and the
+`energy_loss_sign()` and `material_step()`, which take a `sand::material_layer`, and the
 constants `s_bethe_k` and `s_highland_*`; the output of `material_step()` is `material_effects` (`par`, `F`, `noise`,
 `energy_change`, `energy_variance`). The mixture and its reduction are described in
 [Mixture of energy-loss components](#mixture-of-energy-loss-components). The overload of `propagate()` is in `propagator.cpp`, the
@@ -510,9 +510,9 @@ beyond 3 sigma, and brings the q/p pulls of the stopping protons fitted against 
 1.45; the momentum bias and resolution of every sample change by at most 0.04 percentage points. It is the model of the
 library.
 
-**Implementation.** `ionisation_energy_loss(p, hyp, layer, length)` returns the ionisation term of the energy-loss
-model, `energy_loss { rate, variance }`: the mean dE/dx (`bethe_bloch()`) and var(E) (`bohr_energy_variance()`, from
-`landau_xi()` and `max_energy_transfer()`). `material_step()` integrates the rate and puts the variance in the noise;
+**Implementation.** The ionisation term of the energy-loss model is the mean dE/dx, `bethe_bloch(p, hyp, layer)`, and
+var(E), `bohr_energy_variance(p, hyp, layer, length)` (from `landau_xi()` and `max_energy_transfer()`); every caller
+needs one of the two, and calls it. `material_step()` integrates the rate and puts the variance in the noise;
 `material_effects::energy_variance` is the var(E) used. The other energy-loss processes, such as the bremsstrahlung of
 electrons (issue [174](https://baltig.infn.it/dune/sandreco/-/issues/174)), enter as components of a mixture
 ([Mixture of energy-loss components](#mixture-of-energy-loss-components)).
@@ -532,8 +532,8 @@ and a Gaussian-sum filter can be added without changing the material step, the p
 **Components.** A component (`energy_loss_component`) has a weight and a kept fraction; the ionisation is the same
 for all components and the material step applies it to each:
 
-- the ionisation (`ionisation_energy_loss()`, `energy_loss { rate, variance }`) is integrated through the layer with
-  the implicit midpoint, and its variance gives the noise of q/p at the midpoint energy Em, as in
+- the ionisation (`bethe_bloch()` for the rate, `bohr_energy_variance()` for the variance) is integrated through the
+  layer with the implicit midpoint, and its variance gives the noise of q/p at the midpoint energy Em, as in
   [Material effects](#material-effects);
 - the kept fraction z (`kept_fraction`, mean of z, and `kept_fraction_variance`, var(z); 1 and 0 by default) is a
   discrete loss, E_out = z E_in: along the motion it multiplies the energy Ec left after the ionisation,
