@@ -16,7 +16,7 @@
 // The magnetic field is uniform inside the region used, as in the GDML of nd_hall_with_lar_tms_sand_drift1
 // (MagIntVol_volume, 0.6 T along global x): a sand::uniform_field along x, read through a sand::field_probe.
 //
-// Build against sand_tracker_kalman, sand_particle_table (and ufw), ROOT and the edep-sim I/O library; see
+// Build against sand_tracker_kalman_engine, sand_particle_table (and ufw), ROOT and the edep-sim I/O library; see
 // docs/kalman/validation.md, section "Tests".
 
 #include <kalman_engine/kalman/particle.hpp>

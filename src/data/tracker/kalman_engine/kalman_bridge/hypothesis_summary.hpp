@@ -9,8 +9,8 @@
  * @file hypothesis_summary.hpp
  * @brief The summary of a fit for one mass hypothesis (sand::tracker::track::hypothesis_fit): its composition, used
  *        by to_tracker_track() for the fit of the track and by add_hypothesis_fit() for the fits of the other
- *        hypotheses. Part of the bridge between the tracker types and the Kalman library
- *        (sand_tracker_kalman_bridge). See docs/kalman/usage.md, section "Conversion to tracker::track".
+ *        hypotheses. Part of the bridge between the tracker types and the Kalman library (kalman_bridge/ of
+ *        sand_tracker_kalman_engine). See docs/kalman/usage.md, section "Conversion to tracker::track".
  */
 
 namespace sand::tracker::kalman {

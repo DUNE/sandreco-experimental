@@ -31,8 +31,8 @@ of this folder. The allow-list, with the reason of each entry, is `ALLOWED` in
 
 It depends on the edep-sim reader (`sand_edep_reader`), the geometry (`sand_geoinfo`, and a ROOT `TGeoNavigator` to
 locate the end of each particle) and the particle table (`sand_particle_table`). It does not depend on the Kalman
-library (`src/data/tracker/kalman`), and the Kalman library does not depend on it: a module that fits truth-assigned
-tracks links both.
+library (`src/data/tracker/kalman_engine`), and the Kalman library does not depend on it: a module that fits
+truth-assigned tracks links both.
 
 ## Usage
 

@@ -9,14 +9,15 @@ the toy fits and the deterministic annealing filter on toy tracks. The other pag
 All are run by ctest. The table lists them by the page and section they check.
 
 - Core, `tests/standalone/kalman/`, executables `kalman_propagator`, `kalman_material`, `kalman_filter`,
-  `kalman_session` and `kalman_daf`. They link only `sand_tracker_kalman`: no geometry, no particle table. The field is a
-  `sand::uniform_field` (or, for `fourth_order_in_non_uniform_field`, a test class derived from `sand::magnetic_field`)
-  read through a `sand::field_probe`. The material is a `sand::fixed_material_budget` of graphite layers, with the PDG
-  properties and Sternheimer parameters of graphite, read through a `sand::material_probe` (both kept by the helper
-  `fixed_material` of `kalman_test_helpers.hpp`). The hypotheses are built by hand in `kalman_test_helpers.hpp`
-  (muon mass from the PDG 2024 review, proton from CLHEP, alpha from CODATA 2022), and so is the full `daf_config`
-  of the tests (`standard_daf()`). The toy of `kalman_daf` (detector, tracks, seeds, statistics of a sample) is in
-  `kalman_daf_toy.hpp`, shared with the manual study `daf_toy_study`.
+  `kalman_session` and `kalman_daf`. They link `sand_tracker_kalman_engine`, the target of the whole library, and use
+  only the core: no geometry, no particle table. The field is a `sand::uniform_field` (or, for
+  `fourth_order_in_non_uniform_field`, a test class derived from `sand::magnetic_field`) read through a
+  `sand::field_probe`. The material is a `sand::fixed_material_budget` of graphite layers, with the PDG properties and
+  Sternheimer parameters of graphite, read through a `sand::material_probe` (both kept by the helper `fixed_material` of
+  `kalman_test_helpers.hpp`). The hypotheses are built by hand in `kalman_test_helpers.hpp` (muon mass from the PDG 2024
+  review, proton from CLHEP, alpha from CODATA 2022), and so is the full `daf_config` of the tests (`standard_daf()`).
+  The toy of `kalman_daf` (detector, tracks, seeds, statistics of a sample) is in `kalman_daf_toy.hpp`, shared with the
+  manual study `daf_toy_study`.
 - Engine layer, standalone, `tests/standalone/kalman_engine/`, executables `kalman_engine` and
   `kalman_engine_no_field`: the cases that stop a job (configuration errors, `sand::geoinfo` without a field), and in
   `kalman_engine` the material of the stations (`station_material_budget` and the `"stations"` material model). Each
@@ -27,11 +28,11 @@ All are run by ctest. The table lists them by the page and section they check.
   with the light nuclei and the engine with the `"none"` material model. The session is a member of the module, kept across the events.
 - Bridge, standalone, `tests/standalone/kalman_bridge/`, executables `track_conversion` (the conversions to
   `sand::tracker::track` and `add_hypothesis_fit()`, on constructed tracks; every status of the DAF with its stored
-  value; the layout of the stored state, element by element, and its round trip bit for bit) and `hypothesis` (`is_electron()`); they
-  link only `sand_tracker_kalman_bridge`, no geometry. `kalman_wire` checks `to_wire_geometry()` and `make_located_hit()`
-  on the drift geometry of the image, with `sand::geoinfo` (the wire, the hit and the place, field by field). The
-  quality of a seed, `seed_quality` in `tests/standalone/seeding/`, links the seed library (`sand_tracker_seeding`),
-  which holds it.
+  value; the layout of the stored state, element by element, and its round trip bit for bit) and `hypothesis`
+  (`is_electron()`); they use the bridge and the core of `sand_tracker_kalman_engine`, no geometry. `kalman_wire` checks
+  `to_wire_geometry()` and `make_located_hit()` on the drift geometry of the image, with `sand::geoinfo` (the wire, the
+  hit and the place, field by field). The quality of a seed, `seed_quality` in `tests/standalone/seeding/`, links the
+  seed library (`sand_tracker_seeding`), which holds it.
 - Material types, `tests/standalone/material/`, executable `material_types` (links only `sand_material`): the
   interval of the layers, the fixed budget and the probes. `material_table` and the framework test
   `043_material_table` check `sand::material_table`; they are described in the README of the material component.
@@ -151,10 +152,11 @@ All are run by ctest. The table lists them by the page and section they check.
 `daf_toy_study` is not run by ctest: it is the manual study of the deterministic annealing filter on the
 toy of `kalman_daf` ([Deterministic annealing filter on toy tracks](#deterministic-annealing-filter-on-toy-tracks)), built with the tests and run by hand.
 
-`gun_propagation_check.cpp` is not run by ctest. It compares the propagator with edep-sim trajectories of a particle
-gun ([Propagator against the edep-sim truth](#propagator-against-the-edep-sim-truth)) and needs an edep-sim file; build it against `sand_tracker_kalman`, `sand_magnetic_field`,
-`sand_particle_table` and ufw (include paths `src/data/tracker`, `src/data/common`, `include` and the Geant4 include
-directory for CLHEP), ROOT and the edep-sim I/O library.
+`gun_propagation_check.cpp` is not run by ctest. It compares the propagator with edep-sim trajectories of a particle gun
+([Propagator against the edep-sim truth](#propagator-against-the-edep-sim-truth)) and needs an edep-sim file; build it
+against `sand_tracker_kalman_engine`, `sand_magnetic_field`, `sand_particle_table` and ufw (include paths
+`src/data/tracker`, `src/data/common`, `include` and the Geant4 include directory for CLHEP), ROOT and the edep-sim I/O
+library.
 
 ## Propagator against the edep-sim truth
 

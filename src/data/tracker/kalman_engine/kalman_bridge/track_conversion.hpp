@@ -15,7 +15,7 @@
  * @brief Conversions between the track of the Kalman library (sand::tracker::kalman::track) and the track of the
  *        tracker (sand::tracker::track), the persistent one, and the copy of a state into and out of the arrays of a
  *        stored state (track site and seed). Part of the bridge between the tracker types and the Kalman library
- *        (sand_tracker_kalman_bridge).
+ *        (kalman_bridge/ of sand_tracker_kalman_engine).
  *
  * The Kalman track is internal to the library: candidates with a wire geometry and a TDC, and the fit result in the
  * order of the fit. The tracker track holds keys into the `tracker_hits` store and the fit result along the motion.

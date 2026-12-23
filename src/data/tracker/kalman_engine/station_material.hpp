@@ -13,8 +13,8 @@
 /**
  * @file station_material.hpp
  * @brief Material of the tracker stations for the tracker Kalman filter, built from the layers of
- *        sand::geoinfo::tracker_info and the properties of sand::material_table. Part of the engine layer
- *        (sand_tracker_kalman_engine).
+ *        sand::geoinfo::tracker_info and the properties of sand::material_table. A file of the global
+ *        sand::tracker::kalman::engine (sand_tracker_kalman_engine), not installed.
  *
  * See docs/kalman/propagation.md, section "Material models".
  */

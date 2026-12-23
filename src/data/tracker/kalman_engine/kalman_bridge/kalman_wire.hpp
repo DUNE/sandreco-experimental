@@ -12,7 +12,7 @@
  * @file kalman_wire.hpp
  * @brief The wires of the geometry (sand::geoinfo::tracker_info) as the Kalman library takes them, and a hit with its
  *        wire and its place in the geometry (located_hit), as the seeding and the track finding use it. Part of the
- *        bridge between the tracker types and the Kalman library (sand_tracker_kalman_bridge).
+ *        bridge between the tracker types and the Kalman library (kalman_bridge/ of sand_tracker_kalman_engine).
  */
 
 namespace sand::tracker::kalman {

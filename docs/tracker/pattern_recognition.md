@@ -137,8 +137,8 @@ time windows library (`sand_tracker_time_windows`, header `time_windows/time_win
 
 - `sand::tracker::hits_per_window(hits, windows)`: the keys of the hits of each window, one vector per window in the
   order of the windows (empty for a window without hits), each ordered by the start of the crossing interval, equal
-  starts by position in the store; made with
-  `sand::reco::timeslicer::slice_disjoint()`. The windows must be ordered and disjoint, as the slicer makes them.
+  starts by position in the store; made with `sand::reco::timeslicer::slice_disjoint()`. The windows must be ordered
+  and disjoint, as the slicer makes them.
 
 ```cpp
 #include <time_windows/time_windows.hpp>
@@ -249,13 +249,16 @@ equal, bit for bit, to `seed_quality()` recomputed with a session of the engine.
 | `seed_builder.hpp` | `sand::tracker::seeding` | the global, which reads the settings and runs the triplet seeder |
 | `seed_fit_interface.hpp` | `sand::tracker::seeding` | the seed as the Kalman fit takes it: `to_kalman_state(seed)`, `set_seed_state()`, `s_seed_time_hypothesis` and `seed_quality()`, used by every seeder, the track finding and the validation |
 
-Another seeder goes in its own pair of files and namespace, next to the triplets, and uses the utilities only.
+Another seeder goes in its own pair of files and namespace, next to the triplets, and uses the utilities only. Only
+`seed_builder.hpp` and `seed_fit_interface.hpp` are installed, what the modules use (rule 11 of
+[the architecture](architecture.md)): `seed_builder` holds the settings of the seeder behind a pointer, so its header
+does not include `triplet_seeding.hpp`, and the seeder and the utilities are files of the library.
 
 The hits, for the seeders as for the track finding, are `sand::tracker::kalman::located_hit` of the bridge
-(`kalman_bridge/kalman_wire.hpp`, `make_located_hit()`): a hit of the store with its wire as a Kalman wire and as the
-wire of the geometry, the TDC and crossing interval of the hit, and the place of the wire in `sand::geoinfo`
-(station and view, plane in its station and along z in the tracker, identifier of the wire). The track finding
-numbers its planes as `get_plane_by_z_order()` of the tracker, so the plane of a hit is its `place.plane_along_z`.
+(`kalman_engine/kalman_bridge/kalman_wire.hpp`, `make_located_hit()`): a hit of the store with its wire as a Kalman wire
+and as the wire of the geometry, the TDC and crossing interval of the hit, and the place of the wire in `sand::geoinfo`
+(station and view, plane in its station and along z in the tracker, identifier of the wire). The track finding numbers
+its planes as `get_plane_by_z_order()` of the tracker, so the plane of a hit is its `place.plane_along_z`.
 
 A job with the seed finder must therefore list `"sand::tracker::seeding::seed_builder"` in `globals`, with every key of
 the global. Without it the seed finder fails at configuration with the message of ufw
@@ -479,11 +482,11 @@ will plug into the same `algorithm` key.
 ### Module
 
 `sand::tracker::tracker_track_finder` (`src/processes/tracker/track_finder/`) reads the hits, the windows of
-`sand::tracker::spill_slicer` and the seeds of `sand::tracker::seed_finder`, and produces the tracks. The common part
-is in `finding.hpp`, the step "road_daf" in `road_daf.hpp`, both in the library `sand_tracker_finding`
-(`src/data/tracker/finding/`) and usable without the framework; the propagations and
-the fits use a session of `sand::tracker::kalman::engine` (field, material model, calibration, DAF settings: the
-finder has no copy of them).
+`sand::tracker::spill_slicer` and the seeds of `sand::tracker::seed_finder`, and produces the tracks. The common part is
+in `finding.hpp`, the step "road_daf" in `road_daf.hpp`, both files of the module (rule 1 of
+[architecture.md](architecture.md): code used by one module only is in its folder) and usable without the framework; the
+propagations and the fits use a session of `sand::tracker::kalman::engine` (field, material model, calibration, DAF
+settings: the finder has no copy of them).
 
 ```json
 {
@@ -994,18 +997,19 @@ The efficiencies of the guns change by at most 0.5 points (µ 100% in all; π 95
 
 ### Tests
 
-- `tracker_finding` (standalone, `tests/standalone/finding`, the library `sand_tracker_finding` without the module): the
-  checks of `finder_config` and `road_config` (every range edge, the settings not set, the messages); the distance
-  gate just inside and just outside (exact, with `std::nextafter`; the time gate is tested with the time windows
-  library), and the gates on a track (a late hit and a wire two
-  cells away excluded); the road stops at the end of the tracker, after more than `max_missing_stations` consecutive
-  stations (and not before), at the station limit of the first road, and when the propagation fails; the road and the
-  DAF fit a track along and against the motion, with one and two passes; a long track (52 stations) with a seed of q/p a
-  quarter of the true one, known to 100%, is fitted from a short first road with every hit assigned and the q/p within 3
-  sigma, the second fit starting from the first; the order of the seeds (chi2 / ndf, ndf, keys, position, NaN and
-  ndf < 1 last); the bookkeeping of used hits (sum of the side weights); the acceptance (fit failed, too few wires, chi2 cut);
-  the iterations on two tracks where the second gets a seed only after the first frees its hits (one iteration finds one
-  track, three find both); shared hits.
+- `tracker_finding` (standalone, `tests/standalone/finding`, `finding.hpp` and `road_daf.hpp` without the framework: it
+  links the library of the module and includes the two headers from the folder of the module): the checks of
+  `finder_config` and `road_config` (every range edge, the settings not set, the messages); the distance gate just
+  inside and just outside (exact, with `std::nextafter`; the time gate, in the unnamed namespace of `road_daf.cpp`, is
+  reached through the road), and the gates on a track (a late hit and a wire two cells away excluded); the road stops at
+  the end of the tracker, after more than `max_missing_stations` consecutive stations (and not before), at the station
+  limit of the first road, and when the propagation fails; the road and the DAF fit a track along and against the
+  motion, with one and two passes; a long track (52 stations) with a seed of q/p a quarter of the true one, known to
+  100%, is fitted from a short first road with every hit assigned and the q/p within 3 sigma, the second fit starting
+  from the first; the order of the seeds (chi2 / ndf, ndf, keys, position, NaN and ndf < 1 last); the bookkeeping of
+  used hits (sum of the side weights); the acceptance (fit failed, too few wires, chi2 cut); the iterations on two
+  tracks where the second gets a seed only after the first frees its hits (one iteration finds one track, three find
+  both); shared hits.
 - `tracker_track_finder_config` (standalone, `tests/standalone/track_finder`): a missing key, a value of the wrong
   type, invalid values, `min_wires` 6 refused and 7 accepted, `road_first_stations`
   above 0 with `road_passes` 1 refused; `configure()` gets the global of the seeds, so the test runs in a context with

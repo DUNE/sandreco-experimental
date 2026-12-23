@@ -52,12 +52,13 @@ These rules hold for every file of the chain.
    finder for 18b, and what the conformal seeder of step 36 will reuse. This holds only for steps already in the
    plan, not for possible future needs. Accessors used only by tests are no exception: the tests that read values
    through them go with them.
-10. **The tests do not decide the structure of the code.** A public function, a type or a separate file exists only
-    if something other than a test uses it; a function used only in its own file is in the unnamed namespace of
-    that file (rule 11), and a library exists only for the users of rule 12, never for its tests. The tests go through what the chain uses. The exception is the numerical formulas where a small error
-    would not show in the final result: those of the Kalman core (Jacobians, material effects, wire distance), and the
-    circle of the triplet seeder (`seeding::triplets::detail::circle_state()`), since the seed is refitted on the
-    wires. They keep tests of their own, through a function in `detail` where they are not public.
+10. **The tests do not decide the structure of the code.** A public function, a type or a separate file exists only if
+    something other than a test uses it; a function used only in its own file is in the unnamed namespace of that file
+    (rule 11), and a library exists only for the users of rule 12, never for its tests. The tests go through what the
+    chain uses. The exception is the numerical formulas where a small error would not show in the final result: those of
+    the Kalman core (Jacobians, material effects, wire distance), and the circle of the triplet seeder
+    (`seeding::triplets::detail::circle_state()`), since the seed is refitted on the wires. They keep tests of their
+    own, through a function in `detail` where they are not public.
 11. **Headers.** A header holds one concept and has its name. What a single .cpp uses is in the unnamed namespace of
     that file. A header with a single user, tests excluded, is merged into that user when it is a detail of it; it
     stays on its own when it is a concept of its own. The headers of the modules, the data types of `include/tracker`
@@ -71,9 +72,24 @@ These rules hold for every file of the chain.
 Two examples of "checks once, at the source":
 
 - the crossing interval of a hit is checked by the hit builder, which makes the hit; `make_time_windows` and
-  `time_ordered_hits` state "every hit has a finite crossing interval" as a precondition;
+  `hits_per_window` state "every hit has a finite crossing interval" as a precondition;
 - the planes are checked by geoinfo, which makes them, and the sites of a fit are built from them; the DAF states
   "the candidates of a site lie on the plane of the site" as a precondition and has no plane check of its own.
+
+Known exceptions to rule 12, left as they are by the step "headers and libraries" of phase 3 and written here so
+that they are not taken as a model:
+
+- `hits_per_window()` (time windows library, `time_windows.hpp`): the seed finder and the track finder each compute
+  the hits of every window from the same input, the store of hits and the windows of the spill slicer. By rule 12 the
+  calculation runs once, in a process, and its result goes to the next ones as data; the library has no global. An
+  issue of its own decides where the hits of each window are made and how they are stored.
+- `make_event_truth()` (`sand_tracker_mc_truth`): the ideal tracks, the track validation and the seed validation
+  each build the truth of the event from the same edep-sim event and the same digits. The library has no global. The
+  issue on the truth of the event decides how the truth is made once and passed on as data; until then
+  `sand_tracker_mc_truth` is unchanged.
+- `seed_quality()` in the seed validation: the seed validation recomputes, with a session of the engine, the quality
+  that the seed finder computed on the same seeds, to count the seeds whose quality fails (`seeds.quality_failures`
+  of its summary and the matching branch of its ROOT file). It goes with issue 207, which changes the seed summary.
 
 ## Layers
 
@@ -86,30 +102,30 @@ every layer and is not drawn.
 flowchart BT
     subgraph L0 [0 Tracker types and time windows]
         TYPES["include/tracker: digi, hit, seed, track"]
-        TW["sand_tracker_time_windows (planned)"]
+        TW["sand_tracker_time_windows: windows, hits per window"]
     end
     subgraph L1 [1 Geometry]
         GEO["sand_geoinfo tracker_info: stations along z, views, places, planes"]
     end
     subgraph L2 [2 Kalman core]
-        CORE["sand_tracker_kalman: measurement model, propagation, material, filter, DAF, session"]
+        CORE["kalman_engine/kalman: measurement model, propagation, material, filter, DAF, session"]
     end
     subgraph L3 [3 Bridge]
-        ENG["sand_tracker_kalman_engine: fit service"]
-        BR["sand_tracker_kalman_bridge: conversions, geometry for the Kalman"]
+        ENG["kalman_engine: global engine, the fit service"]
+        BR["kalman_engine/kalman_bridge: conversions, geometry for the Kalman"]
     end
     subgraph L4 [4 Seeding]
-        SEED["sand_tracker_seeding: utilities, triplets, seed service, seed fit interface"]
+        SEED["sand_tracker_seeding: global seed_builder; utilities, triplets, seed fit interface"]
     end
     subgraph L5 [5 Track finding]
-        FIND["sand_tracker_finding: finding, road DAF"]
+        FIND["track finder module: finding, road DAF"]
     end
     subgraph L6 [6 Modules]
         MOD["spill_slicer, hit_builder, seed_finder, track_finder"]
     end
     subgraph L7 [7 Validation]
         MC["sand_tracker_mc_truth"]
-        VAL["sand_tracker_validation: association, comparison, statistics, output files"]
+        VAL["sand_tracker_validation_truth_comparison: truth_comparison, association, comparison, statistics"]
         VMOD["track_validation, seed_validation, ideal_tracks"]
     end
     TW --> TYPES
@@ -119,10 +135,8 @@ flowchart BT
     BR --> GEO
     BR --> TYPES
     SEED --> BR
-    SEED --> TW
     FIND --> SEED
     FIND --> BR
-    FIND --> TW
     MOD --> FIND
     MOD --> SEED
     MOD --> ENG
@@ -140,15 +154,19 @@ flowchart BT
 ```
 
 GitLab renders the diagram. The Doxygen pages show its source, which reads as a list of layers and dependencies. The
-Kalman core uses no other layer of the chain: it knows neither the tracker types nor the geometry. The track finding
-uses the seed library for `to_kalman_state(seed)` and its reseeding; the modules and the validation modules use the
-bridge for the conversions of the tracks, the hypotheses and the wire hits (arrows added at step 3, found by the link
-graph of the code).
+layers are those of the code, not of the targets: the core (layer 2), the bridge and the fit service (layer 3) are one
+target, `sand_tracker_kalman_engine`, offered by the global `sand::tracker::kalman::engine` (rule 12), and the track
+finding (layer 5) is code of the track finder module (rule 1). The Kalman core uses no other layer of the chain: it
+knows neither the tracker types nor the geometry, and since it shares a target with the bridge the ctest
+`kalman_core_includes` (`tests/code_rules/check_kalman_core_includes.py`) checks its includes instead of the link. The
+track finding uses the seed library for `to_kalman_state(seed)` and its reseeding; the modules and the validation
+modules use the bridge for the conversions of the tracks, the hypotheses and the wire hits (arrows added at step 3,
+found by the link graph of the code).
 
-The time windows library exists since step 7b, and its four arrows are links of the code: the seed library
-(`in_half_open_interval`), the finding library (`in_closed_interval`) and the modules (`make_time_windows`,
-`hits_per_window`) link it; it links only the tracker types and the common types. The seed and finding libraries link
-it privately, since none of their headers includes it.
+The time windows library exists since step 7b. Only the modules link it (`make_time_windows`, `hits_per_window`); it
+links only the tracker types and the common types. The two time tests it held at step 7b, `in_half_open_interval` and
+`in_closed_interval`, are in the unnamed namespaces of `triplet_seeding.cpp` and `road_daf.cpp`, their only users,
+since the step "headers and libraries" (rule 11).
 
 Targets and folders, bottom to top:
 
@@ -158,15 +176,18 @@ Targets and folders, bottom to top:
 | 0 | tracker types | header only, no target | `include/tracker` |
 | 0 | `sand_tracker_time_windows` | library | `src/data/tracker/time_windows` |
 | 1 | `sand_geoinfo` (`tracker_info`) | library, on main | `src/data/common/geoinfo` |
-| 2 | `sand_tracker_kalman` | library | `src/data/tracker/kalman` |
-| 3 | `sand_tracker_kalman_engine` | library | `src/data/tracker/kalman_engine` |
-| 3 | `sand_tracker_kalman_bridge` | library | `src/data/tracker/kalman_bridge` |
-| 4 | `sand_tracker_seeding` | library | `src/data/tracker/seeding`, utilities in `seeding/utilities` |
-| 5 | `sand_tracker_finding` | library | `src/data/tracker/finding` |
-| 6 | `sand_tracker_spill_slicer`, `sand_tracker_hit_builder`, `sand_tracker_seed_finder`, `sand_tracker_track_finder` | modules | `src/processes/tracker/<module>` |
+| 2, 3 | `sand_tracker_kalman_engine`, global `sand::tracker::kalman::engine` | library | `src/data/tracker/kalman_engine`: the core in `kalman/`, the bridge in `kalman_bridge/` |
+| 4 | `sand_tracker_seeding`, global `sand::tracker::seeding::seed_builder` | library | `src/data/tracker/seeding`, utilities in `seeding/utilities` |
+| 5, 6 | `sand_tracker_spill_slicer`, `sand_tracker_hit_builder`, `sand_tracker_seed_finder`, `sand_tracker_track_finder` | modules | `src/processes/tracker/<module>`; the track finding in the folder of the track finder |
 | 7 | `sand_tracker_mc_truth` | library | `src/data/tracker/validation/mc_truth` |
-| 7 | `sand_tracker_validation` | library | `src/data/tracker/validation` |
+| 7 | `sand_tracker_validation_truth_comparison`, global `sand::tracker::validation::truth_comparison` | library | `src/data/tracker/validation` |
 | 7 | `sand_tracker_track_validation`, `sand_tracker_seed_validation`, `sand_tracker_ideal_tracks` | modules | `src/processes/tracker/validation/<module>`: `track_validation`, `seed_validation`, `ideal_tracks` (step 6) |
+
+Installed headers (rule 11 and 12), since the step "headers and libraries": for `sand_tracker_kalman_engine`
+`engine.hpp`, the core but `filter.hpp` and the bridge; for `sand_tracker_seeding` `seed_builder.hpp` and
+`seed_fit_interface.hpp`; for `sand_tracker_validation_truth_comparison` `truth_comparison.hpp`, `association.hpp`,
+`comparison.hpp`, `statistics.hpp` and `output_files.hpp`; for `sand_tracker_time_windows` `time_windows.hpp`; for
+`sand_tracker_mc_truth` `mc_truth.hpp`. The other files of a library are reached by its tests in the build tree.
 
 **Library and class names go together.** ufw looks for the library of a module or global as `lib` followed by the
 class name with `::` replaced by `_` (for example `libsand_tracker_hit_builder.so` for `sand::tracker::hit_builder`).
@@ -249,16 +270,16 @@ left `include/tracker` as a whole for the library below (step 7b).
 
 | File | Purpose |
 |---|---|
-| `timed_hit.hpp/.cpp` | A time-ordered reference to a hit of the store (`timed_hit`) and the time order of the store (`time_ordered_hits`) |
-| `time_windows.hpp/.cpp` | The windows of a store (`make_time_windows`, before step 7b a header of the spill slicer folder), the hits of each window (`hits_per_window`), and the two time tests (below) |
+| `time_windows.hpp/.cpp` | The windows of a store (`make_time_windows`, before step 7b a header of the spill slicer folder) and the hits of each window (`hits_per_window`); in the unnamed namespace of the .cpp, the time order of the store (`timed_hit`, `time_ordered_hits`, until the step "headers and libraries" in `timed_hit.hpp/.cpp`) |
 
 The time tests were `seeding::time_in_window` and `finding::in_time_gate` (inventory D5) until step 7b. Both accept a time
 from `earliest - tolerance` up to `latest + tolerance`. The window test excludes the upper end, because a window
 is half-open; the gate on the crossing interval of a hit includes it. A single function cannot keep both behaviours,
-so they stay two functions, side by side in `time_windows.hpp`, each named and documented for its convention:
-`in_half_open_interval` and `in_closed_interval`.
+so they stay two functions, each named and documented for its convention: `in_half_open_interval` and
+`in_closed_interval`, side by side in `time_windows.hpp` at step 7b, in the unnamed namespaces of their only users
+(`triplet_seeding.cpp` and `road_daf.cpp`) since the step "headers and libraries".
 
-`make_time_windows` and `time_ordered_hits` state "every hit has a finite crossing interval" as a precondition and
+`make_time_windows` and `hits_per_window` state "every hit has a finite crossing interval" as a precondition and
 do not check it: the hit builder does. The range checks of `margin` and `min_hits` belong to the spill slicer.
 
 ### Layer 1: geometry
@@ -294,9 +315,13 @@ On the three geometries compared in the inventory (drift v2026.03.06, the drift 
 
 ### Layer 2: Kalman core
 
-Target `sand_tracker_kalman`, folder `src/data/tracker/kalman`, namespace `sand::tracker::kalman`. It knows
-states, wires, the field, the material and the fit; it does not know the tracker types or `sand_geoinfo`, and it
-keeps no plane tolerance.
+Folder `src/data/tracker/kalman_engine/kalman`, headers `<kalman_engine/kalman/...>`, namespace
+`sand::tracker::kalman`, in the target `sand_tracker_kalman_engine` of the global (rule 12; until the step "headers
+and libraries" the target `sand_tracker_kalman` in `src/data/tracker/kalman`). It knows states, wires, the field, the
+material and the fit; it does not know the tracker types or `sand_geoinfo`, and it keeps no plane tolerance: the
+ctest `kalman_core_includes` fails when a file of the core includes a header of the repository outside the core, the
+`sand.h` and `timerange.h` types, `settings_checks.h`, the field and the material types. `filter.hpp` (the Kalman
+update and the smoother, used by `daf.cpp`) is not installed.
 
 It owns the only measurement model: the wire time model and its inverses (earliest crossing time, drift radius from
 a time, the side), the wire normal and the measurement variance. Every current copy (inventory D1, D2, D3) calls
@@ -320,12 +345,12 @@ The DAF states "the candidates of a site lie on the plane of the site" as a prec
 | `session.hpp/.cpp` | A bound bundle of field probe, material probe, calibration and settings, with the calls a user needs |
 
 **Boost.** The hand-written `fixed_capacity_vector` is replaced by `boost::container::static_vector` (rule 5). The
-development image has the Boost headers (1.75), which the tests already need. `material.hpp` is a public header, so
-the CMake of `sand_tracker_kalman` declares Boost (`Boost::headers`) as a public dependency of the core, visible to
-its users; before step 4 Boost was declared only for the tests (`tools/cmake/standalone_test.cmake`). The package
-configuration of sandreco (`Config.cmake.in`) finds none of the dependencies of its targets, ROOT included, and step 4
-leaves it so. `sand_geoinfo` already uses Boost (`boost::combine` in `ecal_info.cpp`) without declaring it: to be
-reported to the geoinfo maintainers.
+development image has the Boost headers (1.75), which the tests already need. `material.hpp` is a public header, so the
+CMake of the core (since the step "headers and libraries" that of `sand_tracker_kalman_engine`) declares Boost
+(`Boost::headers`) as a public dependency of the core, visible to its users; before step 4 Boost was declared only for
+the tests (`tools/cmake/standalone_test.cmake`). The package configuration of sandreco (`Config.cmake.in`) finds none of
+the dependencies of its targets, ROOT included, and step 4 leaves it so. `sand_geoinfo` already uses Boost
+(`boost::combine` in `ecal_info.cpp`) without declaring it: to be reported to the geoinfo maintainers.
 
 Where step 4 departs from this page as it was, and why:
 
@@ -348,20 +373,22 @@ Where step 4 departs from this page as it was, and why:
 
 ### Layer 3: bridge between the tracker types and the Kalman
 
-Two libraries since phase-3 step 3, before it one (`sand_tracker_kalman_engine`), so that a user links only the role
-it uses: the seed library and the validation need the conversions and the wire geometry, not the fit service.
+Two libraries from phase-3 step 3 to the step "headers and libraries", so that a user linked only the role it used.
+Since that step the fit service, the bridge and the core are one target, `sand_tracker_kalman_engine`, in the folder
+of its global (rule 12): a library is the service of a global, and the seed library and the validation, which use the
+bridge, use the engine too or reach it through the modules.
 
-**Fit service** (`sand_tracker_kalman_engine`, folder `src/data/tracker/kalman_engine`, namespace
-`sand::tracker::kalman`). The library keeps its name because it holds the global `sand::tracker::kalman::engine`,
-whose class and key in `globals` are kept.
+**Fit service** (folder `src/data/tracker/kalman_engine`, namespace `sand::tracker::kalman`). The library keeps its
+name because it holds the global `sand::tracker::kalman::engine`, whose class and key in `globals` are kept.
 
 | File | Purpose |
 |---|---|
 | `engine.hpp/.cpp` | The `engine` global: reads and checks the calibration, propagator, DAF and material settings once, and makes sessions |
-| `station_material.hpp/.cpp` | The material budget of the tracker stations, from geoinfo (`station_material_budget`) |
+| `station_material.hpp/.cpp` | The material budget of the tracker stations, from geoinfo (`station_material_budget`); a file of the engine, not installed |
 
-**Conversions and geometry for the Kalman** (`sand_tracker_kalman_bridge`, folder `src/data/tracker/kalman_bridge`,
-namespace `sand::tracker::kalman`).
+**Conversions and geometry for the Kalman** (folder `src/data/tracker/kalman_engine/kalman_bridge`, headers
+`<kalman_engine/kalman_bridge/...>`, namespace `sand::tracker::kalman`; the target `sand_tracker_kalman_bridge` in
+`src/data/tracker/kalman_bridge` until the step "headers and libraries").
 
 | File | Purpose |
 |---|---|
@@ -394,8 +421,11 @@ Where step 3 departs from this page as it was, and why:
 
 Target `sand_tracker_seeding`, folder `src/data/tracker/seeding`, namespace `sand::tracker::seeding`. The
 utilities, the triplet seeder and the seed service, as today, but on geoinfo, with the vectors of
-`include/common/sand.h` and no hand-written dot or cross product. It uses the bridge (`sand_tracker_kalman_bridge`)
-only for what it uses: the wire geometry, `located_hit` and the state copy. It does not link the fit service.
+`include/common/sand.h` and no hand-written dot or cross product. It uses the bridge only for what it uses: the wire
+geometry, `located_hit` and the state copy; it links `sand_tracker_kalman_engine`, which holds the bridge. Its
+installed headers are `seed_builder.hpp`, the global, and `seed_fit_interface.hpp`, what the modules use;
+`seed_builder` holds the settings of the seeder behind a `std::unique_ptr`, so that its header does not include
+`triplet_seeding.hpp`.
 
 The utilities are four files in the subfolder `seeding/utilities`:
 
@@ -412,7 +442,7 @@ The rest of the library:
 |---|---|
 | `triplet_seeding.hpp/.cpp` | The triplet seeder: three stations, the circle in the bending plane, the seed state (`triplet_settings`, `build_triplet_seeds`; `detail::circle_state`, the triplets internal) |
 | `seed_builder.hpp/.cpp` | The seed service, a ufw global: reads and checks the seeding settings once and builds the seeds of a window |
-| `seed_fit_interface.hpp/.cpp` | How a seed enters the fit: the seed state conversions (`to_kalman_state(seed)`, `set_seed_state`), `seed_quality` with its result and status, the wire lookup it takes, and `s_seed_time_hypothesis` |
+| `seed_fit_interface.hpp/.cpp` | How a seed enters the fit: the seed state conversions (`to_kalman_state(seed)`, `set_seed_state`), `seed_quality` with its result, on the located hits of the seed, and `s_seed_time_hypothesis` |
 
 `seeding_utilities.hpp/.cpp` disappears (done at step 7b). Before, it held the layout, the groups, the points, the
 bending frame, the time fit, the window test, `seed_hit`, the check helpers and the sentinels (inventory M4). The
@@ -425,8 +455,9 @@ utilities and `seed_fit_interface`, and the comments of those files name step 36
 
 ### Layer 5: track finding
 
-Target `sand_tracker_finding`, folder `src/data/tracker/finding`, namespace `sand::tracker::finding`. A library since
-step 5; before, the code was inside the track finder module folder.
+Files of the track finder module, folder `src/processes/tracker/track_finder`, namespace `sand::tracker::finding`.
+The library `sand_tracker_finding` of step 5 (`src/data/tracker/finding`) went at the step "headers and libraries":
+its only user is the track finder (rule 1); before step 5, too, the code was inside the module folder.
 
 | File | Purpose |
 |---|---|
@@ -439,10 +470,10 @@ reads its keys straight into `finder_config` and `road_config`, with no field-by
 algorithm step that `find_tracks` calls is the extension point of the combinatorial Kalman (18b), and its comment
 says so.
 
-The library links the Kalman core, the bridge (`located_hit`), the seed library (`to_kalman_state(seed)`) and
-`sand_geoinfo` (the plane type of the road), each as a public dependency. It needs neither the fit service, since the
-session it uses is a core type made by the module, nor a time windows library, which does not exist yet. The module
-links the library; no library links the module, and the library tests (`tracker_finding`) do not link it.
+At step 5 the library linked the Kalman core, the bridge (`located_hit`), the seed library (`to_kalman_state(seed)`)
+and `sand_geoinfo` (the plane type of the road). Since the step "headers and libraries" these are links of the
+module, and the test `tracker_finding` links the library of the module and includes `finding.hpp` and `road_daf.hpp`
+from its folder, through `find_tracks()` and `road_daf()` as before.
 
 Where step 5 departs from this page as it was, and why:
 
@@ -475,7 +506,7 @@ Thin modules: they read their configuration, call the libraries and write their 
 | spill slicer (`sand_tracker_spill_slicer`) | `spill_slicer.hpp/.cpp` | Reads and checks `margin` and `min_hits`, writes the time windows of the spill |
 | hit builder (`sand_tracker_hit_builder`, class `hit_builder`) | `hit_builder.hpp/.cpp` | Builds the store of hits from the digits; `make_hit`, a private static member function of the class, comes from the engine library and checks the hit it makes, its crossing interval included |
 | seed finder (`sand_tracker_seed_finder`) | `seed_finder.hpp/.cpp` | Calls the seed service on each window and writes the seeds |
-| track finder (`sand_tracker_track_finder`, class `track_finder`) | `track_finder.hpp/.cpp` | Reads the finding settings, calls `find_tracks` on each window with the seeds and the reseeding of the seed service, writes the tracks |
+| track finder (`sand_tracker_track_finder`, class `track_finder`) | `track_finder.hpp/.cpp`, `finding.hpp/.cpp`, `road_daf.hpp/.cpp` (layer 5) | Reads the finding settings, calls `find_tracks` on each window with the seeds and the reseeding of the seed service, writes the tracks |
 
 ### Layer 7: validation
 
@@ -485,24 +516,32 @@ Everything used only for validation: separate folders and targets, on the allow-
 
 **MC truth** (`sand_tracker_mc_truth`, folder `src/data/tracker/validation/mc_truth`; the target keeps its name, and
 its headers are still reached as `<mc_truth/...>`). Truth per digit and per particle, the crossings of the planes of
-geoinfo and the true state on a plane (`mc_truth.hpp`); the energy a true particle loses along its motion, the
-fractions lost and radiated in photons (`energy_loss.hpp`, since step 6). `wire_planes` and `s_plane_tolerance` went
-at step 2 (layer 1).
+geoinfo and the true state on a plane (`mc_truth.hpp`). The energy a true particle loses along its motion, the
+fractions lost and radiated in photons (`energy_loss.hpp`, in the truth library from step 6), is a file of the track
+validation module, its only user, since the step "headers and libraries". `wire_planes` and `s_plane_tolerance` went
+at step 2 (layer 1). `make_event_truth()` is a known exception to rule 12 (section "Rules").
 
-**Validation library** (`sand_tracker_validation`, folder `src/data/tracker/validation`, namespace
-`sand::tracker::validation`, headers `<validation/...>`). The former `validation_metrics` of the track validation and
-the code the two validation modules copied from each other (inventory D13, D14). It removed the only module → module
-link: the seed validation linked the track validation for `validation_metrics.cpp`.
+**Validation library** (`sand_tracker_validation_truth_comparison`, folder `src/data/tracker/validation`, namespace
+`sand::tracker::validation`, headers `<validation/...>`; `sand_tracker_validation` until the step "headers and
+libraries"). The former `validation_metrics` of the track validation and the code the two validation modules copied
+from each other (inventory D13, D14). It removed the only module → module link: the seed validation linked the track
+validation for `validation_metrics.cpp`. Since the step "headers and libraries" it is offered by the global
+`sand::tracker::validation::truth_comparison` (rule 12), which holds the least purity of a match (`min_purity`, until
+then a key of each module) and the registry of the output paths of the two modules (until then a static of
+`output_files.cpp`). The other settings that the two modules share, `reconstructable.min_hits` and
+`reconstructable.min_stations_with_digits`, stay keys of each module: the jobs set them per module (job 509 uses 5
+and 1, the reference values are 10 and 2).
 
 | File | Purpose |
 |---|---|
 | `association.hpp/.cpp` | Track or seed to particle association, track classes, the reconstructable cut, the truth of a particle common to both validations (`particle_info`) |
 | `comparison.hpp/.cpp` | Comparison of a fitted or seed state with the truth: residuals, pulls, side, hypothesis |
 | `statistics.hpp/.cpp` | Statistics of a sample for the summaries: core (`s_core_sigmas`, `s_core_iterations`), quantiles, tails, the JSON summary of a sample (`sample_summary`, with the scale of its tail) |
-| `output_files.hpp/.cpp` | The output files of the validation modules: one registry of the paths in use (`output_claims`, claimed at configuration, freed by the destructor), the JSON of a summary (`nan_to_null`), the end of the ROOT file and the report of a write failure |
+| `truth_comparison.hpp/.cpp` | The global: `min_purity`, the registry of the output paths |
+| `output_files.hpp/.cpp` | The output files of the validation modules: the claims of the paths in the registry of the global (`output_claims`, claimed at configuration, freed by the destructor), the JSON of a summary (`nan_to_null`), the end of the ROOT file and the report of a write failure |
 
-Links: `sand_tracker_validation` links `sand_tracker_mc_truth` (public, its headers use the truth types) and ROOT
-RIO; the track and seed validations link it, and neither links the other.
+Links: `sand_tracker_validation_truth_comparison` links `sand_tracker_mc_truth` (public, its headers use the truth
+types) and ROOT RIO; the track and seed validations link it, and neither links the other.
 
 `validation_summary.py`, the script that tabulates the JSON summaries ([validation.md](validation.md)), is in
 `tools/` since step 6. It is a tool for people and has users, so rule 9 keeps it.
@@ -512,7 +551,7 @@ their names until step 7, which renames them (section "Layers"); the folders alr
 
 | Module (target) | Folder | Files | Purpose |
 |---|---|---|---|
-| track validation (`sand_tracker_tracker_validation`, class `tracker_validation`; step 7: `sand_tracker_track_validation`, `track_validation`) | `track_validation` | `tracker_validation.hpp/.cpp` (Doxygen of the module, configuration, `run()`, end of the job), `tracker_validation_output.cpp` (the histograms and trees of the output file, `book()`), `tracker_validation_summary.cpp` (the JSON summary, `write_summary()`), `tracker_validation_internal.hpp` (names shared by these files) | Efficiency, purity, resolutions and pulls of the tracks |
+| track validation (`sand_tracker_tracker_validation`, class `tracker_validation`; step 7: `sand_tracker_track_validation`, `track_validation`) | `track_validation` | `tracker_validation.hpp/.cpp` (Doxygen of the module, configuration, `run()`, end of the job), `tracker_validation_output.cpp` (the histograms and trees of the output file, `book()`), `tracker_validation_summary.cpp` (the JSON summary, `write_summary()`), `tracker_validation_internal.hpp` (names shared by these files), `energy_loss.hpp/.cpp` (the energy a true particle loses) | Efficiency, purity, resolutions and pulls of the tracks |
 | seed validation (`sand_tracker_seed_validation`) | `seed_validation` | `seed_validation.hpp/.cpp` (Doxygen, configuration, `book()`, `run()`, end of the job), `seed_validation_summary.cpp` (the JSON summary, with the bins and fractions only it uses), `seed_validation_internal.hpp` | The same for the seeds; views of a seed from `views()` of geoinfo |
 | ideal tracks (`sand_tracker_tracker_ideal_tracks`, class `tracker_ideal_tracks`; step 7: `sand_tracker_ideal_tracks`, `ideal_tracks`) | `ideal_tracks` | `tracker_ideal_tracks.hpp/.cpp`, not split | Tracks built and fitted from the MC truth, the reference of the validation |
 
@@ -581,11 +620,11 @@ Every file and main type of the inventory (section 1), and where it goes. "Remov
 | `include/tracker/hit.h` | `include/tracker/wire_hit.h`, class `wire_hit` (issue 209, merged at step 7b): digit, channel, TDC and `crossing_interval()`, no longer a `reco::hit` (no centre, axis or width) |
 | `include/tracker/seed.h` | unchanged |
 | `include/tracker/track.h` | unchanged; `validate()` kept: it checks the file format |
-| `include/tracker/time_windows.h`: `timed_hit`, `time_ordered_hits` | time windows library, `timed_hit.hpp/.cpp`; the finiteness check of the crossing interval becomes a precondition |
+| `include/tracker/time_windows.h`: `timed_hit`, `time_ordered_hits` | time windows library, `timed_hit.hpp/.cpp`; the finiteness check of the crossing interval becomes a precondition; since the step "headers and libraries" in the unnamed namespace of `time_windows.cpp` |
 | `include/tracker/time_windows.h`: `hits_per_window` | time windows library, `time_windows.hpp/.cpp` |
 | `include/tracker/cluster.h` | unchanged, outside the chain |
 
-### Kalman core (`src/data/tracker/kalman`)
+### Kalman core (`src/data/tracker/kalman`, since the step "headers and libraries" `kalman_engine/kalman`)
 
 | Today | Target |
 |---|---|
@@ -649,8 +688,8 @@ used only by tests are step 7.
 | `spill_slicer/make_time_windows.hpp` | time windows library, `time_windows.hpp/.cpp`; its checks of the settings and of the hits removed (spill slicer and hit builder check them) |
 | `seed_finder/seed_finder.hpp/.cpp` | unchanged role; `counters()` removed (no user); stale "default" text of its Doxygen fixed (inventory C9) |
 | `track_finder/tracker_track_finder.hpp/.cpp` (`tracker_track_finder`) | `track_finder/track_finder.hpp/.cpp` (`track_finder`); `settings`, its copy into `finder_config` (removed, step 5) and `configuration()` removed; planes from geoinfo (step 5) |
-| `track_finder/finding.hpp/.cpp` | finding library (step 5); `finder_hit` replaced by `located_hit` (step 3); sentinels from `settings_checks.h` |
-| `track_finder/road_daf.hpp/.cpp` | finding library (step 5); `in_time_gate` moves to the time windows library |
+| `track_finder/finding.hpp/.cpp` | finding library (step 5); `finder_hit` replaced by `located_hit` (step 3); sentinels from `settings_checks.h`; back in the folder of the module at the step "headers and libraries" |
+| `track_finder/road_daf.hpp/.cpp` | finding library (step 5); `in_time_gate` moves to the time windows library; back in the folder of the module at the step "headers and libraries", `in_closed_interval` in its unnamed namespace |
 | `track_finder/settings_check.cpp` | removed: the checks move to `finding.cpp` and `road_daf.cpp` (step 5), the helpers to `settings_checks.h` (step 7) |
 | `ideal_tracks/tracker_ideal_tracks.hpp/.cpp` (`tracker_ideal_tracks`) | `validation/ideal_tracks/` (step 6); class `ideal_tracks` (step 7); sites from geoinfo planes |
 | `validation/tracker_validation.hpp/.cpp` (`tracker_validation`) | `validation/track_validation/`, split by role (step 6); class `track_validation` (step 7); `stations_with_digits` branch removed (step 6) |
@@ -761,6 +800,17 @@ Step 7 is done in three parts, each with its own "done":
   - the `particle_row`, `track_row`, `seed_row` and `pair_row` of the validations: ntuple layouts, a file format;
   - the structs local to one file (`state_parameter`, the layout table of the track conversion; `fit_inputs`,
     `material_kind`, `site_digits`, `candidate`, `evaluation`): not public.
+- **Headers and libraries** (done, between the reduction of types and 7c; rules 11 and 12): the Kalman core and the
+  bridge in the folder and the target of the engine (`kalman_engine/kalman`, `kalman_engine/kalman_bridge`), with the
+  ctest `kalman_core_includes` on the includes of the core; `filter.hpp` and `station_material.hpp` not installed;
+  `finding` and `road_daf` in the folder of the track finder module, `sand_tracker_finding` removed; the installed
+  headers of the seeding reduced to `seed_builder.hpp` and `seed_fit_interface.hpp` (the settings of the seeder behind
+  a `std::unique_ptr`); `in_half_open_interval` and `in_closed_interval` in the unnamed namespaces of
+  `triplet_seeding.cpp` and `road_daf.cpp`, `timed_hit` and `time_ordered_hits` in that of `time_windows.cpp`;
+  `energy_loss` in the track validation module; the global `sand::tracker::validation::truth_comparison`, library
+  `sand_tracker_validation_truth_comparison` (formerly `sand_tracker_validation`), with `min_purity` (moved from the
+  two modules to `globals`, a change of the job files) and the registry of the output paths. Outputs identical. The
+  known exceptions to rule 12 are in section "Rules".
 - **7c**: the renames of classes, targets and module keys.
 
 ## Open items

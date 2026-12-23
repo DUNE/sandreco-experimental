@@ -54,12 +54,12 @@
  * @brief Kalman filter library for the SAND tracker: track state, propagation in a magnetic field, wire measurement
  * models, update and smoother. The measurement model applies to drift chambers and straw tubes alike.
  *
- * Two libraries. The core, sand_tracker_kalman, is independent of the digit format and of the geometry service: it
- * takes the field as a sand::field_probe, the particle as a particle_hypothesis, and the calibration and settings as
- * values; sand::tracker::kalman::session holds them for one caller. The engine layer, sand_tracker_kalman_engine,
- * holds the configuration of the job in the complex data object sand::tracker::kalman::engine, which makes the
- * sessions with the field of sand::geoinfo. The bridge, sand_tracker_kalman_bridge, converts PDG codes to hypotheses
- * with sand::particle_table and the Kalman tracks to the tracker types.
+ * One library, sand_tracker_kalman_engine, in three parts. The core (kalman/) is independent of the digit format and
+ * of the geometry service: it takes the field as a sand::field_probe, the particle as a particle_hypothesis, and the
+ * calibration and settings as values; sand::tracker::kalman::session holds them for one caller. The global
+ * sand::tracker::kalman::engine (engine.hpp) holds the configuration of the job and makes the sessions with the field
+ * of sand::geoinfo. The bridge (kalman_bridge/) converts PDG codes to hypotheses with sand::particle_table and the
+ * Kalman tracks to the tracker types.
  */
 /**
  * @namespace sand::tracker::kalman::detail

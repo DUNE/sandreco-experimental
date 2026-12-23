@@ -4,14 +4,15 @@
 docs/doxygen_kalman_filter.py adds the same ids to the headings and rewrites these links; it rejects two headings with
 the same id in one page. In the Doxygen HTML a link text in code font (backticks) is shown in normal font. -->
 
-The complex data module `sand_tracker_kalman`, in `src/data/tracker/kalman/`, contains the math of the track fit for the
-SAND tracker: the track state, its propagation through the magnetic field and the material, the measurement models for a
-single wire, the Kalman update, the smoother and the deterministic annealing filter, which fits a track whose
-measurements compete (the two sides of a wire, other digits on the same plane). Nothing in it is specific to one tracker
-technology: the measurement model applies to drift chambers and straw tubes alike, and is the same model used by the
-fast digitizations `drift_fast_digi` and `stt_fast_digi`. These pages describe what the library computes, with which
-formulas, and where in the code; they assume that the reader knows what a track fit is, but not this code. The Doxygen
-documentation of each function points to its page and section here.
+The core of the Kalman library, `src/data/tracker/kalman_engine/kalman/` in the target `sand_tracker_kalman_engine` of
+the global `sand::tracker::kalman::engine` ([Usage](usage.md)), contains the math of the track fit for the SAND tracker:
+the track state, its propagation through the magnetic field and the material, the measurement models for a single wire,
+the Kalman update, the smoother and the deterministic annealing filter, which fits a track whose measurements compete
+(the two sides of a wire, other digits on the same plane). Nothing in it is specific to one tracker technology: the
+measurement model applies to drift chambers and straw tubes alike, and is the same model used by the fast digitizations
+`drift_fast_digi` and `stt_fast_digi`. These pages describe what the library computes, with which formulas, and where in
+the code; they assume that the reader knows what a track fit is, but not this code. The Doxygen documentation of each
+function points to its page and section here.
 
 ## Pages
 
@@ -25,8 +26,9 @@ documentation of each function points to its page and section here.
   derivatives, the measurement variance, the update, the smoother and the forms of the covariance update.
 - [Deterministic annealing filter](daf.md): the fit of a track with competing measurements and left-right
   ambiguity, the annealing schedule, the result and the outcomes.
-- [Using the library](usage.md): the three targets, the engine and the session, the configuration keys, how a module
-  fits a track, the tracks built from the Monte Carlo truth (module `tracker_ideal_tracks`), the public interface.
+- [Using the library](usage.md): the target and its three parts, the engine and the session, the configuration keys, how
+  a module fits a track, the tracks built from the Monte Carlo truth (module `tracker_ideal_tracks`), the public
+  interface.
 - [Tests and validation](validation.md): every test, the comparison with the edep-sim truth of the particle-gun
   samples, the toy fits and the toy studies of the deterministic annealing filter.
 

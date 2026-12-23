@@ -6,8 +6,8 @@
 
 /**
  * @file hypothesis.hpp
- * @brief Particle hypothesis of a species, from sand::particle_table. Part of the engine layer
- *        (sand_tracker_kalman_engine): the core of the library takes the hypothesis as a value.
+ * @brief Particle hypothesis of a species, from sand::particle_table. Part of the bridge
+ *        (kalman_bridge/ of sand_tracker_kalman_engine): the core of the library takes the hypothesis as a value.
  */
 
 namespace sand::tracker::kalman {

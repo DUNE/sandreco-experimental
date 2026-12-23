@@ -1,7 +1,7 @@
 # Kalman filter: using the library
 
-How a reconstruction module uses the library: the two targets, the engine and the session, the configuration of the
-engine, an example of a fit in a module, and what is public interface. The physics is described in the other pages
+How a reconstruction module uses the library: the target and its parts, the engine and the session, the configuration of
+the engine, an example of a fit in a module, and what is public interface. The physics is described in the other pages
 of the [Kalman filter library](README.md).
 
 The [job flow diagram](https://baltig.infn.it/dune/sandreco/-/blob/main/docs/kalman/diagram_job.md) (Mermaid, rendered
@@ -23,31 +23,36 @@ What the library does not do:
   held by the engine, a complex data object configured once per job; the field is the one of `sand::geoinfo`, and the
   material is chosen by the `"material_model"` key of the engine ([Engine and session](#engine-and-session)).
 
-The library is three targets, each in its folder with its own include prefix: the core in `src/data/tracker/kalman/`
-(`<kalman/...>`), the engine layer in `src/data/tracker/kalman_engine/` (`<kalman_engine/...>`) and the bridge to the
-tracker types in `src/data/tracker/kalman_bridge/` (`<kalman_bridge/...>`):
+The library is one target, `sand_tracker_kalman_engine`, offered by the global `sand::tracker::kalman::engine` (rule 12
+of [the architecture of the chain](../tracker/architecture.md)), in the folder `src/data/tracker/kalman_engine/`. It has
+three parts, each with its include prefix: the core in `kalman/` (`<kalman_engine/kalman/...>`), the bridge to the
+tracker types in `kalman_bridge/` (`<kalman_engine/kalman_bridge/...>`) and the global itself
+(`<kalman_engine/engine.hpp>`):
 
-- the core, `sand_tracker_kalman`: `state.hpp`, `particle.hpp`, `propagator.hpp`, `material.hpp`, `drift_model.hpp`,
-  `measurement.hpp`, `filter.hpp`, `track.hpp`, `daf.hpp` and `session.hpp`. It takes the field as a
+- the core: `state.hpp`, `particle.hpp`, `propagator.hpp`, `material.hpp`, `drift_model.hpp`, `measurement.hpp`,
+  `filter.hpp`, `track.hpp`, `daf.hpp` and `session.hpp`. It takes the field as a
   `sand::field_probe`, the material as a `sand::material_probe`, the wire as a `wire_geometry`, the particle as a
   `particle_hypothesis`, and the calibration and settings as values. It depends on ROOT `SMatrix` (`ROOT::MathCore`), on
   the CLHEP units and constants of the Geant4 installation (header only), on `sand_magnetic_field` and on the types of
   the material component, `sand_material` ([src/data/common/material](../../src/data/common/material/README.md)); not on
   the geometry, nor on the material table (`sand_material_table`, which links the geometry and the Geant4 materials
-  library), nor on the particle table, so its tests load no geometry;
-- the engine layer, the fit service, `sand_tracker_kalman_engine`: `engine.hpp` (the complex data object) and
-  `station_material.hpp` (`station_material_budget`, [Material models](propagation.md#material-models)). It depends
-  on the core, on `sand_geoinfo` and on `sand_material_table`;
-- the bridge, `sand_tracker_kalman_bridge`: `track_conversion.hpp` (the conversions between `kalman::track` and
+  library), nor on the particle table, so its tests load no geometry. The core shares the target with the rest, so the
+  link does not check this: the ctest `kalman_core_includes` (`tests/code_rules/check_kalman_core_includes.py`) fails
+  when a file of the core includes a header of the repository outside its allow-list;
+- the global, the fit service: `engine.hpp` (the complex data object) and `station_material.hpp`
+  (`station_material_budget`, [Material models](propagation.md#material-models)), a file of the engine. It uses the
+  core, `sand_geoinfo` and `sand_material_table`;
+- the bridge: `track_conversion.hpp` (the conversions between `kalman::track` and
   `sand::tracker::track`, [Conversion to tracker::track](#conversion-to-trackertrack), and the copy of a state into
   the arrays of a stored state), `hypothesis_summary.hpp` (`add_hypothesis_fit()`), `hypothesis.hpp`
   (`hypothesis_from_pdg()`, `is_electron()`) and `kalman_wire.hpp` (`to_wire_geometry()`, and `located_hit`, a hit with
-  its wire and its place in the geometry, from `make_located_hit()`). It depends on the core, on
-  `sand_geoinfo` and on `sand_particle_table`, not on the fit service: the seed library and the validation link it
-  alone.
+  its wire and its place in the geometry, from `make_located_hit()`). It uses the core, `sand_geoinfo` and
+  `sand_particle_table`, not the engine.
 
-Both use ufw, through the helper that declares the complex data libraries. A reconstruction module links
-`sand_tracker_kalman_engine`, which brings the core.
+The installed headers are those of the users of the global and of the core: all of the above but `filter.hpp`, the
+Kalman update and the smoother used by `daf.cpp` only, and `station_material.hpp`, a file of the engine (rule 11 of the
+architecture); the tests reach them in the build tree. A module links `sand_tracker_kalman_engine` and gets the three
+parts.
 
 ## Engine and session
 
@@ -70,7 +75,7 @@ no lookup state: no field probe and no material probe. It neither propagates nor
 `make_session()`, which binds a field probe and, if the engine has a material, a material probe in each of them, and
 copies its settings into them.
 
-**Session.** Header `session.hpp`, target `sand_tracker_kalman` (the core). `sand::tracker::kalman::session` is the
+**Session.** Header `kalman/session.hpp`, the core. `sand::tracker::kalman::session` is the
 working instance of the fit for one caller. It holds its own `sand::field_probe`, its own `sand::material_probe` when
 the engine has a material, and copies of the calibration, of the propagation settings and of the settings of the
 deterministic annealing filter. It does the operations that use the field and the material: `propagate(state,
@@ -101,7 +106,7 @@ A session can also be built directly, `session(probe, propagator_config, reco_ca
 material or `session(probe, material, propagator_config, reco_calibration, daf_config)` with a material probe, both
 bound: this is what the standalone tests do, without geometry.
 
-**Track.** Header `track.hpp`, target `sand_tracker_kalman` (the core). `sand::tracker::kalman::track` is the track
+**Track.** Header `kalman/track.hpp`, the core. `sand::tracker::kalman::track` is the track
 that the core fits. It is internal to the Kalman library: it is not ufw data and does not pass between modules. The
 module that fits converts it to `sand::tracker::track` ([Conversion to tracker::track](#conversion-to-trackertrack)). Its members:
 
@@ -259,7 +264,7 @@ then the fit of a whole track with the deterministic annealing filter:
 
 ```cpp
 #include <kalman_engine/engine.hpp>
-#include <kalman_bridge/hypothesis.hpp>
+#include <kalman_engine/kalman_bridge/hypothesis.hpp>
 
 using namespace sand::tracker::kalman;
 
@@ -367,8 +372,8 @@ Nothing in the library chooses between the hypotheses: the module of the final f
 do.
 
 ```cpp
-#include <kalman_bridge/hypothesis_summary.hpp>
-#include <kalman_bridge/track_conversion.hpp>
+#include <kalman_engine/kalman_bridge/hypothesis_summary.hpp>
+#include <kalman_engine/kalman_bridge/track_conversion.hpp>
 
 auto const& hits = sand::tracker::tracker_hits_store();
 auto const outcome = m_kf.fit(trk, seed, dir);
@@ -486,7 +491,9 @@ The framework test `506_tracker_ideal_tracks` runs it after the digitization and
 
 ## Public interface and namespace detail
 
-Everything in `sand::tracker::kalman` is the public interface, used by the reconstruction modules.
+Everything in `sand::tracker::kalman` is the public interface, used by the reconstruction modules, but the Kalman
+update and the smoother of `filter.hpp` (`update()`, `smooth()`), which is not installed: the modules reach them through
+`daf_fit()` and `session::fit()`.
 
 The nested namespace `sand::tracker::kalman::detail` holds helpers that are not part of that interface:
 

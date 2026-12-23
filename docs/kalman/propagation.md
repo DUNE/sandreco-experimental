@@ -610,10 +610,10 @@ The `"material_model"` key of the engine ([Configuration](usage.md#configuration
 the sessions propagate through: `"stations"`, the layers of the tracker stations described below, or `"none"`, no
 material, so that the sessions propagate in the field only.
 
-**Material of the tracker stations.** `station_material_budget` (`station_material.hpp`, engine layer) is the material
-of the engine with `"material_model" : { "type" : "stations" }` ([Configuration](usage.md#configuration)). It is built once from the layers of
-every station of `geoinfo::tracker_info` (`docs/geoinfo_tracker_materials.md`) and the properties of
-`sand::material_table`: each layer becomes a `sand::material_layer` with
+**Material of the tracker stations.** `station_material_budget` (`station_material.hpp`, a file of the engine) is the
+material of the engine with `"material_model" : { "type" : "stations" }` ([Configuration](usage.md#configuration)). It
+is built once from the layers of every station of `geoinfo::tracker_info` (`docs/geoinfo_tracker_materials.md`) and the
+properties of `sand::material_table`: each layer becomes a `sand::material_layer` with
 
 ```
 z         = (z_min + z_max) / 2
