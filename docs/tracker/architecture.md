@@ -711,29 +711,45 @@ Step 7 is done in three parts, each with its own "done":
   - the dictionaries have no read rule from `reason` to `status_reason`: a file with tracks written before 7b reads
     with `status_reason` empty.
 - **Reduction of types** (done, between 7b and 7c): the enum `algorithm_kind` of the track finder removed (the key
-  `algorithm` is read as before); the one-member `build_counters` of the seeding replaced by the count
-  `quality_failed`; the crossing interval of a `located_hit` held as a `sand::reco::timerange`; one
-  `validation::state_comparison` for fitted states, seeds and hypothesis summaries (`seed_comparison` removed); the
-  truth of a particle common to the two validations in the validation library (`validation::particle_info`,
-  `make_particle_info()`), each module deriving its own struct from it. The sandreco types keep no ROOT class
-  version, by decision: ROOT tells the layouts apart by their checksum, and a change of the file format is declared
-  in the commit and the merge request (comment of `track::state_index`). The other types of the chain were looked at
-  and kept. Two additions: `make_hit()` became a private static member function of the hit builder (its standalone
-  test removed: the hit is checked against a calculation by hand by framework test 504, `crossing_time()` by
+  `algorithm` is read as before); the one-member `build_counters` of the seeding replaced by the count `quality_failed`;
+  the crossing interval of a `located_hit` held as a `sand::reco::timerange`; one `validation::state_comparison` for
+  fitted states, seeds and hypothesis summaries (`seed_comparison` removed); the truth of a particle common to the two
+  validations in the validation library (`validation::particle_info`, `make_particle_info()`), each module deriving its
+  own struct from it. The sandreco types keep no ROOT class version, by decision: ROOT tells the layouts apart by their
+  checksum, and a change of the file format is declared in the commit and the merge request (comment of
+  `track::state_index`). Two additions: `make_hit()` became a private static member function of the hit builder (its
+  standalone test removed: the hit is checked against a calculation by hand by framework test 504, `crossing_time()` by
   `kalman_filter`); rule 10 applied to the functions used only in their own file and in tests (`order_seeds`,
   `used_fraction`, `assigned_hits`, `distinct_wires`, `judge`, `prune_and_refit` and `verdict` in `finding.cpp`;
   `in_distance_gate`, `build_road`, `road` and `road_stop` in `road_daf.cpp`), tested through `find_tracks()` and
-  `road_daf()`, and `implicit_midpoint_energy()` removed, its tests through `detail::midpoint_iteration()`. Outputs
-  identical. A second pass (base 19856421): `energy_loss` and `ionisation_energy_loss()` removed, the callers call
-  `bethe_bloch()` for the rate and `bohr_energy_variance()` for the variance; `midpoint_status` and `midpoint_solution` removed,
-  `detail::midpoint_iteration()` returns the energy if the iteration converged (`std::optional<double>`); `seed_quality_status` removed, `ok()` of
-  `seed_quality_result` is an empty reason; `wire_lookup` removed, `seed_quality()` takes the located
-  hits of the seed, one per key and in its order (the triplet seeder has them; the overload with the geometry builds
-  them); `accepted_track` removed, `find_tracks()` returns the candidates (the tracks of each iteration are counted
-  in `finder_counters::accepted`); `row_t` removed, the same type as `vector_t`; rule 10 in the triplet seeder:
-  `make_triplets()` and `triplet` in the unnamed namespace of `triplet_seeding.cpp`, `circle_state()` in `detail` with
-  its test (the exception of rule 10 extended to it); `triplet_config` removed, its members and checks in
-  `triplet_settings` and `check(triplet_settings)`, in the same order and with the same messages.
+  `road_daf()`, and `implicit_midpoint_energy()` removed, its tests through `detail::midpoint_iteration()`. A second
+  pass (base 19856421): `energy_loss` and `ionisation_energy_loss()` removed, the callers call `bethe_bloch()` for the
+  rate and `bohr_energy_variance()` for the variance; `midpoint_status` and `midpoint_solution` removed,
+  `detail::midpoint_iteration()` returns the energy if the iteration converged (`std::optional<double>`);
+  `seed_quality_status` removed, `ok()` of `seed_quality_result` is an empty reason; `wire_lookup` removed,
+  `seed_quality()` takes the located hits of the seed, one per key and in its order (the triplet seeder has them; the
+  overload with the geometry builds them); `accepted_track` removed, `find_tracks()` returns the candidates (the tracks
+  of each iteration are counted in `finder_counters::accepted`); `row_t` removed, the same type as `vector_t`;
+  `triplet_config` removed, its members and checks in `triplet_settings` and `check(triplet_settings)`, in the same
+  order and with the same messages; rule 10 in the triplet seeder: `make_triplets()` and `triplet` in the unnamed
+  namespace of `triplet_seeding.cpp`, `circle_state()` in `detail` with its test (the exception of rule 10 extended to
+  it). Outputs identical. Kept, with their reason:
+  - `kalman::track`, `site`, `measurement_candidate`, `fit_direction` and `daf_status` next to `tracker::track` and its
+    `fit_status`: the core knows no tracker type (layer 2), the tracker ones are the file format, the bridge converts;
+  - `daf_outcome`, `seed_quality_result`, `seeding::fit_result`: three libraries, three payloads (none; chi2 and ndf; a
+    fitted state with its ambiguity);
+  - `timed_hit`: the adapter that `reco::timeslicer` needs (`t()`), not a second hit type;
+  - `finding::window_hits`: the located hits of a window with the index of their store positions;
+  - `propagation_result`, `update_result`, `filter_step`, `energy_loss_component`, `material_component`,
+    `material_effects`: each has several members that its callers read;
+  - `point_config`, `fit_config`: the arguments of public functions of the seeding utilities, each with its `check()`;
+  - `tracker_ideal_tracks::direction_rule`: three values, one of them not a `fit_direction`;
+  - `station_material_budget`: the material budget of the tracker for the engine, built from geoinfo and the material
+    table;
+  - `track_class`, `tail_scale`, `target_material`, `end_volume`: enums with several values, each used;
+  - the `particle_row`, `track_row`, `seed_row` and `pair_row` of the validations: ntuple layouts, a file format;
+  - the structs local to one file (`state_parameter`, the layout table of the track conversion; `fit_inputs`,
+    `material_kind`, `site_digits`, `candidate`, `evaluation`): not public.
 - **7c**: the renames of classes, targets and module keys.
 
 ## Open items
