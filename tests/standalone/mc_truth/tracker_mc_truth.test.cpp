@@ -3,7 +3,7 @@
 
 #include <test_helpers.hpp>
 
-#include <mc_truth/energy_loss.hpp>
+#include <energy_loss.hpp>
 #include <mc_truth/mc_truth.hpp>
 
 #include <TG4Trajectory.h>

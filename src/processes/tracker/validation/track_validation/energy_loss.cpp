@@ -1,4 +1,4 @@
-#include <mc_truth/energy_loss.hpp>
+#include <energy_loss.hpp>
 
 #include <cmath>
 #include <limits>
