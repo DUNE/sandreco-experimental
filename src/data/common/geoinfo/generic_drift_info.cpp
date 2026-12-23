@@ -144,7 +144,7 @@ namespace sand {
   geoinfo::generic_drift_info::~generic_drift_info() = default;
 
   geo_id geoinfo::generic_drift_info::id(const geo_path& gp) const {
-    UFW_INFO("Searching for path {}.", gp);
+    UFW_DEBUG("Searching for path {}.", gp);
     geo_id gi;
     auto path      = gp;
     gi.subdetector = DRIFT;
@@ -170,7 +170,7 @@ namespace sand {
     // I ignore the chamber path since there is 1-1 correspondence 
     // between station and its chamber
     std::string plane_path(path.token(2));
-    UFW_INFO("Plane path: '{}'", plane_path);
+    UFW_DEBUG("Plane path: '{}'", plane_path);
     if(plane_path.find("m") != std::string::npos ) {
       UFW_WARN("Plane path '{}' corresponds to a mylar foil. This is not a sensitive detector", plane_path);
       gi.drift.plane = 255; // invalid plane
