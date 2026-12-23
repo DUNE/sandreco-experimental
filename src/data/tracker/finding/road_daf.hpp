@@ -60,85 +60,29 @@ namespace sand::tracker::finding {
   std::optional<std::string> check(const road_config& cfg);
 
   /**
-   * @brief Distance gate: whether a wire is close enough to the predicted crossing of its plane.
-   *
-   * With c the signed distance of the crossing point from the wire in the wire plane and H its derivative
-   * (kalman::wire_position(), the coordinate measured by the wire), the wire passes if
-   *
-   *     |c| <= rho max_radius + sigmas sqrt(H C H^T)
-   *
-   * with C the covariance of the state and rho = sqrt(1 + t_n^2), t_n the slope of the track across the wire
-   * (n . (tx, ty), n the normal kalman::wire_geometry::normal()): a drift radius r, the distance of closest approach in
-   * space, is the distance rho r in the wire plane (kalman::detail::wire_distance()). For a track orthogonal to the
-   * planes rho = 1 and the gate is max_radius + sigmas times the error of the position across the wire.
-   *
-   * @param s          State on the plane of the wire
-   * @param w          The wire
-   * @param max_radius Maximum drift radius of its cell [mm]
-   * @param sigmas     Width of the gate in standard deviations
-   */
-  bool in_distance_gate(const sand::tracker::kalman::state& s, const sand::tracker::kalman::wire_geometry& w,
-                        double max_radius, double sigmas);
-
-  /// Why a direction of the road stopped
-  enum class road_stop {
-    tracker_end,        ///< No more planes
-    missing_stations,   ///< More than max_missing_stations consecutive stations without a gated hit
-    propagation_failed, ///< The propagation failed: track too steep, or stopped in the material
-    station_limit,      ///< The walk reached its limit of stations (the first road of road_daf())
-  };
-
-  /// A road: the sites with gated hits, and why each direction stopped
-  struct road {
-    std::vector<sand::tracker::kalman::site> sites; ///< Sites with candidates, increasing z
-    road_stop downstream{road_stop::tracker_end};   ///< Why the walk towards larger z stopped
-    road_stop upstream{road_stop::tracker_end};     ///< Why the walk towards smaller z stopped
-  };
-
-  /**
-   * @brief The road around a set of states (the seed, or the smoothed states of a fit).
-   *
-   * The anchors are sorted by z; the walk starts from the first one (smallest z). Downstream (towards larger z) it
-   * visits the planes at or after it in z order, upstream the planes before it in reverse order. On each plane with
-   * available hits the current state is propagated to the plane with the session (field and material of the
-   * session, hypothesis hyp); the hits of the plane that pass the distance gate and the time gate (in_distance_gate(),
-   * sand::tracker::in_closed_interval() with the predicted time) make a site, each hit with its two side candidates
-   * (id: the position of the hit in the store). A plane without gated hit has no site: it is crossed. When the walk
-   * passes an anchor, the current state becomes that anchor, whose covariance is the narrower one of a fit.
-   *
-   * A direction stops: at the end of the planes; when more than max_missing_stations consecutive stations have no
-   * gated hit and no anchor is ahead; when a propagation fails and no anchor is ahead (otherwise the walk resumes at
-   * the next anchor). Stations are counted when the walk leaves them, those without any plane with hits included.
-   * With max_stations > 0 a direction also stops when it enters the station after its first max_stations stations,
-   * the station of the start included.
-   *
-   * @param anchors   States to start from, at least one; their direction is the direction of motion
-   * @param planes    The wire planes, ordered by increasing z (plane_list)
-   * @param hits      The hits of the window
-   * @param available Flag of each hit of the window: whether the road may use it
-   * @param kfs       Session
-   * @param hyp       Particle hypothesis of the propagation
-   * @param cfg       Settings (gates and max_missing_stations)
-   * @param max_stations Stations walked at most in each direction, the start station included; 0: no limit
-   * @pre cfg passes check(): its owner, the module or the global that reads the configuration, checks it there
-   * @throws std::invalid_argument if there is no anchor, max_stations is negative, or a hit is on a plane that is not
-   *         in planes
-   */
-  road build_road(const std::vector<sand::tracker::kalman::state>& anchors, const plane_list& planes,
-                  const window_hits& hits, const std::vector<bool>& available, sand::tracker::kalman::session& kfs,
-                  const sand::tracker::kalman::particle_hypothesis& hyp, const road_config& cfg, int max_stations = 0);
-
-  /**
    * @brief The step "road_daf": the road around the seed and the DAF on its hits, repeated from the fit.
    *
-   * 1. The road around the seed state with its covariance (seeding::to_kalman_state(seed)), build_road(), limited to
-   *    first_stations stations on each side of the seed (0: the whole tracker).
+   * 1. The road around the seed state with its covariance (seeding::to_kalman_state(seed)), limited to first_stations
+   *    stations on each side of the seed (0: the whole tracker). From the plane of the seed (the first at or after its
+   *    z) the road walks the planes downstream, and upstream from the plane before it. On each plane with available
+   *    hits the state is propagated to the plane with the session (field and material of the session, hypothesis
+   *    hyp); the hits of the plane that pass the distance gate and the time gate make a site, each hit with its two
+   *    side candidates (id: the position of the hit in the store). A plane without gated hit has no site. The distance
+   *    gate: |c| <= rho max_radius + sigmas sqrt(H C H^T), with c the signed distance of the predicted crossing from
+   *    the wire in the wire plane and H its derivative (kalman::wire_position()), C the covariance of the state and
+   *    rho = sqrt(1 + t_n^2), t_n the slope of the track across the wire (a drift radius r is the distance rho r in the
+   *    wire plane). The time gate: sand::tracker::in_closed_interval() of the predicted time with the crossing interval
+   *    of the hit and time_tolerance. A direction stops at the end of the planes, when more than max_missing_stations
+   *    consecutive stations have no gated hit, when a propagation fails, or, with a limit, when it enters the station
+   *    after its first first_stations stations (the station of the seed included); the reason is in the debug log.
    * 2. The DAF (session::fit(), the settings of the engine) on the sites of the road, ordered along the motion or
    *    against it (dir), with the seed as prior, moved with its covariance to the first site of the fit order
    *    (session::propagate(), field and material): far from the first site, the covariance that the final pass of the
    *    DAF inflates (daf_config::final_prior_scale) would be transported over that distance in every pass, and the
    *    smoother there loses positive definiteness.
-   * 3. With passes > 1, the road again around the smoothed states of the fit, over the whole tracker, and a new fit
+   * 3. With passes > 1, the road again around the smoothed states of the fit, over the whole tracker (when it passes
+   *    a state the walk takes it as the current state, and a direction stops for missing stations or a failed
+   *    propagation only with no state ahead, resuming at the next state otherwise), and a new fit
    *    whose prior is the smoothed state of the previous fit closest to the new first site, moved there; up to passes
    *    roads in all. It stops early if a road has the same hits as the previous one (the fit would be the same), or
    *    if a fit fails: the result is then the last successful fit.
@@ -154,8 +98,8 @@ namespace sand::tracker::finding {
    *         moved to the first site: outcome propagation_failed); nothing if the first road has
    *         fewer than 7 sites (6 parameters: no degree of freedom)
    * @pre cfg passes check(): its owner, the module or the global that reads the configuration, checks it there
-   * @throws std::invalid_argument as seeding::to_kalman_state() for a seed with a direction other than +1 or -1, and
-   *         as build_road()
+   * @throws std::invalid_argument as seeding::to_kalman_state() for a seed with a direction other than +1 or -1, and if
+   *         a hit is on a plane that is not in planes
    */
   std::optional<candidate> road_daf(const sand::tracker::seed& seed, const plane_list& planes, const window_hits& hits,
                                     const std::vector<bool>& available, sand::tracker::kalman::session& kfs,

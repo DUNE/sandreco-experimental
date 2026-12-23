@@ -278,7 +278,6 @@ BOOST_AUTO_TEST_CASE(light_hypotheses_rejected) {
     BOOST_CHECK(rejected_until_issue_174([&] { check_energy_loss_hypothesis(hyp, "test"); }));
     BOOST_CHECK(rejected_until_issue_174([&] { material_step(par, l, hyp, +1, t_tracker); }));
     BOOST_CHECK(rejected_until_issue_174([&] { material_step_mixture(par, l, hyp, +1, {{1.}}, t_tracker); }));
-    BOOST_CHECK(rejected_until_issue_174([&] { implicit_midpoint_energy(600., hyp, l, len, +1); }));
   }
   for (auto const& hyp : {mu, proton, alpha, at_threshold}) {
     BOOST_CHECK_NO_THROW(check_energy_loss_hypothesis(hyp, "test"));
@@ -1105,6 +1104,11 @@ BOOST_AUTO_TEST_CASE(kept_fraction_component) {
 // reached.
 BOOST_AUTO_TEST_CASE(implicit_midpoint_iterations) {
   using sand::tracker::kalman::test::proton;
+  // The iteration with the maximum of the material step, 200 iterations
+  auto const midpoint = [](double e, const particle_hypothesis& hyp, const sand::material_layer& layer, double length,
+                           int sign) {
+    return sand::tracker::kalman::detail::midpoint_iteration(e, hyp, layer, length, sign, 200);
+  };
   sand::material_layer const l = graphite(0., 4.);
   double const len             = 4.;
   auto energy = [](double p, const particle_hypothesis& hyp) { return std::sqrt(p * p + hyp.mass * hyp.mass); };
@@ -1120,7 +1124,7 @@ BOOST_AUTO_TEST_CASE(implicit_midpoint_iterations) {
   for (auto const& c : {typical{mu, 1000., 3}, typical{mu, 300., 4}, typical{proton, 500., 7}}) {
     double const e0 = energy(c.p, c.hyp);
     for (int sign : {+1, -1}) {
-      auto const r = implicit_midpoint_energy(e0, c.hyp, l, len, sign);
+      auto const r = midpoint(e0, c.hyp, l, len, sign);
       BOOST_REQUIRE(r.status == midpoint_status::converged);
       BOOST_CHECK_EQUAL(r.iterations, c.iterations);
       // Converged: E1 = E0 - sign L dE/dx(Em) to the tolerance of the iteration, 1e-14 E0 (the last correction),
@@ -1145,7 +1149,7 @@ BOOST_AUTO_TEST_CASE(implicit_midpoint_iterations) {
   double const h  = 1e-4 * (e0 - proton.mass);
   double const fp = (dedx(e0 + h, proton) - dedx(e0 - h, proton)) / (2. * h);
   BOOST_CHECK_GT(0.5 * len * std::abs(fp), 1.);
-  auto const r = implicit_midpoint_energy(e0, proton, l, len, -1);
+  auto const r = midpoint(e0, proton, l, len, -1);
   BOOST_REQUIRE(r.status == midpoint_status::converged);
   BOOST_CHECK_EQUAL(r.iterations, 52);
   double const em  = 0.5 * (e0 + r.energy);
@@ -1170,7 +1174,7 @@ BOOST_AUTO_TEST_CASE(implicit_midpoint_iterations) {
   BOOST_CHECK_EQUAL(enough.energy, r.energy);
 
   // Along the motion the same proton stops: status stopped, and no result from the material step
-  BOOST_CHECK(implicit_midpoint_energy(e0, proton, l, len, +1).status == midpoint_status::stopped);
+  BOOST_CHECK(midpoint(e0, proton, l, len, +1).status == midpoint_status::stopped);
   BOOST_CHECK(!material_step(slow, l, proton, +1, t_tracker));
 }
 

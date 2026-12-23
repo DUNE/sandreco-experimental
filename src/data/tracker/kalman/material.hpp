@@ -287,56 +287,43 @@ namespace sand::tracker::kalman {
    */
   int energy_loss_sign(int direction, double z_from, double z_to);
 
-  /// Outcome of implicit_midpoint_energy().
+  /// Outcome of detail::midpoint_iteration(), the implicit midpoint of the energy loss of the material step.
   enum class midpoint_status {
     converged,    ///< The iteration converged: the energy is the solution
     stopped,      ///< The particle stops in the layer (dE/dx not positive or energy below the mass)
     not_converged ///< The iteration reached its maximum number of iterations without converging
   };
 
-  /// Solution of the implicit midpoint equation of the energy loss in a layer: see implicit_midpoint_energy().
+  /// Solution of the implicit midpoint equation of the energy loss in a layer: see detail::midpoint_iteration().
   struct midpoint_solution {
     double energy{0};                                 ///< Energy after the layer [MeV]; meaningful only if converged
     int iterations{0};                                ///< Number of fixed-point iterations done
     midpoint_status status{midpoint_status::stopped}; ///< Whether the energy is the solution
   };
 
-  /**
-   * @brief Energy after a layer from the ionisation alone: the implicit midpoint equation of material_step_mixture().
-   * @param energy    Energy before the layer [MeV]
-   * @param hyp       Particle hypothesis
-   * @param l         The layer
-   * @param length    Path length in the material [mm]
-   * @param loss_sign +1 to lose energy, -1 to gain it (see energy_loss_sign())
-   * @return The energy E1 that solves E1 = E0 - loss_sign * length * dE/dx(Em), Em = (E0 + E1) / 2, dE/dx being the
-   *         rate of ionisation_energy_loss(), with the number of iterations; or the status stopped if dE/dx is not
-   *         positive and finite or the energy falls to the mass, or not_converged if the fixed-point iteration does not
-   *         converge within its maximum number of iterations (200). Both are treated by the material step as a
-   *         particle that stops: no result.
-   * @pre hyp.abs_charge > 0 and hyp.mass >= 0 (particle_hypothesis), not checked
-   * @throws std::invalid_argument if hyp.mass is below s_min_heavy_particle_mass (check_energy_loss_hypothesis()).
-   *
-   * The fixed-point iteration starts from the explicit step E0 - loss_sign * length * dE/dx(E0) and stops when two
-   * successive iterates differ by less than 1e-14 E0. It converges when the contraction factor length |f'| / 2 at the
-   * solution is below 1 (f' = d(dE/dx)/dE): in a few iterations in thin layers, more slowly near the end of the range,
-   * where the explicit start overshoots.
-   *
-   * See docs/kalman/propagation.md, section "Material effects".
-   */
-  midpoint_solution implicit_midpoint_energy(double energy, const particle_hypothesis& hyp,
-                                             const sand::material_layer& l, double length, int loss_sign);
-
   namespace detail {
     /**
-     * @brief The fixed-point iteration of implicit_midpoint_energy() with a given maximum number of iterations, so that
-     * the tests can reach the limit; implicit_midpoint_energy() and the material step use 200.
+     * @brief Energy after a layer from the ionisation alone: the implicit midpoint equation of material_step_mixture(),
+     *        solved by fixed-point iteration with a given maximum number of iterations. The material step uses 200;
+     *        a function in detail, so that the tests reach the formula and its limit (rule 10 of
+     *        docs/tracker/architecture.md: the numerical formulas of the Kalman core keep tests of their own).
+     *
+     * The iteration starts from the explicit step E0 - loss_sign * length * dE/dx(E0) and stops when two successive
+     * iterates differ by less than 1e-14 E0. It converges when the contraction factor length |f'| / 2 at the solution
+     * is below 1 (f' = d(dE/dx)/dE): in a few iterations in thin layers, more slowly near the end of the range, where
+     * the explicit start overshoots. See docs/kalman/propagation.md, section "Material effects".
+     *
      * @param energy         Energy before the layer [MeV]
-     * @param hyp            Particle hypothesis, not checked: abs_charge > 0 and mass >= 0
+     * @param hyp            Particle hypothesis, not checked: abs_charge > 0 and mass >= 0, and a heavy particle
+     *                       (the material step checks it, check_energy_loss_hypothesis())
      * @param l              The layer
      * @param length         Path length in the material [mm]
-     * @param loss_sign      +1 to lose energy, -1 to gain it
+     * @param loss_sign      +1 to lose energy, -1 to gain it (see energy_loss_sign())
      * @param max_iterations Maximum number of iterations
-     * @return As implicit_midpoint_energy()
+     * @return The energy E1 that solves E1 = E0 - loss_sign * length * dE/dx(Em), Em = (E0 + E1) / 2, dE/dx being the
+     *         rate of ionisation_energy_loss(), with the number of iterations; or the status stopped if dE/dx is not
+     *         positive and finite or the energy falls to the mass, or not_converged if the iteration does not converge
+     *         within max_iterations. Both are treated by the material step as a particle that stops: no result.
      */
     midpoint_solution midpoint_iteration(double energy, const particle_hypothesis& hyp, const sand::material_layer& l,
                                          double length, double loss_sign, int max_iterations);
@@ -396,7 +383,7 @@ namespace sand::tracker::kalman {
    *                  formula [X0] (see highland_theta0())
    * @return One component for each component of the model, in the same order and with the same weight; the effects
    *         of a component are nothing if the particle stops in the layer with that component, or if the implicit
-   *         midpoint iteration does not converge for it (implicit_midpoint_energy()).
+   *         midpoint iteration does not converge for it (detail::midpoint_iteration()).
    * @pre hyp.abs_charge > 0 and hyp.mass >= 0 (particle_hypothesis), not checked
    * @throws std::invalid_argument if hyp.mass is below s_min_heavy_particle_mass (check_energy_loss_hypothesis()); if
    *         the model is empty, or
@@ -405,7 +392,7 @@ namespace sand::tracker::kalman {
    *         not finite (check_traversed_radiation_lengths()).
    *
    * For each component, the energy after the continuous part solves E1 = E0 - loss_sign * L * dE/dx(Em) with
-   * Em = (E0 + E1) / 2 (implicit midpoint, implicit_midpoint_energy()), dE/dx being the rate of
+   * Em = (E0 + E1) / 2 (implicit midpoint, detail::midpoint_iteration()), dE/dx being the rate of
    * ionisation_energy_loss(). The scheme is
    * symmetric: losing and then gaining the energy in the same layer returns the initial energy to the precision of
    * the iteration, so a forward and a backward propagation are exact inverses. The kept fraction z multiplies the

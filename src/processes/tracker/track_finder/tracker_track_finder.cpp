@@ -43,7 +43,7 @@ namespace sand::tracker {
    *
    * **Common part** (sand::tracker::finding::find_tracks()):
    * 1. The seeds of the window are tried by chi2 / ndf of seeding::seed_quality(), increasing, then ndf, decreasing,
-   *    then by the keys of their hits and their position (sand::tracker::finding::order_seeds()).
+   *    then by the keys of their hits and their position.
    * 2. A seed with more than `max_used_fraction` of its hits used by accepted tracks is skipped; otherwise the
    *    algorithm step runs on the free hits of the window (all of them with `allow_shared_hits`).
    * 3. A candidate whose DAF outcome is ok is reduced to its assigned hits (the weight of a hit, the sum of the DAF

@@ -91,7 +91,7 @@ namespace sand::tracker::finding {
    * which fails check(), and comes from a key of the configuration of the module.
    */
   struct finder_config {
-    double used_weight{s_nan}; ///< A hit is assigned to a track if its weight (assigned_hits()) is above it, in [0, 1)
+    double used_weight{s_nan}; ///< A hit is assigned to a track if its weight (find_tracks()) is above it, in [0, 1)
     std::size_t min_wires{s_unset_count}; ///< Least number of assigned wires of an accepted track, >= 7
     double max_chi2_ndf{s_nan};           ///< Largest chi2 / ndf of the fit of an accepted track, > 0
     double max_used_fraction{s_nan}; ///< A seed with more than this fraction of its hits used is skipped, in [0, 1]
@@ -105,80 +105,6 @@ namespace sand::tracker::finding {
    * @return Nothing if the configuration is valid
    */
   std::optional<std::string> check(const finder_config& cfg);
-
-  /**
-   * @brief The order in which the seeds of a window are tried: the best first.
-   *
-   * By chi2 / ndf of seeding::seed_quality() (the chi2 and ndf of the seed), increasing; equal values by ndf,
-   * decreasing (more hits first); then by the keys of their hits, lexicographically; then by position. A seed with a
-   * chi2 / ndf that is not a number (or ndf < 1) comes after all the others. The order depends on the seeds only, not
-   * on their order in the input, but for identical seeds.
-   *
-   * @param seeds The seeds
-   * @return Positions in seeds, in the order to try them
-   */
-  std::vector<std::size_t> order_seeds(const std::vector<sand::tracker::seed>& seeds);
-
-  /**
-   * @brief Fraction of the hits of a seed already used by accepted tracks.
-   * @param s    The seed
-   * @param hits The hits of its window
-   * @param used Flag of each hit of the window: used by an accepted track
-   * @return used hits / hits; 0 for a seed without hits
-   * @throws std::invalid_argument if a hit of the seed is not in the window
-   */
-  double used_fraction(const sand::tracker::seed& s, const window_hits& hits, const std::vector<bool>& used);
-
-  /**
-   * @brief The hits assigned to a fitted track: those whose weight is above used_weight.
-   *
-   * The weight of a hit is the sum of the DAF weights of its candidates (its two sides): the probability that the hit
-   * belongs to the track, whichever side. The weight of the best side alone would split that probability for a hit
-   * close to its wire, where the two sides cannot be told apart (2 |d| / v_d below the time resolution: |d| < 0.2 mm
-   * here), and leave such a hit out of the track although it surely belongs to it.
-   * @param trk         The track, with a fit result (one weight per candidate)
-   * @param used_weight Threshold
-   * @return Store positions of the assigned hits (the ids of the candidates), increasing
-   * @throws std::invalid_argument if the fit result does not have one weight per candidate
-   */
-  std::vector<std::size_t> assigned_hits(const sand::tracker::kalman::track& trk, double used_weight);
-
-  /**
-   * @brief Number of distinct wires of a set of hits.
-   * @param hits      The hits of the window
-   * @param positions Store positions of hits of the window
-   * @throws std::invalid_argument if a position is not a hit of the window
-   */
-  std::size_t distinct_wires(const window_hits& hits, const std::vector<std::size_t>& positions);
-
-  /// Why a candidate was not accepted (or that it was)
-  enum class verdict {
-    accepted,   ///< Accepted
-    fit_failed, ///< The DAF outcome (of the fit or of the refit) is not ok
-    few_wires,  ///< Fewer than min_wires wires with a hit of weight above used_weight
-    bad_chi2,   ///< chi2 / ndf above max_chi2_ndf, or ndf not positive
-  };
-
-  /**
-   * @brief Acceptance of a fitted candidate: the outcome is ok, at least min_wires distinct wires are assigned
-   *        (assigned_hits()), and chi2 / ndf of the fit is at most max_chi2_ndf (with ndf > 0).
-   */
-  verdict judge(const candidate& c, const window_hits& hits, const finder_config& cfg);
-
-  /**
-   * @brief The candidate reduced to its assigned hits and fitted again: the track that the finder outputs.
-   *
-   * The sites keep the candidates (both sides) of the assigned hits only; sites left empty are removed. The refit
-   * uses the same prior, direction and hypothesis, and as initial weights those of the first fit on the kept
-   * candidates (kalman::track::initial_weights), so that it starts from the solution of the first fit.
-   *
-   * @param c           A candidate with an ok outcome
-   * @param used_weight Threshold of assigned_hits()
-   * @param kfs         Session of the fit
-   * @return The refitted candidate (its outcome may be a failure); nothing if fewer than 7 sites are left (6
-   *         parameters: no degree of freedom)
-   */
-  std::optional<candidate> prune_and_refit(const candidate& c, double used_weight, sand::tracker::kalman::session& kfs);
 
   /// Counters of find_tracks(), for the log and the studies
   struct finder_counters {
@@ -201,11 +127,22 @@ namespace sand::tracker::finding {
   /**
    * @brief Find the tracks of one time window.
    *
-   * 1. The seeds are tried in the order of order_seeds(). A seed with more than max_used_fraction of its hits used
-   *    by accepted tracks is skipped. Otherwise the algorithm step runs with the free hits of the window (with
+   * 1. The seeds are tried in order, the best first: by chi2 / ndf of seeding::seed_quality() (the chi2 and ndf of
+   *    the seed), increasing; equal values by ndf, decreasing (more hits first); then by the keys of their hits,
+   *    lexicographically; then by position. A seed with a chi2 / ndf that is not a number (or ndf < 1) comes after all
+   *    the others. The order depends on the seeds only, not on their order in the input, but for identical seeds. A
+   *    seed with more than max_used_fraction of its hits used by accepted tracks is skipped (a seed without hits has
+   *    none used). Otherwise the algorithm step runs with the free hits of the window (with
    *    allow_shared_hits, with all of them).
-   * 2. A candidate with an ok outcome is reduced to its assigned hits and refitted (prune_and_refit()); the refit is
-   *    accepted if judge() says so. The hits of an accepted track are marked used.
+   * 2. A candidate with an ok outcome is reduced to its assigned hits and refitted. A hit is assigned if its weight,
+   *    the sum of the DAF weights of its candidates (its two sides), is above used_weight: the probability that the
+   *    hit belongs to the track, whichever side (the best side alone would split that probability for a hit close to
+   *    its wire, where the two sides cannot be told apart, and leave it out). The refit keeps the candidates of the
+   *    assigned hits (sites left empty are removed) and starts from the weights of the first fit, with the same prior,
+   *    direction and hypothesis; with fewer than 7 sites left there is no refit, counted as few_wires. The refit is
+   *    accepted if its outcome is ok, at least min_wires distinct wires are assigned, and chi2 / ndf is at most
+   *    max_chi2_ndf with ndf > 0 (otherwise counted as fit_failed, few_wires or bad_chi2). The hits of an accepted
+   *    track are marked used.
    * 3. After all the seeds, new seeds are built on the free hits (reseed) and tried in the same way, up to
    *    max_iterations passes in all. An iteration that accepts no track ends the search: the free hits are then those
    *    of the previous reseeding, which would give the same seeds again.

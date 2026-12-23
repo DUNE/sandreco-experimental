@@ -436,12 +436,6 @@ namespace sand::tracker::kalman {
     return res;
   }
 
-  midpoint_solution implicit_midpoint_energy(double energy, const particle_hypothesis& hyp,
-                                             const sand::material_layer& l, double length, int loss_sign) {
-    check_energy_loss_hypothesis(hyp, "sand::tracker::kalman::material_step");
-    return detail::midpoint_iteration(energy, hyp, l, length, loss_sign, s_max_midpoint_iterations);
-  }
-
   std::optional<material_effects> material_step(const vector_t& par, const sand::material_layer& l,
                                                 const particle_hypothesis& hyp, int loss_sign,
                                                 double traversed_radiation_lengths) {

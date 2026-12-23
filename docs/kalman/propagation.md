@@ -381,7 +381,7 @@ The energy after the layer solves the implicit midpoint equation
 E1 = E0 - eta Delta s dE/dx(Em),    Em = (E0 + E1) / 2
 ```
 
-by fixed-point iteration (`implicit_midpoint_energy()`), starting from the explicit step and stopped when two
+by fixed-point iteration (`detail::midpoint_iteration()`), starting from the explicit step and stopped when two
 successive iterates differ by less than 1e-14 E0. It converges when the contraction factor Delta s |f'| / 2 at the
 solution is below 1 (f' = d(dE/dx)/dE): in a few iterations for thin layers (3 for a 1 GeV/c muon and 7 for a
 500 MeV/c proton in 4 mm of graphite). Near the end of the range it converges slowly: the explicit start overshoots,

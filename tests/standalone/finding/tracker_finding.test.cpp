@@ -17,15 +17,18 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <optional>
 #include <set>
 #include <stdexcept>
 #include <vector>
 
-// The track finding library on constructed wires and planes (finding.hpp, road_daf.hpp), without the module: the checks
-// of the settings, the distance and time gates just inside and just outside, the stop conditions of the road, the order
-// of the seeds, the bookkeeping of the used hits, the acceptance, and the iteration on a hand-made case of two tracks,
-// the second of which has a seed only once the first has taken its hits.
+// The track finding library on constructed wires and planes (finding.hpp, road_daf.hpp), without the module, through
+// its public functions: the checks of the settings; through road_daf(), the distance and time gates just inside and
+// just outside and the stop conditions of the road, seen on the sites of the track it returns (one pass without a
+// station limit gives the road alone); the order of the seeds, the bookkeeping of the used hits; through find_tracks(),
+// the assignment of the hits, the distinct wires and the acceptance, and the iteration on a hand-made case of two
+// tracks, the second of which has a seed only once the first has taken its hits.
 
 namespace kf = sand::tracker::kalman;
 namespace fd = sand::tracker::finding;
@@ -199,10 +202,46 @@ namespace {
     return w;
   }
 
-  /// Number of sites of a road in a z range [z0, z1]
-  std::size_t sites_between(const fd::road& r, double z0, double z1) {
+  /// Number of sites of a track in a z range [z0, z1]
+  std::size_t sites_between(const std::vector<kf::site>& sites, double z0, double z1) {
     return static_cast<std::size_t>(
-        std::count_if(r.sites.begin(), r.sites.end(), [&](const kf::site& s) { return s.z >= z0 && s.z <= z1; }));
+        std::count_if(sites.begin(), sites.end(), [&](const kf::site& s) { return s.z >= z0 && s.z <= z1; }));
+  }
+
+  /// The sites of the road around a seed: road_daf() along the motion with one pass and no station limit, whose track
+  /// has the sites of the road, in increasing z for a seed of direction +1; empty if road_daf() gives no candidate
+  /// (fewer than 7 sites)
+  std::vector<kf::site> road_sites(const sand::tracker::seed& sd, const plane_set& planes, const fd::window_hits& hits,
+                                   const std::vector<bool>& available, kf::session& kfs,
+                                   const fd::road_config& cfg = road_settings()) {
+    auto const c = fd::road_daf(sd, planes, hits, available, kfs, s_pion, kf::fit_direction::along_motion, cfg);
+    return c ? c->track.sites : std::vector<kf::site>{};
+  }
+
+  /// The store positions of the hits of the candidates of a set of sites, or of the site at z only
+  std::set<std::size_t> hit_ids(const std::vector<kf::site>& sites, std::optional<double> z = std::nullopt) {
+    std::set<std::size_t> ids;
+    for (auto const& s : sites) {
+      if (!z || s.z == *z) {
+        for (auto const& c : s.candidates) {
+          ids.insert(c.id);
+        }
+      }
+    }
+    return ids;
+  }
+
+  /// Number of hits of a fitted track whose weight, the sum of the weights of their candidates, is above w (the test's
+  /// own count, to check a fit; the finder counts its assigned hits in the same way)
+  std::size_t hits_above(const kf::track& trk, double w) {
+    std::map<std::size_t, double> weight;
+    for (std::size_t k = 0; k < trk.sites.size(); ++k) {
+      for (std::size_t i = 0; i < trk.sites[k].candidates.size(); ++i) {
+        weight[trk.sites[k].candidates[i].id] += trk.fit.weights[k][i];
+      }
+    }
+    return static_cast<std::size_t>(
+        std::count_if(weight.begin(), weight.end(), [&](const auto& e) { return e.second > w; }));
   }
 
   /// The finder settings of the reference configuration of the module
@@ -277,33 +316,41 @@ BOOST_AUTO_TEST_CASE(road_settings_check) {
                 "'road_first_stations' 0), got 1.");
 }
 
+// The distance gate, just inside and just outside, on the plane of the seed: no field and no material, so that the
+// state there is the seed, with sigma_y = 1 mm (make_seed()). A wire along x (view 0) at y = c measures y: the hit of
+// such a wire at |c| <= rho max_radius + 3 sigma_y is a candidate of the site of the seed plane, beyond it is not.
 BOOST_AUTO_TEST_CASE(distance_gate_just_inside_and_outside) {
-  // A wire along x at y = 0 measures y: c = y, H = (0, 1, 0, ...), so that the error across the wire is sigma_y
-  auto const w        = kf::wire_geometry({-1000., 0., 0.}, {1000., 0., 0.});
-  kf::state s         = true_state(0., 5., 0., 0., 0., 0., 0.);
-  s.cov(kf::Y, kf::Y) = 4.; // sigma_y = 2 mm
-  double const limit  = s_radius + 3. * 2.;
-  for (double y : {limit, -limit}) {
-    s.par[kf::Y] = y;
-    BOOST_TEST(fd::in_distance_gate(s, w, s_radius, 3.));
-    s.par[kf::Y] = std::nextafter(y, 2. * y);
-    BOOST_TEST(!fd::in_distance_gate(s, w, s_radius, 3.));
+  sand::uniform_field const field(sand::dir_3d(0., 0., 0.));
+  sand::field_probe probe(field);
+  kf::session kfs(sand::field_probe(field), s_prop, s_cal, kf::test::standard_daf());
+  auto const planes   = make_planes(4); // 12 planes; plane 3, the first of station 1, is of view 0
+  double const z_seed = planes[3].z;
+  // Whether the hit of a wire of view 0 at y = c on the seed plane is in the road of a track with slopes tx, ty that
+  // crosses the seed plane at y = 0, at the time 50 ns (the crossing interval of the hit, [-70, 150] ns, contains it)
+  auto const gated = [&](double tx, double ty, double c) {
+    auto const truth = true_state(z_seed, 5., 0., tx, ty, 1. / 1000., 50.);
+    auto const track = particle_hits(truth, planes, probe, 0, false);
+    BOOST_TEST_REQUIRE(track.size() == planes.size());
+    auto const probe_hit = make_hit(500, make_wire(0., c, z_seed), 150., 3, 999999);
+    auto const hits      = make_window({track, {probe_hit}});
+    std::vector<bool> const all(hits.hits.size(), true);
+    auto const sites = road_sites(make_seed(truth, z_seed, probe, track), planes, hits, all, kfs);
+    BOOST_TEST_REQUIRE(sites.size() == planes.size());
+    return hit_ids(sites, z_seed).count(500) == 1;
+  };
+  double const limit = s_radius + 3. * 1.;
+  for (double c : {limit, -limit}) {
+    BOOST_TEST(gated(0., 0., c));
+    BOOST_TEST(!gated(0., 0., std::nextafter(c, 2. * c)));
   }
   // A track inclined across the wire, slope 0.75: rho = 1.25, the drift radius is 1.25 times longer in the plane; the
-  // error of the coordinate in the plane is still sigma_y (the slope is exact)
-  s.par[kf::TY]         = 0.75;
-  double const inclined = 1.25 * s_radius + 3. * 2.;
-  s.par[kf::Y]          = inclined;
-  BOOST_TEST(fd::in_distance_gate(s, w, s_radius, 3.));
-  s.par[kf::Y] = std::nextafter(inclined, 100.);
-  BOOST_TEST(!fd::in_distance_gate(s, w, s_radius, 3.));
+  // error of the coordinate in the plane is still sigma_y
+  double const inclined = 1.25 * s_radius + 3. * 1.;
+  BOOST_TEST(gated(0., 0.75, inclined));
+  BOOST_TEST(!gated(0., 0.75, std::nextafter(inclined, 100.)));
   // The slope along the wire does not change the gate
-  s.par[kf::TY] = 0.;
-  s.par[kf::TX] = 0.75;
-  s.par[kf::Y]  = limit;
-  BOOST_TEST(fd::in_distance_gate(s, w, s_radius, 3.));
-  s.par[kf::Y] = std::nextafter(limit, 100.);
-  BOOST_TEST(!fd::in_distance_gate(s, w, s_radius, 3.));
+  BOOST_TEST(gated(0.75, 0., limit));
+  BOOST_TEST(!gated(0.75, 0., std::nextafter(limit, 100.)));
 }
 
 BOOST_AUTO_TEST_CASE(gates_on_a_track) {
@@ -329,23 +376,20 @@ BOOST_AUTO_TEST_CASE(gates_on_a_track) {
   far.place.wire_index += 2;
   auto const hits = make_window({track, {late, far}});
   std::vector<bool> const all(hits.hits.size(), true);
-  auto seed    = sand::tracker::seeding::to_kalman_state(make_seed(truth, planes.back().z, probe, track));
-  auto const r = fd::build_road({seed}, planes, hits, all, kfs, s_pion, road_settings());
-  std::set<std::size_t> ids;
-  for (auto const& s : r.sites) {
+  auto const seed  = make_seed(truth, planes.back().z, probe, track);
+  auto const sites = road_sites(seed, planes, hits, all, kfs);
+  BOOST_TEST_REQUIRE(sites.size() == track.size());
+  for (auto const& s : sites) {
     BOOST_TEST(s.candidates.size() == 2u); // one hit, two sides
-    for (auto const& c : s.candidates) {
-      ids.insert(c.id);
-    }
   }
+  auto const ids = hit_ids(sites);
   BOOST_TEST(ids.size() == track.size());
   BOOST_TEST(ids.count(100) == 0u);
   BOOST_TEST(ids.count(101) == 0u);
   // A road that may not use a hit has no site there
   std::vector<bool> some = all;
   some[2]                = false;
-  auto const r2          = fd::build_road({seed}, planes, hits, some, kfs, s_pion, road_settings());
-  BOOST_TEST(r2.sites.size() == track.size() - 1);
+  BOOST_TEST(road_sites(seed, planes, hits, some, kfs).size() == track.size() - 1);
 }
 
 BOOST_AUTO_TEST_CASE(road_stops_at_the_end_of_the_tracker) {
@@ -357,14 +401,11 @@ BOOST_AUTO_TEST_CASE(road_stops_at_the_end_of_the_tracker) {
   auto const track  = particle_hits(truth, planes, probe, 0, false);
   auto const hits   = make_window({track});
   std::vector<bool> const all(hits.hits.size(), true);
-  // The seed in the middle, on the last plane of station 4: the road goes both ways
-  auto const seed = sand::tracker::seeding::to_kalman_state(make_seed(truth, planes[14].z, probe, track));
-  auto const r    = fd::build_road({seed}, planes, hits, all, kfs, s_pion, road_settings());
-  BOOST_TEST(r.sites.size() == planes.size());
-  BOOST_TEST((r.downstream == fd::road_stop::tracker_end));
-  BOOST_TEST((r.upstream == fd::road_stop::tracker_end));
+  // The seed in the middle, on the last plane of station 4: the road goes both ways, to both ends
+  auto const sites = road_sites(make_seed(truth, planes[14].z, probe, track), planes, hits, all, kfs);
+  BOOST_TEST(sites.size() == planes.size());
   BOOST_TEST(
-      std::is_sorted(r.sites.begin(), r.sites.end(), [](const kf::site& a, const kf::site& b) { return a.z < b.z; }));
+      std::is_sorted(sites.begin(), sites.end(), [](const kf::site& a, const kf::site& b) { return a.z < b.z; }));
 }
 
 BOOST_AUTO_TEST_CASE(road_stops_after_missing_stations) {
@@ -377,56 +418,29 @@ BOOST_AUTO_TEST_CASE(road_stops_after_missing_stations) {
   auto const track = particle_hits(truth, planes, probe, 0, false, {1, 7, 8, 9});
   auto const hits  = make_window({track});
   std::vector<bool> const all(hits.hits.size(), true);
-  auto const seed      = sand::tracker::seeding::to_kalman_state(make_seed(truth, planes[14].z, probe, track));
+  auto const seed      = make_seed(truth, planes[14].z, probe, track);
   double const z_after = planes[30].z; // the first plane of station 10
   // Two missing stations allowed: the walk stops when it leaves station 9, the third; station 1 does not stop it
-  auto const two = fd::build_road({seed}, planes, hits, all, kfs, s_pion, road_settings(1, 2));
-  BOOST_TEST((two.downstream == fd::road_stop::missing_stations));
-  BOOST_TEST((two.upstream == fd::road_stop::tracker_end));
+  auto const two = road_sites(seed, planes, hits, all, kfs, road_settings(1, 2));
   BOOST_TEST(sites_between(two, z_after, 1e9) == 0u);
-  BOOST_TEST(two.sites.size() == 7u * 3u - 3u); // stations 0 to 6 but station 1
+  BOOST_TEST(two.size() == 7u * 3u - 3u); // stations 0 to 6 but station 1
+  BOOST_TEST(two.front().z == planes[0].z);
   // Three allowed: it crosses the gap and goes to the end
-  auto const three = fd::build_road({seed}, planes, hits, all, kfs, s_pion, road_settings(1, 3));
-  BOOST_TEST((three.downstream == fd::road_stop::tracker_end));
+  auto const three = road_sites(seed, planes, hits, all, kfs, road_settings(1, 3));
   BOOST_TEST(sites_between(three, z_after, 1e9) == 4u * 3u);
-  BOOST_TEST(three.sites.size() == track.size());
+  BOOST_TEST(three.size() == track.size());
   // The count is of consecutive stations: none allowed, and stations 1 and 2 without hits upstream, 3 with hits
   auto const gaps = particle_hits(truth, planes, probe, 0, false, {2});
   auto const wg   = make_window({gaps});
   std::vector<bool> const all_g(wg.hits.size(), true);
-  auto const zero = fd::build_road({seed}, planes, wg, all_g, kfs, s_pion, road_settings(1, 0));
-  BOOST_TEST((zero.upstream == fd::road_stop::missing_stations));
-  BOOST_TEST((zero.downstream == fd::road_stop::tracker_end));
-  BOOST_TEST(zero.sites.size() == gaps.size() - 6u); // stations 0 and 1 lost behind the gap
-}
-
-BOOST_AUTO_TEST_CASE(road_stops_at_the_station_limit) {
-  sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
-  sand::field_probe probe(field);
-  kf::session kfs(sand::field_probe(field), s_prop, s_cal, kf::test::standard_daf());
-  auto const planes = make_planes(10);
-  auto const truth  = true_state(0., 0., 0., 0.02, -0.05, 1. / 1000., 20.);
-  auto const track  = particle_hits(truth, planes, probe, 0, false);
-  auto const hits   = make_window({track});
-  std::vector<bool> const all(hits.hits.size(), true);
-  // The seed on the last plane of station 4. Two stations: downstream station 4 (its last plane) and 5, upstream
-  // station 4 (its first two planes) and 3
-  auto const seed = sand::tracker::seeding::to_kalman_state(make_seed(truth, planes[14].z, probe, track));
-  auto const r    = fd::build_road({seed}, planes, hits, all, kfs, s_pion, road_settings(), 2);
-  BOOST_TEST((r.downstream == fd::road_stop::station_limit));
-  BOOST_TEST((r.upstream == fd::road_stop::station_limit));
-  BOOST_TEST(r.sites.size() == 1u + 3u + 2u + 3u);
-  BOOST_TEST(sites_between(r, planes[9].z, planes[17].z) == r.sites.size());
-  // Ten stations: the whole tracker, and the walks end there, not at the limit
-  auto const all_stations = fd::build_road({seed}, planes, hits, all, kfs, s_pion, road_settings(), 10);
-  BOOST_TEST(all_stations.sites.size() == planes.size());
-  BOOST_TEST((all_stations.downstream == fd::road_stop::tracker_end));
-  BOOST_TEST((all_stations.upstream == fd::road_stop::tracker_end));
-  BOOST_CHECK_THROW(fd::build_road({seed}, planes, hits, all, kfs, s_pion, road_settings(), -1), std::invalid_argument);
+  auto const zero = road_sites(seed, planes, wg, all_g, kfs, road_settings(1, 0));
+  BOOST_TEST(zero.size() == gaps.size() - 6u); // stations 0 and 1 lost behind the gap
+  BOOST_TEST(zero.back().z == planes.back().z);
 }
 
 BOOST_AUTO_TEST_CASE(road_stops_when_the_propagation_fails) {
-  // A 50 MeV particle curls in the field: with propagator slopes limited to 1 the road stops where |ty| exceeds it
+  // A 50 MeV particle curls in the field: with propagator slopes limited to 1 the road stops where |ty| exceeds it,
+  // before the end of the tracker, with a site on every plane up to there and upstream to the first plane
   sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
   sand::field_probe probe(field);
   kf::propagator_config const steep{50., 1.};
@@ -438,12 +452,12 @@ BOOST_AUTO_TEST_CASE(road_stops_when_the_propagation_fails) {
     BOOST_TEST_REQUIRE(track.size() == planes.size()); // the hits exist (propagator slopes up to 1000)
     auto const hits = make_window({track});
     std::vector<bool> const all(hits.hits.size(), true);
-    auto const seed = sand::tracker::seeding::to_kalman_state(make_seed(truth, planes[2].z, probe, track));
-    auto const r    = fd::build_road({seed}, planes, hits, all, kfs, s_pion, road_settings());
-    BOOST_TEST((r.downstream == fd::road_stop::propagation_failed));
-    BOOST_TEST((r.upstream == fd::road_stop::tracker_end));
-    BOOST_TEST(r.sites.size() < planes.size());
-    BOOST_TEST(r.sites.size() >= 3u);
+    auto const sites = road_sites(make_seed(truth, planes[2].z, probe, track), planes, hits, all, kfs);
+    BOOST_TEST_REQUIRE(sites.size() >= 7u);
+    BOOST_TEST(sites.size() < planes.size());
+    for (std::size_t k = 0; k < sites.size(); ++k) {
+      BOOST_TEST(sites[k].z == planes[k].z);
+    }
   }
 }
 
@@ -467,7 +481,7 @@ BOOST_AUTO_TEST_CASE(road_daf_fits_a_track) {
       // Sites in the order of the fit: along the motion z increases (direction +1)
       bool const increasing = c->track.sites.front().z < c->track.sites.back().z;
       BOOST_TEST(increasing == (dir == kf::fit_direction::along_motion));
-      BOOST_TEST(fd::assigned_hits(c->track, 0.5).size() == track.size());
+      BOOST_TEST(hits_above(c->track, 0.5) == track.size());
     }
   }
   // Fewer than 7 planes with hits: no candidate
@@ -498,7 +512,7 @@ BOOST_AUTO_TEST_CASE(road_daf_with_a_short_first_road) {
   BOOST_TEST_REQUIRE(c.has_value());
   BOOST_TEST_REQUIRE(c->outcome.ok());
   BOOST_TEST(c->track.sites.size() == planes.size());
-  BOOST_TEST(fd::assigned_hits(c->track, 0.5).size() == track.size());
+  BOOST_TEST(hits_above(c->track, 0.5) == track.size());
   auto const& first = c->track.fit.states.front();
   auto const at     = kf::propagate(truth, first.z, s_pion, probe, s_prop);
   BOOST_TEST_REQUIRE(at.has_value());
@@ -508,35 +522,51 @@ BOOST_AUTO_TEST_CASE(road_daf_with_a_short_first_road) {
   BOOST_TEST(c->prior.par[kf::QOP] != sand::tracker::seeding::to_kalman_state(sd).par[kf::QOP]);
 }
 
+// The order of the seeds, seen through find_tracks(): the algorithm step of the test records the seeds it receives (by
+// their window, used as a tag) and finds nothing, so every seed is tried, in the order of the finder.
 BOOST_AUTO_TEST_CASE(seed_order) {
-  auto make = [](double chi2, int ndf, std::vector<std::size_t> keys) {
+  auto make = [](std::size_t tag, double chi2, int ndf, std::vector<std::size_t> keys) {
     sand::tracker::seed s;
-    s.chi2 = chi2;
-    s.ndf  = ndf;
+    s.window = tag;
+    s.chi2   = chi2;
+    s.ndf    = ndf;
     for (auto k : keys) {
       s.hits.push_back(key(k));
     }
     return s;
   };
   std::vector<sand::tracker::seed> const seeds = {
-      make(6., 3, {1, 2, 3, 4, 5, 6, 7, 8, 9}),                                       // 0: chi2/ndf 2, ndf 3
-      make(4., 2, {11, 12, 13, 14, 15, 16, 17, 18}),                                  // 1: chi2/ndf 2, ndf 2: after 0
-      make(3., 3, {21, 22, 23, 24, 25, 26, 27, 28, 29}),                              // 2: chi2/ndf 1: first
-      make(std::numeric_limits<double>::quiet_NaN(), 3, {1, 2, 3, 4, 5, 6, 7, 8, 9}), // 3: not a number: last
-      make(6., 3, {1, 2, 3, 4, 5, 6, 7, 8, 8}),                                       // 4: as 0, smaller keys: before 0
-      make(6., 3, {1, 2, 3, 4, 5, 6, 7, 8, 9}), // 5: identical to 0: after it, by position
-      make(1., 0, {1, 2, 3, 4, 5, 6}),          // 6: ndf 0: not a valid quality, last with 3, after it (ndf)
+      make(0, 6., 3, {1, 2, 3, 4, 5, 6, 7, 8, 9}),                                       // chi2/ndf 2, ndf 3
+      make(1, 4., 2, {11, 12, 13, 14, 15, 16, 17, 18}),                                  // chi2/ndf 2, ndf 2: after 0
+      make(2, 3., 3, {21, 22, 23, 24, 25, 26, 27, 28, 29}),                              // chi2/ndf 1: first
+      make(3, std::numeric_limits<double>::quiet_NaN(), 3, {1, 2, 3, 4, 5, 6, 7, 8, 9}), // not a number: last
+      make(4, 6., 3, {1, 2, 3, 4, 5, 6, 7, 8, 8}),                                       // as 0, smaller keys: before 0
+      make(5, 6., 3, {1, 2, 3, 4, 5, 6, 7, 8, 9}), // identical to 0 but for the tag: after it, by position
+      make(6, 1., 0, {1, 2, 3, 4, 5, 6}),          // ndf 0: not a valid quality, last with 3, after it (ndf)
   };
-  auto const order = fd::order_seeds(seeds);
-  BOOST_TEST((order == std::vector<std::size_t>{2, 4, 0, 5, 1, 3, 6}));
-  // The order does not depend on the order of the input (but for identical seeds)
-  std::vector<sand::tracker::seed> reversed(seeds.rbegin(), seeds.rend());
-  auto const order_r = fd::order_seeds(reversed);
-  std::vector<std::size_t> back;
-  for (auto i : order_r) {
-    back.push_back(seeds.size() - 1 - i);
+  fd::window_hits hits;
+  for (std::size_t k = 1; k < 30; ++k) {
+    hits.add(make_hit(k, make_wire(0., 0., 0.), 100., 0, k));
   }
-  BOOST_TEST((back == std::vector<std::size_t>{2, 4, 5, 0, 1, 3, 6}));
+  sand::uniform_field const field(sand::dir_3d(0., 0., 0.));
+  kf::session kfs(sand::field_probe(field), s_prop, s_cal, kf::test::standard_daf());
+  fd::reseeder const none = [](const std::vector<std::size_t>&) { return std::vector<sand::tracker::seed>{}; };
+  auto tried_order        = [&](const std::vector<sand::tracker::seed>& input) {
+    std::vector<std::size_t> tried;
+    fd::algorithm_step const record = [&](const sand::tracker::seed& s, const fd::window_hits&,
+                                          const std::vector<bool>&, kf::session&) {
+      tried.push_back(s.window);
+      return std::optional<fd::candidate>{};
+    };
+    fd::finder_counters n;
+    BOOST_TEST(fd::find_tracks(input, hits, record, none, kfs, finder_settings(), n).empty());
+    BOOST_TEST(n.no_candidate == input.size());
+    return tried;
+  };
+  BOOST_TEST((tried_order(seeds) == std::vector<std::size_t>{2, 4, 0, 5, 1, 3, 6}));
+  // The order does not depend on the order of the input (but for identical seeds, here 0 and 5, by position)
+  std::vector<sand::tracker::seed> const reversed(seeds.rbegin(), seeds.rend());
+  BOOST_TEST((tried_order(reversed) == std::vector<std::size_t>{2, 4, 5, 0, 1, 3, 6}));
 }
 
 BOOST_AUTO_TEST_CASE(used_hit_bookkeeping) {
@@ -548,32 +578,6 @@ BOOST_AUTO_TEST_CASE(used_hit_bookkeeping) {
   BOOST_CHECK_THROW(hits.add(make_hit(12, w, 100., 0, 2)), std::invalid_argument);
   BOOST_TEST(hits.find(12).value() == 2u);
   BOOST_TEST(!hits.find(9).has_value());
-  sand::tracker::seed s;
-  for (std::size_t k : {10, 11, 12, 13}) {
-    s.hits.push_back(key(k));
-  }
-  std::vector<bool> used{false, true, false, false, true};
-  BOOST_TEST(fd::used_fraction(s, hits, used) == 0.25);
-  used[3] = true;
-  BOOST_TEST(fd::used_fraction(s, hits, used) == 0.5);
-  s.hits.push_back(key(99));
-  BOOST_CHECK_THROW(fd::used_fraction(s, hits, used), std::invalid_argument);
-  BOOST_TEST(fd::used_fraction(sand::tracker::seed{}, hits, used) == 0.);
-  // Assigned hits: the sum of the weights of the candidates of a hit above the threshold, strictly. Hit 11 is close to
-  // its wire, the two sides share its weight: assigned although neither side is above 0.5
-  kf::track trk;
-  trk.sites           = {{0., {{w, 0., +1, 13}, {w, 0., -1, 13}}},
-                         {10., {{w, 0., +1, 11}, {w, 0., -1, 11}, {w, 0., +1, 14}, {w, 0., -1, 14}}},
-                         {20., {{w, 0., +1, 12}, {w, 0., -1, 12}}}};
-  trk.fit.weights     = {{0.375, 0.25}, {0.375, 0.375, 0.0625, 0.375}, {0.25, 0.25}};
-  auto const assigned = fd::assigned_hits(trk, 0.5);
-  BOOST_TEST((assigned == std::vector<std::size_t>{11, 13})); // 14: 0.4375; 12: 0.5, not above
-  BOOST_TEST(fd::distinct_wires(hits, assigned) == 2u);
-  BOOST_TEST(fd::distinct_wires(hits, {13, 14}) == 1u); // the same wire
-  BOOST_TEST(fd::distinct_wires(hits, {10, 11, 13, 14}) == 3u);
-  BOOST_CHECK_THROW(fd::distinct_wires(hits, {99}), std::invalid_argument);
-  trk.fit.weights[1].pop_back();
-  BOOST_CHECK_THROW(fd::assigned_hits(trk, 0.5), std::invalid_argument);
 }
 
 namespace {
@@ -583,14 +587,14 @@ namespace {
     sand::uniform_field field{sand::dir_3d(0.6, 0., 0.)};
     sand::field_probe probe{field};
     kf::session kfs{sand::field_probe(field), s_prop, s_cal, kf::test::standard_daf()};
-    plane_set planes              = make_planes(10);
-    kf::state truth_a             = true_state(0., 0., 0., 0.02, -0.05, 1. / 800., 20.);
-    kf::state truth_b             = true_state(0., -300., 400., -0.03, 0.08, -1. / 600., 25.);
+    plane_set planes               = make_planes(10);
+    kf::state truth_a              = true_state(0., 0., 0., 0.02, -0.05, 1. / 800., 20.);
+    kf::state truth_b              = true_state(0., -300., 400., -0.03, 0.08, -1. / 600., 25.);
     std::vector<kf::located_hit> a = particle_hits(truth_a, planes, probe, 0, true);
     std::vector<kf::located_hit> b = particle_hits(truth_b, planes, probe, 100, true);
-    fd::window_hits hits          = make_window({a, b});
-    sand::tracker::seed seed_a    = make_seed(truth_a, planes[8].z, probe, {a.begin(), a.begin() + 9});
-    sand::tracker::seed seed_b    = make_seed(truth_b, planes[8].z, probe, {b.begin(), b.begin() + 9});
+    fd::window_hits hits           = make_window({a, b});
+    sand::tracker::seed seed_a     = make_seed(truth_a, planes[8].z, probe, {a.begin(), a.begin() + 9});
+    sand::tracker::seed seed_b     = make_seed(truth_b, planes[8].z, probe, {b.begin(), b.begin() + 9});
 
     fd::algorithm_step step() {
       return [this](const sand::tracker::seed& s, const fd::window_hits& wh, const std::vector<bool>& available,
@@ -608,27 +612,153 @@ namespace {
 } // namespace
 
 BOOST_AUTO_TEST_CASE(acceptance) {
+  // Through find_tracks(), one seed of track a and no reseeding: the candidate is reduced to its assigned hits and
+  // refitted, then accepted, or counted by the reason it is not
   two_tracks t;
-  std::vector<bool> const all(t.hits.hits.size(), true);
-  auto const c = t.step()(t.seed_a, t.hits, all, t.kfs);
-  BOOST_TEST_REQUIRE(c.has_value());
-  BOOST_TEST_REQUIRE(c->outcome.ok());
-  auto const refit = fd::prune_and_refit(*c, 0.5, t.kfs);
-  BOOST_TEST_REQUIRE(refit.has_value());
-  BOOST_TEST(refit->outcome.ok());
-  BOOST_TEST(refit->track.sites.size() == t.a.size());
-  BOOST_TEST((fd::judge(*refit, t.hits, finder_settings(1)) == fd::verdict::accepted));
+  std::vector<sand::tracker::seed> const input{t.seed_a};
+  fd::reseeder const none = [](const std::vector<std::size_t>&) { return std::vector<sand::tracker::seed>{}; };
+  auto run                = [&](const fd::finder_config& cfg, fd::finder_counters& n, const fd::algorithm_step& step) {
+    return fd::find_tracks(input, t.hits, step, none, t.kfs, cfg, n);
+  };
+  // Accepted with min_wires the number of its wires: the refitted track has the sites of the hits of a only
   auto cfg      = finder_settings(1);
+  cfg.min_wires = t.a.size();
+  fd::finder_counters n;
+  auto const found = run(cfg, n, t.step());
+  BOOST_TEST_REQUIRE(found.size() == 1u);
+  auto const& refit = found[0].track;
+  BOOST_TEST(refit.outcome.ok());
+  BOOST_TEST(refit.track.sites.size() == t.a.size());
+  BOOST_TEST(hit_ids(refit.track.sites).size() == t.a.size());
+  // One wire more than it has: too few wires
   cfg.min_wires = t.a.size() + 1;
-  BOOST_TEST((fd::judge(*refit, t.hits, cfg) == fd::verdict::few_wires));
-  cfg              = finder_settings(1);
-  cfg.max_chi2_ndf = 0.5 * refit->track.fit.chi2 / refit->track.fit.ndf;
-  BOOST_TEST((fd::judge(*refit, t.hits, cfg) == fd::verdict::bad_chi2));
-  auto failed    = *refit;
-  failed.outcome = {kf::daf_status::propagation_failed, "test"};
-  BOOST_TEST((fd::judge(failed, t.hits, finder_settings(1)) == fd::verdict::fit_failed));
-  // Pruning to the assigned hits: a track whose hits all have low weights has nothing left
-  BOOST_TEST(!fd::prune_and_refit(*c, 0.999999999, t.kfs).has_value());
+  fd::finder_counters n_wires;
+  BOOST_TEST(run(cfg, n_wires, t.step()).empty());
+  BOOST_TEST(n_wires.few_wires == 1u);
+  // chi2 / ndf at most the cut: accepted at the value of the refit, rejected just below it (the refit is the same in
+  // every run)
+  double const quality = refit.track.fit.chi2 / refit.track.fit.ndf;
+  cfg                  = finder_settings(1);
+  cfg.max_chi2_ndf     = quality;
+  fd::finder_counters n_at;
+  BOOST_TEST(run(cfg, n_at, t.step()).size() == 1u);
+  cfg.max_chi2_ndf = std::nextafter(quality, 0.);
+  fd::finder_counters n_chi2;
+  BOOST_TEST(run(cfg, n_chi2, t.step()).empty());
+  BOOST_TEST(n_chi2.bad_chi2 == 1u);
+  // A candidate whose fit failed is not refitted
+  fd::algorithm_step const failing = [&](const sand::tracker::seed& s, const fd::window_hits& wh,
+                                         const std::vector<bool>& available, kf::session& session) {
+    auto c = t.step()(s, wh, available, session);
+    if (c) {
+      c->outcome = {kf::daf_status::propagation_failed, "test"};
+    }
+    return c;
+  };
+  fd::finder_counters n_failed;
+  BOOST_TEST(run(finder_settings(1), n_failed, failing).empty());
+  BOOST_TEST(n_failed.fit_failed == 1u);
+  // Pruning to the assigned hits: with a threshold that no hit reaches nothing is left to refit, too few wires
+  cfg             = finder_settings(1);
+  cfg.used_weight = 0.999999999;
+  fd::finder_counters n_pruned;
+  BOOST_TEST(run(cfg, n_pruned, t.step()).empty());
+  BOOST_TEST(n_pruned.few_wires == 1u);
+}
+
+// The weight of a hit is the sum of the weights of its two sides: a hit on a wire that the track crosses, at a drift
+// distance 0, has its weight split between two equal sides, neither of them above 0.5; it is assigned to the track all
+// the same. Two hits on one wire count as one wire.
+BOOST_AUTO_TEST_CASE(assigned_hits_and_distinct_wires) {
+  two_tracks t;
+  fd::reseeder const none = [](const std::vector<std::size_t>&) { return std::vector<sand::tracker::seed>{}; };
+  std::vector<sand::tracker::seed> const input{t.seed_a};
+  // Plane 12 (not a hit of the seed): the hit of a replaced by one on a wire through the crossing point of the track
+  auto a        = t.a;
+  auto const at = kf::propagate(t.truth_a, t.planes[12].z, s_pion, t.probe, s_prop);
+  BOOST_TEST_REQUIRE(at.has_value());
+  double const al = s_angles[12 % 3];
+  double const c  = -std::sin(al) * at->out.x() + std::cos(al) * at->out.y();
+  auto& on_wire   = a[12];
+  BOOST_TEST_REQUIRE(on_wire.place.plane_along_z == 12u);
+  on_wire.wire   = make_wire(al, c, t.planes[12].z);
+  auto const tdc = kf::wire_time(at->out, on_wire.wire, +1, s_cal).value;
+  on_wire        = make_hit(on_wire.hit, on_wire.wire, tdc, 12, on_wire.place.wire_index);
+  {
+    auto const hits = make_window({a});
+    fd::finder_counters n;
+    auto const found = fd::find_tracks(input, hits, t.step(), none, t.kfs, finder_settings(1), n);
+    BOOST_TEST_REQUIRE(found.size() == 1u);
+    BOOST_TEST(hit_ids(found[0].track.track.sites).count(on_wire.hit) == 1u);
+  }
+  // Plane 13: a second hit on the wire of the hit of a, at the same TDC. The two hits share the weight of the
+  // measurement, so the threshold is lowered to 0.2 to assign both: the track then has one hit more than wires
+  auto twin       = t.a[13];
+  twin.hit        = 300;
+  auto const hits = make_window({t.a, {twin}});
+  auto cfg        = finder_settings(1);
+  cfg.used_weight = 0.2;
+  cfg.min_wires   = t.a.size();
+  fd::finder_counters n;
+  auto const found = fd::find_tracks(input, hits, t.step(), none, t.kfs, cfg, n);
+  BOOST_TEST_REQUIRE(found.size() == 1u);
+  auto const ids = hit_ids(found[0].track.track.sites);
+  BOOST_TEST(ids.size() == t.a.size() + 1);
+  BOOST_TEST(ids.count(300) == 1u);
+  BOOST_TEST(ids.count(t.a[13].hit) == 1u);
+  cfg.min_wires = t.a.size() + 1;
+  fd::finder_counters n_wires;
+  BOOST_TEST(fd::find_tracks(input, hits, t.step(), none, t.kfs, cfg, n_wires).empty());
+  BOOST_TEST(n_wires.few_wires == 1u);
+}
+
+// The used hits of a seed, through find_tracks(): once track a is accepted its hits are used; a seed with a fraction of
+// used hits equal to max_used_fraction is tried, one with more is skipped, a seed without hits is tried. The step of
+// the test fits track a and records the other seeds (by their window, used as a tag) without finding anything.
+BOOST_AUTO_TEST_CASE(used_fraction_of_a_seed) {
+  two_tracks t;
+  fd::reseeder const none = [](const std::vector<std::size_t>&) { return std::vector<sand::tracker::seed>{}; };
+  auto probe              = [&](std::size_t tag, std::vector<std::size_t> keys) {
+    sand::tracker::seed s;
+    s.window = tag;
+    s.chi2   = 100.; // after the seed of a (chi2 / ndf 1/3)
+    s.ndf    = 3;
+    for (auto k : keys) {
+      s.hits.push_back(key(k));
+    }
+    return s;
+  };
+  auto seed_a   = t.seed_a;
+  seed_a.window = 0;
+  // Seed 1: one hit of a (used) and three of b (free): 1/4 used. Seed 2: two of a and two of b: 1/2. Seed 3: no hit
+  std::vector<sand::tracker::seed> const input{seed_a, probe(1, {t.a[3].hit, t.b[3].hit, t.b[4].hit, t.b[5].hit}),
+                                               probe(2, {t.a[3].hit, t.a[4].hit, t.b[4].hit, t.b[5].hit}),
+                                               probe(3, {})};
+  std::vector<std::size_t> tried;
+  fd::algorithm_step const step = [&](const sand::tracker::seed& s, const fd::window_hits& wh,
+                                      const std::vector<bool>& available, kf::session& session) {
+    if (s.window == 0) {
+      return t.step()(s, wh, available, session);
+    }
+    tried.push_back(s.window);
+    return std::optional<fd::candidate>{};
+  };
+  auto cfg              = finder_settings(1);
+  cfg.max_used_fraction = 0.25;
+  fd::finder_counters n;
+  BOOST_TEST(fd::find_tracks(input, t.hits, step, none, t.kfs, cfg, n).size() == 1u);
+  // Seeds 3, 2, 1 in the order of their keys (3 has none): 3 tried, 2 skipped, 1 tried at the limit
+  BOOST_TEST((tried == std::vector<std::size_t>{3, 1}));
+  BOOST_TEST(n.skipped_used == 1u);
+  // With no used hit allowed, only the seed without hits is tried
+  tried.clear();
+  cfg.max_used_fraction = 0.;
+  fd::finder_counters n0;
+  BOOST_TEST(fd::find_tracks(input, t.hits, step, none, t.kfs, cfg, n0).size() == 1u);
+  BOOST_TEST((tried == std::vector<std::size_t>{3}));
+  BOOST_TEST(n0.skipped_used == 2u);
+  // A hit of a seed that is not in the window
+  BOOST_CHECK_THROW(fd::find_tracks({probe(4, {999})}, t.hits, step, none, t.kfs, cfg, n0), std::invalid_argument);
 }
 
 BOOST_AUTO_TEST_CASE(iterations_find_the_track_seeded_after_the_first) {

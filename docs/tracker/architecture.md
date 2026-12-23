@@ -41,13 +41,20 @@ These rules hold for every file of the chain.
    (fit service, seed service) put their own name in their messages, because ufw names only modules. Per-track
    failures are returned as a status. Messages are built with fmt.
 8. **Contracts.** Every public class and function has its contract in the Doxygen of its header: what it takes,
-   what it returns, what it guarantees, when it fails. Every contract has at least one test.
+   what it returns, what it guarantees, when it fails. Every contract has at least one test, which goes through what
+   the chain uses (rule 10): a function that is not public has no contract of its own to test, and is tested through
+   the public function that calls it.
 9. **YAGNI.** No code without a current user. Code used only by its own tests is removed, unless it tests the file
    format. The one exception is an extension point for a decided next step: code that exists so that a step already
    in the plan can plug in is kept, with a comment naming that step. Examples are the algorithm step of the track
    finder for 18b, and what the conformal seeder of step 36 will reuse. This holds only for steps already in the
    plan, not for possible future needs. Accessors used only by tests are no exception: the tests that read values
    through them go with them.
+10. **The tests do not decide the structure of the code.** A public function, a type or a separate file exists only
+    if something other than a test uses it; a function used only in its own file is in the unnamed namespace of
+    that file. The tests go through what the chain uses. The exception is the numerical formulas of the Kalman core
+    (Jacobians, material effects, wire distance), where a small error would not show in the final result: they keep
+    tests of their own, through a function in `detail` where they are not public.
 
 Two examples of "checks once, at the source":
 
@@ -710,7 +717,13 @@ Step 7 is done in three parts, each with its own "done":
   `make_particle_info()`), each module deriving its own struct from it. The sandreco types keep no ROOT class
   version, by decision: ROOT tells the layouts apart by their checksum, and a change of the file format is declared
   in the commit and the merge request (comment of `track::state_index`). The other types of the chain were looked at
-  and kept; outputs identical.
+  and kept. Two additions: `make_hit()` became a private static member function of the hit builder (its standalone
+  test removed: the hit is checked against a calculation by hand by framework test 504, `crossing_time()` by
+  `kalman_filter`); rule 10 applied to the functions used only in their own file and in tests (`order_seeds`,
+  `used_fraction`, `assigned_hits`, `distinct_wires`, `judge`, `prune_and_refit` and `verdict` in `finding.cpp`;
+  `in_distance_gate`, `build_road`, `road` and `road_stop` in `road_daf.cpp`), tested through `find_tracks()` and
+  `road_daf()`, and `implicit_midpoint_energy()` removed, its tests through `detail::midpoint_iteration()`. Outputs
+  identical.
 - **7c**: the renames of classes, targets and module keys.
 
 ## Open items

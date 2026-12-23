@@ -34,18 +34,52 @@ namespace sand::tracker::finding {
     return std::nullopt;
   }
 
-  bool in_distance_gate(const kf::state& s, const kf::wire_geometry& w, double max_radius, double sigmas) {
-    auto const p = kf::wire_position(s, w);
-    double nx, ny;
-    w.normal(nx, ny);
-    double const tn       = nx * s.tx() + ny * s.ty();
-    double const rho      = std::sqrt(1. + tn * tn);
-    double const variance = ROOT::Math::Similarity(p.H, s.cov);
-    double const sigma    = variance > 0. ? std::sqrt(variance) : 0.;
-    return std::abs(p.value) <= rho * max_radius + sigmas * sigma;
-  }
-
   namespace {
+
+    /// Why a direction of the road stopped
+    enum class road_stop {
+      tracker_end,        ///< No more planes
+      missing_stations,   ///< More than max_missing_stations consecutive stations without a gated hit
+      propagation_failed, ///< The propagation failed: track too steep, or stopped in the material
+      station_limit,      ///< The walk reached its limit of stations (the first road of road_daf())
+    };
+
+    /// A road: the sites with gated hits, and why each direction stopped
+    struct road {
+      std::vector<sand::tracker::kalman::site> sites; ///< Sites with candidates, increasing z
+      road_stop downstream{road_stop::tracker_end};   ///< Why the walk towards larger z stopped
+      road_stop upstream{road_stop::tracker_end};     ///< Why the walk towards smaller z stopped
+    };
+
+    /**
+     * @brief Distance gate: whether a wire is close enough to the predicted crossing of its plane.
+     *
+     * With c the signed distance of the crossing point from the wire in the wire plane and H its derivative
+     * (kalman::wire_position(), the coordinate measured by the wire), the wire passes if
+     *
+     *     |c| <= rho max_radius + sigmas sqrt(H C H^T)
+     *
+     * with C the covariance of the state and rho = sqrt(1 + t_n^2), t_n the slope of the track across the wire
+     * (n . (tx, ty), n the normal kalman::wire_geometry::normal()): a drift radius r, the distance of closest
+     * approach in space, is the distance rho r in the wire plane (kalman::detail::wire_distance()). For a track
+     * orthogonal to the planes rho = 1 and the gate is max_radius + sigmas times the error of the position across the
+     * wire.
+     *
+     * @param s          State on the plane of the wire
+     * @param w          The wire
+     * @param max_radius Maximum drift radius of its cell [mm]
+     * @param sigmas     Width of the gate in standard deviations
+     */
+    bool in_distance_gate(const kf::state& s, const kf::wire_geometry& w, double max_radius, double sigmas) {
+      auto const p = kf::wire_position(s, w);
+      double nx, ny;
+      w.normal(nx, ny);
+      double const tn       = nx * s.tx() + ny * s.ty();
+      double const rho      = std::sqrt(1. + tn * tn);
+      double const variance = ROOT::Math::Similarity(p.H, s.cov);
+      double const sigma    = variance > 0. ? std::sqrt(variance) : 0.;
+      return std::abs(p.value) <= rho * max_radius + sigmas * sigma;
+    }
 
     /// The hits of the window that the road may use, by plane
     std::vector<std::vector<std::size_t>> hits_by_plane(const window_hits& hits, const std::vector<bool>& available,
@@ -137,42 +171,70 @@ namespace sand::tracker::finding {
       return road_stop::tracker_end;
     }
 
-  } // namespace
-
-  road build_road(const std::vector<kf::state>& anchors, const plane_list& planes, const window_hits& hits,
-                  const std::vector<bool>& available, kf::session& kfs, const kf::particle_hypothesis& hyp,
-                  const road_config& cfg, int max_stations) {
-    if (anchors.empty()) {
-      UFW_EXCEPT(std::invalid_argument, "sand::tracker::finding::build_road: no state to start from.");
+    /**
+     * @brief The road around a set of states (the seed, or the smoothed states of a fit).
+     *
+     * The anchors are sorted by z; the walk starts from the first one (smallest z). Downstream (towards larger z) it
+     * visits the planes at or after it in z order, upstream the planes before it in reverse order. On each plane with
+     * available hits the current state is propagated to the plane with the session (field and material of the
+     * session, hypothesis hyp); the hits of the plane that pass the distance gate and the time gate
+     * (in_distance_gate(), sand::tracker::in_closed_interval() with the predicted time) make a site, each hit with its
+     * two side candidates (id: the position of the hit in the store). A plane without gated hit has no site: it is
+     * crossed. When the walk passes an anchor, the current state becomes that anchor, whose covariance is the narrower
+     * one of a fit.
+     *
+     * A direction stops: at the end of the planes; when more than max_missing_stations consecutive stations have no
+     * gated hit and no anchor is ahead; when a propagation fails and no anchor is ahead (otherwise the walk resumes at
+     * the next anchor). Stations are counted when the walk leaves them, those without any plane with hits included.
+     * With max_stations > 0 a direction also stops when it enters the station after its first max_stations stations,
+     * the station of the start included.
+     *
+     * @param anchors   States to start from, at least one; their direction is the direction of motion
+     * @param planes    The wire planes, ordered by increasing z (plane_list)
+     * @param hits      The hits of the window
+     * @param available Flag of each hit of the window: whether the road may use it
+     * @param kfs       Session
+     * @param hyp       Particle hypothesis of the propagation
+     * @param cfg       Settings (gates and max_missing_stations)
+     * @param max_stations Stations walked at most in each direction, the start station included; 0: no limit
+     * @pre cfg passes check(): its owner, the module or the global that reads the configuration, checks it there
+     * @throws std::invalid_argument if there is no anchor, max_stations is negative, or a hit is on a plane that is not
+     *         in planes
+     */
+    road build_road(const std::vector<kf::state>& anchors, const plane_list& planes, const window_hits& hits,
+                    const std::vector<bool>& available, kf::session& kfs, const kf::particle_hypothesis& hyp,
+                    const road_config& cfg, int max_stations = 0) {
+      if (anchors.empty()) {
+        UFW_EXCEPT(std::invalid_argument, "sand::tracker::finding::build_road: no state to start from.");
+      }
+      auto sorted = anchors;
+      std::stable_sort(sorted.begin(), sorted.end(), [](const kf::state& a, const kf::state& b) { return a.z < b.z; });
+      auto const by_plane = hits_by_plane(hits, available, planes.size());
+      auto const first =
+          std::lower_bound(planes.begin(), planes.end(), sorted.front().z,
+                           [](const sand::geoinfo::tracker_info::plane* p, double z) { return p->z < z; })
+          - planes.begin();
+      std::vector<std::size_t> down, up;
+      for (auto p = static_cast<std::size_t>(first); p < planes.size(); ++p) {
+        down.push_back(p);
+      }
+      for (auto p = static_cast<std::size_t>(first); p > 0; --p) {
+        up.push_back(p - 1);
+      }
+      road out;
+      std::vector<kf::state> const ahead(sorted.begin() + 1, sorted.end());
+      if (max_stations < 0) {
+        UFW_EXCEPT(
+            std::invalid_argument,
+            fmt::format("sand::tracker::finding::build_road: max_stations is {}, it must be >= 0.", max_stations));
+      }
+      out.downstream =
+          walk(sorted.front(), down, ahead, +1, planes, hits, by_plane, kfs, hyp, cfg, max_stations, out.sites);
+      out.upstream = walk(sorted.front(), up, {}, -1, planes, hits, by_plane, kfs, hyp, cfg, max_stations, out.sites);
+      std::stable_sort(out.sites.begin(), out.sites.end(),
+                       [](const kf::site& a, const kf::site& b) { return a.z < b.z; });
+      return out;
     }
-    auto sorted = anchors;
-    std::stable_sort(sorted.begin(), sorted.end(), [](const kf::state& a, const kf::state& b) { return a.z < b.z; });
-    auto const by_plane = hits_by_plane(hits, available, planes.size());
-    auto const first = std::lower_bound(planes.begin(), planes.end(), sorted.front().z,
-                                        [](const sand::geoinfo::tracker_info::plane* p, double z) { return p->z < z; })
-                     - planes.begin();
-    std::vector<std::size_t> down, up;
-    for (auto p = static_cast<std::size_t>(first); p < planes.size(); ++p) {
-      down.push_back(p);
-    }
-    for (auto p = static_cast<std::size_t>(first); p > 0; --p) {
-      up.push_back(p - 1);
-    }
-    road out;
-    std::vector<kf::state> const ahead(sorted.begin() + 1, sorted.end());
-    if (max_stations < 0) {
-      UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("sand::tracker::finding::build_road: max_stations is {}, it must be >= 0.", max_stations));
-    }
-    out.downstream =
-        walk(sorted.front(), down, ahead, +1, planes, hits, by_plane, kfs, hyp, cfg, max_stations, out.sites);
-    out.upstream = walk(sorted.front(), up, {}, -1, planes, hits, by_plane, kfs, hyp, cfg, max_stations, out.sites);
-    std::stable_sort(out.sites.begin(), out.sites.end(),
-                     [](const kf::site& a, const kf::site& b) { return a.z < b.z; });
-    return out;
-  }
-
-  namespace {
 
     /// The hits of a road, as store positions
     std::set<std::size_t> road_hits(const road& r) {
