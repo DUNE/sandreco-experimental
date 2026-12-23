@@ -12,18 +12,20 @@
 #  - the global itself, <kalman_engine/engine.hpp>, configured once in "globals", which makes the sessions with the
 #    field of sand::geoinfo and the material of the tracker stations (station_material.hpp, station_material_budget,
 #    from sand::geoinfo::tracker_info and sand::material_table).
+# Installed headers (rule 11): the global and what its users and the users of the core need. The Kalman filter
+# step (kalman/filter.hpp), used by the deterministic annealing filter only, and the material of the stations
+# (station_material.hpp), a file of the engine, are not installed; the tests reach them in the build tree.
 
 set(CORE_HDRS kalman/state.hpp kalman/particle.hpp kalman/propagator.hpp kalman/material.hpp kalman/drift_model.hpp
-              kalman/measurement.hpp kalman/filter.hpp kalman/track.hpp kalman/daf.hpp kalman/session.hpp)
+              kalman/measurement.hpp kalman/track.hpp kalman/daf.hpp kalman/session.hpp)
 set(BRIDGE_HDRS kalman_bridge/track_conversion.hpp kalman_bridge/hypothesis_summary.hpp kalman_bridge/hypothesis.hpp
                 kalman_bridge/kalman_wire.hpp)
 
-sandreco_add_complex_data(sand_tracker_kalman_engine EXPORT_HEADERS engine.hpp station_material.hpp ${CORE_HDRS}
-                          ${BRIDGE_HDRS})
+sandreco_add_complex_data(sand_tracker_kalman_engine EXPORT_HEADERS engine.hpp ${CORE_HDRS} ${BRIDGE_HDRS})
 
 target_sources(sand_tracker_kalman_engine
-               PRIVATE engine.cpp station_material.cpp kalman/propagator.cpp kalman/material.cpp
-                       kalman/measurement.cpp kalman/filter.cpp kalman/daf.cpp kalman/session.cpp
+               PRIVATE station_material.hpp kalman/filter.hpp engine.cpp station_material.cpp kalman/propagator.cpp
+                       kalman/material.cpp kalman/measurement.cpp kalman/filter.cpp kalman/daf.cpp kalman/session.cpp
                        kalman_bridge/track_conversion.cpp kalman_bridge/hypothesis_summary.cpp
                        kalman_bridge/hypothesis.cpp kalman_bridge/kalman_wire.cpp)
 
