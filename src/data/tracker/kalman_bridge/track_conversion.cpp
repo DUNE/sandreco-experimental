@@ -37,7 +37,8 @@ namespace sand::tracker::kalman {
 
 #define SAND_LAYOUT_MESSAGE                                                                                            \
   " (include/tracker/track.h and src/data/tracker/kalman/state.hpp): the Kalman state layout changed: update "         \
-  "tracker::track and its class version, see the comment of tracker::track::state_index in include/tracker/track.h"
+  "tracker::track, a change of the file format, see the comment of tracker::track::state_index in "                    \
+  "include/tracker/track.h"
 
     static_assert(tracker_track::state_size == s_dim,
                   "the size of the state of tracker::track is not the Kalman s_dim" SAND_LAYOUT_MESSAGE);

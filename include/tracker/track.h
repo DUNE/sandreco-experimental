@@ -83,9 +83,10 @@ namespace sand::tracker {
      * Global ND coordinates; the direction of motion along z is z_direction.
      *
      * The layout is part of the file format. Changing it (size, order, meaning or units of a parameter) changes the
-     * format of every file with tracks: it needs an explicit decision, a new ROOT class version of tracker::track and
-     * a note in the merge request. The sandreco types have no ROOT class version of their own yet (ROOT tells their
-     * layouts apart by the checksum of the streamer info), so that change has to introduce one. The conversions
+     * format of every file with tracks: it needs an explicit decision and a note in the commit and in the merge
+     * request. The sandreco types have no ROOT class version, by decision (issue 204): ROOT tells the layouts of a
+     * class apart by the checksum of its streamer info, and reads an older file by matching the members by name. A
+     * change of the meaning or units of a parameter keeps the checksum, so only that note declares it. The conversions
      * (kalman_bridge/track_conversion.cpp) check at compile time that this layout is the one of the Kalman state: a
      * change of the Kalman state stops the build there, it does not change this format silently.
      */

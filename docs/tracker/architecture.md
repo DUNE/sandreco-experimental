@@ -702,6 +702,15 @@ Step 7 is done in three parts, each with its own "done":
   - `sandreco_add_complex_data` installs an exported header in its subfolder (`seeding/utilities/`);
   - the dictionaries have no read rule from `reason` to `status_reason`: a file with tracks written before 7b reads
     with `status_reason` empty.
+- **Reduction of types** (done, between 7b and 7c): the enum `algorithm_kind` of the track finder removed (the key
+  `algorithm` is read as before); the one-member `build_counters` of the seeding replaced by the count
+  `quality_failed`; the crossing interval of a `located_hit` held as a `sand::reco::timerange`; one
+  `validation::state_comparison` for fitted states, seeds and hypothesis summaries (`seed_comparison` removed); the
+  truth of a particle common to the two validations in the validation library (`validation::particle_info`,
+  `make_particle_info()`), each module deriving its own struct from it. The sandreco types keep no ROOT class
+  version, by decision: ROOT tells the layouts apart by their checksum, and a change of the file format is declared
+  in the commit and the merge request (comment of `track::state_index`). The other types of the chain were looked at
+  and kept; outputs identical.
 - **7c**: the renames of classes, targets and module keys.
 
 ## Open items
