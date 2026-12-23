@@ -494,7 +494,7 @@ will plug into the same `algorithm` key.
 
 ### Module
 
-`sand::tracker::tracker_track_finder` (`src/processes/tracker/track_finder/`) reads the hits, the windows of
+`sand::tracker::track_finder` (`src/processes/tracker/track_finder/`) reads the hits, the windows of
 `sand::tracker::spill_slicer` and the seeds of `sand::tracker::seed_finder`, and produces the tracks. The common part is
 in `finding.hpp`, the step "road_daf" in `road_daf.hpp`, both files of the module (rule 1 of
 [architecture.md](architecture.md): code used by one module only is in its folder) and usable without the framework; the
@@ -503,7 +503,7 @@ settings: the finder has no copy of them).
 
 ```json
 {
-  "sand::tracker::tracker_track_finder" : {
+  "sand::tracker::track_finder" : {
     "algorithm" : "road_daf", "direction" : "along", "road_sigmas" : 3.0, "road_time_tolerance" : 10.0,
     "max_missing_stations" : 2, "road_passes" : 2, "road_first_stations" : 6, "used_weight" : 0.5, "min_wires" : 7,
     "max_chi2_ndf" : 5.0, "max_used_fraction" : 0.2, "max_iterations" : 2, "allow_shared_hits" : false
@@ -516,11 +516,11 @@ settings: the finder has no copy of them).
 Every key is required; a missing key, a wrong type or a value out of range stops the job at configuration with
 `std::invalid_argument`. The keys, with their type, unit, range, reference value and justification, are in the
 Configuration section of the Doxygen block of the module
-(`src/processes/tracker/track_finder/tracker_track_finder.cpp`); the measurements behind
+(`src/processes/tracker/track_finder/track_finder.cpp`); the measurements behind
 the values are in "Validation" and "Choice of the reference values" below.
 
 The only numeric literals of the finder that are not keys are the fit hypothesis, the pion (211,
-`tracker_track_finder::s_fit_hypothesis`: not a key, because choosing the hypothesis of a track is the particle
+`track_finder::s_fit_hypothesis`: not a key, because choosing the hypothesis of a track is the particle
 identification, a later step) and, in the seed building, a midpoint (0.5) and the three points of a triplet.
 
 **Seeds of the reseeding.** The reseeding builds its seeds with the global `sand::tracker::seeding::seed_builder`, the
@@ -529,7 +529,7 @@ seeds that the seed finder would build on the same hits. The finder has no seed 
 global in its `configure()`. A job with the track finder must therefore list `"sand::tracker::seeding::seed_builder"`
 in `globals`, with every key of the global ("Seeds", "Module"), even without the seed finder. Without it the track
 finder fails at configuration with the message of ufw `Caught exception during configuration of task
-sand::tracker::tracker_track_finder: [json.exception.out_of_range.403] key 'sand::tracker::seeding::seed_builder' not
+sand::tracker::track_finder: [json.exception.out_of_range.403] key 'sand::tracker::seeding::seed_builder' not
 found` ([Configuration of the chain](configuration.md), section "The global of the seeds").
 
 ### Common part
@@ -1023,7 +1023,7 @@ The efficiencies of the guns change by at most 0.5 points (µ 100% in all; π 95
   used hits (sum of the side weights); the acceptance (fit failed, too few wires, chi2 cut); the iterations on two
   tracks where the second gets a seed only after the first frees its hits (one iteration finds one track, three find
   both); shared hits.
-- `tracker_track_finder_config` (standalone, `tests/standalone/track_finder`): a missing key, a value of the wrong
+- `track_finder_config` (standalone, `tests/standalone/track_finder`): a missing key, a value of the wrong
   type, invalid values, `min_wires` 6 refused and 7 accepted, `road_first_stations`
   above 0 with `road_passes` 1 refused; `configure()` gets the global of the seeds, so the test runs in a context with
   it.

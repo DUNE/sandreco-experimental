@@ -14,7 +14,7 @@
 namespace sand::tracker {
 
   /// Track finding in each time window of the tracker, from the seeds, with a DAF fit. See the .cpp.
-  class tracker_track_finder : public ufw::process {
+  class track_finder : public ufw::process {
    public:
     /// The value of the direction before configure(): neither direction
     static constexpr sand::tracker::kalman::fit_direction s_unset_direction =
@@ -24,7 +24,7 @@ namespace sand::tracker {
     /// track is the particle identification, a later step that uses the summaries of the fits with each hypothesis
     static constexpr int s_fit_hypothesis = 211;
 
-    tracker_track_finder();
+    track_finder();
     /// Reads the keys, and builds the global sand::tracker::seeding::seed_builder, so that its errors stop the job here
     void configure(const ufw::config& cfg) override;
     void run() override;
@@ -50,4 +50,4 @@ namespace sand::tracker {
 
 } // namespace sand::tracker
 
-UFW_REGISTER_PROCESS(sand::tracker::tracker_track_finder)
+UFW_REGISTER_PROCESS(sand::tracker::track_finder)

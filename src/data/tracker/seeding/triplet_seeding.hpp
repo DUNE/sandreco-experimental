@@ -28,7 +28,7 @@
  *
  * The global sand::tracker::seeding::seed_builder (seed_builder.hpp) holds the settings of the job and calls
  * build_triplet_seeds(); the module sand::tracker::seed_finder and the reseeding of the track finder
- * (sand::tracker::tracker_track_finder) both use it: one code and one configuration for both, so that the seeds of the
+ * (sand::tracker::track_finder) both use it: one code and one configuration for both, so that the seeds of the
  * reseeding are those that the seed finder would make on the same hits. The circle, detail::circle_state(), is checked
  * on its own by the standalone test tracker_triplet_seeding. See docs/tracker/pattern_recognition.md, sections "Seeds"
  * and "Track finding".

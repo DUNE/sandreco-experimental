@@ -1,5 +1,5 @@
-sandreco_add_test_process(sand_test_tracker_track_finder_check)
+sandreco_add_test_process(sand_test_track_finder_check)
 
-target_sources(sand_test_tracker_track_finder_check PRIVATE tracker_track_finder_check.cpp)
+target_sources(sand_test_track_finder_check PRIVATE track_finder_check.cpp)
 
-target_link_libraries(sand_test_tracker_track_finder_check PRIVATE ROOT::GenVector sand_geoinfo sand_tracker_time_windows)
+target_link_libraries(sand_test_track_finder_check PRIVATE ROOT::GenVector sand_geoinfo sand_tracker_time_windows)

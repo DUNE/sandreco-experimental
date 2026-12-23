@@ -60,7 +60,7 @@ namespace sand::tracker {
    *
    * The steps of one window are those of the global sand::tracker::seeding::seed_builder
    * (seeding::triplets::build_triplet_seeds(), triplet_seeding.hpp), which the reseeding of the track finder
-   * (sand::tracker::tracker_track_finder) calls too: one configuration of the seeds for the job, in "globals". The
+   * (sand::tracker::track_finder) calls too: one configuration of the seeds for the job, in "globals". The
    * module only slices the hits by window, calls the builder on all the hits of each window and collects the seeds.
    *
    * The seeds are ordered by window, then in the order they are accepted: by station from downstream, then by chi2 /

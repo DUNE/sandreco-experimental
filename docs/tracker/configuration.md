@@ -36,11 +36,11 @@ are written once, in the Configuration section of the Doxygen block of the modul
 - **Settings and constants.** A setting is a configuration key. The literals left in the code are mathematics
   (sqrt(12), midpoints, the three points of a triplet), rounding tolerances with their reason next to them (such as
   the collinearity test of the circle of a triplet) and choices that belong to a later step (the pion hypothesis of
-  the track finder, `tracker_track_finder::s_fit_hypothesis`).
+  the track finder, `track_finder::s_fit_hypothesis`).
 - **Settings start not set.** The members of the settings structs and of the modules have no default value either:
   a floating member starts at quiet NaN, an integer member at a named sentinel below its range (`s_unset_int`, -1,
   or `s_unset_count`, 0), an enumeration at a named value outside its enumerators (such as
-  `tracker_track_finder::s_unset_direction`), an output path empty. A boolean has no initializer. A list that is
+  `track_finder::s_unset_direction`), an output path empty. A boolean has no initializer. A list that is
   valid when empty (`hypotheses` of `tracker_ideal_tracks`: the true particle) has no sentinel; its key is required.
 - **Checks once, at configuration.** Each settings struct has one owner that fills it from the job configuration: the
   seed builder in its constructor, the modules in `configure()`. The owner checks the type of each key as it reads it,
@@ -48,7 +48,7 @@ are written once, in the Configuration section of the Doxygen block of the modul
   code leaves its member not set, and these checks reject it. The functions of the libraries (`build_triplet_seeds()`,
   `find_tracks()`, `road_daf()` and the others) do not check their settings again: they require settings that pass the
   checks of their owner. Where the checks of a struct are written in a `check()` function (`seeding::triplets::check()`,
-  `finding::check()`, `validation::check()`, `tracker_track_finder::check()`), only its owner calls it.
+  `finding::check()`, `validation::check()`, `track_finder::check()`), only its owner calls it.
 - **Checks that NaN fails.** A range check is written so that NaN fails it: `!(x > 0.)` rather than `x <= 0.`, or
   `std::isfinite(x)` first. The helpers of `include/common/utils/settings_checks.h` (`sand::utils::number`,
   `integer`, `first`) are written so, and the sentinels `s_nan`, `s_unset_int` and `s_unset_count` are defined there.
@@ -71,8 +71,8 @@ The Configuration section of the Doxygen block of each module, in the `run` sect
 - `sand::tracker::spill_slicer`: `src/processes/tracker/spill_slicer/spill_slicer.cpp`;
 - `sand::tracker::seed_finder`, which has no key:
   `src/processes/tracker/seed_finder/seed_finder.cpp`;
-- `sand::tracker::tracker_track_finder`:
-  `src/processes/tracker/track_finder/tracker_track_finder.cpp`;
+- `sand::tracker::track_finder`:
+  `src/processes/tracker/track_finder/track_finder.cpp`;
 - `sand::tracker::tracker_ideal_tracks`:
   `src/processes/tracker/validation/ideal_tracks/tracker_ideal_tracks.cpp`;
 - `sand::tracker::tracker_validation`:
@@ -134,7 +134,7 @@ count of the seeds of that call dropped by `seed_quality()`. It has no mutable s
 Two modules use it:
 
 - `sand::tracker::seed_finder` builds the seeds of every window. It has no settings of its own.
-- `sand::tracker::tracker_track_finder` builds new seeds on the free hits of a window when it reseeds, with the same
+- `sand::tracker::track_finder` builds new seeds on the free hits of a window when it reseeds, with the same
   settings: the reseeding builds the seeds that the seed finder would build on the same hits.
 
 Both get the global in their `configure()`, so that an error in its configuration stops the job at configuration,
@@ -152,7 +152,7 @@ missing key, then the job aborts:
 terminate called after throwing an instance of 'ufw::exception'
 ```
 
-(one line in the log, cut here; with the track finder the task is `sand::tracker::tracker_track_finder`). This message
+(one line in the log, cut here; with the track finder the task is `sand::tracker::track_finder`). This message
 comes from ufw, not from the global, so it does not follow the form of the messages above. An empty block (`{}`)
 reaches the global and fails on its first missing key, `points.max_chi2`. The validation of the seeds
 (`sand::tracker::seed_validation`) reads no setting of the seed building.
@@ -185,9 +185,9 @@ The messages of the modules and of the global therefore always start with their 
 ## Tests
 
 The configuration tests of each module (`tracker_spill_slicer_config`, `tracker_seed_builder_config`,
-`tracker_track_finder_config`, `tracker_ideal_tracks_config`, `tracker_seed_validation_config`, `tracker_validation`)
+`track_finder_config`, `tracker_ideal_tracks_config`, `tracker_seed_validation_config`, `tracker_validation`)
 configure it with the values of their own scenario and check, for each key, a missing key, a value of the wrong type
-and a value out of its range (the values read are checked too, except by `tracker_track_finder_config`: the module
+and a value out of its range (the values read are checked too, except by `track_finder_config`: the module
 keeps them private): each case checks that the exception is `std::invalid_argument`
 and that its message names the key. They also check the consistency checks of the module (for example `min_wires` 6
 rejected). The fit service has the same tests in `kalman_engine`, and the seed builder and the fit service each have a

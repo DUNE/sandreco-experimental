@@ -50,7 +50,7 @@ namespace sand::tracker::seeding {
    * order. It builds the seeds of a time window from a set of hits, with the Kalman session of its caller.
    *
    * The module sand::tracker::seed_finder builds the seeds of each window from all its hits, and the reseeding of
-   * sand::tracker::tracker_track_finder builds new seeds from the hits that no accepted track uses. Both must build
+   * sand::tracker::track_finder builds new seeds from the hits that no accepted track uses. Both must build
    * the seeds in the same way, so that the seeds of the reseeding are those that the seed finder would make on the
    * same hits. The builder is a global, unique complex data object: it is configured once per job, in the "globals"
    * section of the configuration, and both modules see the same instance, so the job has one configuration of the
@@ -67,12 +67,12 @@ namespace sand::tracker::seeding {
    * the context, whose tracker gives the station, the view and the index of each wire (place()). The job therefore
    * needs sand::geoinfo in "globals" too, with a field (the bending plane of each triplet comes from the field). A
    * global is built at the first instance<>() of a module; sand::tracker::seed_finder and
-   * sand::tracker::tracker_track_finder ask for the builder in their configure(), so that an error of its configuration
+   * sand::tracker::track_finder ask for the builder in their configure(), so that an error of its configuration
    * stops the job at configuration (ufw adds the name of the module that asked for it).
    *
    * \par Configuration
    * Key `"sand::tracker::seeding::seed_builder"` in the `"globals"` section of the job. Any job with
-   * sand::tracker::seed_finder or sand::tracker::tracker_track_finder must list it, with every key.
+   * sand::tracker::seed_finder or sand::tracker::track_finder must list it, with every key.
    * Every key is required and there is no default in the code: a missing key, a value of the wrong type or out of its
    * range throws std::invalid_argument with a message that names the builder and the key. The reference values are
    * those of the studies, with their justification; a job or a test may set other values for its scenario

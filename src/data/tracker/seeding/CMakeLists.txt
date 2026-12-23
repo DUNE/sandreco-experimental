@@ -1,6 +1,6 @@
 # sand_tracker_seeding: the seed building of the tracker, as the global complex data object
 # sand::tracker::seeding::seed_builder, used by the module sand::tracker::seed_finder and by the reseeding of
-# sand::tracker::tracker_track_finder. Headers reachable as <seeding/...>, by role:
+# sand::tracker::track_finder. Headers reachable as <seeding/...>, by role:
 #  - utilities/ (sand::tracker::seeding): the parts common to any seeder, one file per concept: the groups of adjacent
 #    wires (wire_groups.hpp), the station points (station_points.hpp), the bending frame of the field
 #    (bending_frame.hpp) and the time fit of a seed (seed_time_fit.hpp);

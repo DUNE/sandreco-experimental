@@ -1,10 +1,10 @@
-#define BOOST_TEST_MODULE tracker_track_finder_config
+#define BOOST_TEST_MODULE track_finder_config
 #include <boost/test/included/unit_test.hpp>
 
 #include <test_helpers.hpp>
 #include <tracker_test_context.hpp>
 
-#include <processes/tracker/track_finder/tracker_track_finder.hpp>
+#include <processes/tracker/track_finder/track_finder.hpp>
 
 #include <ufw/config.hpp>
 
@@ -13,7 +13,7 @@
 #include <stdexcept>
 #include <string>
 
-// The configuration of sand::tracker::tracker_track_finder: a missing key, a value of the wrong type and invalid values
+// The configuration of sand::tracker::track_finder: a missing key, a value of the wrong type and invalid values
 // (min_wires 6 among them) are rejected with std::invalid_argument, whose message names the module and the key.
 // configure() gets the global sand::tracker::seeding::seed_builder, so that its configuration errors stop the job at
 // configuration: it needs the context of tracker_test_context.hpp.
@@ -39,7 +39,7 @@ namespace {
   /// Configure a new track finder with cfg
   void configure(const ufw::json& cfg) {
     sand::test::tracker_context();
-    sand::tracker::tracker_track_finder finder;
+    sand::tracker::track_finder finder;
     finder.configure(ufw::config(cfg));
   }
 
@@ -74,7 +74,7 @@ BOOST_AUTO_TEST_CASE(each_key_missing_wrong_type_out_of_range) {
       {"road_first_stations", "1", -1},  {"used_weight", "1", 1.},          {"min_wires", "1", 6},
       {"max_chi2_ndf", "1", 0.},         {"max_used_fraction", "1", 1.5},   {"max_iterations", "1", 0},
       {"allow_shared_hits", 1, nullptr}};
-  std::string const owner = "sand::tracker::tracker_track_finder: ";
+  std::string const owner = "sand::tracker::track_finder: ";
   for (auto const& k : keys) {
     BOOST_TEST_CONTEXT(k.key) {
       auto cfg = scenario();

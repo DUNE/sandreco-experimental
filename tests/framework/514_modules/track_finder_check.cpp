@@ -17,7 +17,7 @@
 namespace sand::test {
 
   /**
-   * Checks the tracks of sand::tracker::tracker_track_finder against the hits and the windows of their context,
+   * Checks the tracks of sand::tracker::track_finder against the hits and the windows of their context,
    * without its algorithm:
    * - every track is fitted (status ok) with the pion hypothesis (`fit_hypothesis`, 211), along the motion, passes
    *   sand::tracker::track::validate(), and has ndf >= 1 and chi2 / ndf at most `max_chi2_ndf`;
@@ -30,9 +30,9 @@ namespace sand::test {
    * Configuration: `max_chi2_ndf`, `min_wires` and `allow_shared_hits`, those of the finder; `tracks`, one count per
    * context.
    */
-  class tracker_track_finder_check : public ufw::process {
+  class track_finder_check : public ufw::process {
    public:
-    tracker_track_finder_check()
+    track_finder_check()
       : process({{"hits", "sand::tracker::tracker_hits"},
                  {"timeranges", "sand::reco::timeranges"},
                  {"tracks", "sand::tracker::tracks"}},
@@ -55,7 +55,7 @@ namespace sand::test {
     std::vector<std::size_t> m_tracks;
   };
 
-  void tracker_track_finder_check::run() {
+  void track_finder_check::run() {
     using tt            = sand::tracker::track;
     auto const ctx      = ufw::context::current()->id();
     auto const& hits    = get<sand::tracker::tracker_hits>("hits");
@@ -115,5 +115,5 @@ namespace sand::test {
 
 } // namespace sand::test
 
-UFW_REGISTER_PROCESS(sand::test::tracker_track_finder_check)
-UFW_REGISTER_DYNAMIC_PROCESS_FACTORY(sand::test::tracker_track_finder_check)
+UFW_REGISTER_PROCESS(sand::test::track_finder_check)
+UFW_REGISTER_DYNAMIC_PROCESS_FACTORY(sand::test::track_finder_check)

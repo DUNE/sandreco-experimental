@@ -89,7 +89,7 @@
       "prods" : { "seeds" : "tracker_seeds" }
     },
     {
-      "sand::tracker::tracker_track_finder" : {
+      "sand::tracker::track_finder" : {
         "algorithm" : "road_daf",
         "direction" : "along",
         "road_sigmas" : 3.0,
@@ -108,7 +108,7 @@
       "prods" : { "tracks" : "tracker_found_tracks" }
     },
     {
-      "sand::test::tracker_track_finder_check" : {
+      "sand::test::track_finder_check" : {
         "max_chi2_ndf" : 5.0, "min_wires" : 7, "allow_shared_hits" : false, "tracks" : [1, 3, 0, 2]
       },
       "reqs" : { "hits" : "tracker_hits_store", "timeranges" : "tracker_timeranges",

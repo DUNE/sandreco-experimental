@@ -36,7 +36,7 @@ namespace sand::tracker::finding {
   using plane_list = std::vector<const sand::geoinfo::tracker_info::plane*>;
 
   /**
-   * @brief Settings of the road (keys of sand::tracker::tracker_track_finder).
+   * @brief Settings of the road (keys of sand::tracker::track_finder).
    *
    * No defaults: every member starts not set (NaN, or s_unset_int), which fails check(), and comes from a key of the
    * configuration of the module.
@@ -54,7 +54,7 @@ namespace sand::tracker::finding {
 
   /**
    * @brief The first problem of a road configuration: a value out of its range (NaN or s_unset_int included) or
-   *        first_stations > 0 with passes < 2. The message names the keys of sand::tracker::tracker_track_finder.
+   *        first_stations > 0 with passes < 2. The message names the keys of sand::tracker::track_finder.
    * @return Nothing if the configuration is valid
    */
   std::optional<std::string> check(const road_config& cfg);

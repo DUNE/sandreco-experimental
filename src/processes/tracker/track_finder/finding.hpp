@@ -26,7 +26,7 @@
  *
  * The algorithm-specific step, which turns a seed into a candidate track, is a function given to find_tracks()
  * (algorithm_step): the road around the seed plus the DAF of road_daf.hpp today, the combinatorial Kalman filter of
- * issue 18b later. Used by the module sand::tracker::tracker_track_finder, which fills the inputs from the hits, the
+ * issue 18b later. Used by the module sand::tracker::track_finder, which fills the inputs from the hits, the
  * windows, the seeds and sand::geoinfo, and checked by the standalone test tracker_finding on constructed wires.
  * Nothing here reads sand::geoinfo (the planes of the road are given by the caller, road_daf.hpp) or the Monte Carlo
  * truth. See docs/tracker/pattern_recognition.md, section "Track finding".
@@ -85,7 +85,7 @@ namespace sand::tracker::finding {
   using sand::utils::s_unset_int;
 
   /**
-   * @brief Settings of the common part of the track finder (keys of sand::tracker::tracker_track_finder).
+   * @brief Settings of the common part of the track finder (keys of sand::tracker::track_finder).
    *
    * No defaults: every member starts not set (NaN, s_unset_int or s_unset_count; allow_shared_hits has no initializer),
    * which fails check(), and comes from a key of the configuration of the module.
@@ -101,7 +101,7 @@ namespace sand::tracker::finding {
 
   /**
    * @brief The first problem of a finder configuration: a value out of its range, NaN and the values of the settings
-   *        not set included. The message names the keys of sand::tracker::tracker_track_finder.
+   *        not set included. The message names the keys of sand::tracker::track_finder.
    * @return Nothing if the configuration is valid
    */
   std::optional<std::string> check(const finder_config& cfg);

@@ -1,4 +1,4 @@
-#include "tracker_track_finder.hpp"
+#include "track_finder.hpp"
 
 #include <common/timerange.h>
 #include <common/utils/settings_reader.h>
@@ -30,7 +30,7 @@
 namespace sand::tracker {
 
   /**
-   * \class sand::tracker::tracker_track_finder
+   * \class sand::tracker::track_finder
    *
    * \brief Finds the tracks of each time window of the tracker from the seeds: all the hits of each track, upstream
    *        and downstream of its seed, fitted with the DAF.
@@ -164,7 +164,7 @@ namespace sand::tracker {
    * A job with this module must list "sand::tracker::seeding::seed_builder" in "globals", with every key of the
    * Configuration section of sand::tracker::seeding::seed_builder, even without the seed finder. Without it,
    * configure() fails and ufw prints `Caught exception during configuration of task
-   * sand::tracker::tracker_track_finder: [json.exception.out_of_range.403] key 'sand::tracker::seeding::seed_builder'
+   * sand::tracker::track_finder: [json.exception.out_of_range.403] key 'sand::tracker::seeding::seed_builder'
    * not found` (docs/tracker/configuration.md, section "The global of the seeds").
    *
    * \subsection Dependencies
@@ -190,7 +190,7 @@ namespace sand::tracker {
    * Example:
    * \code{.json}
    * {
-   *   "sand::tracker::tracker_track_finder" : { "algorithm" : "road_daf", "direction" : "along", "road_sigmas" : 3.0,
+   *   "sand::tracker::track_finder" : { "algorithm" : "road_daf", "direction" : "along", "road_sigmas" : 3.0,
    *     "road_time_tolerance" : 10.0, "max_missing_stations" : 2, "road_passes" : 2, "road_first_stations" : 6,
    *     "used_weight" : 0.5, "min_wires" : 7, "max_chi2_ndf" : 5.0, "max_used_fraction" : 0.2, "max_iterations" : 2,
    *     "allow_shared_hits" : false },
@@ -199,7 +199,7 @@ namespace sand::tracker {
    * }
    * \endcode
    */
-  tracker_track_finder::tracker_track_finder()
+  track_finder::track_finder()
     : process({{"hits", "sand::tracker::tracker_hits"},
                {"timeranges", "sand::reco::timeranges"},
                {"seeds", "sand::tracker::seeds"}},
@@ -209,11 +209,11 @@ namespace sand::tracker {
 
     namespace su = sand::utils;
 
-    constexpr std::string_view s_name = "sand::tracker::tracker_track_finder";
+    constexpr std::string_view s_name = "sand::tracker::track_finder";
 
   } // namespace
 
-  void tracker_track_finder::configure(const ufw::config& cfg) {
+  void track_finder::configure(const ufw::config& cfg) {
     namespace kf = sand::tracker::kalman;
     process::configure(cfg);
     // Every key is required: no defaults in the code. The types and the names of the choices are checked as the keys
@@ -241,7 +241,7 @@ namespace sand::tracker {
     instance<seeding::seed_builder>();
   }
 
-  void tracker_track_finder::prepare() {
+  void track_finder::prepare() {
     namespace kf        = sand::tracker::kalman;
     m_session  = instance<kf::engine>().make_session();
     m_hyp      = kf::hypothesis_from_pdg(instance<sand::particle_table>(), s_fit_hypothesis);
@@ -249,7 +249,7 @@ namespace sand::tracker {
   }
 
   /// \brief Finds the tracks of the time windows of the current context.
-  void tracker_track_finder::run() {
+  void track_finder::run() {
     namespace kf        = sand::tracker::kalman;
     auto const& hits    = get<tracker_hits>("hits");
     auto const& windows = get<reco::timeranges>("timeranges");
@@ -314,4 +314,4 @@ namespace sand::tracker {
 
 } // namespace sand::tracker
 
-UFW_REGISTER_DYNAMIC_PROCESS_FACTORY(sand::tracker::tracker_track_finder)
+UFW_REGISTER_DYNAMIC_PROCESS_FACTORY(sand::tracker::track_finder)
