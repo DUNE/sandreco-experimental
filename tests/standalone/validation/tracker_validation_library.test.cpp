@@ -249,6 +249,7 @@ BOOST_AUTO_TEST_CASE(dp_over_p_and_pulls_on_a_known_state) {
   }
   auto const c = val::compare_state(s, truth, -1.);
   BOOST_TEST(c.dp_over_p == 0.05, tt::tolerance(1e-12));
+  BOOST_TEST(c.charge_correct);
   double const expected[track::state_size] = {1., -2., 3., 0., (-1. / 1050. + 1. / 1000.) / 1e-5, -2.};
   for (std::size_t k = 0; k < track::state_size; ++k) {
     BOOST_TEST(c.pulls[k] == expected[k], tt::tolerance(1e-9));
@@ -264,6 +265,7 @@ BOOST_AUTO_TEST_CASE(dp_over_p_and_pulls_on_a_known_state) {
   track::site sa           = s;
   sa.state[track::QOP]     = 2. / 980.;
   BOOST_TEST(val::compare_state(sa, alpha, 2.).dp_over_p == -0.02, tt::tolerance(1e-12));
+  BOOST_TEST(!val::compare_state(sa, truth, 2.).charge_correct); // q/p of the site positive, the true one negative
 
   track::hypothesis_fit h;
   h.hypothesis  = 2212;

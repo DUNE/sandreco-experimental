@@ -22,12 +22,18 @@
 
 namespace sand::tracker::validation {
 
-  /// The state of a fitted site against the true state of the particle on the same plane.
+  /// A reconstructed state (a fitted site, a seed, or the q/p of a hypothesis summary) against the true state of the
+  /// particle on the same plane: compare_state(), compare_seed(), compare_hypothesis().
   struct state_comparison {
-    double dp_over_p{s_nan}; ///< (p_fit - p_true) / p_true
-    std::array<double, sand::tracker::track::state_size> pulls{s_nan, s_nan, s_nan, s_nan, s_nan, s_nan}; ///< Pulls
-    /// Fit minus true, in the order of sand::tracker::track::state_index: x, y [mm], tx, ty, q/p [1/MeV], t [ns]
+    double dp_over_p{s_nan}; ///< (p_reco - p_true) / p_true, p_reco = |charge| / |q/p|
+    /// residuals / sqrt(C_kk), with the stored covariance; NaN where the variance is not positive
+    std::array<double, sand::tracker::track::state_size> pulls{s_nan, s_nan, s_nan, s_nan, s_nan, s_nan};
+    /// Reconstructed minus true, in the order of sand::tracker::track::state_index: x, y [mm], tx, ty, q/p [1/MeV],
+    /// t [ns]
     std::array<double, sand::tracker::track::state_size> residuals{s_nan, s_nan, s_nan, s_nan, s_nan, s_nan};
+    /// The sign of the reconstructed q/p is that of the true q/p (false for q/p = 0); set by compare_state() and
+    /// compare_seed()
+    bool charge_correct{false};
   };
 
   /**
@@ -35,7 +41,8 @@ namespace sand::tracker::validation {
    *
    * p_fit = |charge| / |q/p| of the site; the residual of parameter k is fit_k - true_k and its pull the residual over
    * sqrt(C_kk), with the stored covariance, in the order of sand::tracker::track::state_index (x, y, tx, ty, q/p, t).
-   * A pull is NaN if its variance is not positive.
+   * A pull is NaN if its variance is not positive. charge_correct: the signs of the q/p of the site and of the true
+   * q/p agree.
    *
    * @param s      The fitted site
    * @param truth  The true state of the particle on the plane of the site
@@ -44,24 +51,15 @@ namespace sand::tracker::validation {
   state_comparison compare_state(const sand::tracker::track::site& s,
                                  const sand::tracker::mc_truth::plane_crossing& truth, double charge);
 
-  /// The state of a seed against the true state of the particle on the seed plane.
-  struct seed_comparison {
-    /// Seed minus true, in the order of sand::tracker::track::state_index: x, y [mm], tx, ty, q/p [1/MeV], t [ns]
-    std::array<double, sand::tracker::track::state_size> residuals{s_nan, s_nan, s_nan, s_nan, s_nan, s_nan};
-    /// residuals / sqrt(C_kk), with the covariance of the seed; NaN where the variance is not positive
-    std::array<double, sand::tracker::track::state_size> pulls{s_nan, s_nan, s_nan, s_nan, s_nan, s_nan};
-    double dp_over_p{s_nan};    ///< (p_seed - p_true) / p_true, p_seed = |charge| / |q/p|; +inf for q/p = 0
-    bool charge_correct{false}; ///< The sign of the q/p of the seed is that of the true q/p (false for q/p = 0)
-  };
-
   /**
-   * @brief Compare a seed with the true state on its plane.
+   * @brief Compare a seed with the true state on its plane: as compare_state(), with the covariance of the seed, and
+   *        p_seed = +inf for q/p = 0 (a straight seed), whatever the charge.
    * @param s      The seed
    * @param truth  The true state of the particle on the plane of the seed
    * @param charge Charge of the particle [e]
    */
-  seed_comparison compare_seed(const sand::tracker::seed& s, const sand::tracker::mc_truth::plane_crossing& truth,
-                               double charge);
+  state_comparison compare_seed(const sand::tracker::seed& s, const sand::tracker::mc_truth::plane_crossing& truth,
+                                double charge);
 
   /**
    * @brief Comparison of the q/p of a hypothesis summary with the truth.
