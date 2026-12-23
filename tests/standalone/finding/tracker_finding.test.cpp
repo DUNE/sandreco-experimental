@@ -1,8 +1,8 @@
 #define BOOST_TEST_MODULE tracker_finding
 #include <boost/test/included/unit_test.hpp>
 
-#include <finding/finding.hpp>
-#include <finding/road_daf.hpp>
+#include "finding.hpp"
+#include "road_daf.hpp"
 #include <test_helpers.hpp>
 
 #include "kalman/kalman_test_helpers.hpp"
