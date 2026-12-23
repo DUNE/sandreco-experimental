@@ -224,8 +224,10 @@ failures that depend on the data are returned, not thrown, as for the DAF (`daf_
 of a wire that fails (for example a state too steep for the propagator) and a residual that is not finite (a TDC that
 is not finite), with a reason naming the hit and the failure, chi2 NaN and ndf 0 (`ok()` is an empty reason). The
 seed finder and the reseeding of the track finder drop such a seed, count it (in the debug log of the seed finder
-and the log of each event of the track finder) and log its reason with UFW_DEBUG; `seed_validation` counts the
-stored seeds whose quality fails (`seeds.quality_failures`, 0 for a seeder that keeps the rule below).
+and the log of each event of the track finder) and log its reason with UFW_DEBUG. The check of the framework test
+`512_tracker_seed_finder` recomputes `seed_quality()` on every stored seed and requires the status ok and the same chi2
+and ndf, bit for bit (until issue 207 `seed_validation` also counted the stored seeds whose quality fails, key
+`seeds.quality_failures`, always 0; the key no longer exists).
 
 **Rule for every seeder**: the `chi2` and `ndf` of a seed are those of `seed_quality()` on its state and hits; a
 seeder may use any chi2 of its own to search, but never publishes it. Its module tests repeat the check of
@@ -358,7 +360,7 @@ change was the hits of a seed, now exactly the wires of its fit (0.1 to 2% of th
 The covariance per coordinate (issue 190, "Choice of the reference values") changes only the covariance of x, y, tx and ty
 of the seeds, set after their fit: the summaries of the seed validation are the same as with single values, apart from
 the pulls of these four (10 samples compared, every value), so the numbers below hold. On the 30 samples no stored
-seed fails `seed_quality()` (`seeds.quality_failures` 0).
+seed fails `seed_quality()` (`seeds.quality_failures` 0, a key of the seed summary removed by issue 207).
 
 **Particle guns** (28 samples, 1000 events each; ranges over the samples):
 
@@ -481,8 +483,8 @@ study material is outside the repository (issue 189).
   agree with an independent check (hits in their window, finite state, positive diagonal covariance, time in the window;
   ndf >= 1, ndf = hits - 6, `seed_quality()` recomputed with a session of the engine ok and its chi2 and ndf equal bit
   for bit, chi2 / ndf within `max_chi2_ndf`), are written to ROOT; a second run of the chain and the seeds read back
-  from the ROOT file are identical bit for bit; the validation of the seeds runs on them and finds no seed whose
-  quality fails (`seeds.quality_failures` 0).
+  from the ROOT file are identical bit for bit; the validation of the seeds runs on them and found no seed whose
+  quality fails (`seeds.quality_failures` 0; the key was removed by issue 207, the check above covers the rule).
 
 ## Track finding
 
@@ -809,7 +811,8 @@ within 0.19 mm. After the refit of the assigned hits, 0.9% of the hits of the ou
 `used_weight`: they stay in the track and used.
 
 **Quality of the seeds.** On the 30 samples, 0 seeds of the reseeding are dropped because `seeding::seed_quality()`
-fails, and 0 stored seeds of the seed finder fail it (`seeds.quality_failures` of the seed validation).
+fails, and 0 stored seeds of the seed finder fail it (`seeds.quality_failures` of the seed validation, a key removed
+by issue 207).
 
 **Time.** Release build, one core of an otherwise idle machine, log level warn; the time of the track finder is the
 difference between the whole chain (digitization to track finder) and the same chain without it, mean of two runs (they

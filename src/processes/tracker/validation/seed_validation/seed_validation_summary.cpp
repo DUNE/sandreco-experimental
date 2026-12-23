@@ -79,7 +79,6 @@ namespace sand::tracker {
                             {"primary_matches", matched},
                             {"clones", clones},
                             {"fakes", fakes},
-                            {"quality_failures", m_quality_failures},
                             {"fake_rate", m_seed_rows.empty() ? val::s_nan : fakes / n_seeds},
                             {"per_event", m_events > 0 ? n_seeds / static_cast<double>(m_events) : val::s_nan}};
 

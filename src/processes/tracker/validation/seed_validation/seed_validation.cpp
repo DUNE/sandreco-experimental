@@ -4,11 +4,9 @@
 #include <edep_reader/edep_reader.hpp>
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
-#include <kalman_engine/engine.hpp>
 #include <mc_truth/mc_truth.hpp>
 #include <particle_table/particle_table.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
-#include <seeding/seed_fit_interface.hpp>
 #include <validation/comparison.hpp>
 #include <validation/statistics.hpp>
 #include <validation/truth_comparison.hpp>
@@ -62,9 +60,7 @@ namespace sand::tracker {
    *   dp/p and the sign of the charge;
    * - per window, for each pair of matched seeds: the difference of their times against the square root of the sum of
    *   their time variances, and the true difference; the pairs of seeds of different interactions (the interaction of
-   *   the top ancestor of the particle) measure how well the seed time separates interactions that share a window;
-   * - the seeds whose sand::tracker::seeding::seed_quality(), recomputed with a session of the engine, fails (its
-   *   status is not ok): a seeder drops them, so the count is 0 for a seeder that keeps the contract of the seeds.
+   *   the top ancestor of the particle) measure how well the seed time separates interactions that share a window.
    *
    * For validation only: it reads the truth library sand_tracker_mc_truth (ctest mc_truth_boundary).
    *
@@ -102,8 +98,8 @@ namespace sand::tracker {
    *
    * \subsection Dependencies
    * `sand::geoinfo`, `sand::particle_table`, `sand::edep_reader` (the truth of the event), `sand::root_tgeomanager`,
-   * `sand::tracker::kalman::engine` (the session of seed_quality()), `sand::tracker::validation::truth_comparison` (the
-   * least purity of a match, `min_purity`, and the registry of the output paths).
+   * `sand::tracker::validation::truth_comparison` (the least purity of a match, `min_purity`, and the registry of the
+   * output paths).
    *
    * \subsection Requirements
    * | Name         | Type                          | Comment                                       |
@@ -276,18 +272,6 @@ namespace sand::tracker {
     long const event    = static_cast<long>(ufw::context::current()->id());
     ++m_events;
     m_windows += static_cast<long>(windows.size());
-
-    if (!m_session_ready) {
-      m_session       = instance<sand::tracker::kalman::engine>().make_session();
-      m_session_ready = true;
-    }
-    for (auto const& s : seeds) {
-      auto const q = sand::tracker::seeding::seed_quality(s, hits, tracker, m_session);
-      if (!q.ok()) {
-        ++m_quality_failures;
-        UFW_DEBUG("{}: event {}: {}", s_name, event, q.reason);
-      }
-    }
 
     auto const truth = mc::make_event_truth(tree, digits, geo, navigator, table);
 

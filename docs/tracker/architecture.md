@@ -87,9 +87,12 @@ that they are not taken as a model:
   each build the truth of the event from the same edep-sim event and the same digits. The library has no global. The
   issue on the truth of the event decides how the truth is made once and passed on as data; until then
   `sand_tracker_mc_truth` is unchanged.
-- `seed_quality()` in the seed validation: the seed validation recomputes, with a session of the engine, the quality
-  that the seed finder computed on the same seeds, to count the seeds whose quality fails (`seeds.quality_failures`
-  of its summary and the matching branch of its ROOT file). It goes with issue 207, which changes the seed summary.
+
+A third exception, `seed_quality()` recomputed in the seed validation with a session of the engine to count the seeds
+whose quality fails (`seeds.quality_failures`, always 0), was removed by issue 207: the module reads chi2 and ndf from
+the seeds, and the check of the framework test `512_tracker_seed_finder` keeps the rule "chi2 and ndf of a seed are
+those of `seed_quality()`". The key `seeds.quality_failures` no longer exists; the studies before issue 207 keep their
+numbers.
 
 ## Layers
 
@@ -150,7 +153,6 @@ flowchart BT
     VMOD --> MC
     VMOD --> ENG
     VMOD --> BR
-    VMOD --> SEED
 ```
 
 GitLab renders the diagram. The Doxygen pages show its source, which reads as a list of layers and dependencies. The
@@ -161,7 +163,8 @@ knows neither the tracker types nor the geometry, and since it shares a target w
 `kalman_core_includes` (`tests/code_rules/check_kalman_core_includes.py`) checks its includes instead of the link. The
 track finding uses the seed library for `to_kalman_state(seed)` and its reseeding; the modules and the validation
 modules use the bridge for the conversions of the tracks, the hypotheses and the wire hits (arrows added at step 3,
-found by the link graph of the code).
+found by the link graph of the code). No validation module uses the seed library since issue 207, which removed the
+recomputed `seed_quality()` of the seed validation.
 
 The time windows library exists since step 7b. Only the modules link it (`make_time_windows`, `hits_per_window`); it
 links only the tracker types and the common types. The two time tests it held at step 7b, `in_half_open_interval` and
