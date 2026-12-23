@@ -87,7 +87,7 @@ namespace sand::tracker::seeding {
    * time difference with a fit whose chi2 is at most cfg.ambiguity_chi2 larger is reported as its ambiguity.
    *
    * @param initial The initial state on the seed plane, from the seeder (the circle of a triplet,
-   *                triplets::circle_state()); its T is not used
+   *                triplets::detail::circle_state()); its T is not used
    * @param wires   The hits of the seed, one per wire
    * @param kfs     Session of the Kalman engine: field-only propagation (session::propagate_in_field(), hypothesis
    *                s_seed_time_hypothesis of seed_fit_interface.hpp) and the calibration (velocities, offset, and the

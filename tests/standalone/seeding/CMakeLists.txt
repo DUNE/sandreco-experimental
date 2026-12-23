@@ -6,6 +6,7 @@ include(${CMAKE_SOURCE_DIR}/tools/cmake/standalone_test.cmake)
 add_executable(tracker_seeding_utilities tracker_seeding_utilities.test.cpp)
 add_test_with_libs(tracker_seeding_utilities sand_tracker_seeding sand_tracker_kalman)
 
+# The circle of the triplet seeder, triplets::detail::circle_state() (rule 10 of docs/tracker/architecture.md)
 add_executable(tracker_triplet_seeding tracker_triplet_seeding.test.cpp)
 add_test_with_libs(tracker_triplet_seeding sand_tracker_seeding sand_tracker_kalman)
 

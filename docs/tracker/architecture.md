@@ -52,9 +52,10 @@ These rules hold for every file of the chain.
    through them go with them.
 10. **The tests do not decide the structure of the code.** A public function, a type or a separate file exists only
     if something other than a test uses it; a function used only in its own file is in the unnamed namespace of
-    that file. The tests go through what the chain uses. The exception is the numerical formulas of the Kalman core
-    (Jacobians, material effects, wire distance), where a small error would not show in the final result: they keep
-    tests of their own, through a function in `detail` where they are not public.
+    that file. The tests go through what the chain uses. The exception is the numerical formulas where a small error
+    would not show in the final result: those of the Kalman core (Jacobians, material effects, wire distance), and the
+    circle of the triplet seeder (`seeding::triplets::detail::circle_state()`), since the seed is refitted on the
+    wires. They keep tests of their own, through a function in `detail` where they are not public.
 
 Two examples of "checks once, at the source":
 
@@ -398,7 +399,7 @@ The rest of the library:
 
 | File | Purpose |
 |---|---|
-| `triplet_seeding.hpp/.cpp` | The triplet seeder: three stations, the circle in the bending plane, the seed state (`triplet_config`, `triplet_settings`, `build_triplet_seeds`) |
+| `triplet_seeding.hpp/.cpp` | The triplet seeder: three stations, the circle in the bending plane, the seed state (`triplet_config`, `triplet_settings`, `build_triplet_seeds`; `detail::circle_state`, the triplets internal) |
 | `seed_builder.hpp/.cpp` | The seed service, a ufw global: reads and checks the seeding settings once and builds the seeds of a window |
 | `seed_fit_interface.hpp/.cpp` | How a seed enters the fit: the seed state conversions (`to_kalman_state(seed)`, `set_seed_state`), `seed_quality` with its result and status, the wire lookup it takes, and `s_seed_time_hypothesis` |
 
@@ -729,7 +730,9 @@ Step 7 is done in three parts, each with its own "done":
   `seed_quality_result` is an empty reason; `wire_lookup` removed, `seed_quality()` takes the located
   hits of the seed, one per key and in its order (the triplet seeder has them; the overload with the geometry builds
   them); `accepted_track` removed, `find_tracks()` returns the candidates (the tracks of each iteration are counted
-  in `finder_counters::accepted`); `row_t` removed, the same type as `vector_t`.
+  in `finder_counters::accepted`); `row_t` removed, the same type as `vector_t`; rule 10 in the triplet seeder:
+  `make_triplets()` and `triplet` in the unnamed namespace of `triplet_seeding.cpp`, `circle_state()` in `detail` with
+  its test (the exception of rule 10 extended to it).
 - **7c**: the renames of classes, targets and module keys.
 
 ## Open items

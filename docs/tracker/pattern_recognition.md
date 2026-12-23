@@ -248,7 +248,7 @@ equal, bit for bit, to `seed_quality()` recomputed with a session of the engine.
 | File | Namespace | Content |
 |---|---|---|
 | `utilities/wire_groups.hpp`, `utilities/station_points.hpp`, `utilities/bending_frame.hpp`, `utilities/seed_time_fit.hpp` | `sand::tracker::seeding` | the parts common to any seeder, one file per concept: the groups of adjacent wires, the station points, the bending frame of the field and the fit of the TDC of the wires (`fit_seed()`, from any starting state); the time window is in the time windows library |
-| `triplet_seeding.hpp` | `sand::tracker::seeding::triplets` | the triplet seeder: triplets of station points and their circle, its settings (`triplet_settings`) and `build_triplet_seeds()`, the chaining of the steps on the hits of one window |
+| `triplet_seeding.hpp` | `sand::tracker::seeding::triplets` | the triplet seeder: its settings (`triplet_settings`) and `build_triplet_seeds()`, the chaining of the steps on the hits of one window; the triplets of station points are internal to `triplet_seeding.cpp`, their circle is `detail::circle_state()`, tested on its own (rule 10) |
 | `seed_builder.hpp` | `sand::tracker::seeding` | the global, which reads the settings and runs the triplet seeder |
 | `seed_fit_interface.hpp` | `sand::tracker::seeding` | the seed as the Kalman fit takes it: `to_kalman_state(seed)`, `set_seed_state()`, `s_seed_time_hypothesis` and `seed_quality()`, used by every seeder, the track finding and the validation |
 

@@ -44,9 +44,9 @@ BOOST_AUTO_TEST_CASE(circle_and_sign_of_q_over_p) {
   double chi2;
   // Straight in x
   {
-    auto const st =
-        sk::triplets::circle_state(exact_point(0, 100., y_of(z[0]), z[0]), exact_point(1, 100., y_of(z[1]), z[1]),
-                                   exact_point(2, 100., y_of(z[2]), z[2]), frame, z[2], chi2);
+    auto const st = sk::triplets::detail::circle_state(exact_point(0, 100., y_of(z[0]), z[0]),
+                                                       exact_point(1, 100., y_of(z[1]), z[1]),
+                                                       exact_point(2, 100., y_of(z[2]), z[2]), frame, z[2], chi2);
     BOOST_TEST_REQUIRE(st.has_value());
     BOOST_TEST(st->par[kf::QOP] == 1. / p_t, boost::test_tools::tolerance(1e-9));
     BOOST_TEST(st->par[kf::TY] == z[2] / std::sqrt(R * R - z[2] * z[2]), boost::test_tools::tolerance(1e-9));
@@ -58,18 +58,18 @@ BOOST_AUTO_TEST_CASE(circle_and_sign_of_q_over_p) {
   }
   // Negative particle: the mirror image in y
   {
-    auto const st =
-        sk::triplets::circle_state(exact_point(0, 100., -y_of(z[0]), z[0]), exact_point(1, 100., -y_of(z[1]), z[1]),
-                                   exact_point(2, 100., -y_of(z[2]), z[2]), frame, z[2], chi2);
+    auto const st = sk::triplets::detail::circle_state(exact_point(0, 100., -y_of(z[0]), z[0]),
+                                                       exact_point(1, 100., -y_of(z[1]), z[1]),
+                                                       exact_point(2, 100., -y_of(z[2]), z[2]), frame, z[2], chi2);
     BOOST_TEST_REQUIRE(st.has_value());
     BOOST_TEST(st->par[kf::QOP] == -1. / p_t, boost::test_tools::tolerance(1e-9));
   }
   // The same points in the reversed field are those of a negative particle
   {
     auto const rev = sk::make_bending_frame({-B, 0., 0.}, s_min_sin);
-    auto const st =
-        sk::triplets::circle_state(exact_point(0, 100., y_of(z[0]), z[0]), exact_point(1, 100., y_of(z[1]), z[1]),
-                                   exact_point(2, 100., y_of(z[2]), z[2]), rev, z[2], chi2);
+    auto const st  = sk::triplets::detail::circle_state(exact_point(0, 100., y_of(z[0]), z[0]),
+                                                        exact_point(1, 100., y_of(z[1]), z[1]),
+                                                        exact_point(2, 100., y_of(z[2]), z[2]), rev, z[2], chi2);
     BOOST_TEST_REQUIRE(st.has_value());
     BOOST_TEST(st->par[kf::QOP] == -1. / p_t, boost::test_tools::tolerance(1e-9));
   }
@@ -77,9 +77,9 @@ BOOST_AUTO_TEST_CASE(circle_and_sign_of_q_over_p) {
   {
     double const lambda = 0.3;
     auto const x_of     = [&](double zz) { return 100. + lambda * R * std::asin(zz / R); };
-    auto const st       = sk::triplets::circle_state(exact_point(0, x_of(z[0]), y_of(z[0]), z[0]),
-                                                     exact_point(1, x_of(z[1]), y_of(z[1]), z[1]),
-                                                     exact_point(2, x_of(z[2]), y_of(z[2]), z[2]), frame, z[2], chi2);
+    auto const st = sk::triplets::detail::circle_state(exact_point(0, x_of(z[0]), y_of(z[0]), z[0]),
+                                                       exact_point(1, x_of(z[1]), y_of(z[1]), z[1]),
+                                                       exact_point(2, x_of(z[2]), y_of(z[2]), z[2]), frame, z[2], chi2);
     BOOST_TEST_REQUIRE(st.has_value());
     BOOST_TEST(st->par[kf::QOP] == 1. / (p_t * std::sqrt(1. + lambda * lambda)), boost::test_tools::tolerance(1e-9));
     BOOST_TEST(st->par[kf::TX] == lambda * R / std::sqrt(R * R - z[2] * z[2]), boost::test_tools::tolerance(1e-9));
@@ -87,8 +87,8 @@ BOOST_AUTO_TEST_CASE(circle_and_sign_of_q_over_p) {
   }
   // Collinear points: no curvature
   {
-    auto const st = sk::triplets::circle_state(exact_point(0, 0., 0., 0.), exact_point(1, 0., 3.5, 35.),
-                                               exact_point(2, 0., 7., 70.), frame, 70., chi2);
+    auto const st = sk::triplets::detail::circle_state(exact_point(0, 0., 0., 0.), exact_point(1, 0., 3.5, 35.),
+                                                       exact_point(2, 0., 7., 70.), frame, 70., chi2);
     BOOST_TEST_REQUIRE(st.has_value());
     BOOST_TEST(st->par[kf::QOP] == 0.);
     BOOST_TEST(st->par[kf::TY] == 0.1, boost::test_tools::tolerance(1e-12));

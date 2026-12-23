@@ -26,18 +26,24 @@
  *        settings, and build_triplet_seeds(), which chains the steps on the hits of a time window (groups, station
  *        points and the time fit of the seeding utilities, utilities/, the triplets of this file, quality, covariance).
  *
- * The global sand::tracker::seeding::seed_builder (seed_builder.hpp) holds the settings of the job and
- * calls build_triplet_seeds(); the module sand::tracker::seed_finder and the reseeding of the track finder
+ * The global sand::tracker::seeding::seed_builder (seed_builder.hpp) holds the settings of the job and calls
+ * build_triplet_seeds(); the module sand::tracker::seed_finder and the reseeding of the track finder
  * (sand::tracker::tracker_track_finder) both use it: one code and one configuration for both, so that the seeds of the
- * reseeding are those that the seed finder would make on the same hits. The circle is checked on its own by the
- * standalone test tracker_triplet_seeding. See docs/tracker/pattern_recognition.md, sections "Seeds" and "Track
- * finding".
+ * reseeding are those that the seed finder would make on the same hits. The circle, detail::circle_state(), is checked
+ * on its own by the standalone test tracker_triplet_seeding. See docs/tracker/pattern_recognition.md, sections "Seeds"
+ * and "Track finding".
  */
 
 /**
  * @namespace sand::tracker::seeding::triplets
  * @brief The triplet seeder: everything that depends on triplets of stations, on top of the parts common to the
  *        seeders in sand::tracker::seeding (utilities/).
+ */
+
+/**
+ * @namespace sand::tracker::seeding::triplets::detail
+ * @brief The circle of a triplet, detail::circle_state(): used only by the triplet seeder, declared in the header so
+ *        that its standalone test reaches it (rule 10 of docs/tracker/architecture.md).
  */
 
 namespace sand::tracker::seeding::triplets {
@@ -56,55 +62,31 @@ namespace sand::tracker::seeding::triplets {
    */
   std::optional<std::string> check(const triplet_config& cfg);
 
-  /**
-   * @brief Three station points, upstream to downstream, the circle through them and the state it gives.
-   */
-  struct triplet {
-    std::array<std::size_t, 3> points{}; ///< The points, by position in their input, upstream to downstream
-    double line_chi2{s_nan};             ///< chi2 of the line in the non-bending plane
-    sand::tracker::kalman::state state;  ///< State on the plane z_seed from the circle and the line; T not set (0)
-  };
-
-  /**
-   * @brief The state of three points: circle in the bending plane, straight line in the non-bending coordinate
-   *        versus the arc length.
-   *
-   * The circle through the three points projected on the plane (w, v) gives the direction at the last point and the
-   * radius R; the momentum transverse to B is kappa |q| |B| R with kappa = CLHEP::c_light * CLHEP::tesla, and the line
-   * u(s) = b . P versus the arc length s gives the slope of the motion along B, so that p = p_T sqrt(1 + (du/ds)^2).
-   * The sign of the charge is the one for which the centre of the circle is on the side of v x B, v the direction of
-   * motion, assumed towards +w (downstream). Collinear points give q/p = 0. The position is the last point moved in a
-   * straight line to z_seed, the slopes those of the direction there.
-   *
-   * @param p1, p2, p3 Points, upstream to downstream (increasing z)
-   * @param frame      Bending frame
-   * @param z_seed     Plane of the state [mm]
-   * @param line_chi2  Output: chi2 of the line u(s), from the variances of b . P of the points
-   * @return The state, direction +1, T = 0 and a zero covariance; std::nullopt if two points coincide in the bending
-   *         plane, if the motion at the last point is not towards +w and +z, or if a point has no variance along B
-   */
-  std::optional<sand::tracker::kalman::state> circle_state(const station_point& p1, const station_point& p2,
-                                                           const station_point& p3, const bending_frame& frame,
-                                                           double z_seed, double& line_chi2);
-
-  /**
-   * @brief The triplets of a set of points ending on one point: the stations upstream of it within 2 + max_gap, at
-   *        most max_gap stations skipped, with the cuts of cfg.
-   *
-   * @param points The points of the window, ordered by station
-   * @param last   The downstream point of the triplets
-   * @param used   Whether each point is already in a seed: those are skipped
-   * @param frame  Bending frame
-   * @param z_seed Plane of the state of the triplets: called with the most downstream wire plane of the groups of
-   *               last, given by the caller as a function of the three points
-   * @param cfg    Settings
-   * @return The triplets, ordered by the stations of the first and second point (nearest first), then by points
-   * @pre cfg passes check(): its owner, the module or the global that reads the configuration, checks it there
-   */
-  std::vector<triplet> make_triplets(const std::vector<station_point>& points, std::size_t last,
-                                     const std::vector<bool>& used, const bending_frame& frame,
-                                     const std::function<double(const std::array<std::size_t, 3>&)>& z_seed,
-                                     const triplet_config& cfg);
+  namespace detail {
+    /**
+     * @brief The state of three points: circle in the bending plane, straight line in the non-bending coordinate
+     *        versus the arc length. A function in detail, used only by the triplet seeder, so that its test reaches
+     *        it: the seed is refitted on the wires, so a small error in the circle would not show in the output (rule
+     *        10 of docs/tracker/architecture.md).
+     *
+     * The circle through the three points projected on the plane (w, v) gives the direction at the last point and the
+     * radius R; the momentum transverse to B is kappa |q| |B| R with kappa = CLHEP::c_light * CLHEP::tesla, and the
+     * line u(s) = b . P versus the arc length s gives the slope of the motion along B, so that
+     * p = p_T sqrt(1 + (du/ds)^2). The sign of the charge is the one for which the centre of the circle is on the side
+     * of v x B, v the direction of motion, assumed towards +w (downstream). Collinear points give q/p = 0. The position
+     * is the last point moved in a straight line to z_seed, the slopes those of the direction there.
+     *
+     * @param p1, p2, p3 Points, upstream to downstream (increasing z)
+     * @param frame      Bending frame
+     * @param z_seed     Plane of the state [mm]
+     * @param line_chi2  Output: chi2 of the line u(s), from the variances of b . P of the points
+     * @return The state, direction +1, T = 0 and a zero covariance; std::nullopt if two points coincide in the bending
+     *         plane, if the motion at the last point is not towards +w and +z, or if a point has no variance along B
+     */
+    std::optional<sand::tracker::kalman::state> circle_state(const station_point& p1, const station_point& p2,
+                                                             const station_point& p3, const bending_frame& frame,
+                                                             double z_seed, double& line_chi2);
+  } // namespace detail
 
   /**
    * @brief Settings of the seed building: the configuration of the global sand::tracker::seeding::seed_builder.
