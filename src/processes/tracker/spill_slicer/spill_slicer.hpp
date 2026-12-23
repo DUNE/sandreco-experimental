@@ -1,12 +1,12 @@
 #pragma once
 
 #include <common/timerange.h>
-#include <tracker/hit.h>
+#include <common/utils/settings_checks.h>
+#include <tracker/wire_hit.h>
 
 #include <ufw/process.hpp>
 
 #include <cstddef>
-#include <limits>
 
 namespace sand::tracker {
 
@@ -18,9 +18,11 @@ namespace sand::tracker {
     void run() override;
 
    private:
-    // No defaults: the settings start not set, NaN and 0, which make_time_windows() rejects, and come from the keys
-    double m_margin{std::numeric_limits<double>::quiet_NaN()}; ///< Key margin: largest gap [ns] of a hit that joins
-    std::size_t m_min_hits{0}; ///< Key min_hits: smallest number of hits of a window that is kept, >= 1
+    // No defaults: the settings start not set (common/utils/settings_checks.h), which configure() rejects, and come
+    // from the keys
+    double m_margin{sand::utils::s_nan}; ///< Key margin: largest gap [ns] of a hit that joins a window, >= 0
+    std::size_t m_min_hits{
+        sand::utils::s_unset_count}; ///< Key min_hits: smallest number of hits of a kept window, >= 1
   };
 
 } // namespace sand::tracker

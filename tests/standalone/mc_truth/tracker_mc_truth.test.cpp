@@ -14,10 +14,10 @@
 #include <string>
 #include <vector>
 
-// The truth helper of the tracker (src/data/tracker/mc_truth) on constructed cases, without geometry and without an
-// edep-sim tree: the owner of a digit and the shared digits, the order of the digits along the motion, the crossings
-// of the wire planes and the true momentum at an inelastic end. make_event_truth(), which reads the tree and the
-// geometry, is exercised by the framework test 406_tracker_ideal_tracks.
+// The truth helper of the tracker (src/data/tracker/validation/mc_truth) on constructed cases, without geometry and
+// without an edep-sim tree: the owner of a digit and the shared digits, the order of the digits along the motion, the
+// crossings of the wire planes and the true momentum at an inelastic end. make_event_truth(), which reads the tree and
+// the geometry, is exercised by the framework test 506_tracker_ideal_tracks.
 
 using namespace sand::tracker::mc_truth;
 namespace tt = boost::test_tools;
@@ -326,8 +326,8 @@ BOOST_AUTO_TEST_CASE(crossing_and_particle) {
   p.crossings[2].z = 100.;
   p.crossings[2].t = 9.;
   BOOST_TEST(p.crossing_at(100., 8.) == &p.crossings[2]);
-  BOOST_TEST(p.crossing_at(100. + 0.5 * s_plane_tolerance, 0.) == &p.crossings[0]);
-  BOOST_TEST(p.crossing_at(100. + 2. * s_plane_tolerance, 0.) == nullptr);
+  BOOST_TEST(p.crossing_at(100. + 0.5 * sand::geoinfo::tracker_info::s_plane_z_tolerance, 0.) == &p.crossings[0]);
+  BOOST_TEST(p.crossing_at(100. + 2. * sand::geoinfo::tracker_info::s_plane_z_tolerance, 0.) == nullptr);
   BOOST_TEST(p.crossing_at(150., 5.) == nullptr);
 
   p.ends_at_rest = true;

@@ -1,20 +1,23 @@
 #pragma once
 
-#include "triplet_seeding.hpp"
-
 #include <common/data.h>
 #include <common/timerange.h>
-#include <kalman/session.hpp>
-#include <tracker/hit.h>
+#include <kalman_engine/kalman/session.hpp>
+#include <tracker/wire_hit.h>
 #include <tracker/seed.h>
 
 #include <ufw/config.hpp>
 
 #include <cstddef>
+#include <memory>
 #include <vector>
 
 namespace sand {
   class geoinfo;
+}
+
+namespace sand::tracker::seeding::triplets {
+  struct triplet_settings;
 }
 
 /**
@@ -23,12 +26,21 @@ namespace sand {
  *        stations of the geometry. Part of the library sand_tracker_seeding.
  */
 
+/**
+ * @namespace sand::tracker::seeding
+ * @brief The seed building of the tracker (library sand_tracker_seeding): the parts common to the seeders
+ *        (utilities/), one namespace per seeder (sand::tracker::seeding::triplets, triplet_seeding.hpp),
+ *        and the global sand::tracker::seeding::seed_builder (seed_builder.hpp) that runs the seeder of the job.
+ */
+
 namespace sand::tracker::seeding {
 
-  /// What seed_builder::build() returns: the seeds of one call and the counters of that call
+  /// What seed_builder::build() returns: the seeds of one call and the counter of that call
   struct build_result {
-    std::vector<seed> seeds;           ///< The seeds, in the order of triplets::build_triplet_seeds()
-    triplets::build_counters counters; ///< The counters of this call only; the caller sums them if it wants totals
+    std::vector<seed> seeds; ///< The seeds, in the order of triplets::build_triplet_seeds()
+    /// Fitted triplets of this call only dropped because seeding::seed_quality() failed (a failure that depends on the
+    /// data); the caller sums them if it wants totals
+    std::size_t quality_failed{0};
   };
 
   /**
@@ -38,7 +50,7 @@ namespace sand::tracker::seeding {
    * order. It builds the seeds of a time window from a set of hits, with the Kalman session of its caller.
    *
    * The module sand::tracker::seed_finder builds the seeds of each window from all its hits, and the reseeding of
-   * sand::tracker::tracker_track_finder builds new seeds from the hits that no accepted track uses. Both must build
+   * sand::tracker::track_finder builds new seeds from the hits that no accepted track uses. Both must build
    * the seeds in the same way, so that the seeds of the reseeding are those that the seed finder would make on the
    * same hits. The builder is a global, unique complex data object: it is configured once per job, in the "globals"
    * section of the configuration, and both modules see the same instance, so the job has one configuration of the
@@ -47,20 +59,20 @@ namespace sand::tracker::seeding {
    * \par Immutable
    * The builder is not modified after construction, so several modules and threads can use it at the same time, as
    * sand::tracker::kalman::engine. It holds no lookup state and no counter: build() binds its own field probe for
-   * the call, takes the Kalman session of its caller (one per caller and per thread) and returns the counters of the
-   * call, which the caller sums.
+   * the call, takes the Kalman session of its caller (one per caller and per thread) and returns the number of
+   * seeds of the call dropped by seed_quality(), which the caller sums.
    *
    * \par Construction
    * The constructor reads the settings (triplet_seeding.hpp, triplets::triplet_settings), then gets sand::geoinfo from
-   * the context and builds the station layout of its tracker (station_layout, seeding_utilities.hpp). The job therefore
+   * the context, whose tracker gives the station, the view and the index of each wire (place()). The job therefore
    * needs sand::geoinfo in "globals" too, with a field (the bending plane of each triplet comes from the field). A
    * global is built at the first instance<>() of a module; sand::tracker::seed_finder and
-   * sand::tracker::tracker_track_finder ask for the builder in their configure(), so that an error of its configuration
+   * sand::tracker::track_finder ask for the builder in their configure(), so that an error of its configuration
    * stops the job at configuration (ufw adds the name of the module that asked for it).
    *
    * \par Configuration
    * Key `"sand::tracker::seeding::seed_builder"` in the `"globals"` section of the job. Any job with
-   * sand::tracker::seed_finder or sand::tracker::tracker_track_finder must list it, with every key.
+   * sand::tracker::seed_finder or sand::tracker::track_finder must list it, with every key.
    * Every key is required and there is no default in the code: a missing key, a value of the wrong type or out of its
    * range throws std::invalid_argument with a message that names the builder and the key. The reference values are
    * those of the studies, with their justification; a job or a test may set other values for its scenario
@@ -149,7 +161,7 @@ namespace sand::tracker::seeding {
    * (10) Measured, issue 189: seven starts gain at most 1.4 points of seeds with a time within 5 ns on the particle
    * guns.
    *
-   * (11) 6 parameters + 1: the least number of wires for ndf >= 1 in kalman::seed_quality(), also the least value
+   * (11) 6 parameters + 1: the least number of wires for ndf >= 1 in seeding::seed_quality(), also the least value
    * accepted.
    *
    * (12) The 99.73% quantile (3 sigma) of chi2 / ndf at the typical ndf = 3 (4.7). Measured, issue 189: against 10, +2
@@ -186,21 +198,20 @@ namespace sand::tracker::seeding {
    public:
     /**
      * @brief Build the seed builder from its configuration, with the tracker and the field of sand::geoinfo.
-     * @throws std::invalid_argument on an invalid configuration
-     * @throws ufw::exception if sand::geoinfo has no field
+     * @throws std::invalid_argument on an invalid configuration, and if sand::geoinfo has no field
      */
     explicit seed_builder(const ufw::config& cfg);
 
     seed_builder(const seed_builder&)             = delete;
     seed_builder& operator= (const seed_builder&) = delete;
 
-    /// The stations and views of the tracker of sand::geoinfo, by z, and the place of each wire
-    const station_layout& layout() const { return m_layout; }
+    /// Defined in the .cpp, where triplets::triplet_settings is complete
+    ~seed_builder();
 
     /**
-     * @brief The seeds of a set of hits of one time window: triplets::build_triplet_seeds() with the settings and the
-     *        layout of the builder, a field probe of sand::geoinfo bound for this call, and the session of the
-     *        caller.
+     * @brief The seeds of a set of hits of one time window: triplets::build_triplet_seeds() with the settings of
+     *        the builder, the tracker of sand::geoinfo, a field probe of sand::geoinfo bound for this call, and the
+     *        session of the caller.
      *
      * @param hits   The `tracker_hits` store
      * @param keys   The hits to seed from: those of the window (sand::tracker::hits_per_window()), or a subset (the
@@ -208,17 +219,18 @@ namespace sand::tracker::seeding {
      * @param window Index of the window, stored in the seeds
      * @param range  The window, for the time cut of the seeds
      * @param kfs    Session of the Kalman engine of the caller: propagation and calibration of the time fit and of
-     *               kalman::seed_quality()
-     * @return The seeds and the counters of this call
+     *               seeding::seed_quality()
+     * @return The seeds and the number of seeds of this call dropped by seed_quality()
      * @throws ufw::exception as triplets::build_triplet_seeds()
      */
     build_result build(const tracker_hits& hits, const std::vector<tracker_hits_index>& keys, std::size_t window,
                        const reco::timerange& range, sand::tracker::kalman::session& kfs) const;
 
    private:
-    triplets::triplet_settings m_settings; ///< The settings
-    const sand::geoinfo* m_geo;            ///< sand::geoinfo of the job, not owned: its tracker and its field
-    station_layout m_layout;               ///< Stations of the tracker of m_geo
+    /// The settings, behind a pointer so that this header does not include triplet_seeding.hpp (rule 11 of
+    /// docs/tracker/architecture.md): the users of the global see neither the seeder nor its settings
+    std::unique_ptr<const triplets::triplet_settings> m_settings;
+    const sand::geoinfo* m_geo; ///< sand::geoinfo of the job, not owned: its tracker and its field
   };
 
 } // namespace sand::tracker::seeding

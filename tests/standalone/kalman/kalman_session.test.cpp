@@ -3,9 +3,9 @@
 
 #include <test_helpers.hpp>
 #include "kalman_test_helpers.hpp"
-#include <kalman/measurement.hpp>
-#include <kalman/propagator.hpp>
-#include <kalman/session.hpp>
+#include <kalman_engine/kalman/measurement.hpp>
+#include <kalman_engine/kalman/propagator.hpp>
+#include <kalman_engine/kalman/session.hpp>
 
 #include <magnetic_field/magnetic_field.hpp>
 
@@ -32,7 +32,7 @@ static_assert(std::is_nothrow_move_assignable_v<session>, "a session must be mov
 
 namespace {
   /// Calibration and Runge-Kutta settings of the tests: the library has no defaults, the tests set them.
-  reco_calibration const cal{0.04, 180., 2.5, 12.};
+  reco_calibration const cal{{0.04}, 180., 2.5, 12.};
   propagator_config const prop{20., 50.};
 
   /// A general field (three components) [T]
@@ -54,8 +54,6 @@ namespace {
     return s;
   }
 
-  wire_geometry const wire{{-2000., -15., 500.}, {2000., -15., 500.}};
-
   /// Ten 4 mm graphite layers every 100 mm, from z = 50 mm to z = 950 mm
   std::vector<sand::material_layer> ten_layers() {
     std::vector<sand::material_layer> v;
@@ -72,7 +70,6 @@ namespace {
     BOOST_REQUIRE(a && b);
     BOOST_CHECK_EQUAL(a->out.z, b->out.z);
     BOOST_CHECK_EQUAL(a->out.direction, b->out.direction);
-    BOOST_CHECK_EQUAL(a->path_length, b->path_length);
     for (unsigned int i = 0; i < s_dim; ++i) {
       BOOST_CHECK_EQUAL(a->out.par[i], b->out.par[i]);
       for (unsigned int j = 0; j < s_dim; ++j) {
@@ -90,11 +87,9 @@ BOOST_AUTO_TEST_CASE(unbound) {
   session s;
   BOOST_CHECK(!s);
   BOOST_CHECK_THROW(s.propagate(make_state(), 100., mu), std::logic_error);
-  BOOST_CHECK_THROW(s.wire_time(make_state(), wire, +1), std::logic_error);
   BOOST_CHECK_THROW(s.calibration(), std::logic_error);
   BOOST_CHECK_THROW(s.propagator_settings(), std::logic_error);
   BOOST_CHECK_THROW(s.daf_settings(), std::logic_error);
-  BOOST_CHECK(!s.has_material());
   // A session cannot be made with an unbound probe, field or material
   BOOST_CHECK_THROW(session(sand::field_probe(), prop, cal, standard_daf()), std::invalid_argument);
   fixed_material mb(ten_layers());
@@ -115,7 +110,7 @@ BOOST_AUTO_TEST_CASE(bound) {
   p.max_step  = 1.;
   d.chi2_cut  = 1.;
   d.temperatures.clear();
-  BOOST_CHECK_EQUAL(s.calibration().drift_velocity, 0.04);
+  BOOST_CHECK_EQUAL(s.calibration().drift.velocity, 0.04);
   BOOST_CHECK_EQUAL(s.calibration().wire_velocity, 180.);
   BOOST_CHECK_EQUAL(s.calibration().time_resolution, 2.5);
   BOOST_CHECK_EQUAL(s.calibration().t0_offset, 12.);
@@ -149,7 +144,6 @@ BOOST_AUTO_TEST_CASE(propagate_matches_free_function) {
 BOOST_AUTO_TEST_CASE(propagate_with_own_material) {
   fixed_material mb(ten_layers());
   session s(sand::field_probe(field), sand::material_probe(mb.budget), prop, cal, standard_daf());
-  BOOST_CHECK(s.has_material());
   sand::field_probe probe(field);
   auto in = make_state();
   for (double z : {1100., -300.}) {
@@ -172,7 +166,6 @@ BOOST_AUTO_TEST_CASE(propagate_with_own_material) {
   check_identical(s.propagate(in, 1100., mu, none.probe), without);
 }
 
-// session.wire_time must be the free wire_time with the calibration of the session.
 // propagate_in_field ignores the material of the session: it is the field-only free propagate, with or without a
 // material in the session, and accepts a massless hypothesis (time of flight at beta = 1), which the propagation
 // through the material rejects.
@@ -191,20 +184,6 @@ BOOST_AUTO_TEST_CASE(propagate_in_field_ignores_the_material) {
   BOOST_CHECK_THROW(with_material.propagate(in, 1100., massless), std::invalid_argument);
   session unbound;
   BOOST_CHECK_THROW(unbound.propagate_in_field(in, 1100., mu), std::logic_error);
-}
-
-BOOST_AUTO_TEST_CASE(wire_time_matches_free_function) {
-  session const s(sand::field_probe(field), prop, cal, standard_daf());
-  auto st = make_state();
-  st.z    = 500.;
-  for (int side : {+1, -1}) {
-    auto const a = s.wire_time(st, wire, side);
-    auto const b = wire_time(st, wire, side, cal);
-    BOOST_CHECK_EQUAL(a.value, b.value);
-    for (unsigned int i = 0; i < s_dim; ++i) {
-      BOOST_CHECK_EQUAL(a.H[i], b.H[i]);
-    }
-  }
 }
 
 // Moving a session moves its probe and settings; the source is left unbound, as a moved-from field_probe.
@@ -240,22 +219,16 @@ BOOST_AUTO_TEST_CASE(move_with_material) {
   session a(sand::field_probe(field), sand::material_probe(mb.budget), prop, cal, standard_daf());
   session b(std::move(a));
   BOOST_CHECK(!a);
-  BOOST_CHECK(!a.has_material());
-  BOOST_CHECK(b.has_material());
   BOOST_CHECK_THROW(a.propagate(in, 1100., mu), std::logic_error);
   check_identical(b.propagate(in, 1100., mu), ref);
 
   session c;
-  BOOST_CHECK(!c.has_material());
   c = std::move(b);
   BOOST_CHECK(!b);
-  BOOST_CHECK(!b.has_material());
-  BOOST_CHECK(c.has_material());
   check_identical(c.propagate(in, 1100., mu), ref);
 
   // A session with material assigned from one without: the material is replaced, not kept
   c = session(sand::field_probe(field), prop, cal, standard_daf());
-  BOOST_CHECK(!c.has_material());
   check_identical(c.propagate(in, 1100., mu), propagate(in, 1100., mu, probe, prop));
 }
 

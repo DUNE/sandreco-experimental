@@ -4,14 +4,14 @@
 #include <test_helpers.hpp>
 #include "kalman_daf_toy.hpp"
 #include "kalman_test_helpers.hpp"
-#include <kalman/daf.hpp>
-#include <kalman/filter.hpp>
-#include <kalman/material.hpp>
-#include <kalman/measurement.hpp>
-#include <kalman/particle.hpp>
-#include <kalman/propagator.hpp>
-#include <kalman/session.hpp>
-#include <kalman/track.hpp>
+#include <kalman_engine/kalman/daf.hpp>
+#include <kalman_engine/kalman/filter.hpp>
+#include <kalman_engine/kalman/material.hpp>
+#include <kalman_engine/kalman/measurement.hpp>
+#include <kalman_engine/kalman/particle.hpp>
+#include <kalman_engine/kalman/propagator.hpp>
+#include <kalman_engine/kalman/session.hpp>
+#include <kalman_engine/kalman/track.hpp>
 
 #include <magnetic_field/magnetic_field.hpp>
 
@@ -456,34 +456,32 @@ BOOST_AUTO_TEST_CASE(failures) {
   BOOST_CHECK(good.outcome.reason.empty());
   BOOST_CHECK(good.fit.skipped_sites.empty());
 
-  // Invalid configuration
+  // Invalid configuration: the check of the owner of the settings (the engine) rejects it, naming the key; daf_fit()
+  // does not check it (its precondition)
   for (auto change : std::vector<void (*)(daf_config&)>{
            [](daf_config& d) { d.temperatures.clear(); }, [](daf_config& d) { d.temperatures = {9., 0.}; },
            [](daf_config& d) { d.chi2_cut = 0.; }, [](daf_config& d) { d.max_iterations = -1; },
            [](daf_config& d) { d.convergence_threshold = 0.; }, [](daf_config& d) { d.min_weight = 1.; },
+           [](daf_config& d) { d.initial_weights = s_unset_initial_weights; },
            [](daf_config& d) { d.final_prior_scale = 0.5; }}) {
     daf_config cfg = standard_daf();
     change(cfg);
-    BOOST_CHECK(check(cfg));
-    auto const r = fit(c.prior, c.sites, cfg);
-    BOOST_CHECK(!r.ok());
-    BOOST_CHECK(r.outcome.status == daf_status::invalid_config);
-    BOOST_TEST_MESSAGE("invalid config: " << r.outcome.reason);
+    auto const problem = check(cfg);
+    BOOST_REQUIRE(problem);
+    BOOST_CHECK(problem->rfind("'daf.", 0) == 0);
+    BOOST_TEST_MESSAGE("invalid config: " << *problem);
   }
   BOOST_CHECK(!check(standard_daf()));
-  // No default values: a value-initialised configuration has no temperatures and is invalid
+  // No cutoff: an infinite chi2_cut is valid
+  daf_config no_cut = standard_daf();
+  no_cut.chi2_cut   = std::numeric_limits<double>::infinity();
+  BOOST_CHECK(!check(no_cut));
+  // No default values: a configuration that is not set has no temperatures and is invalid, and so are a calibration
+  // and propagator settings that are not set (NaN)
   BOOST_CHECK(check(daf_config{}));
-  // Calibration and propagator settings without values (value-initialised, zero) are an invalid configuration too,
-  // reported in the outcome
-  for (auto const& r : {fit_sites(c.prior, c.sites, c.bf.probe, c.mb.probe, standard_daf(), propagator_config{}), [&] {
-                          track trk{mu, c.sites, {}};
-                          auto out =
-                              daf_fit(trk, c.prior, c.bf.probe, c.mb.probe, reco_calibration{}, prop, standard_daf());
-                          return fitted{std::move(out), std::move(trk.fit)};
-                        }()}) {
-    BOOST_CHECK(r.outcome.status == daf_status::invalid_config);
-    BOOST_TEST_MESSAGE("invalid settings: " << r.outcome.reason);
-  }
+  BOOST_CHECK(check(reco_calibration{}));
+  BOOST_CHECK(check(propagator_config{}));
+  BOOST_CHECK(!check(prop));
 
   // Invalid input
   std::vector<std::vector<site>> bad_inputs;
@@ -494,8 +492,6 @@ BOOST_AUTO_TEST_CASE(failures) {
   bad_inputs.back()[5].candidates.clear(); // empty site
   bad_inputs.push_back(c.sites);
   bad_inputs.back()[5].candidates[0].side = 0; // no side
-  bad_inputs.push_back(c.sites);
-  bad_inputs.back()[5].z += 1.; // wire not on the plane of the site
   bad_inputs.push_back(c.sites);
   bad_inputs.back()[5].z = bad_inputs.back()[4].z; // two sites on the same plane
   for (auto const& sites : bad_inputs) {
@@ -509,13 +505,6 @@ BOOST_AUTO_TEST_CASE(failures) {
   state reversed     = c.prior;
   reversed.direction = -1;
   BOOST_CHECK(fit(reversed, c.sites).outcome.status == daf_status::invalid_input);
-  // A particle hypothesis without charge, or with a negative mass, is invalid input of the track (propagate() would
-  // throw)
-  for (auto const& hyp : {particle_hypothesis{mu.mass, 0.}, particle_hypothesis{-1., 1.}}) {
-    auto const r = fit_sites(c.prior, c.sites, c.bf.probe, c.mb.probe, standard_daf(), prop, hyp);
-    BOOST_CHECK(r.outcome.status == daf_status::invalid_input);
-    BOOST_TEST_MESSAGE("invalid hypothesis: " << r.outcome.reason);
-  }
 
   // Propagation failure: a slope limit the track exceeds
   auto const steep = fit(c.prior, c.sites, standard_daf(), {50., 1e-6});
@@ -609,7 +598,7 @@ BOOST_AUTO_TEST_CASE(prior_off_the_first_site) {
 BOOST_AUTO_TEST_CASE(session_fit_matches_free_function) {
   small_case c(909);
   // Settings other than those of the toy, so that the check sees that the session uses its own
-  reco_calibration const scal{0.05, 200., 3., 0.};
+  reco_calibration const scal{{0.05}, 200., 3., 0.};
   propagator_config const sprop{25., 1e3};
   daf_config sdaf            = standard_daf();
   sdaf.temperatures          = {50., 5., 1.};
@@ -676,13 +665,11 @@ BOOST_AUTO_TEST_CASE(session_fit_with_own_material) {
 
   // The toy material, held by the session
   session with(sand::field_probe(c.bf.field), sand::material_probe(c.mb.budget), prop, cal, standard_daf());
-  BOOST_CHECK(with.has_material());
   auto const a = fit_with(with);
   check_identical(a, reference(c.mb.probe));
 
   // No material: as an empty budget passed by hand
   session without(sand::field_probe(c.bf.field), prop, cal, standard_daf());
-  BOOST_CHECK(!without.has_material());
   fixed_material empty({});
   auto const b = fit_with(without);
   check_identical(b, reference(empty.probe));
@@ -755,7 +742,7 @@ BOOST_AUTO_TEST_CASE(hypothesis_from_track) {
       double sum = 0.;
       for (auto const* x : {&st[k - 1], &st[k]}) {
         double const v = std::sqrt(1. + x->par[TX] * x->par[TX] + x->par[TY] * x->par[TY]);
-        double const p = momentum(*x, t.hypothesis);
+        double const p = momentum_of(*x, t.hypothesis);
         sum += 0.5 * v * std::sqrt(1. + t.hypothesis.mass * t.hypothesis.mass / (p * p));
       }
       tof += std::abs(st[k].z - st[k - 1].z) * sum / CLHEP::c_light;
@@ -765,7 +752,7 @@ BOOST_AUTO_TEST_CASE(hypothesis_from_track) {
   double const expected = time_of_flight(as_proton) - time_of_flight(as_muon);
   double const elapsed  = (p1.par[T] - p0.par[T]) - (m1.par[T] - m0.par[T]);
   // Order of magnitude without the fit: the 1.47 m of the toy at 1 GeV/c, (1/beta_p - 1/beta_mu) L / c = 1.79 ns
-  double const p_start  = momentum(hits.front().truth, proton);
+  double const p_start  = momentum_of(hits.front().truth, proton);
   double const estimate = 1470. * CLHEP::mm / CLHEP::c_light
                         * (std::sqrt(1. + proton.mass * proton.mass / (p_start * p_start))
                            - std::sqrt(1. + mu.mass * mu.mass / (p_start * p_start)));
@@ -884,7 +871,7 @@ BOOST_AUTO_TEST_CASE(stopping_proton_against_the_motion) {
     auto const& truth = c.hits.front().truth;
     double const pull = (first.par[QOP] - truth.par[QOP]) / std::sqrt(first.cov(QOP, QOP));
     BOOST_CHECK_MESSAGE(std::abs(pull) < 3., "track " << k << ": q/p pull on the first site " << pull);
-    dp.add(momentum(first, proton) / momentum(truth, proton) - 1.);
+    dp.add(momentum_of(first, proton) / momentum_of(truth, proton) - 1.);
     if (k == 0) {
       std::string trend;
       for (double r : rel) {

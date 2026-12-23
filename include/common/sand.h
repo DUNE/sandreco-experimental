@@ -174,6 +174,7 @@ namespace sand {
 
   /**
    * Subdetector type enumeration
+
    */
   enum subdetector_t : uint8_t { 
     kSandBegin = 0,
@@ -193,6 +194,13 @@ namespace sand {
     kLoopableEnd = 9,
     
     GENERIC_DRIFT = 10, 
+
+    YOKE     = 11, 
+    SAND_AIR = 12, 
+    HALL     = 13, 
+    ROCK     = 14, 
+    PLANES   = 15,
+
     TRACKER = STT, 
 
     NONE = 255 
@@ -392,6 +400,24 @@ struct fmt::formatter<sand::subdetector_t> : formatter<string_view> {
       return fmt::format_to(ctx.out(), "STT");
     case sand::MUON:
       return fmt::format_to(ctx.out(), "MUON");
+    case sand::MAGNET:
+      return fmt::format_to(ctx.out(), "MAGNET");
+    case sand::WORLD:
+      return fmt::format_to(ctx.out(), "WORLD");
+    case sand::OTHER:
+      return fmt::format_to(ctx.out(), "OTHER");
+    case sand::GENERIC_DRIFT:
+      return fmt::format_to(ctx.out(), "GENERIC_DRIFT");
+    case sand::YOKE:
+      return fmt::format_to(ctx.out(), "YOKE");
+    case sand::SAND_AIR:
+      return fmt::format_to(ctx.out(), "SAND_AIR");
+    case sand::HALL:
+      return fmt::format_to(ctx.out(), "HALL");
+    case sand::ROCK:
+      return fmt::format_to(ctx.out(), "ROCK");
+    case sand::PLANES:
+      return fmt::format_to(ctx.out(), "PLANES");
     default:
       return fmt::format_to(ctx.out(), "NONE");
     }

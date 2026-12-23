@@ -125,8 +125,9 @@ namespace sand {
             }
             geo_path full_path = driftpath / stname / subuname / planename;
             nav->cd(full_path);
-            auto ID = id(partial_path(full_path, gi));
-            stat->daq_link = ID.drift.supermodule;
+            auto ID           = id(partial_path(full_path, gi));
+            stat->supermodule = ID.drift.supermodule;
+            stat->daq_link    = ID.drift.supermodule;
             stat->generate_drift_view(full_path, ID);
           });
         }
@@ -135,7 +136,7 @@ namespace sand {
       stat->layers = sample_material_layers(*nav, driftpath / stname);
       stat->set_wire_adjacency();
       // UFW_DEBUG("Adding station {} ", stname);
-      add_station(station_ptr(std::move(stat)));
+      add_station(std::move(stat));
     });
     index_stations();
   }
@@ -143,7 +144,7 @@ namespace sand {
   geoinfo::generic_drift_info::~generic_drift_info() = default;
 
   geo_id geoinfo::generic_drift_info::id(const geo_path& gp) const {
-    UFW_INFO("Searching for path {}.", gp);
+    UFW_DEBUG("Searching for path {}.", gp);
     geo_id gi;
     auto path      = gp;
     gi.subdetector = DRIFT;
@@ -169,7 +170,7 @@ namespace sand {
     // I ignore the chamber path since there is 1-1 correspondence 
     // between station and its chamber
     std::string plane_path(path.token(2));
-    UFW_INFO("Plane path: '{}'", plane_path);
+    UFW_DEBUG("Plane path: '{}'", plane_path);
     if(plane_path.find("m") != std::string::npos ) {
       UFW_WARN("Plane path '{}' corresponds to a mylar foil. This is not a sensitive detector", plane_path);
       gi.drift.plane = 255; // invalid plane
@@ -187,7 +188,7 @@ namespace sand {
   geo_path geoinfo::generic_drift_info::path(geo_id gi) const {
     UFW_ASSERT(gi.subdetector == DRIFT, "Subdetector must be DRIFT");
     geo_path gp           = path();
-    auto stat             = get_station_by_ID(gi.drift.supermodule);
+    get_station_by_ID(gi.drift.supermodule); // throws for an ID of no station
     std::string placement = "_PV";
 
     int st_ct             = gi.drift.supermodule;

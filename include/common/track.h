@@ -5,7 +5,7 @@
 #include <common/timerange.h>
 #include <ecal/hit.h>
 #include <grain/hit.h>
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 #include <cmath>
 #include <numeric>
 #include <type_traits>
@@ -50,19 +50,26 @@ namespace sand::reco {
     const std::vector<ecal::ecal_hits_index>& ecal_hits() const { return m_ecal_hits; }
 
     /**
-     * Iterate over the hits of the track as if they were a single container of
-     * \p sand::reco::hit: each key is resolved against its store and the hit is
-     * passed to \p f through the polymorphic base interface.
+     * Iterate over the hits of the track that are a \p sand::reco::hit, those of
+     * GRAIN and ECAL, as if they were a single container: each key is resolved
+     * against its store and the hit is passed to \p f through the polymorphic
+     * base interface.
+     * The tracker hits are measurements on wires, not a \p sand::reco::hit, and
+     * are not visited: read them through tracker_hits().
      * The order in which the stores are visited is unspecified; use a view to
      * obtain a defined ordering.
      */
     template <typename Fn>
     void for_each_hit(Fn&& f) const {
       for (const auto& i : m_grain_hits) f(*i);
-      for (const auto& i : m_tracker_hits) f(*i);
       for (const auto& i : m_ecal_hits) f(*i);
     }
 
+    /**
+     * Accumulate \p f over the hits visited by for_each_hit(), those of GRAIN and
+     * ECAL; the tracker hits, measurements on wires, are read through
+     * tracker_hits().
+     */
     template <typename Acc, typename Fn>
     Acc accumulate_on_hits(Fn&& f, const Acc& init) const {
       Acc acc = init;

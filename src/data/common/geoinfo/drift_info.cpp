@@ -85,8 +85,9 @@ namespace sand {
             std::string driftmodname = driftmod->GetName();
             geo_path full_path       = driftpath / smodname / modname / driftmodname;
             nav->cd(full_path);
-            auto ID        = id(partial_path(full_path, gi));
-            stat->daq_link = ID.drift.supermodule;
+            auto ID           = id(partial_path(full_path, gi));
+            stat->supermodule = ID.drift.supermodule;
+            stat->daq_link    = ID.drift.supermodule;
             stat->generate_drift_view(full_path, ID);
           });
         } else {
@@ -101,8 +102,9 @@ namespace sand {
                 std::string driftmodname = driftmodule->GetName();
                 geo_path full_path       = driftpath / smodname / modname / componentname / driftmodname;
                 nav->cd(full_path);
-                auto ID        = id(partial_path(full_path, gi));
-                stat->daq_link = ID.drift.supermodule;
+                auto ID           = id(partial_path(full_path, gi));
+                stat->supermodule = ID.drift.supermodule;
+                stat->daq_link    = ID.drift.supermodule;
                 stat->generate_drift_view(full_path, ID);
               });
             }
@@ -111,7 +113,7 @@ namespace sand {
 
         stat->layers = sample_material_layers(*nav, driftpath / smodname / modname);
         stat->set_wire_adjacency();
-        add_station(station_ptr(std::move(stat)));
+        add_station(std::move(stat));
       });
     });
     index_stations();
@@ -131,13 +133,13 @@ namespace sand {
    * @return The decoded geo_id.
    */
   geo_id geoinfo::drift_info::id(const geo_path& gp) const {
-    UFW_INFO("Searching for path {}.", gp);
+    UFW_DEBUG("Searching for path {}.", gp);
     geo_id gi;
     auto path      = gp;
     gi.subdetector = DRIFT;
     // abuse the bad notation here, module/plane/straw
     std::string supermodpath(path.token(0));
-    UFW_INFO("supermodule path: '{}'", supermodpath);
+    UFW_DEBUG("supermodule path: '{}'", supermodpath);
 
     auto tgt_ct = 0;
     auto trk_ct = 0;
@@ -171,7 +173,7 @@ namespace sand {
     }
 
     std::string modpath(path.token(1));
-    UFW_INFO("module path: '{}'", modpath);
+    UFW_DEBUG("module path: '{}'", modpath);
     auto mod_ct = 0;
     if (modpath.find("CMod") != std::string::npos || modpath.find("TrkDrift") != std::string::npos) {
       mod_ct = 0; // Carbon

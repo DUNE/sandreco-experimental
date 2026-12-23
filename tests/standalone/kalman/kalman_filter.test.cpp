@@ -3,10 +3,11 @@
 
 #include <test_helpers.hpp>
 #include "kalman_test_helpers.hpp"
-#include <kalman/filter.hpp>
-#include <kalman/measurement.hpp>
-#include <kalman/particle.hpp>
-#include <kalman/propagator.hpp>
+#include <kalman_engine/kalman/drift_model.hpp>
+#include <kalman_engine/kalman/filter.hpp>
+#include <kalman_engine/kalman/measurement.hpp>
+#include <kalman_engine/kalman/particle.hpp>
+#include <kalman_engine/kalman/propagator.hpp>
 
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
@@ -25,7 +26,7 @@ namespace {
   double constexpr pi = CLHEP::pi;
 
   /// Calibration and Runge-Kutta settings of the toy detector: the library has no defaults, the tests set them.
-  reco_calibration const toy_cal{0.05, 200., 3.5, 0.};
+  reco_calibration const toy_cal{{0.05}, 200., 3.5, 0.};
   propagator_config const toy_prop{50., 1e3};
 
   /// A wire through (x0, y0) at plane z, at angle theta from the x axis, 4 m long, readout end at negative x.
@@ -122,6 +123,147 @@ BOOST_AUTO_TEST_CASE(distance_to_wire) {
   BOOST_CHECK_CLOSE(d, 2. / std::sqrt(1.25), 1e-9);
 }
 
+// The normal is the vector of along() turned by +90 degrees (n = z x u), exactly, and it is the row H of wire_position.
+BOOST_AUTO_TEST_CASE(wire_normal) {
+  for (double angle : {0., 5. * pi / 180., -5. * pi / 180., 1.2, 3.}) {
+    auto const w = make_wire(1000., angle, 30., -40.);
+    double ux, uy, nx, ny;
+    w.along(ux, uy);
+    w.normal(nx, ny);
+    BOOST_CHECK_EQUAL(nx, -uy);
+    BOOST_CHECK_EQUAL(ny, ux);
+    auto const p = wire_position(state{}, w);
+    BOOST_CHECK_EQUAL(p.H[X], nx);
+    BOOST_CHECK_EQUAL(p.H[Y], ny);
+  }
+}
+
+// The x-t relation by hand (v_d = 1/16 mm/ns, exact in binary floating point), and its continuation to a negative
+// radius or time: time and radius odd, slope even.
+BOOST_AUTO_TEST_CASE(drift_model_linear_relation) {
+  drift_model const drift{0.0625};
+  BOOST_CHECK_EQUAL(drift.time(0.), 0.);
+  BOOST_CHECK_EQUAL(drift.time(5.), 80.);
+  BOOST_CHECK_EQUAL(drift.radius(0.), 0.);
+  BOOST_CHECK_EQUAL(drift.radius(80.), 5.);
+  BOOST_CHECK_EQUAL(drift.dtime_dradius(0.), 16.);
+  for (double r : {0.3, 1.7, 5.}) {
+    BOOST_CHECK_LT(drift.time(0.5 * r), drift.time(r));
+    BOOST_CHECK_EQUAL(drift.time(-r), -drift.time(r));
+    BOOST_CHECK_EQUAL(drift.radius(-r), -drift.radius(r));
+    BOOST_CHECK_EQUAL(drift.dtime_dradius(-r), drift.dtime_dradius(r));
+  }
+}
+
+// radius() is the inverse of time(): exact for a velocity that is a power of two, otherwise within the two roundings
+// (one division and one multiplication, half an epsilon each).
+BOOST_AUTO_TEST_CASE(drift_model_radius_inverts_time) {
+  double constexpr eps = std::numeric_limits<double>::epsilon();
+  drift_model const exact{0.0625}, rounded{0.05};
+  std::mt19937 rng(204);
+  std::uniform_real_distribution<double> u(0., 10.);
+  for (int i = 0; i < 1000; ++i) {
+    double const r = u(rng);
+    BOOST_CHECK_EQUAL(exact.radius(exact.time(r)), r);
+    BOOST_CHECK_LE(std::abs(rounded.radius(rounded.time(r)) - r), eps * (1. + eps) * r);
+  }
+}
+
+// dtime_dradius() against the central difference of time(). Tolerance: the rounding of the two times and of the two
+// radii, below 4 epsilon of the largest time, divided by the step. The relation is linear: no truncation term.
+BOOST_AUTO_TEST_CASE(drift_model_slope_vs_finite_differences) {
+  drift_model const drift{0.05};
+  double constexpr h = 0.01;
+  for (double r : {0.1, 1., 2.5, 5.}) {
+    double const difference = (drift.time(r + h) - drift.time(r - h)) / (2. * h);
+    double const tolerance  = 4. * std::numeric_limits<double>::epsilon() * drift.time(r + h) / (2. * h);
+    BOOST_CHECK_SMALL(drift.dtime_dradius(r) - difference, tolerance);
+  }
+}
+
+BOOST_AUTO_TEST_CASE(time_variance_is_the_square_of_the_resolution) {
+  BOOST_CHECK_EQUAL((reco_calibration{{0.05}, 200., 3.5, 7.}.time_variance()), 12.25);
+}
+
+// wire_side: +1 on the side of the normal, -1 on the other, for wires at several angles and tracks with slopes; +1 for
+// a track through the wire. With that side the drift term of wire_time is not negative: its prediction is the later of
+// the two.
+BOOST_AUTO_TEST_CASE(side_of_the_wire) {
+  for (double angle : {0., 5. * pi / 180., -5. * pi / 180., 1.2, 3.}) {
+    auto const w = make_wire(1000., angle, 30., -40.);
+    double ux, uy, nx, ny;
+    w.along(ux, uy);
+    w.normal(nx, ny);
+    for (double off : {-7.3, -0.2, 0.4, 5.}) {
+      for (double tx : {-0.5, 0., 0.3}) {
+        state s;
+        s.z         = w.z();
+        s.par[X]    = 30. + 300. * ux + off * nx;
+        s.par[Y]    = -40. + 300. * uy + off * ny;
+        s.par[TX]   = tx;
+        s.par[TY]   = 0.1;
+        int const k = wire_side(s, w);
+        BOOST_CHECK_EQUAL(k, off > 0. ? +1 : -1);
+        BOOST_CHECK_GT(wire_time(s, w, k, toy_cal).value, wire_time(s, w, -k, toy_cal).value);
+      }
+    }
+  }
+  state s;
+  wire_geometry const w({0., 0., 0.}, {100., 0., 0.});
+  s.par[X] = 50.;
+  BOOST_CHECK_EQUAL(wire_side(s, w), +1);
+}
+
+// drift_radius is the inverse of wire_time: from the TDC predicted for a state and a side it gives back side * d, for
+// either side. The rounding is the one of the times (below 1000 ns) multiplied by the drift velocity.
+BOOST_AUTO_TEST_CASE(drift_radius_inverts_the_time_model) {
+  reco_calibration const cal{{0.05}, 200., 3.5, 7.};
+  double const tolerance = cal.drift.radius(16. * std::numeric_limits<double>::epsilon() * 1000.);
+  std::mt19937 rng(204);
+  std::uniform_real_distribution<double> uni(-1., 1.);
+  for (int k = 0; k < 1000; ++k) {
+    auto const w = make_wire(1000., pi * uni(rng), 30., -40.);
+    double ux, uy, nx, ny;
+    w.along(ux, uy);
+    w.normal(nx, ny);
+    double const a = 1900. * uni(rng), b = 6. * uni(rng);
+    state s;
+    s.z       = w.z();
+    s.par[X]  = 30. + a * ux + b * nx;
+    s.par[Y]  = -40. + a * uy + b * ny;
+    s.par[TX] = uni(rng);
+    s.par[TY] = uni(rng);
+    s.par[T]  = 100. * uni(rng);
+    double d, L;
+    detail::wire_distance(s.par, w, d, L);
+    for (int side : {+1, -1}) {
+      BOOST_CHECK_SMALL(drift_radius(s, w, wire_time(s, w, side, cal).value, cal) - side * d, tolerance);
+    }
+  }
+}
+
+// crossing_time: the numbers are exact in binary floating point (drift velocity 1/16 mm/ns, wire velocity 200 mm/ns),
+// so the ends of the interval are checked exactly.
+BOOST_AUTO_TEST_CASE(crossing_time_contains_the_true_time) {
+  reco_calibration const cal{{0.0625}, 200., 3.5, 12.};
+  std::mt19937 rng(176);
+  std::uniform_real_distribution<double> u(0., 1.);
+  double const radius = 5., length = 2000.;
+  for (int i = 0; i < 1000; ++i) {
+    double const t   = 1000. * u(rng);
+    double const tdc = t + cal.drift.time(radius * u(rng)) + length * u(rng) / cal.wire_velocity + cal.t0_offset;
+    BOOST_TEST(crossing_time(tdc, radius, length, cal).contains(t));
+  }
+  // d = 0 and L = 0: the latest time; d = radius and L = length: the earliest; the best value is the midpoint
+  BOOST_TEST(crossing_time(212., radius, length, cal).latest() == 200.);
+  BOOST_TEST(crossing_time(302., radius, length, cal).earliest() == 200.);
+  BOOST_TEST(crossing_time(302., radius, length, cal).best() == 245.);
+  // No interval: negative radius or length, NaN TDC
+  BOOST_CHECK_THROW(crossing_time(302., -radius, 0., cal), ufw::exception);
+  BOOST_CHECK_THROW(crossing_time(302., 0., -length, cal), ufw::exception);
+  BOOST_CHECK_THROW(crossing_time(std::numeric_limits<double>::quiet_NaN(), radius, length, cal), ufw::exception);
+}
+
 BOOST_AUTO_TEST_CASE(time_derivatives) {
   reco_calibration const& cal = toy_cal;
   wire_geometry const w       = make_wire(0., 5. * pi / 180., 30., -40.);
@@ -132,6 +274,8 @@ BOOST_AUTO_TEST_CASE(time_derivatives) {
   s.par[TY]  = -0.4;
   s.par[QOP] = 1. / 500.;
   s.par[T]   = 12.;
+  double d, L;
+  detail::wire_distance(s.par, w, d, L);
   for (int side : {+1, -1}) {
     auto const p = wire_time(s, w, side, cal);
     BOOST_CHECK_EQUAL(p.H[T], 1.);
@@ -141,7 +285,7 @@ BOOST_AUTO_TEST_CASE(time_derivatives) {
     double const nx = -std::sin(5. * pi / 180.), ny = std::cos(5. * pi / 180.);
     double const tn = nx * s.par[TX] + ny * s.par[TY];
     double const dd = 1. / std::sqrt(1. + tn * tn);
-    BOOST_CHECK_CLOSE(nx * p.H[X] + ny * p.H[Y], side * dd / cal.drift_velocity, 1e-2);
+    BOOST_CHECK_CLOSE(nx * p.H[X] + ny * p.H[Y], side * dd * cal.drift.dtime_dradius(d), 1e-2);
   }
 }
 
@@ -151,7 +295,7 @@ BOOST_AUTO_TEST_CASE(time_derivatives) {
 // which removes the h^2 truncation term; what is left is the rounding of the model value (about 100 ns) divided by the
 // step, which is added to the tolerance. It only matters for derivatives close to zero.
 BOOST_AUTO_TEST_CASE(time_derivatives_vs_finite_differences) {
-  reco_calibration const cal{0.05, 200., 3.5, 7.};
+  reco_calibration const cal{{0.05}, 200., 3.5, 7.};
   double const step[s_dim] = {1e-2, 1e-2, 1e-3, 1e-3, 1e-7, 1e-2};
   double const angles[]    = {0., pi / 2., 5. * pi / 180., -5. * pi / 180., 0.3, 2.};
   std::mt19937 rng(4242);
@@ -160,7 +304,7 @@ BOOST_AUTO_TEST_CASE(time_derivatives_vs_finite_differences) {
   auto model = [&](const vector_t& par, const wire_geometry& w, int side) {
     double d, L;
     detail::wire_distance(par, w, d, L);
-    return par[T] + L / cal.wire_velocity + side * d / cal.drift_velocity + cal.t0_offset;
+    return par[T] + L / cal.wire_velocity + side * cal.drift.time(d) + cal.t0_offset;
   };
   auto central = [&](const state& s, const wire_geometry& w, int side, unsigned int i, double h) {
     vector_t up = s.par, dn = s.par;
@@ -177,14 +321,14 @@ BOOST_AUTO_TEST_CASE(time_derivatives_vs_finite_differences) {
     double const nx = -uy, ny = ux;
     double const length = 2500. + 1500. * uni(rng);
     double const z      = 1000. * uni(rng);
-    wire_geometry::point const head{2000. * uni(rng), 2000. * uni(rng), z};
-    wire_geometry const w(head, {head[0] + length * ux, head[1] + length * uy, z});
+    sand::pos_3d const head(2000. * uni(rng), 2000. * uni(rng), z);
+    wire_geometry const w(head, {head.x() + length * ux, head.y() + length * uy, z});
     // Track within a drift cell of the wire, anywhere along it, with slopes up to 45 degrees
     double const a = 0.5 * length * (1. + uni(rng)), b = 6. * uni(rng);
     state s;
     s.z        = z;
-    s.par[X]   = head[0] + a * ux + b * nx;
-    s.par[Y]   = head[1] + a * uy + b * ny;
+    s.par[X]   = head.x() + a * ux + b * nx;
+    s.par[Y]   = head.y() + a * uy + b * ny;
     s.par[TX]  = uni(rng);
     s.par[TY]  = uni(rng);
     s.par[QOP] = uni(rng) / 500.;
@@ -221,27 +365,19 @@ BOOST_AUTO_TEST_CASE(time_derivatives_vs_finite_differences) {
                                                            << " derivatives close to zero, within the rounding bound");
 }
 
-// The constructor of wire_geometry checks that the wire is in a plane of constant z and has a length.
-BOOST_AUTO_TEST_CASE(wire_geometry_checks) {
-  double const tol = s_wire_plane_tolerance;
-  wire_geometry const ok({-100., 5., 300.}, {100., 5., 300. + 0.5 * tol});
-  BOOST_CHECK_CLOSE(ok.length(), 200., 1e-12);
-  BOOST_CHECK_CLOSE(ok.z(), 300. + 0.25 * tol, 1e-12);
+// The geometry of a wire from its two ends: length, direction, and z of the midpoint for ends at the same z up to
+// rounding. The ends of a wire at the same z and at a distance are a precondition, guaranteed by sand::geoinfo.
+BOOST_AUTO_TEST_CASE(wire_geometry_from_the_ends) {
+  double const dz = 1e-6;
+  wire_geometry const w({-100., 5., 300.}, {100., 5., 300. + dz});
+  BOOST_CHECK_EQUAL(w.length(), 200.);
+  BOOST_CHECK_CLOSE(w.z(), 300. + 0.5 * dz, 1e-12);
   double ux, uy;
-  ok.along(ux, uy);
-  BOOST_CHECK_CLOSE(ux, 1., 1e-12);
-  BOOST_CHECK_SMALL(uy, 1e-15);
-  BOOST_CHECK_EQUAL(ok.head()[0], -100.);
-  BOOST_CHECK_EQUAL(ok.tail()[0], 100.);
-  // Ends at different z, beyond the tolerance, in either order
-  BOOST_CHECK_THROW(wire_geometry({-100., 5., 300.}, {100., 5., 300. + 2. * tol}), std::invalid_argument);
-  BOOST_CHECK_THROW(wire_geometry({-100., 5., 300. + 2. * tol}, {100., 5., 300.}), std::invalid_argument);
-  BOOST_CHECK_THROW(wire_geometry({0., 0., 0.}, {0., 0., 10.}), std::invalid_argument);
-  // Zero length
-  BOOST_CHECK_THROW(wire_geometry({1., 2., 3.}, {1., 2., 3.}), std::invalid_argument);
-  // NaN coordinates are rejected
-  BOOST_CHECK_THROW(wire_geometry({0., 0., std::nan("")}, {1., 0., 0.}), std::invalid_argument);
-  BOOST_CHECK_THROW(wire_geometry({std::nan(""), 0., 0.}, {1., 0., 0.}), std::invalid_argument);
+  w.along(ux, uy);
+  BOOST_CHECK_EQUAL(ux, 1.);
+  BOOST_CHECK_EQUAL(uy, 0.);
+  BOOST_CHECK_EQUAL(w.head().x(), -100.);
+  BOOST_CHECK_EQUAL(w.tail().x(), 100.);
 }
 
 // wire_position is exactly linear in the state (docs/kalman/measurement_update.md, section "Measurement prediction

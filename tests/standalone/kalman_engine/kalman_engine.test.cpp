@@ -1,12 +1,12 @@
 #define BOOST_TEST_MODULE kalman_engine
 #include <boost/test/included/unit_test.hpp>
 
-#include <kalman/engine.hpp>
-#include <kalman/measurement.hpp>
-#include <kalman/propagator.hpp>
-#include <kalman/session.hpp>
-#include <kalman/station_material.hpp>
-#include <kalman/track.hpp>
+#include <kalman_engine/engine.hpp>
+#include <kalman_engine/kalman/measurement.hpp>
+#include <kalman_engine/kalman/propagator.hpp>
+#include <kalman_engine/kalman/session.hpp>
+#include <kalman_engine/station_material.hpp>
+#include <kalman_engine/kalman/track.hpp>
 #include <test_helpers.hpp>
 
 #include <geoinfo/geoinfo.hpp>
@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <exception>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -102,11 +103,12 @@ namespace {
     return cfg;
   }
 
-  /// The message of the exception thrown by building an engine from cfg; empty if nothing is thrown
+  /// The message of the std::invalid_argument (the exception of a configuration error) thrown by building an engine
+  /// from cfg; empty if nothing is thrown
   std::string error_of(const ufw::config& cfg) {
     try {
       engine const kf(cfg);
-    } catch (const std::exception& e) {
+    } catch (const std::invalid_argument& e) {
       return e.what();
     }
     return {};
@@ -117,8 +119,8 @@ namespace {
 
 BOOST_AUTO_TEST_SUITE(engine_tests)
 
-// Every calibration, propagator and DAF key is required: removing any one of them, or a whole section, is an error
-// that names the missing key.
+// Every calibration, propagator and DAF key is required: removing any one of them, or a whole section, is a
+// std::invalid_argument that names the engine and the missing key.
 BOOST_AUTO_TEST_CASE(missing_keys) {
   struct missing {
     const char* section;
@@ -155,15 +157,10 @@ BOOST_AUTO_TEST_CASE(missing_keys) {
     } else {
       cfg.erase(c.section);
     }
-    bool thrown = false;
-    try {
-      engine const kf(cfg);
-    } catch (const std::exception& e) {
-      thrown = true;
-      BOOST_CHECK_MESSAGE(std::string(e.what()).find("'" + std::string(c.name) + "'") != std::string::npos,
-                          "the error for a missing '" << c.name << "' does not name it: " << e.what());
-    }
-    BOOST_CHECK_MESSAGE(thrown, "no error for a missing '" << c.name << "'");
+    auto const what = error_of(cfg);
+    BOOST_CHECK_MESSAGE(
+        contains(what, "sand::tracker::kalman::engine: missing required key '" + std::string(c.name) + "'"),
+        "the error for a missing '" << c.name << "' does not name it: '" << what << "'");
   }
 }
 
@@ -171,7 +168,7 @@ BOOST_AUTO_TEST_CASE(missing_keys) {
 // free propagate() with a probe of the same field (all three components) and the settings of the engine.
 BOOST_AUTO_TEST_CASE(configured_values) {
   engine const kf(full_config());
-  BOOST_CHECK_EQUAL(kf.calibration().drift_velocity, 0.04);
+  BOOST_CHECK_EQUAL(kf.calibration().drift.velocity, 0.04);
   BOOST_CHECK_EQUAL(kf.calibration().wire_velocity, 180.);
   BOOST_CHECK_EQUAL(kf.calibration().time_resolution, 2.5);
   BOOST_CHECK_EQUAL(kf.calibration().t0_offset, 12.);
@@ -221,11 +218,11 @@ BOOST_AUTO_TEST_CASE(configured_values) {
 }
 
 BOOST_AUTO_TEST_CASE(invalid_configurations) {
-  BOOST_CHECK_THROW(engine(ufw::json::parse(R"({})")), std::exception);
+  BOOST_CHECK_THROW(engine(ufw::json::parse(R"({})")), std::invalid_argument);
   // The field is not a key of the engine any more, in any form
-  BOOST_CHECK_THROW(engine(ufw::json::parse(R"({ "field" : [0.6, 0.0] })")), std::exception);
-  BOOST_CHECK_THROW(engine(ufw::json::parse(R"({ "field" : 0.6 })")), std::exception);
-  BOOST_CHECK_THROW(engine(ufw::json::parse(R"({ "field" : [0.6, 0.0, 0.0] })")), std::exception);
+  BOOST_CHECK_THROW(engine(ufw::json::parse(R"({ "field" : [0.6, 0.0] })")), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(ufw::json::parse(R"({ "field" : 0.6 })")), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(ufw::json::parse(R"({ "field" : [0.6, 0.0, 0.0] })")), std::invalid_argument);
   // Each of the following is the full configuration with one change
   auto with = [](const char* section, const char* key, const ufw::json& value) {
     ufw::config cfg = full_config();
@@ -236,32 +233,78 @@ BOOST_AUTO_TEST_CASE(invalid_configurations) {
     }
     return cfg;
   };
-  BOOST_CHECK_THROW(engine(with("fields", nullptr, 1)), std::exception);
-  BOOST_CHECK_THROW(engine(with("calibration", "drift_vel", 1)), std::exception);
+  BOOST_CHECK_THROW(engine(with("fields", nullptr, 1)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("calibration", "drift_vel", 1)), std::invalid_argument);
   // The old name of the time resolution is an unknown key, so a configuration that still uses it fails
-  BOOST_CHECK_THROW(engine(with("calibration", "tdc_resolution", 3.5)), std::exception);
-  BOOST_CHECK_THROW(engine(with("calibration", "drift_velocity", 0)), std::exception);
-  BOOST_CHECK_THROW(engine(with("calibration", "wire_velocity", "fast")), std::exception);
-  BOOST_CHECK_THROW(engine(with("calibration", "t0_offset", nullptr)), std::exception);
-  BOOST_CHECK_THROW(engine(with("propagator", "max_step", -1)), std::exception);
-  BOOST_CHECK_THROW(engine(with("propagator", nullptr, 3)), std::exception);
+  BOOST_CHECK_THROW(engine(with("calibration", "tdc_resolution", 3.5)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("calibration", "drift_velocity", 0)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("calibration", "wire_velocity", "fast")), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("calibration", "t0_offset", nullptr)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("propagator", "max_step", -1)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("propagator", nullptr, 3)), std::invalid_argument);
   // DAF settings: the section must be an object, with valid values
-  BOOST_CHECK_THROW(engine(with("daf", nullptr, 3)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "temperatures", ufw::json::array())), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "temperatures", 4)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "temperatures", ufw::json::parse(R"([9, "1"])"))), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "temperatures", ufw::json::parse("[9, -1]"))), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "chi2_cut", 0)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "max_iterations", -1)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "max_iterations", 2.5)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "convergence_threshold", -0.1)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "min_weight", 1.0)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "min_weight", -0.1)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "anneal_variance", 1)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "initial_weights", "none")), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "initial_weights", 1)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "final_prior_scale", 0.5)), std::exception);
-  BOOST_CHECK_THROW(engine(with("daf", "final_prior_scale", "big")), std::exception);
+  BOOST_CHECK_THROW(engine(with("daf", nullptr, 3)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "temperatures", ufw::json::array())), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "temperatures", 4)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "temperatures", ufw::json::parse(R"([9, "1"])"))), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "temperatures", ufw::json::parse("[9, -1]"))), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "chi2_cut", 0)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "max_iterations", -1)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "max_iterations", 2.5)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "convergence_threshold", -0.1)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "min_weight", 1.0)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "min_weight", -0.1)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "anneal_variance", 1)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "initial_weights", "none")), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "initial_weights", 1)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "final_prior_scale", 0.5)), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(with("daf", "final_prior_scale", "big")), std::invalid_argument);
+}
+
+// A value of the wrong type or out of its range, for each key: a std::invalid_argument that names the engine and the
+// key. Integers are not converted: 2.5, true and 4294967297 (which ufw::json::get<int>() reads as 1) are rejected.
+BOOST_AUTO_TEST_CASE(wrong_type_and_out_of_range) {
+  struct bad {
+    const char* section;
+    const char* key;
+    ufw::json wrong;   ///< A value of the wrong type
+    ufw::json invalid; ///< A value of the right type out of the range (null for none)
+  };
+  bad const cases[] = {
+      {"calibration", "drift_velocity", "0.05", 0.},
+      {"calibration", "wire_velocity", true, -1.},
+      {"calibration", "time_resolution", nullptr, 0.},
+      {"calibration", "t0_offset", "0", nullptr},
+      {"propagator", "max_step", "50", 0.},
+      {"propagator", "max_slope", ufw::json::array(), -1.},
+      {"daf", "temperatures", 9., ufw::json::parse("[9, 0]")},
+      {"daf", "chi2_cut", "9", 0.},
+      {"daf", "max_iterations", 2.5, -1},
+      {"daf", "convergence_threshold", false, 0.},
+      {"daf", "min_weight", "0", 1.},
+      {"daf", "anneal_variance", 1, nullptr},
+      {"daf", "initial_weights", 1, "none"},
+      {"daf", "final_prior_scale", "1e4", 0.5},
+  };
+  for (auto const& c : cases) {
+    std::string const name = std::string(c.section) + "." + c.key;
+    BOOST_TEST_CONTEXT(name) {
+      ufw::config cfg          = full_config();
+      cfg.at(c.section)[c.key] = c.wrong;
+      auto const wrong         = error_of(cfg);
+      BOOST_CHECK_MESSAGE(contains(wrong, "sand::tracker::kalman::engine: '" + name + "'"), "unexpected: " << wrong);
+      if (!c.invalid.is_null()) {
+        cfg.at(c.section)[c.key] = c.invalid;
+        auto const range         = error_of(cfg);
+        BOOST_CHECK_MESSAGE(contains(range, "sand::tracker::kalman::engine: '" + name + "'"), "unexpected: " << range);
+      }
+    }
+  }
+  for (auto const& v : {ufw::json(2.5), ufw::json(true), ufw::json(4294967297LL)}) {
+    ufw::config cfg                 = full_config();
+    cfg.at("daf")["max_iterations"] = v;
+    BOOST_CHECK_MESSAGE(contains(error_of(cfg), "'daf.max_iterations' must be an integer"), v.dump());
+  }
 }
 
 // An unknown key in the "daf" section is rejected and named, so that a misspelt key is not silently ignored.
@@ -295,9 +338,9 @@ BOOST_AUTO_TEST_CASE(material_model_errors) {
     const char* expected;
   };
   bad const cases[] = {
-      {ufw::json::parse(R"({ "type" : "geometry" })"), R"('material_model.type' must be "stations" or "none")"},
-      {ufw::json::parse(R"({ "type" : "Stations" })"), R"('material_model.type' must be "stations" or "none")"},
-      {ufw::json::parse(R"({ "type" : 3 })"), R"('material_model.type' must be "stations" or "none")"},
+      {ufw::json::parse(R"({ "type" : "geometry" })"), R"('material_model.type' must be one of "stations", "none")"},
+      {ufw::json::parse(R"({ "type" : "Stations" })"), R"('material_model.type' must be one of "stations", "none")"},
+      {ufw::json::parse(R"({ "type" : 3 })"), R"('material_model.type' must be one of "stations", "none")"},
       {ufw::json::parse(R"({ "type" : "stations", "merge" : true })"),
        "Unknown key 'merge' in the material_model configuration"},
       {ufw::json::parse(R"({ "type" : "none", "file" : "x" })"),
@@ -313,16 +356,6 @@ BOOST_AUTO_TEST_CASE(material_model_errors) {
     BOOST_CHECK_MESSAGE(contains(what, c.expected),
                         "material_model " << c.value.dump() << ": unexpected error '" << what << "'");
   }
-}
-
-// "none": the engine owns no material and its sessions have none. (That a session without material fits as with an
-// empty sand::fixed_material_budget is checked in kalman_daf and in the framework test 042.)
-BOOST_AUTO_TEST_CASE(material_model_none) {
-  engine const kf(full_config());
-  BOOST_CHECK(kf.material() == nullptr);
-  auto s = kf.make_session();
-  BOOST_REQUIRE(static_cast<bool>(s));
-  BOOST_CHECK(!s.has_material());
 }
 
 namespace {
@@ -365,13 +398,16 @@ namespace {
   std::vector<sand::material_layer> crossed(const sand::material_budget& b, double z_from, double z_to, int direction) {
     return b.crossed_layers(nullptr, sand::pos_3d(0., 0., z_from), 0., 0., direction, z_to);
   }
+
+  /// All the layers of a budget: those crossed along the motion from far upstream to far downstream of the tracker
+  std::vector<sand::material_layer> all_layers(const sand::material_budget& b) { return crossed(b, -1e9, 1e9, +1); }
 } // namespace
 
 // The layers of the budget are those of tracker_info, one for one, sorted by z, with the properties of the material
 // table for their material name.
 BOOST_AUTO_TEST_CASE(station_budget_layers) {
   station_material_budget const b(tracker(), table());
-  auto const& layers = b.layers();
+  auto const layers = all_layers(b);
   BOOST_REQUIRE_GT(n_tracker_layers(), 0u);
   BOOST_CHECK_EQUAL(layers.size(), n_tracker_layers());
   BOOST_CHECK(std::is_sorted(layers.begin(), layers.end(),
@@ -410,7 +446,7 @@ BOOST_AUTO_TEST_CASE(station_budget_layers) {
 // of the same gap.
 BOOST_AUTO_TEST_CASE(station_budget_crossed_layers) {
   station_material_budget const b(tracker(), table());
-  auto const& L = b.layers();
+  auto const L = all_layers(b);
   BOOST_REQUIRE_GT(L.size(), 20u);
   // Two layers at least 1 mm thick, at a quarter and three quarters of the list
   auto thick_from = [&](std::size_t k) {
@@ -479,12 +515,13 @@ BOOST_AUTO_TEST_CASE(station_budget_crossed_layers) {
 // as in the smoother).
 BOOST_AUTO_TEST_CASE(station_budget_matches_fixed_budget) {
   station_material_budget const b(tracker(), table());
-  sand::fixed_material_budget const f(b.layers());
-  double const lo = b.layers().front().z - 50., hi = b.layers().back().z + 50.;
+  auto const L = all_layers(b);
+  sand::fixed_material_budget const f(L);
+  double const lo = L.front().z - 50., hi = L.back().z + 50.;
   std::mt19937 rng(158);
   std::uniform_real_distribution<double> z(lo, hi);
   for (int k = 0; k < 2000; ++k) {
-    double const from = z(rng), to = (k % 10 == 0) ? b.layers()[k % b.layers().size()].z : z(rng);
+    double const from = z(rng), to = (k % 10 == 0) ? L[k % L.size()].z : z(rng);
     for (int direction : {+1, -1}) {
       BOOST_CHECK(centres(crossed(b, from, to, direction)) == centres(crossed(f, from, to, direction)));
     }
@@ -515,20 +552,19 @@ BOOST_AUTO_TEST_CASE(station_budget_errors) {
                       "unexpected error: '" << other_x0 << "'");
 }
 
-// "stations": the engine owns a station_material_budget with all the layers of the tracker, and every session has a
-// probe of it: session.propagate() is the free propagate() with a probe of the material of the engine and the
-// radiation lengths of that propagation.
+// "stations": every session of the engine has a probe of a station_material_budget with all the layers of the tracker:
+// session.propagate() is the free propagate() with a probe of a station_material_budget built from the same tracker and
+// table, and the radiation lengths of that propagation, bit for bit.
 BOOST_AUTO_TEST_CASE(material_model_stations) {
   engine const kf(stations_config());
-  BOOST_REQUIRE(kf.material() != nullptr);
-  BOOST_CHECK_EQUAL(kf.material()->description(), "stations (" + std::to_string(n_tracker_layers()) + " layers)");
   auto s = kf.make_session();
-  BOOST_REQUIRE(s.has_material());
+  BOOST_REQUIRE(static_cast<bool>(s));
 
-  auto const& L = dynamic_cast<const station_material_budget&>(*kf.material()).layers();
+  station_material_budget const budget(tracker(), table());
+  auto const L = all_layers(budget);
   sand::uniform_field const field(sand::dir_3d(bx, by, bz));
   sand::field_probe probe(field);
-  sand::material_probe material(*kf.material());
+  sand::material_probe material(budget);
   state in              = make_state();
   in.z                  = L.front().z - 10.;
   in.par[Y]             = -2384.73;
@@ -549,6 +585,31 @@ BOOST_AUTO_TEST_CASE(material_model_stations) {
   BOOST_CHECK_GT(a->out.cov(TX, TX), field_only->out.cov(TX, TX));
 }
 
+// "none": the engine owns no material, and its sessions propagate in the field only: through the layers of the tracker,
+// as the field-only propagate(), bit for bit. (That a session without material fits as with an empty
+// sand::fixed_material_budget is checked in kalman_daf and in the framework test 042.)
+BOOST_AUTO_TEST_CASE(material_model_none) {
+  engine const kf(full_config());
+  auto s = kf.make_session();
+  BOOST_REQUIRE(static_cast<bool>(s));
+  auto const L = all_layers(station_material_budget(tracker(), table()));
+  sand::uniform_field const field(sand::dir_3d(bx, by, bz));
+  sand::field_probe probe(field);
+  state in           = make_state();
+  in.z               = L.front().z - 10.;
+  in.par[Y]          = -2384.73;
+  double const z_end = L.front().z + 1000.;
+  auto const a       = s.propagate(in, z_end, mu);
+  auto const b       = propagate(in, z_end, mu, probe, kf.propagator_settings());
+  BOOST_REQUIRE(a && b);
+  for (unsigned int i = 0; i < s_dim; ++i) {
+    BOOST_CHECK_EQUAL(a->out.par[i], b->out.par[i]);
+    for (unsigned int j = 0; j < s_dim; ++j) {
+      BOOST_CHECK_EQUAL(a->out.cov(i, j), b->out.cov(i, j));
+    }
+  }
+}
+
 // A fit through the material of the stations: a 1 GeV/c muon simulated with the session of a "stations" engine (mean
 // energy loss at every layer, no scattering), crossing wire planes at the centre of the gas layers of the first metre
 // of the tracker, in three views (0, -5 and +5 degrees), with exact TDC times and both sides of each wire as
@@ -556,7 +617,7 @@ BOOST_AUTO_TEST_CASE(material_model_stations) {
 BOOST_AUTO_TEST_CASE(fit_with_station_material) {
   engine const kf(stations_config());
   auto s        = kf.make_session();
-  auto const& L = dynamic_cast<const station_material_budget&>(*kf.material()).layers();
+  auto const L  = all_layers(station_material_budget(tracker(), table()));
 
   state truth;
   truth.z         = L.front().z - 10.;
@@ -596,7 +657,7 @@ BOOST_AUTO_TEST_CASE(fit_with_station_material) {
     wire_geometry const w{{x0 - 2000. * ux, y0 - 2000. * uy, z}, {x0 + 2000. * ux, y0 + 2000. * uy, z}};
     double d, len;
     detail::wire_distance(current.par, w, d, len);
-    double const tdc    = s.wire_time(current, w, d >= 0 ? +1 : -1).value;
+    double const tdc    = wire_time(current, w, d >= 0 ? +1 : -1, s.calibration()).value;
     std::size_t const k = trk.sites.size();
     trk.sites.push_back({z, {{w, tdc, +1, 2u * k + 1u}, {w, tdc, -1, 2u * k}}});
   }

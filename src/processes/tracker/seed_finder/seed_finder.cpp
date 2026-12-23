@@ -1,11 +1,11 @@
 #include "seed_finder.hpp"
 
 #include <common/timerange.h>
-#include <kalman/engine.hpp>
+#include <kalman_engine/engine.hpp>
 #include <seeding/seed_builder.hpp>
-#include <tracker/hit.h>
+#include <tracker/wire_hit.h>
 #include <tracker/seed.h>
-#include <tracker/time_windows.h>
+#include <time_windows/time_windows.hpp>
 
 #include <ufw/context.hpp>
 #include <ufw/factory.hpp>
@@ -32,10 +32,10 @@ namespace sand::tracker {
    *    directions; the coordinate across the wires is measured by every view, the one along them only through the
    *    stereo angle, and the covariance of each point says so.
    * 2. **Triplets.** From the most downstream station, each unused point with points of two stations upstream, at most
-   *    `triplets.max_gap` stations skipped (default 1, the design choice; values above 1 have not been studied): a
+   *    `triplets.max_gap` stations skipped (reference value 1, the design choice; values above 1 have not been studied): a
    *    straight line in the non-bending coordinate (cut `max_line_chi2`), a circle in the bending plane, the plane
    *    orthogonal to the field of sand::geoinfo at the last point, for the slopes and q/p
-   *    (seeding::triplets::circle_state()). The motion is assumed downstream (+z).
+   *    (seeding::triplets::detail::circle_state()). The motion is assumed downstream (+z).
    * 3. **Time.** The state and the time are fitted to the TDC of the wires of the triplet, one hit per wire (the
    *    earliest), with the measurement model of the Kalman fit (sand::tracker::kalman::wire_time(), calibration of the
    *    engine) and the time of flight at beta = 1 (seeding::fit_seed()). For each wire the model gives the crossing
@@ -44,7 +44,7 @@ namespace sand::tracker {
    *    it moved by `fit.start_offsets` [mm] along the bending coordinate (the one that all the views measure), and
    *    keeps the smallest chi2. The chi2 of this fit steers the search only.
    * 4. **Quality.** The seed holds the fitted state and the hits of the fit; its chi2 and ndf are those of
-   *    sand::tracker::kalman::seed_quality() on them, as for every seeder (see sand::tracker::seed). A seed whose fit
+   *    sand::tracker::seeding::seed_quality() on them, as for every seeder (see sand::tracker::seed). A seed whose fit
    *    fails, whose time is outside its window by more than `window_tolerance`, whose momentum is below
    *    `min_momentum` or whose chi2 / ndf of seed_quality() is above `max_chi2_ndf` is rejected, as is one whose
    *    seed_quality() fails (its status is not ok: a propagation to a wire that fails, a residual that is not finite;
@@ -60,7 +60,7 @@ namespace sand::tracker {
    *
    * The steps of one window are those of the global sand::tracker::seeding::seed_builder
    * (seeding::triplets::build_triplet_seeds(), triplet_seeding.hpp), which the reseeding of the track finder
-   * (sand::tracker::tracker_track_finder) calls too: one configuration of the seeds for the job, in "globals". The
+   * (sand::tracker::track_finder) calls too: one configuration of the seeds for the job, in "globals". The
    * module only slices the hits by window, calls the builder on all the hits of each window and collects the seeds.
    *
    * The seeds are ordered by window, then in the order they are accepted: by station from downstream, then by chi2 /
@@ -84,10 +84,10 @@ namespace sand::tracker {
    * | `sand::tracker::kalman::engine`        | Session for the fit and seed_quality(): calibration, settings |
    *
    * \subsection Requirements
-   * | Name         | Type                          | Comment                                                   |
-   * |--------------|-------------------------------|-----------------------------------------------------------|
-   * | `hits`       | `sand::tracker::tracker_hits` | `tracker_hits_store`, from sand::tracker::tracker_hit_builder |
-   * | `timeranges` | `sand::reco::timeranges`      | The time windows, from sand::tracker::spill_slicer        |
+   * | Name         | Type                          | Comment                                               |
+   * |--------------|-------------------------------|-------------------------------------------------------|
+   * | `hits`       | `sand::tracker::tracker_hits` | `tracker_hits_store`, from sand::tracker::hit_builder |
+   * | `timeranges` | `sand::reco::timeranges`      | The time windows, from sand::tracker::spill_slicer    |
    *
    * \subsection Products
    * | Name    | Type                   | Comment                                       |
@@ -130,16 +130,16 @@ namespace sand::tracker {
       m_session = instance<sand::tracker::kalman::engine>().make_session();
     }
     auto const keys          = hits_per_window(hits, windows);
-    std::size_t const before = m_counters.quality_failed;
+    std::size_t const before = m_quality_failed;
     for (std::size_t iw = 0; iw < windows.size(); ++iw) {
       auto r = builder.build(hits, keys[iw], iw, windows[iw], m_session);
-      m_counters.quality_failed += r.counters.quality_failed;
+      m_quality_failed += r.quality_failed;
       for (auto& sd : r.seeds) {
         output.push_back(std::move(sd));
       }
     }
     UFW_DEBUG("{}: {} windows, {} seeds; {} fitted triplets dropped because seed_quality() failed ({} in the job).",
-              s_name, windows.size(), output.size(), m_counters.quality_failed - before, m_counters.quality_failed);
+              s_name, windows.size(), output.size(), m_quality_failed - before, m_quality_failed);
   }
 
 } // namespace sand::tracker

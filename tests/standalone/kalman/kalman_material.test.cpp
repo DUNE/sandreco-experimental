@@ -3,11 +3,11 @@
 
 #include <test_helpers.hpp>
 #include "kalman_test_helpers.hpp"
-#include <kalman/material.hpp>
-#include <kalman/measurement.hpp>
-#include <kalman/particle.hpp>
-#include <kalman/propagator.hpp>
-#include <kalman/session.hpp>
+#include <kalman_engine/kalman/material.hpp>
+#include <kalman_engine/kalman/measurement.hpp>
+#include <kalman_engine/kalman/particle.hpp>
+#include <kalman_engine/kalman/propagator.hpp>
+#include <kalman_engine/kalman/session.hpp>
 
 #include <magnetic_field/magnetic_field.hpp>
 
@@ -67,7 +67,6 @@ namespace {
   /// The two propagations are identical, bit for bit
   void check_identical(const std::optional<propagation_result>& a, const std::optional<propagation_result>& b) {
     BOOST_REQUIRE(a && b);
-    BOOST_CHECK_EQUAL(a->path_length, b->path_length);
     for (unsigned int i = 0; i < s_dim; ++i) {
       BOOST_CHECK_EQUAL(a->out.par[i], b->out.par[i]);
       for (unsigned int j = 0; j < s_dim; ++j) {
@@ -243,19 +242,6 @@ BOOST_AUTO_TEST_CASE(alpha_charge) {
   BOOST_CHECK_CLOSE(unit->energy_change, -len * bethe_bloch(p / 2., alpha_q1, l), 0.1);
 }
 
-// material_step() rejects an invalid hypothesis, as propagate().
-BOOST_AUTO_TEST_CASE(material_step_checks_hypothesis) {
-  vector_t par;
-  par[QOP]                     = -1. / 500.;
-  sand::material_layer const l = graphite(0.);
-  double const qnan            = std::numeric_limits<double>::quiet_NaN();
-  BOOST_CHECK_THROW(material_step(par, l, particle_hypothesis{mu.mass, 0.}, +1, t_tracker), std::invalid_argument);
-  BOOST_CHECK_THROW(material_step(par, l, particle_hypothesis{mu.mass, -1.}, +1, t_tracker), std::invalid_argument);
-  BOOST_CHECK_THROW(material_step(par, l, particle_hypothesis{-1., 1.}, +1, t_tracker), std::invalid_argument);
-  BOOST_CHECK_THROW(material_step(par, l, particle_hypothesis{qnan, 1.}, +1, t_tracker), std::invalid_argument);
-  BOOST_CHECK_THROW(material_step(par, l, particle_hypothesis{mu.mass, qnan}, +1, t_tracker), std::invalid_argument);
-}
-
 namespace {
   /// Whether f throws std::invalid_argument with a message that points to issue 174 (the electron model)
   template <typename F>
@@ -292,7 +278,6 @@ BOOST_AUTO_TEST_CASE(light_hypotheses_rejected) {
     BOOST_CHECK(rejected_until_issue_174([&] { check_energy_loss_hypothesis(hyp, "test"); }));
     BOOST_CHECK(rejected_until_issue_174([&] { material_step(par, l, hyp, +1, t_tracker); }));
     BOOST_CHECK(rejected_until_issue_174([&] { material_step_mixture(par, l, hyp, +1, {{1.}}, t_tracker); }));
-    BOOST_CHECK(rejected_until_issue_174([&] { implicit_midpoint_energy(600., hyp, l, len, +1); }));
   }
   for (auto const& hyp : {mu, proton, alpha, at_threshold}) {
     BOOST_CHECK_NO_THROW(check_energy_loss_hypothesis(hyp, "test"));
@@ -314,14 +299,9 @@ BOOST_AUTO_TEST_CASE(light_hypotheses_rejected) {
     BOOST_CHECK(propagate(in, 1100., mu, bf.probe, mb->probe, t_tracker, prop));
   }
   BOOST_CHECK(propagate(in, 1100., electron, bf.probe, prop));
-  // The validity checks come first: a negative mass gets their message, not the one of issue 174
-  BOOST_CHECK_THROW(propagate(in, 1100., particle_hypothesis{-1., 1.}, bf.probe, layers.probe, t_tracker, prop),
-                    std::invalid_argument);
-  BOOST_CHECK(!rejected_until_issue_174(
-      [&] { propagate(in, 1100., particle_hypothesis{-1., 1.}, bf.probe, layers.probe, t_tracker, prop); }));
 
   // A session propagates as propagate(): with its material it rejects the electron, without material it accepts it
-  reco_calibration const cal{0.04, 180., 2.5, 12.};
+  reco_calibration const cal{{0.04}, 180., 2.5, 12.};
   session with(sand::field_probe(bf.field), sand::material_probe(layers.budget), prop, cal, test::standard_daf());
   BOOST_CHECK(rejected_until_issue_174([&] { with.propagate(in, 1100., electron); }));
   session without(sand::field_probe(bf.field), prop, cal, test::standard_daf());
@@ -356,9 +336,6 @@ BOOST_AUTO_TEST_CASE(energy_loss_variance_vs_formula) {
     BOOST_CHECK_CLOSE(max_energy_transfer(c.p, c.hyp), tmax, 1e-3); // percent
     BOOST_CHECK_CLOSE(landau_xi(c.p, c.hyp, l, len), xi, 1e-3);
     BOOST_CHECK_CLOSE(bohr_energy_variance(c.p, c.hyp, l, len), bohr, 1e-3);
-    auto const loss = ionisation_energy_loss(c.p, c.hyp, l, len);
-    BOOST_CHECK_EQUAL(loss.rate, bethe_bloch(c.p, c.hyp, l));
-    BOOST_CHECK_EQUAL(loss.variance, bohr_energy_variance(c.p, c.hyp, l, len));
   }
   // xi has the factor q^2: an alpha has four times the xi of a unit charge with the same mass and momentum
   particle_hypothesis const alpha_q1{alpha.mass, 1.};
@@ -383,7 +360,7 @@ BOOST_AUTO_TEST_CASE(material_step_qop_noise) {
       double const em = e0 + 0.5 * res->energy_change, pm = std::sqrt(em * em - m * m);
       double const len = layer_path_length(l, par[TX], par[TY]);
       double const q   = qop > 0 ? 1. : -1.;
-      double const var = ionisation_energy_loss(pm, hyp, l, len).variance;
+      double const var = bohr_energy_variance(pm, hyp, l, len);
       BOOST_CHECK_GT(var, 0.);
       // em is the midpoint of the library to the last bits (E0 + E1)/2 against E0 + (E1 - E0)/2: 1e-10 relative
       BOOST_CHECK_CLOSE(res->energy_variance, var, 1e-8);
@@ -570,7 +547,6 @@ BOOST_AUTO_TEST_CASE(empty_budget) {
   for (auto* mb : {&empty, &outside}) {
     auto const res = propagate(in, 1500., mu, bf.probe, mb->probe, t_tracker, prop);
     BOOST_REQUIRE(res);
-    BOOST_CHECK_EQUAL(res->path_length, ref->path_length);
     for (unsigned int i = 0; i < s_dim; ++i) {
       BOOST_CHECK_EQUAL(res->out.par[i], ref->out.par[i]);
       for (unsigned int j = 0; j < s_dim; ++j) {
@@ -699,7 +675,7 @@ BOOST_AUTO_TEST_CASE(toy_pulls) {
 BOOST_AUTO_TEST_CASE(session_propagate_with_material) {
   sand::uniform_field const field(sand::dir_3d(0.6, 0.05, -0.02));
   propagator_config const pc{20., 1e3};
-  reco_calibration const cal{0.04, 180., 2.5, 12.};
+  reco_calibration const cal{{0.04}, 180., 2.5, 12.};
   session kf(sand::field_probe(field), pc, cal, test::standard_daf());
   sand::field_probe probe(field);
   fixed_material mb(ten_layers());
@@ -1121,15 +1097,30 @@ BOOST_AUTO_TEST_CASE(kept_fraction_component) {
 
 // The implicit-midpoint iteration of the energy loss: a few iterations for a muon and a proton crossing a thin layer,
 // in both directions, with the converged energy solving the midpoint equation to the tolerance of the iteration; slow
-// convergence at the end of the range; an explicit failure, with no energy, when the maximum number of iterations is
-// reached.
+// convergence at the end of the range. The number of iterations is checked through the maximum: no result with n - 1
+// iterations, the converged energy, bit for bit, with n.
 BOOST_AUTO_TEST_CASE(implicit_midpoint_iterations) {
+  using sand::tracker::kalman::detail::midpoint_iteration;
   using sand::tracker::kalman::test::proton;
   sand::material_layer const l = graphite(0., 4.);
   double const len             = 4.;
   auto energy = [](double p, const particle_hypothesis& hyp) { return std::sqrt(p * p + hyp.mass * hyp.mass); };
-  auto dedx   = [&](double e, const particle_hypothesis& hyp) {
-    return ionisation_energy_loss(std::sqrt(e * e - hyp.mass * hyp.mass), hyp, l, len).rate;
+  auto dedx                    = [&](double e, const particle_hypothesis& hyp) {
+    return bethe_bloch(std::sqrt(e * e - hyp.mass * hyp.mass), hyp, l);
+  };
+  // The iteration with the maximum of the material step, 200 iterations; it converges in exactly n iterations if it
+  // gives no result with n - 1 and the same energy with n
+  auto const midpoint = [&](double e, const particle_hypothesis& hyp, int sign) {
+    return midpoint_iteration(e, hyp, l, len, sign, 200);
+  };
+  auto const converges_in = [&](double e, const particle_hypothesis& hyp, int sign, int n) {
+    auto const full = midpoint(e, hyp, sign);
+    BOOST_REQUIRE(full);
+    BOOST_CHECK(!midpoint_iteration(e, hyp, l, len, sign, n - 1));
+    auto const exact = midpoint_iteration(e, hyp, l, len, sign, n);
+    BOOST_REQUIRE(exact);
+    BOOST_CHECK_EQUAL(*exact, *full);
+    return *full;
   };
   // Typical cases: number of iterations, the same in both directions (deterministic: exact counts)
   struct typical {
@@ -1140,61 +1131,44 @@ BOOST_AUTO_TEST_CASE(implicit_midpoint_iterations) {
   for (auto const& c : {typical{mu, 1000., 3}, typical{mu, 300., 4}, typical{proton, 500., 7}}) {
     double const e0 = energy(c.p, c.hyp);
     for (int sign : {+1, -1}) {
-      auto const r = implicit_midpoint_energy(e0, c.hyp, l, len, sign);
-      BOOST_REQUIRE(r.status == midpoint_status::converged);
-      BOOST_CHECK_EQUAL(r.iterations, c.iterations);
+      double const e1 = converges_in(e0, c.hyp, sign, c.iterations);
       // Converged: E1 = E0 - sign L dE/dx(Em) to the tolerance of the iteration, 1e-14 E0 (the last correction),
       // within a few roundings of E0
-      double const em = 0.5 * (e0 + r.energy);
-      BOOST_CHECK(std::abs(r.energy - (e0 - sign * len * dedx(em, c.hyp))) <= 1e-14 * e0 + 8. * s_eps * e0);
+      double const em = 0.5 * (e0 + e1);
+      BOOST_CHECK(std::abs(e1 - (e0 - sign * len * dedx(em, c.hyp))) <= 1e-14 * e0 + 8. * s_eps * e0);
       // and it is the energy of the material step
       vector_t par;
       par[QOP]      = 1. / c.p;
       auto const fx = material_step_mixture(par, l, c.hyp, sign, {{1.}}, t_tracker);
       BOOST_REQUIRE(fx[0].effects);
       double const p = c.hyp.abs_charge / fx[0].effects->par[QOP];
-      BOOST_CHECK(within_roundings(energy(p, c.hyp), r.energy, 100.));
+      BOOST_CHECK(within_roundings(energy(p, c.hyp), e1, 100.));
     }
   }
 
   // A proton of 100 MeV/c (5.3 MeV of kinetic energy) at the end of its range, against the motion through 4 mm of
   // graphite: the explicit start overshoots (the contraction factor L |f'| / 2 is above 1 at the start), and the
   // iteration then converges slowly, with a contraction factor of about 0.56 at the solution. It converges, in 52
-  // iterations, to the solution of the midpoint equation, and the material step gives that energy.
+  // iterations (none with 51), to the solution of the midpoint equation, and the material step gives that energy.
   double const e0 = energy(100., proton);
   double const h  = 1e-4 * (e0 - proton.mass);
   double const fp = (dedx(e0 + h, proton) - dedx(e0 - h, proton)) / (2. * h);
   BOOST_CHECK_GT(0.5 * len * std::abs(fp), 1.);
-  auto const r = implicit_midpoint_energy(e0, proton, l, len, -1);
-  BOOST_REQUIRE(r.status == midpoint_status::converged);
-  BOOST_CHECK_EQUAL(r.iterations, 52);
-  double const em  = 0.5 * (e0 + r.energy);
+  double const e1  = converges_in(e0, proton, -1, 52);
+  double const em  = 0.5 * (e0 + e1);
   double const hm  = 1e-4 * (em - proton.mass);
   double const fpm = (dedx(em + hm, proton) - dedx(em - hm, proton)) / (2. * hm);
   BOOST_CHECK_LT(0.5 * len * std::abs(fpm), 0.6);
-  BOOST_CHECK(std::abs(r.energy - (e0 + len * dedx(em, proton))) <= 1e-14 * e0 + 8. * s_eps * e0);
+  BOOST_CHECK(std::abs(e1 - (e0 + len * dedx(em, proton))) <= 1e-14 * e0 + 8. * s_eps * e0);
   vector_t slow;
   slow[QOP]       = 1. / 100.;
   auto const back = material_step(slow, l, proton, -1, t_tracker);
   BOOST_REQUIRE(back);
-  BOOST_CHECK(within_roundings(energy(proton.abs_charge / back->par[QOP], proton), r.energy, 100.));
+  BOOST_CHECK(within_roundings(energy(proton.abs_charge / back->par[QOP], proton), e1, 100.));
 
-  // The limit, forced with a lower maximum through the iteration itself: with 51 iterations the same case does not
-  // converge, and the result says so (no energy); with 52 it converges to the same energy, bit for bit.
-  auto const capped = sand::tracker::kalman::detail::midpoint_iteration(e0, proton, l, len, -1, 51);
-  BOOST_CHECK(capped.status == midpoint_status::not_converged);
-  BOOST_CHECK_EQUAL(capped.iterations, 51);
-  BOOST_CHECK_EQUAL(capped.energy, 0.);
-  auto const enough = sand::tracker::kalman::detail::midpoint_iteration(e0, proton, l, len, -1, 52);
-  BOOST_REQUIRE(enough.status == midpoint_status::converged);
-  BOOST_CHECK_EQUAL(enough.energy, r.energy);
-
-  // Along the motion the same proton stops: status stopped, and no result from the material step
-  BOOST_CHECK(implicit_midpoint_energy(e0, proton, l, len, +1).status == midpoint_status::stopped);
+  // Along the motion the same proton stops: no result, and none from the material step
+  BOOST_CHECK(!midpoint(e0, proton, +1));
   BOOST_CHECK(!material_step(slow, l, proton, +1, t_tracker));
-  // The hypothesis is checked as by the material step
-  BOOST_CHECK_THROW(implicit_midpoint_energy(e0, particle_hypothesis{proton.mass, 0.}, l, len, -1),
-                    std::invalid_argument);
 }
 
 // The material step rejects a model that is not a mixture.
@@ -1210,8 +1184,6 @@ BOOST_AUTO_TEST_CASE(material_step_mixture_checks_model) {
   BOOST_CHECK_THROW(material_step_mixture(par, l, mu, +1, {{1., qnan, 0.}}, t_tracker), std::invalid_argument);
   BOOST_CHECK_THROW(material_step_mixture(par, l, mu, +1, {{1., 0.9, -0.01}}, t_tracker), std::invalid_argument);
   BOOST_CHECK_THROW(material_step_mixture(par, l, mu, +1, {{1., 0.9, qnan}}, t_tracker), std::invalid_argument);
-  BOOST_CHECK_THROW(material_step_mixture(par, l, particle_hypothesis{mu.mass, 0.}, +1, {{1.}}, t_tracker),
-                    std::invalid_argument);
   // A straight track: every component unchanged, with its weight
   vector_t straight;
   auto const none = material_step_mixture(straight, l, mu, +1, {{0.25}, {0.75, 0.5, 0.1}}, t_tracker);
@@ -1225,7 +1197,8 @@ BOOST_AUTO_TEST_CASE(material_step_mixture_checks_model) {
 }
 
 // The mixtures hold up to max_energy_loss_components components, with no heap allocation: a full mixture goes through
-// the step and the reduction, and one more component is an error.
+// the step and the reduction, and one more component is an error: std::length_error from add_component(), the
+// std::bad_alloc of boost::container::static_vector from the construction from a list.
 BOOST_AUTO_TEST_CASE(mixture_capacity) {
   BOOST_CHECK_EQUAL(max_energy_loss_components, 6u);
   BOOST_CHECK_EQUAL(energy_loss_mixture::capacity(), max_energy_loss_components);
@@ -1235,7 +1208,7 @@ BOOST_AUTO_TEST_CASE(mixture_capacity) {
   par[QOP] = -1. / 500.;
   energy_loss_mixture full;
   for (std::size_t k = 0; k < max_energy_loss_components; ++k) {
-    full.push_back({1. / max_energy_loss_components, 1. - 0.05 * k, 1e-3});
+    add_component(full, {1. / max_energy_loss_components, 1. - 0.05 * k, 1e-3});
   }
   BOOST_CHECK_EQUAL(full.size(), max_energy_loss_components);
   auto const mix = material_step_mixture(par, l, mu, +1, full, t_tracker);
@@ -1244,13 +1217,31 @@ BOOST_AUTO_TEST_CASE(mixture_capacity) {
     BOOST_CHECK(c.effects);
   }
   BOOST_CHECK(reduce_material_mixture(mix));
-  BOOST_CHECK_THROW(full.push_back({0.1}), std::length_error);
+  BOOST_CHECK_THROW(add_component(full, {0.1}), std::length_error);
   BOOST_CHECK_EQUAL(full.size(), max_energy_loss_components);
-  BOOST_CHECK_THROW((energy_loss_mixture{{0.1}, {0.1}, {0.1}, {0.1}, {0.1}, {0.1}, {0.1}}), std::length_error);
+  BOOST_CHECK_THROW((energy_loss_mixture{{0.1}, {0.1}, {0.1}, {0.1}, {0.1}, {0.1}, {0.1}}), std::bad_alloc);
   material_effects const a = synthetic_effects(-1. / 500., 1.);
   BOOST_CHECK_THROW(
       (sand::tracker::kalman::material_mixture{{0.1, a}, {0.1, a}, {0.1, a}, {0.1, a}, {0.1, a}, {0.1, a}, {0.1, a}}),
-      std::length_error);
+      std::bad_alloc);
+  // add_component() checks the capacity of the mixture of material effects too
+  sand::tracker::kalman::material_mixture effects;
+  for (std::size_t k = 0; k < max_energy_loss_components; ++k) {
+    add_component(effects, {1. / max_energy_loss_components, a});
+  }
+  BOOST_CHECK_THROW(add_component(effects, {0.1, a}), std::length_error);
+  BOOST_CHECK_EQUAL(effects.size(), max_energy_loss_components);
+}
+
+// energy_loss_sign(): +1 (energy lost) when the propagation goes along the motion, sign(z_to - z_from) == direction;
+// -1 (energy gained) against it. Equal planes count as a step towards larger z: +1 for direction +1, -1 for -1.
+BOOST_AUTO_TEST_CASE(energy_loss_sign_cases) {
+  BOOST_CHECK_EQUAL(energy_loss_sign(+1, 100., 200.), +1);
+  BOOST_CHECK_EQUAL(energy_loss_sign(+1, 200., 100.), -1);
+  BOOST_CHECK_EQUAL(energy_loss_sign(-1, 200., 100.), +1);
+  BOOST_CHECK_EQUAL(energy_loss_sign(-1, 100., 200.), -1);
+  BOOST_CHECK_EQUAL(energy_loss_sign(+1, 150., 150.), +1);
+  BOOST_CHECK_EQUAL(energy_loss_sign(-1, 150., 150.), -1);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

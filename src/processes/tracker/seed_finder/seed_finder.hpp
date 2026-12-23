@@ -1,7 +1,6 @@
 #pragma once
 
-#include <kalman/session.hpp>
-#include <seeding/triplet_seeding.hpp>
+#include <kalman_engine/kalman/session.hpp>
 
 #include <ufw/process.hpp>
 
@@ -15,12 +14,9 @@ namespace sand::tracker {
     void configure(const ufw::config& cfg) override;
     void run() override;
 
-    /// The counters of the job: the fitted triplets dropped because kalman::seed_quality() failed
-    const seeding::triplets::build_counters& counters() const { return m_counters; }
-
    private:
     sand::tracker::kalman::session m_session;     ///< Propagations and calibration of the engine
-    seeding::triplets::build_counters m_counters; ///< Counters of the job, the sum of those of each call
+    std::size_t m_quality_failed{0}; ///< Seeds dropped by seeding::seed_quality() in the job, the sum of each call
   };
 
 } // namespace sand::tracker

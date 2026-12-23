@@ -82,19 +82,12 @@ field at both is what makes the scheme a true fourth-order Runge-Kutta also in a
 stage 2 reused for stage 3 the error would decrease only as step^2 (the test `fourth_order_in_non_uniform_field`
 checks the order). For a uniform field the two are identical. A negative step propagates towards smaller z.
 
-**Time of flight and path length.** The time t is integrated with the other components, so `propagate()` returns
-the time on the target plane for the particle hypothesis. The path length is accumulated with the trapezoidal rule on
-ds/dz over each step:
-
-```
-path_length += |step| * (|v(z)| + |v(z + step)|) / 2
-```
-
-It is exact for a straight track. It is returned in `propagation_result::path_length` and is not used by the library:
-the material step takes the path in each layer from its thickness and the slopes ([Material effects](#material-effects)).
+**Time of flight.** The time t is integrated with the other components, so `propagate()` returns the time on the
+target plane for the particle hypothesis. The path length is not computed: the material step takes the path in each
+layer from its thickness and the slopes ([Material effects](#material-effects)).
 
 **Implementation.** `propagator.hpp`, `propagator.cpp`: `propagate()` does the Runge-Kutta loop and returns a
-`propagation_result` (`out`, `F`, `path_length`), or nothing if the track becomes too steep (|tx| or |ty| above
+`propagation_result` (`out`, `F`), or nothing if the track becomes too steep (|tx| or |ty| above
 `max_slope`); `detail::derivatives()` computes phi (output `f`) and A, with m/|q| in the local `mq`. `propagate()`
 throws `std::invalid_argument` if `max_step` or `max_slope` is not positive ([Configuration](usage.md#configuration)). The comparison with the
 edep-sim truth is in [Propagator against the edep-sim truth](validation.md#propagator-against-the-edep-sim-truth).
@@ -388,7 +381,7 @@ The energy after the layer solves the implicit midpoint equation
 E1 = E0 - eta Delta s dE/dx(Em),    Em = (E0 + E1) / 2
 ```
 
-by fixed-point iteration (`implicit_midpoint_energy()`), starting from the explicit step and stopped when two
+by fixed-point iteration (`detail::midpoint_iteration()`), starting from the explicit step and stopped when two
 successive iterates differ by less than 1e-14 E0. It converges when the contraction factor Delta s |f'| / 2 at the
 solution is below 1 (f' = d(dE/dx)/dE): in a few iterations for thin layers (3 for a 1 GeV/c muon and 7 for a
 500 MeV/c proton in 4 mm of graphite). Near the end of the range it converges slowly: the explicit start overshoots,
@@ -447,13 +440,13 @@ The noise is not differentiated.
 
 **Implementation.** `material.hpp`, `material.cpp`: `layer_path_length()`, `highland_theta0()`, `scattering_noise()`,
 `density_effect_delta()`, `bethe_bloch()`, `max_energy_transfer()`, `landau_xi()`, `bohr_energy_variance()`,
-`ionisation_energy_loss()`, `energy_loss_sign()` and `material_step()`, which take a `sand::material_layer`, and the
+`energy_loss_sign()` and `material_step()`, which take a `sand::material_layer`, and the
 constants `s_bethe_k` and `s_highland_*`; the output of `material_step()` is `material_effects` (`par`, `F`, `noise`,
 `energy_change`, `energy_variance`). The mixture and its reduction are described in
 [Mixture of energy-loss components](#mixture-of-energy-loss-components). The overload of `propagate()` is in `propagator.cpp`, the
-one of `session::propagate()` in `session.cpp`. `material_step()` throws `std::invalid_argument` for an invalid
-hypothesis, as `propagate()`, and for traversed radiation lengths that are negative or not finite
-(`check_traversed_radiation_lengths()`).
+one of `session::propagate()` in `session.cpp`. `material_step()` throws `std::invalid_argument` for a hypothesis
+lighter than `s_min_heavy_particle_mass`, as `propagate()` with material, and for traversed radiation lengths that
+are negative or not finite (`check_traversed_radiation_lengths()`).
 
 **Approximations.**
 
@@ -517,9 +510,9 @@ beyond 3 sigma, and brings the q/p pulls of the stopping protons fitted against 
 1.45; the momentum bias and resolution of every sample change by at most 0.04 percentage points. It is the model of the
 library.
 
-**Implementation.** `ionisation_energy_loss(p, hyp, layer, length)` returns the ionisation term of the energy-loss
-model, `energy_loss { rate, variance }`: the mean dE/dx (`bethe_bloch()`) and var(E) (`bohr_energy_variance()`, from
-`landau_xi()` and `max_energy_transfer()`). `material_step()` integrates the rate and puts the variance in the noise;
+**Implementation.** The ionisation term of the energy-loss model is the mean dE/dx, `bethe_bloch(p, hyp, layer)`, and
+var(E), `bohr_energy_variance(p, hyp, layer, length)` (from `landau_xi()` and `max_energy_transfer()`); every caller
+needs one of the two, and calls it. `material_step()` integrates the rate and puts the variance in the noise;
 `material_effects::energy_variance` is the var(E) used. The other energy-loss processes, such as the bremsstrahlung of
 electrons (issue [174](https://baltig.infn.it/dune/sandreco/-/issues/174)), enter as components of a mixture
 ([Mixture of energy-loss components](#mixture-of-energy-loss-components)).
@@ -539,8 +532,8 @@ and a Gaussian-sum filter can be added without changing the material step, the p
 **Components.** A component (`energy_loss_component`) has a weight and a kept fraction; the ionisation is the same
 for all components and the material step applies it to each:
 
-- the ionisation (`ionisation_energy_loss()`, `energy_loss { rate, variance }`) is integrated through the layer with
-  the implicit midpoint, and its variance gives the noise of q/p at the midpoint energy Em, as in
+- the ionisation (`bethe_bloch()` for the rate, `bohr_energy_variance()` for the variance) is integrated through the
+  layer with the implicit midpoint, and its variance gives the noise of q/p at the midpoint energy Em, as in
   [Material effects](#material-effects);
 - the kept fraction z (`kept_fraction`, mean of z, and `kept_fraction_variance`, var(z); 1 and 0 by default) is a
   discrete loss, E_out = z E_in: along the motion it multiplies the energy Ec left after the ionisation,
@@ -566,10 +559,12 @@ it is applied to every component. Today the model is one component of weight 1 a
 electrons and positrons issue 174 returns the components of the bremsstrahlung, each with the ionisation. There is no
 other discrete process, so there is no combination of mixtures.
 
-**Capacity.** The mixtures (`energy_loss_mixture`, `material_mixture`) are `fixed_capacity_vector` of capacity
-`max_energy_loss_components` = 6, with the storage inside the object: a layer crossed allocates nothing on the heap.
-6 is the largest Bethe-Heitler mixture issue 174 needs (the Gaussian-mixture approximations of the Bethe-Heitler
-distribution used by Gaussian-sum filters have up to 6 components). A seventh component throws `std::length_error`.
+**Capacity.** The mixtures (`energy_loss_mixture`, `material_mixture`) are `boost::container::static_vector` of
+capacity `max_energy_loss_components` = 6, with the storage inside the object: a layer crossed allocates nothing on
+the heap. 6 is the largest Bethe-Heitler mixture issue 174 needs (the Gaussian-mixture approximations of the
+Bethe-Heitler distribution used by Gaussian-sum filters have up to 6 components). A component is added with
+`add_component()`: a seventh throws `std::length_error`. Past the capacity, `push_back()` and the construction from a
+list throw the `std::bad_alloc` of Boost.
 
 **Reduction.** `reduce_material_mixture()` collapses the effects of the components to one, by moment matching. The
 components that stop in the layer are dropped and the weights w_k of the others renormalised to sum to 1; if all stop,
@@ -602,7 +597,7 @@ filter, the smoother and the DAF, use the reduced effects. A Gaussian-sum filter
 call `material_step_mixture()` and keep one Kalman filter per component, with the weights of the components.
 
 **Implementation.** `material.hpp`, `material.cpp`: `energy_loss_component`, `energy_loss_mixture`,
-`max_energy_loss_components`, `fixed_capacity_vector`, `energy_loss_model()`, `material_step_mixture(par, layer, hyp,
+`max_energy_loss_components`, `add_component()`, `energy_loss_model()`, `material_step_mixture(par, layer, hyp,
 eta, model, traversed_radiation_lengths)`, whose output is a `material_mixture` of `material_component` (`weight`, and
 `effects`, empty if the component stops), and `reduce_material_mixture()`. `material_step(par, layer, hyp, eta,
 traversed_radiation_lengths)` is the reduction of `material_step_mixture()` with `energy_loss_model()`. Electrons and
@@ -615,10 +610,10 @@ The `"material_model"` key of the engine ([Configuration](usage.md#configuration
 the sessions propagate through: `"stations"`, the layers of the tracker stations described below, or `"none"`, no
 material, so that the sessions propagate in the field only.
 
-**Material of the tracker stations.** `station_material_budget` (`station_material.hpp`, engine layer) is the material
-of the engine with `"material_model" : { "type" : "stations" }` ([Configuration](usage.md#configuration)). It is built once from the layers of
-every station of `geoinfo::tracker_info` (`docs/geoinfo_tracker_materials.md`) and the properties of
-`sand::material_table`: each layer becomes a `sand::material_layer` with
+**Material of the tracker stations.** `station_material_budget` (`station_material.hpp`, a file of the engine) is the
+material of the engine with `"material_model" : { "type" : "stations" }` ([Configuration](usage.md#configuration)). It
+is built once from the layers of every station of `geoinfo::tracker_info` (`docs/geoinfo_tracker_materials.md`) and the
+properties of `sand::material_table`: each layer becomes a `sand::material_layer` with
 
 ```
 z         = (z_min + z_max) / 2

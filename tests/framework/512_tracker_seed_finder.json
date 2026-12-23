@@ -1,0 +1,113 @@
+{
+  "ufw" : {
+    "ufw-loglevel" : "info",
+    "ufw-basepath" : "/usr/local/share/sandreco/data",
+    "ufw-ldpath" : ["/usr/local/lib64"]
+  },
+  "globals" : {
+    "sand::root_tgeomanager" : { "geometry" : "test/SAND_opt3_DRIFT1.sand-events-in-sand_inner_volume.2.edep.root" },
+    "sand::particle_table" : { "extra_table" : "particle_table/light_nuclei.json" },
+    "sand::geoinfo" : {
+      "drift" : { "view_angle" : [0.0, -0.087266463, 0.087266463],
+                  "view_offset" : [10.0, 10.0, 10.0],
+                  "view_spacing" : [10.0, 10.0, 10.0] },
+      "field_model" : { "type" : "uniform", "value" : [0.6, 0.0, 0.0] }
+    },
+    "sand::tracker::kalman::engine" : {
+      "calibration" : { "drift_velocity" : 0.05, "wire_velocity" : 200.0, "time_resolution" : 3.5, "t0_offset" : 0.0 },
+      "propagator" : { "max_step" : 50.0, "max_slope" : 1000.0 },
+      "daf" : {
+        "temperatures" : [81.0, 81.0, 9.0, 4.0, 1.0, 1.0], "chi2_cut" : 9.0, "max_iterations" : 10,
+        "convergence_threshold" : 0.001, "min_weight" : 0.001, "anneal_variance" : true,
+        "initial_weights" : "equal", "final_prior_scale" : 10000.0
+      },
+      "material_model" : { "type" : "none" }
+    },
+    "sand::tracker::seeding::seed_builder" : {
+      "points" : { "max_chi2" : 9.0, "min_crossing" : 0.05 },
+      "triplets" : { "max_gap" : 1, "max_slope" : 2.0, "max_line_chi2" : 9.0 },
+      "bending_frame" : { "min_sin" : 0.1 },
+      "fit" : {
+        "max_iterations" : 10,
+        "convergence" : 0.01,
+        "prior_position" : 20.0,
+        "prior_slope" : 0.5,
+        "prior_qop" : 0.01,
+        "start_offsets" : [0.0, -4.0, 4.0],
+        "ambiguity_chi2" : 4.0
+      },
+      "min_wires" : 7,
+      "max_chi2_ndf" : 5.0,
+      "min_momentum" : 20.0,
+      "window_tolerance" : 10.0,
+      "unique_points" : true,
+      "covariance" : {
+        "sigma_x" : 2.0,
+        "sigma_y" : 0.2,
+        "sigma_tx" : 0.03,
+        "sigma_ty" : 0.01,
+        "sigma_qop_relative" : 0.5,
+        "sigma_qop_min" : 0.0001
+      }
+    },
+    "sand::tracker::validation::truth_comparison" : { "min_purity" : 0.5 }
+  },
+  "contexts" : {
+    "keys" : 3,
+    "seed" : 412,
+    "locals" : {
+      "sand::edep_reader" : { "uri" : "test/SAND_opt3_DRIFT1.sand-events-in-sand_inner_volume.2.edep.root" }
+    }
+  },
+  "run" : [
+    {
+      "sand::drift::drift_fast_digi" : {
+        "drift_velocity" : 0.05,
+        "wire_velocity" : 200.0,
+        "sigma_tdc" : 3.5,
+        "integration_time" : 100.0,
+        "dead_time" : 50.0
+      },
+      "reqs" : {},
+      "prods" : { "digi" : "drift_digi" }
+    },
+    {
+      "sand::tracker::hit_builder" : {},
+      "reqs" : { "digi" : "drift_digi" },
+      "prods" : { "hits" : "tracker_hits_store" }
+    },
+    {
+      "sand::tracker::spill_slicer" : { "margin" : 10.0, "min_hits" : 1 },
+      "reqs" : { "hits" : "tracker_hits_store" },
+      "prods" : { "timeranges" : "tracker_timeranges" }
+    },
+    {
+      "sand::tracker::seed_finder" : {},
+      "reqs" : { "hits" : "tracker_hits_store", "timeranges" : "tracker_timeranges" },
+      "prods" : { "seeds" : "tracker_seeds" }
+    },
+    {
+      "sand::test::tracker_seed_finder_check" : {
+        "min_seeds" : [1, 1, 0],
+        "csv" : "test/tracker_seed_finder.csv", "mode" : "write",
+        "window_tolerance" : 10.0, "min_momentum" : 20.0, "max_chi2_ndf" : 5.0
+      },
+      "reqs" : { "hits" : "tracker_hits_store", "timeranges" : "tracker_timeranges", "seeds" : "tracker_seeds" },
+      "prods" : {}
+    },
+    {
+      "sand::tracker::seed_validation" : {
+        "reconstructable" : { "min_hits" : 10, "min_stations_with_digits" : 2 },
+        "label" : "512 test sample",
+        "output" : { "root" : "512_seed_validation.root", "summary" : "512_seed_validation.json" }
+      },
+      "reqs" : { "digi" : "drift_digi", "hits" : "tracker_hits_store", "seeds" : "tracker_seeds",
+                 "timeranges" : "tracker_timeranges" },
+      "prods" : {}
+    },
+    {
+      "sand::root::tree_streamer" : { "uri" : "test/tracker_seeds.root", "tree" : "tracker_seeds" },
+      "write" : ["tracker_seeds"]
+    }
+  ]
+}

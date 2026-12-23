@@ -42,11 +42,11 @@ its H is exact for any state, and the update with it is a true linear Kalman fil
 predicted state: the update with it is an extended Kalman filter ([Gain K and update](#gain-k-and-update)).
 
 **Wire geometry.** A wire is described by `wire_geometry`, built from its two ends in the global frame: `head` is the
-readout end W0 and `tail` the far end. The models assume that the wire lies in a plane of constant z, so the
-constructor checks it: it throws `std::invalid_argument` if `|head.z - tail.z|` exceeds `s_wire_plane_tolerance` =
-1 μm (`1 * CLHEP::micrometer`), or if the wire has zero length. The tolerance is a geometric sanity check (the
-geometry describes wires in planes of constant z, up to rounding), not a physics or configuration value. Any number
-of views and any stereo angle are handled in the same way.
+readout end W0 and `tail` the far end. The models assume that the wire lies in a plane of constant z and has
+a length in it. These are preconditions, not checked by the library: `sand::geoinfo` guarantees them for every wire of
+the tracker ([geoinfo_tracker_stations.md](../geoinfo_tracker_stations.md#planes)), and stops at the construction of the
+geometry otherwise. A wire built by hand must satisfy them: a tilted one gives wrong predictions, one of zero length
+NaN. Any number of views and any stereo angle are handled in the same way.
 
 The geometric quantities:
 
@@ -115,6 +115,18 @@ t_{TDC} = t + L / v_w + side * d / v_d + t0_offset
 with t the track time on the wire plane, v_w the signal speed along the wire, v_d the drift velocity and t0_offset a
 fixed electronics offset (all from `reco_calibration`).
 
+**Drift relation (`drift_model`).** The drift term is written with the relation between drift distance and drift time of
+the cell (x-t relation), `reco_calibration::drift`. Today it is linear, with the constant drift velocity v_d:
+
+| Function | Gives | Formula |
+|---|---|---|
+| `drift_model::time()` | the drift time for a radius r | r / v_d |
+| `drift_model::radius()` | the radius for a drift time, the inverse | v_d * time |
+| `drift_model::dtime_dradius()` | the slope, used by [H](#projection-matrix-h) | 1 / v_d |
+
+The relation is continued to negative values as an odd function, time(-r) = -time(r), so the drift term is side * time(d)
+with the signed distance d.
+
 **Why side * d.** The drift time is |d| / v_d whichever side the track passes, but |d| is not differentiable at d = 0,
 and the Kalman update needs the derivative. The model therefore uses side * d, with the left-right hypothesis `side`
 (+1 or -1) fixed during the update:
@@ -135,13 +147,26 @@ value = n . Delta,    H = (nx, ny, 0, 0, 0, 0)
 
 Used in track finding, with the wire position as measurement (value 0) and a flat error ([Measurement noise V](#measurement-noise-v)).
 
-**Implementation.** `measurement.hpp`, `measurement.cpp`: `wire_geometry`, `reco_calibration`, `prediction`,
-`wire_time()`, `wire_position()`; `detail::wire_distance()` computes d and L. `session::wire_time()` calls
-`wire_time()` with the calibration of the session.
+**Implementation.** `drift_model.hpp`: `drift_model`. `measurement.hpp`, `measurement.cpp`: `wire_geometry`,
+`reco_calibration`, `prediction`, `wire_time()`, `wire_position()`; `detail::wire_distance()` computes d and L.
+A session gives its calibration to `wire_time()` with `session::calibration()`. The normal n is
+`wire_geometry::normal()`.
+
+**Inverses of the time model.** The same file has the time model solved for its other quantities; the other libraries
+and the modules call these functions and do not write the formulas again.
+
+| Function | Gives | Formula |
+|---|---|---|
+| `wire_side()` | the side on which a state passes | +1 if d >= 0, otherwise -1 |
+| `drift_radius()` | the drift distance for a state and a TDC | v_d (t_{TDC} - t - L / v_w - t0_offset) |
+| `crossing_time()` | the interval of the track time t for a TDC alone | from t_{TDC} - (r_{max} / v_d + length / v_w + t0_offset) to t_{TDC} - t0_offset |
+
+`drift_radius()` gives side * d when the TDC is the predicted one. In `crossing_time()`, r_{max} is the maximum drift
+radius of the cell and length the length of the wire.
 
 **Approximations.** The track is a straight line near the wire plane (the curvature over a drift cell is negligible);
-the drift is linear in the distance (constant drift velocity); the time of flight from the plane to the closest
-approach point is neglected.
+the drift is linear in the distance (constant drift velocity, `drift_model`); the time of flight from the plane to the
+closest approach point is neglected.
 
 ## Projection matrix H
 
@@ -175,8 +200,8 @@ dt_{TDC}/dt     = 1
 
 For `wire_position` the row is H = (nx, ny, 0, 0, 0, 0) ([Measurement prediction h](#measurement-prediction-h)).
 
-**Implementation.** `wire_time()` and `wire_position()` in `measurement.cpp` fill `prediction::H` (`row_t`, a
-6-vector used as a row).
+**Implementation.** `wire_time()` and `wire_position()` in `measurement.cpp` fill `prediction::H`, a 1 x 6 row
+stored as a `vector_t`.
 
 **Approximations.** Those of the model ([Measurement prediction h](#measurement-prediction-h)): H is exact for the side-fixed straight-line model; the side is
 not a differentiable parameter and stays fixed.
@@ -202,7 +227,7 @@ cell, is chosen by the caller: pitch^2 / 12 is the variance of a flat distributi
 max_radius^2 / 3 that of a flat distribution over a cell of radius max_radius.
 
 **Implementation.** `reco_calibration::time_resolution`, configured in the engine ([Configuration](usage.md#configuration)); the caller passes
-`cal.time_resolution * cal.time_resolution` as the `variance` argument of `update()` ([How a module uses it](usage.md#how-a-module-uses-it)). The pulls of the
+`cal.time_variance()` (its square) as the `variance` argument of `update()` ([How a module uses it](usage.md#how-a-module-uses-it)). The pulls of the
 [toy fits](validation.md#toy-fits), which smear the TDC time with sigma_t and fit with V = sigma_t^2, check it.
 
 **Approximations.** sigma_t is the same for every wire and does not depend on the distance from the wire.

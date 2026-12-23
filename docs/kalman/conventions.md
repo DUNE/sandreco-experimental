@@ -28,7 +28,7 @@ The magnetic field of a job is owned by `sand::geoinfo` and configured by its `"
 (`src/data/common/magnetic_field/README.md`). The core reads it through a `sand::field_probe`. The field is a number
 in tesla everywhere, as the probe returns it; it is not converted to the CLHEP internal unit (where `CLHEP::tesla` =
 0.001). The curvature constant
-`kappa` is therefore derived, not written:
+`kappa` is therefore derived, not written (`s_kappa` in `propagator.hpp`, used by the propagator and by the seeding):
 
 ```
 kappa = CLHEP::c_light * CLHEP::tesla = 0.299792458   [MeV / (mm T)]
@@ -52,16 +52,16 @@ the others are defined where they appear.
 
 | Symbol | Meaning | Unit | Dimension | Name in the code |
 |--------|---------|------|-----------|------------------|
-| x, y, z | global coordinates; z is also the independent variable and labels the planes | mm | | `state::par[X]`, `state::par[Y]`, `state::z` |
-| tx, ty | slopes dx/dz, dy/dz | | | `state::par[TX]`, `state::par[TY]` |
-| q, \|q\| | charge, in units of e; its absolute value, part of the particle hypothesis | e | | sign: `state::charge()`; `particle_hypothesis::abs_charge` |
-| p, p_{perp} | momentum, p = \|q\| / \|q/p\|; its component perpendicular to the field | MeV | | `momentum(state, particle_hypothesis)`; — |
-| q/p | charge over momentum | 1/MeV | | `state::par[QOP]` |
-| t | time at which the track crosses a plane | ns | | `state::par[T]` |
-| m | mass of the particle hypothesis | MeV | | `particle_hypothesis::mass`; argument `hyp` of `propagate()`, from `hypothesis_from_pdg()` (engine layer) |
+| x, y, z | global coordinates; z is also the independent variable and labels the planes | mm | | `state::par[X]`, `state::par[Y]`, `state::z`; read: `x()`, `y()`, `position()` |
+| tx, ty | slopes dx/dz, dy/dz | | | `state::par[TX]`, `state::par[TY]`; read: `tx()`, `ty()` |
+| q, \|q\| | charge, in units of e; its absolute value, part of the particle hypothesis | e | | sign of `state::par[QOP]`; `particle_hypothesis::abs_charge` |
+| p, p_{perp} | momentum, p = \|q\| / \|q/p\|; its component perpendicular to the field | MeV | | `particle_hypothesis::abs_charge / std::abs(state::par[QOP])`; — |
+| q/p | charge over momentum | 1/MeV | | `state::par[QOP]`; read: `qop()` |
+| t | time at which the track crosses a plane | ns | | `state::par[T]`; read: `t()` |
+| m | mass of the particle hypothesis | MeV | | `particle_hypothesis::mass`; argument `hyp` of `propagate()`, from `hypothesis_from_pdg()` (bridge) |
 | beta, E | velocity over c; energy | MeV (E) | | 1/beta: `g` (`detail::derivatives()`) |
-| c, kappa | `CLHEP::c_light`; curvature constant `CLHEP::c_light * CLHEP::tesla` | mm/ns, MeV/(mm T) | | `CLHEP::c_light`; `kappa` (`propagator.cpp`) |
-| B = (Bx, By, Bz) | magnetic field | T | 3 | `sand::field_probe::field_at()`; `detail::field_vector` in `detail::derivatives()` |
+| c, kappa | `CLHEP::c_light`; curvature constant `CLHEP::c_light * CLHEP::tesla` | mm/ns, MeV/(mm T) | | `CLHEP::c_light`; `s_kappa` (`propagator.hpp`) |
+| B = (Bx, By, Bz) | magnetic field | T | 3 | `sand::dir_3d`, from `sand::field_probe::field_at()` to `detail::derivatives()` |
 | sigma | sign of p_z: the `direction` of the state | | | `state::direction` |
 | x(z), x_{k\|j} | state vector (x, y, tx, ty, q/p, t) at z; on plane k, using the measurements up to plane j | | 6 | `state::par` (`vector_t`) |
 | C, C_{k\|j} | covariance of the state vector | | 6 x 6 | `state::cov` (`sym_matrix_t`) |
@@ -70,8 +70,8 @@ the others are defined where they appear.
 | F, F_k | propagation matrix (transport Jacobian) df_k/dx; from plane k - 1 to plane k | | 6 x 6 | `propagation_result::F`, `filter_step::F` (`matrix_t`) |
 | Q, Q_k | process noise matrix; added on plane k: multiple scattering in the layers crossed | | 6 x 6 | `material_effects::noise` (`material_step()`) |
 | v, \|v\| | track direction (tx, ty, 1), not normalised; its norm sqrt(1 + tx^2 + ty^2) | | 3 | \|v\|: `nv` (`detail::derivatives()`) |
-| tau | unit tangent to the track, sigma v / \|v\| | | 3 | `state::direction_cosines()` |
-| s | path length along the track | mm | | `propagation_result::path_length` |
+| tau | unit tangent to the track, sigma v / \|v\| | | 3 | — |
+| s | path length along the track | mm | | — |
 | Delta z, Delta s | thickness of a layer along z; path length of the track in it, Delta s = Delta z \|v\| | mm | | `sand::material_layer::thickness`; `layer_path_length()` |
 | X0 | radiation length of a layer | mm | | `sand::material_properties::radiation_length` (`material_layer::material`) |
 | theta0 | rms of the projected multiple scattering angle in a layer | rad | | `highland_theta0()` |
@@ -81,18 +81,18 @@ the others are defined where they appear.
 | R | radius of the helix | mm | | — (used in the tests) |
 | W0 | readout end (head) of a wire | mm | 3 | `wire_geometry::head()` |
 | u = (ux, uy, 0) | unit vector along the wire, from W0 to the far end | | 3 | `wire_geometry::along()` |
-| n = (-uy, ux) | in-plane unit normal to the wire | | 2 | `nx`, `ny` (`wire_time()`) |
+| n = (-uy, ux) | in-plane unit normal to the wire | | 2 | `wire_geometry::normal()` |
 | d | signed distance of closest approach between track and wire | mm | | output `d` of `detail::wire_distance()` |
 | L | distance from W0 of the point of the wire closest to the track | mm | | output `L` of `detail::wire_distance()` |
-| side | left-right hypothesis, +1 or -1 | | | argument `side` of `wire_time()` |
-| v_d, v_w | drift velocity; signal speed along the wire | mm/ns | | `reco_calibration::drift_velocity`, `reco_calibration::wire_velocity` |
+| side | left-right hypothesis, +1 or -1 | | | argument `side` of `wire_time()`; `wire_side()` for the side of a state |
+| v_d, v_w | drift velocity; signal speed along the wire | mm/ns | | `reco_calibration::drift` (`drift_model::velocity`), `reco_calibration::wire_velocity` |
 | t0_offset | fixed electronics offset | ns | | `reco_calibration::t0_offset` |
 | t_{TDC} | TDC time | ns | | `prediction::value` of `wire_time()`; argument `measured` of `update()` |
 | sigma_t, sigma_{TDC}, sigma_x | total time resolution (`time_resolution`); TDC resolution; intrinsic spatial resolution | ns, ns, mm | | `reco_calibration::time_resolution`; `sigma_tdc` of the fast digitizations; — |
 | h_k | measurement prediction on plane k: the predicted value as a function of the state | | 6 -> 1 | `wire_time()`, `wire_position()` |
 | measured, predicted | measured value; value predicted by a measurement model, h_k(x) | | | argument `measured` of `update()`; `prediction::value` |
-| H, H_k | projection matrix: derivative row d(predicted)/dx of a measurement model; on plane k | | 1 x 6 | `prediction::H` (`row_t`, stored as a 6-vector) |
-| V, w, w_i | measurement variance (time_resolution^2 for `wire_time`); weight of the measurement; in the deterministic annealing filter, weight of candidate i of a site | | 1 x 1; scalar | arguments `variance` and `weight` of `update()`; `daf_result::weights` |
+| H, H_k | projection matrix: derivative row d(predicted)/dx of a measurement model; on plane k | | 1 x 6 | `prediction::H` (a 1 x 6 row stored as a `vector_t`) |
+| V, w, w_i | measurement variance (`reco_calibration::time_variance()` for `wire_time`); weight of the measurement; in the deterministic annealing filter, weight of candidate i of a site | | 1 x 1; scalar | arguments `variance` and `weight` of `update()`; `daf_result::weights` |
 | r, S, K | residual; its variance; Kalman gain | | scalar; scalar; 6 | `update_result::residual`; `S` (`update()`); `K` (`update()`) |
 | chi2 | chi2 increment of a measurement | | | `update_result::chi2` |
 | I | identity matrix | | 6 x 6 | `ROOT::Math::SMatrixIdentity` |
@@ -144,29 +144,28 @@ needs the absolute charge |q|, which is part of the particle hypothesis (below):
 p = |q| / |q/p|
 ```
 
-It is computed by the free function `momentum(state, particle_hypothesis)`, which uses only the `abs_charge` of the
-hypothesis. It is a free function of the state and the hypothesis, rather than a member of `state`, because the state
-alone does not know |q|: an alpha (|q| = 2) and a unit charge with the same q/p have momenta that differ by a factor 2.
-`state::charge()` returns the sign of q/p, that is the sign of the charge.
+The state alone does not know |q|: an alpha (|q| = 2) and a unit charge with the same q/p have momenta that differ by
+a factor 2. The sign of q/p is the sign of the charge.
 
 **Particle hypothesis.** The struct `particle_hypothesis` (`particle.hpp`) holds the mass m [MeV] and the absolute
 charge |q| [e] of the particle assumed by the fit. The core takes it as a value and does not know where it comes from:
-it is an argument of `propagate()` and `session::propagate()`, and `momentum()` and the material functions ([Material effects](propagation.md#material-effects)) take it too. `propagate()` throws
-`std::invalid_argument` if |q| is not positive or m is negative (or either is NaN).
+it is an argument of `propagate()` and `session::propagate()`, and the material functions ([Material effects](propagation.md#material-effects)) take it too. |q| > 0 and m >= 0 are a
+precondition of the core, which does not check them: in a job every hypothesis comes from `hypothesis_from_pdg()`
+(below), which checks both, and the seeds use a constant with |q| = 1 and m = 0 (`static_assert`).
 
-In a job the hypothesis of a species comes from the engine layer: `hypothesis_from_pdg(particle_table, pdg)`
-(`hypothesis.hpp`) reads `sand::particle_table`, with m = `particle_table::mass()` (MeV) and |q| =
+In a job the hypothesis of a species comes from the bridge: `hypothesis_from_pdg(particle_table, pdg)`
+(`kalman_bridge/hypothesis.hpp`) reads `sand::particle_table`, with m = `particle_table::mass()` (MeV) and |q| =
 |`particle_table::charge()`| (e). It throws `std::invalid_argument` for a code that is not in the table, for a neutral
 particle, for a negative mass, and for electrons and positrons until their energy-loss model exists ([Supported particle hypotheses](usage.md#supported-particle-hypotheses)). The table copies ROOT's, which has no nuclei: the alpha (1000020040) and the other
 light nuclei come from the extra table `particle_table/light_nuclei.json` (key `extra_table` of
 `sand::particle_table`). Tests and standalone tools build the `particle_hypothesis` directly.
 
-**Straight tracks.** A straight track has q/p = 0. `momentum()` returns `HUGE_VAL` for it and `state::charge()`
-returns 0; its time of flight is described in [Propagator f](propagation.md#propagator-f).
+**Straight tracks.** A straight track has q/p = 0: infinite momentum and no charge sign; its time of flight is
+described in [Propagator f](propagation.md#propagator-f).
 
-**Implementation.** `state.hpp`: struct `state` (`z`, `par`, `cov`, `direction`, and the helpers `charge()`,
-`direction_cosines()`), the free function `momentum()`, the index enum `par` and the matrix types `vector_t`,
-`matrix_t`, `sym_matrix_t`, `row_t`. `particle.hpp`: `particle_hypothesis`. Engine layer: `hypothesis.hpp`,
+**Implementation.** `state.hpp`: struct `state` (`z`, `par`, `cov`, `direction`, and the named accessors `x()`,
+`y()`, `tx()`, `ty()`, `qop()`, `t()` and `position()`, which read `par` and `z`: `par` is the only way to write the
+parameters, and the matrix algebra uses it with the indices), the index enum `par` and the matrix types `vector_t`, `matrix_t`, `sym_matrix_t`. `particle.hpp`: `particle_hypothesis`. Bridge: `kalman_bridge/hypothesis.hpp`,
 `hypothesis.cpp`: `hypothesis_from_pdg()`.
 
 ## Relation to the helix parametrisation

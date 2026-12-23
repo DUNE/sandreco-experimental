@@ -1,25 +1,35 @@
 # Tracker: validation against the Monte Carlo truth
 
-The module `sand::tracker::tracker_validation` (`src/processes/tracker/validation/`) compares a collection of tracks
-with the Monte Carlo truth of the event: which true particle each track belongs to, how many true particles are found,
-how many tracks are clones or fakes, and how well the fit measures the state at the start of the track. It works on the
+The module `sand::tracker::track_validation` (`src/processes/tracker/validation/track_validation/`) compares a
+collection of tracks with the Monte Carlo truth of the event: which true particle each track belongs to, how many true
+particles are found, how many tracks are clones or fakes, and how well the fit measures the state at the start of the
+track. It works on the
 tracks of any step of the tracker chain, chosen in the configuration: the tracks built from the truth by
-`tracker_ideal_tracks` today, those of the track finder and of the final fit later. This page defines every number it
+`ideal_tracks` today, those of the track finder and of the final fit later. This page defines every number it
 gives. The requirements and output names are in the Doxygen block of the module.
 
 It is a validation module: it reads the truth library `sand_tracker_mc_truth`, which no reconstruction component may use
 (the ctest `mc_truth_boundary`; allow-list in `tests/code_rules/check_mc_truth_boundary.py`). The functions that
-implement the definitions are in `validation_metrics.hpp` of the module, checked by the standalone test
-`tracker_validation`.
+implement the definitions are in the library `sand_tracker_validation_truth_comparison` (`src/data/tracker/validation`:
+`association.hpp`, `comparison.hpp`, `statistics.hpp`, `output_files.hpp`), offered by the global
+`sand::tracker::validation::truth_comparison` and shared with the seed validation; the energy lost by a true particle
+is in `energy_loss.hpp`, a file of the module. The standalone test `validation_truth_comparison` checks the library and
+the global, `track_validation` the configuration and the files of the module and the energy loss.
 
 ## Running it
 
-After the digitization, `tracker_hit_builder` and the step that makes the tracks:
+After the digitization, `hit_builder` and the step that makes the tracks, with the global
+`sand::tracker::validation::truth_comparison` in "globals":
+
+```json
+"globals" : {
+  "sand::tracker::validation::truth_comparison" : { "min_purity" : 0.5 }
+}
+```
 
 ```json
 {
-  "sand::tracker::tracker_validation" : {
-    "min_purity" : 0.5,
+  "sand::tracker::track_validation" : {
     "reconstructable" : { "min_hits" : 10, "min_stations_with_digits" : 2 },
     "electrons" : { "photon_threshold" : 10.0 },
     "genie" : false,
@@ -37,21 +47,22 @@ After the digitization, `tracker_hit_builder` and the step that makes the tracks
 Every key is required; a missing key, a wrong type or a value out of range stops the job at configuration with
 `std::invalid_argument` ([Configuration of the chain](configuration.md)). The keys, with their type, unit, range,
 reference value and justification, are in the Configuration section of the Doxygen block of the module
-(`src/processes/tracker/validation/tracker_validation.cpp`); a job sets its own label and
-output files.
+(`src/processes/tracker/validation/track_validation/track_validation.cpp`), and `min_purity` in that of the global
+(`src/data/tracker/validation/truth_comparison.hpp`); a job sets its own label and output files.
 
 The module writes a ROOT file with histograms and two ntuples, and a JSON summary of the main numbers of the job (one
-sample). Both are written at the end of the job. The script `validation_summary.py`, next to the module, compares two
+sample). Both are written at the end of the job. The script `tools/validation_summary.py` compares two
 summaries (`compare a.json b.json`: every number that differs) or prints a Markdown table of a group of fits over
-several summaries (`table --group primary/along *.json`). The framework test `409_tracker_validation` runs the module
-after `tracker_ideal_tracks` on the test sample of the image, and `409_tracker_validation_output` checks the two files.
+several summaries (`table --group primary/along *.json`). The framework test `509_tracker_validation` runs the module
+after `ideal_tracks` on the test sample of the image, and `509_tracker_validation_output` checks the two files.
 
 ## Truth of the digits
 
 From `sand::tracker::mc_truth::make_event_truth()` (the
-[README](../../src/data/tracker/mc_truth/README.md) of the library): each digit has an **owner**, the particle that set
-its TDC (the particle of its earliest signal). A digit with signals of other particles is **shared**: it still belongs
-to its owner only. The true particles are the charged particles of the particle table that own at least one digit.
+[README](../../src/data/tracker/validation/mc_truth/README.md) of the library): each digit has an **owner**, the
+particle that set its TDC (the particle of its earliest signal). A digit with signals of other particles is
+**shared**: it still belongs to its owner only. The true particles are the charged particles of the particle table that
+own at least one digit.
 
 ## Association
 
@@ -61,7 +72,8 @@ The **hits** of a track are its distinct digits: a digit enters a site twice, on
   owner only; a digit without an owner counts in the hits only. Among particles with the same count, the lowest track
   id is taken.
 - **Hit purity**: the number of hits owned by that particle over the hits of the track.
-- **Matched**: purity at least `min_purity`.
+- **Matched**: purity at least `min_purity`, the one key of the global `sand::tracker::validation::truth_comparison`,
+  the same for the tracks and the seeds.
 - **Primary match** of a particle: among the matched tracks of that particle, the one with the highest purity, then
   the most owned hits, then the first in the collection.
 - **Clone**: a matched track that is not the primary match of its particle.
@@ -71,9 +83,9 @@ The **hits** of a track are its distinct digits: a digit enters a site twice, on
 
 A true particle is **reconstructable** if it is charged and owns at least `reconstructable.min_hits` digits in at least
 `reconstructable.min_stations_with_digits` **stations with digits**. The stations with digits of a particle are the
-tracker stations where it owns at least one digit (the parent station of the wire of the digit, by index in
-`sand::geoinfo::tracker_info::stations()`), not every station it crosses: a station crossed without an owned digit does
-not count.
+tracker stations where it owns at least one digit (the station of the wire of the digit, by its index along z,
+`sand::geoinfo::tracker_info::place()` of the wire), not every station it crosses: a station crossed without an owned
+digit does not count.
 
 The **efficiency** is the fraction of the reconstructable particles that have a primary match. It is given in total,
 per species (`mu+`, `pi-`, `proton`, ...: the names of the particle table), for the primary particles of edep-sim (no
@@ -93,7 +105,7 @@ The **true state** there is that of the associated particle on the plane of the 
 (`particle_truth::digit_states`): from the first digit of the site that the particle owns, the state of the deposit
 that set its TDC. If the particle owns no digit of the site, its crossing of the plane closest in time to the fitted
 time of the site (to the true time of the first digit of the site if the track is not fitted). For the tracks of
-`tracker_ideal_tracks` this is the state of the first digit of the particle on that plane, as in the study of issue 180.
+`ideal_tracks` this is the state of the first digit of the particle on that plane, as in the study of issue 180.
 
 ## Fit quality
 
@@ -136,7 +148,7 @@ identification.
 ## Electrons
 
 For e⁺ and e⁻: the efficiency, the fraction of their tracks (primary matches and clones) not fitted with the count of
-each reason (today all of them, with the reason of issue [174](https://baltig.infn.it/dune/sandreco/-/issues/174)), and,
+each reason of the status (`status_reasons` in the summary; today all of them, with the reason of issue [174](https://baltig.infn.it/dune/sandreco/-/issues/174)), and,
 for the fitted primary matches, dp/p in bins of the true fraction of energy radiated in the tracker (key
 `binning.radiated_fraction`). Two fractions are given, both between the first and
 the last digit of the particle along its motion:
@@ -186,7 +198,7 @@ the name of the node: C3H6 (`C3H6Target`), graphite (`CTarget`), or unknown (a t
 
 The ROOT file holds:
 
-- the ntuple `tracks`, one row per track: status and reason, fit hypothesis, directions, sites, hits, the associated
+- the ntuple `tracks`, one row per track: status and its reason (`status_reason`), fit hypothesis, directions, sites, hits, the associated
   particle, owned hits, purity and class (0 primary match, 1 clone, 2 fake), the true species, charge and origin,
   whether the particle is reconstructable, the true momentum and polar angle at the start of the track and at
   production, chi2, ndf, dp/p, the six residuals (`residual_x` ... `residual_t`) and pulls, the correct sides, the
@@ -209,25 +221,26 @@ writes its own file, opened at configuration (a path that cannot be written stop
 destructor at the end of the job, as the streamers do with theirs. The summary is JSON because the framework already
 reads and writes it (`ufw::json`) and a script can compare two of them without ROOT.
 
-**When the files are written.** ufw creates one instance of a process per entry of the job's `run` list, configures
-it once and runs all the entries in one thread, over the contexts one after the other; `ufw::process` has no
-end-of-job call (only `configure()`, `run()` and the destructor), so the destructor is where the job ends for a
-process. Two entries of the module in one job (two track collections, say) are two instances: each must name its own
-`output.root` and `output.summary`, and a path already held by a living instance stops the job at configuration. A
-failure to write at the end (a full disk, say) cannot stop the job any more: it is logged as an error and the files
-may be incomplete.
+**When the files are written.** ufw creates one instance of a process per entry of the job's `run` list, configures it
+once and runs all the entries in one thread, over the contexts one after the other; `ufw::process` has no end-of-job
+call (only `configure()`, `run()` and the destructor), so the destructor is where the job ends for a process. Two
+entries of the module in one job (two track collections, say) are two instances: each must name its own `output.root`
+and `output.summary`, and a path already held by a living instance stops the job at configuration. The registry of the
+paths (state of the global `truth_comparison`, claimed through `output_files.hpp` of the library) is one for the track
+and the seed validation: a seed validation cannot write a file of a track validation either. A failure to write at the
+end (a full disk, say) cannot stop the job any more: it is logged as an error and the files may be incomplete.
 
 ## Seeds
 
-The module `sand::tracker::seed_validation` (`src/processes/tracker/validation/seeds/`) is the sibling of
-`tracker_validation` for the seeds of `sand::tracker::seed_finder` (issue 189; the algorithm and the measured numbers
-are in `docs/tracker/pattern_recognition.md`, section "Seeds"). It uses the definitions above where they apply, with
-the same functions of `validation_metrics.hpp`, and is bound by the same rule: validation only.
+The module `sand::tracker::seed_validation` (`src/processes/tracker/validation/seed_validation/`) is the sibling of
+`track_validation` for the seeds of `sand::tracker::seed_finder` (issue 189; the algorithm and the measured numbers
+are in `docs/tracker/pattern_recognition.md`, section "Seeds"). It uses the definitions above where they apply, with the
+same functions of the library `sand_tracker_validation_truth_comparison` and the same global, and is bound by the same
+rule: validation only.
 
 ```json
 {
   "sand::tracker::seed_validation" : {
-    "min_purity" : 0.5,
     "reconstructable" : { "min_hits" : 10, "min_stations_with_digits" : 2 },
     "label" : "gun_mu+_1000MeV",
     "output" : { "root" : "seeds_mu+_1000MeV.root", "summary" : "seeds_mu+_1000MeV.json" }
@@ -238,9 +251,9 @@ the same functions of `validation_metrics.hpp`, and is bound by the same rule: v
 }
 ```
 
-Every key is required, as for `tracker_validation`; the keys, with their type, unit, range, reference value and
+Every key is required, as for `track_validation`; the keys, with their type, unit, range, reference value and
 justification, are in the Configuration section of the Doxygen block of the module
-(`src/processes/tracker/validation/seeds/seed_validation.cpp`).
+(`src/processes/tracker/validation/seed_validation/seed_validation.cpp`).
 
 - **Association.** The hits of a seed are its distinct digits; the seed belongs to the particle that owns most of them
   ([Association](#association)); matched at purity >= `min_purity`. Among the matched seeds of a particle the one
@@ -252,16 +265,19 @@ justification, are in the Configuration section of the Doxygen block of the modu
   with digits in only two stations cannot have a seed (three stations are needed): it counts in the denominator.
 - **Seeds per particle**: the matched seeds of each reconstructable particle (mean and median). **Fake seeds**: seeds
   not matched; the fake rate is their fraction of all seeds.
-- **Quality failures** (`seeds.quality_failures`): the seeds whose `kalman::seed_quality()`, recomputed with a session
-  of the engine (so the job needs `sand::tracker::kalman::engine` in its globals), does not return the status ok. A
-  seeder drops such seeds, so the count is 0 for one that keeps the contract of the seeds.
+- **Chi2 and ndf** of each seed are those that the seed finder stored (`seeding::seed_quality()`); the module does not
+  recompute them and needs no session of the engine. The check of `512_tracker_seed_finder` verifies them on every
+  stored seed. Until issue 207 the summary had `seeds.quality_failures`, the stored seeds whose quality, recomputed,
+  failed (always 0); the key no longer exists.
 - **Residuals and pulls.** For every matched seed (primary match or clone) whose particle crosses the seed plane: seed
   minus true state of x, y, tx, ty, q/p and t on that plane (`mc_truth::particle_truth::crossing_at()`, the crossing
   closest in time to the seed), and the pulls with the diagonal of the seed covariance. A matched seed whose most
-  downstream point was made by another particle has no true state on its plane (`with_truth` counts the others).
-  Per group: core mean and core sigma ([Fit quality](#fit-quality)), median, half width of the central 68% (16-84%),
-  and `tail_3`, the fraction of |x| beyond 3. Also: **dp/p** with p = |q| / |q/p| and the fraction within 20%,
-  **charge correct** (sign of q/p), and the fractions of seeds with |t - t_true| within 2 and 5 ns.
+  downstream point was made by another particle has no true state on its plane (`with_truth` counts the others). Per
+  group: core mean and core sigma ([Fit quality](#fit-quality)), median, half width of the central 68% (16-84%), and
+  `tail_3`: for the pulls the fraction of |x| beyond 3, for the residuals and dp/p the fraction of |x - core mean|
+  beyond 3 core sigmas, as in the track validation (until issue 207 the seed validation counted every tail on the
+  values, so beyond 3 mm, 3 ns or 3 1/MeV for the residuals). Also: **dp/p** with p = |q| / |q/p| and the fraction
+  within 20%, **charge correct** (sign of q/p), and the fractions of seeds with |t - t_true| within 2 and 5 ns.
 - **Time separation.** For each pair of matched seeds of one window, the time difference dt against
   sigma = sqrt(C_tt,a + C_tt,b), and the true difference. Pairs of seeds of different interactions (the interaction of
   the top ancestor of the particle) measure how well the seed time separates interactions that share a window: median
@@ -274,5 +290,5 @@ digits, stations, momentum and angle at production, found, seeds) and `pairs`, a
 `efficiency_theta`. The JSON summary holds `seeds`, `efficiency` by group, `efficiency_versus_momentum` and
 `efficiency_versus_theta`, `matched` by group, `matched_versus_momentum`, `windows`, `windows_with_two_interactions`
 (windows with matched seeds of two or more interactions),
-`pairs_same_interaction` and `pairs_different_interactions`. The framework test `412_tracker_seed_finder` runs the
-module on the test sample of the image and `412_tracker_seed_validation_output` checks the two files.
+`pairs_same_interaction` and `pairs_different_interactions`. The framework test `512_tracker_seed_finder` runs the
+module on the test sample of the image and `512_tracker_seed_validation_output` checks the two files.

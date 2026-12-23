@@ -2,8 +2,9 @@
 """Check that the reconstruction does not depend on the Monte Carlo truth (ctest mc_truth_boundary).
 
 Repository rule (AGENTS.md, docs/writing_new_modules.md): the library sand_tracker_mc_truth
-(src/data/tracker/mc_truth) gives access to the Monte Carlo truth and is for validation only. A reconstruction
-component that used it, even through another library, would look good on simulation and could not run on real data.
+(src/data/tracker/validation/mc_truth) gives access to the Monte Carlo truth and is for validation only. A
+reconstruction component that used it, even through another library, would look good on simulation and could not run
+on real data.
 Only the directories of ALLOWED may use it. Two levels are checked:
 
 1. Link level, transitive: no target outside ALLOWED reaches LIBRARY in the link graph, directly or through other
@@ -39,10 +40,13 @@ HEADER_FOLDER = "mc_truth"
 #: The allow-list, the only place where it is kept: (directory relative to the repository root, reason). A target
 #: is allowed if its source directory is one of these or lies below one; a code file likewise.
 ALLOWED = [
-    ("src/data/tracker/mc_truth", "the library itself"),
-    ("src/processes/tracker/ideal_tracks", "tracker_ideal_tracks: tracks built from the truth, a validation module"),
+    ("src/data/tracker/validation",
+     "the libraries of the validation: sand_tracker_validation_truth_comparison and the Monte Carlo truth itself "
+     "(mc_truth)"),
     ("tests", "standalone tests and framework test modules: they compare the reconstruction with the truth"),
-    ("src/processes/tracker/validation", "tracker_validation: validation of the tracks against the truth"),
+    ("src/processes/tracker/validation",
+     "the validation modules: track_validation and seed_validation (the tracks and the seeds against the truth) and "
+     "ideal_tracks (tracks built from the truth)"),
 ]
 
 #: Folders whose code files are scanned for includes, relative to the repository root. tests/ is allowed as a whole.

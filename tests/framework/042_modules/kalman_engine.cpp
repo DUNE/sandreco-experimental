@@ -1,12 +1,12 @@
-#include <kalman/daf.hpp>
-#include <kalman/engine.hpp>
-#include <kalman/hypothesis.hpp>
-#include <kalman/material.hpp>
-#include <kalman/measurement.hpp>
-#include <kalman/propagator.hpp>
-#include <kalman/session.hpp>
-#include <kalman/state.hpp>
-#include <kalman/track.hpp>
+#include <kalman_engine/kalman/daf.hpp>
+#include <kalman_engine/engine.hpp>
+#include <kalman_engine/kalman_bridge/hypothesis.hpp>
+#include <kalman_engine/kalman/material.hpp>
+#include <kalman_engine/kalman/measurement.hpp>
+#include <kalman_engine/kalman/propagator.hpp>
+#include <kalman_engine/kalman/session.hpp>
+#include <kalman_engine/kalman/state.hpp>
+#include <kalman_engine/kalman/track.hpp>
 
 #include <magnetic_field/magnetic_field.hpp>
 #include <material/material_budget.hpp>
@@ -55,7 +55,7 @@ namespace sand::test {
     void check_engine_settings(const engine& kf) const;
     void check_propagation(const particle_hypothesis& mu);
     void check_settings_used(const particle_hypothesis& mu);
-    void check_wire_time();
+    void check_calibration();
     void check_hypotheses(const sand::particle_table& table) const;
     void check_fit(const particle_hypothesis& mu);
 
@@ -110,9 +110,6 @@ namespace sand::test {
       m_kf = kf.make_session();
     }
     UFW_ASSERT(static_cast<bool>(m_kf), "make_session() gave an unbound session");
-    UFW_ASSERT(kf.material() == nullptr, "the engine has a material with the \"none\" material model: {}",
-               kf.material() ? kf.material()->description() : "");
-    UFW_ASSERT(!m_kf.has_material(), "a session of an engine without material has a material");
     // A second session from the same engine is bound too, and independent of the first
     {
       session other = kf.make_session();
@@ -127,7 +124,7 @@ namespace sand::test {
     auto const mu = hypothesis_from_pdg(table, 13);
     check_propagation(mu);
     check_settings_used(mu);
-    check_wire_time();
+    check_calibration();
     check_fit(mu);
     UFW_INFO("sand::tracker::kalman::engine: all checks passed.");
   }
@@ -136,14 +133,14 @@ namespace sand::test {
   void kalman_engine::check_engine_settings(const engine& kf) const {
     auto const& c = kf.calibration();
     auto const& p = kf.propagator_settings();
-    UFW_ASSERT(c.drift_velocity == 0.04 && c.wire_velocity == 180. && c.time_resolution == 2.5 && c.t0_offset == 12.,
-               "calibration of the engine: {} {} {} {}", c.drift_velocity, c.wire_velocity, c.time_resolution,
+    UFW_ASSERT(c.drift.velocity == 0.04 && c.wire_velocity == 180. && c.time_resolution == 2.5 && c.t0_offset == 12.,
+               "calibration of the engine: {} {} {} {}", c.drift.velocity, c.wire_velocity, c.time_resolution,
                c.t0_offset);
     UFW_ASSERT(p.max_step == 10. && p.max_slope == 50., "propagator settings of the engine: {} {}", p.max_step,
                p.max_slope);
     auto const& sc = m_kf.calibration();
     auto const& sp = m_kf.propagator_settings();
-    UFW_ASSERT(sc.drift_velocity == c.drift_velocity && sc.wire_velocity == c.wire_velocity
+    UFW_ASSERT(sc.drift.velocity == c.drift.velocity && sc.wire_velocity == c.wire_velocity
                    && sc.time_resolution == c.time_resolution && sc.t0_offset == c.t0_offset,
                "the calibration of the session differs from the one of the engine");
     UFW_ASSERT(sp.max_step == p.max_step && sp.max_slope == p.max_slope,
@@ -178,7 +175,7 @@ namespace sand::test {
       auto const a = m_kf.propagate(in, z, mu);
       auto const b = propagate(in, z, mu, probe, pc);
       UFW_ASSERT(a && b, "propagation to z = {} failed", z);
-      UFW_ASSERT(a->out.z == b->out.z && a->out.direction == b->out.direction && a->path_length == b->path_length,
+      UFW_ASSERT(a->out.z == b->out.z && a->out.direction == b->out.direction,
                  "session and free propagate() differ at z = {}", z);
       for (unsigned int i = 0; i < s_dim; ++i) {
         UFW_ASSERT(a->out.par[i] == b->out.par[i], "par[{}] differs at z = {}", i, z);
@@ -209,7 +206,6 @@ namespace sand::test {
       UFW_ASSERT(close(res->out.par[TY], ty, 1e-6), "helix: ty = {}, expected {}", res->out.par[TY], ty);
       UFW_ASSERT(close(res->out.par[T], sl / (beta * CLHEP::c_light), 1e-6), "helix: t = {}, expected {}",
                  res->out.par[T], sl / (beta * CLHEP::c_light));
-      UFW_ASSERT(close(res->path_length, sl, 1e-4), "helix: path length {}, expected {}", res->path_length, sl);
     }
   }
 
@@ -232,23 +228,14 @@ namespace sand::test {
     UFW_ASSERT(propagate(steep, 10., mu, probe, {10., 1e3}).has_value(), "a straight steep track fails with 1000");
   }
 
-  // The session's wire_time must be the free wire_time with the calibration of the engine
-  void kalman_engine::check_wire_time() {
+  // The session holds the calibration of the engine: its configured t0 offset enters the free wire_time()
+  void kalman_engine::check_calibration() {
     auto s = make_state();
     s.z    = 500.;
     wire_geometry const w{{-2000., -15., 500.}, {2000., -15., 500.}};
-    for (int side : {+1, -1}) {
-      auto const a = m_kf.wire_time(s, w, side);
-      auto const b = wire_time(s, w, side, m_kf.calibration());
-      UFW_ASSERT(a.value == b.value, "wire_time differs for side {}", side);
-      for (unsigned int i = 0; i < s_dim; ++i) {
-        UFW_ASSERT(a.H[i] == b.H[i], "H[{}] of wire_time differs for side {}", i, side);
-      }
-    }
-    // the configured offset enters the prediction
     reco_calibration no_offset = m_kf.calibration();
     no_offset.t0_offset        = 0.;
-    double const d             = m_kf.wire_time(s, w, +1).value - wire_time(s, w, +1, no_offset).value;
+    double const d             = wire_time(s, w, +1, m_kf.calibration()).value - wire_time(s, w, +1, no_offset).value;
     UFW_ASSERT(close(d, 12., 1e-9), "the t0 offset of the engine is not used: {}", d);
   }
 
@@ -290,7 +277,7 @@ namespace sand::test {
       int const side = d >= 0 ? +1 : -1;
       true_side.push_back(side);
       drift.push_back(std::abs(d));
-      double const tdc = m_kf.wire_time(current, w, side).value;
+      double const tdc = wire_time(current, w, side, m_kf.calibration()).value;
       trk.sites.push_back({z, {{w, tdc, +1, 2u * k + 1u}, {w, tdc, -1, 2u * k}}});
     }
 

@@ -95,3 +95,13 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_S
 add_test(NAME mc_truth_boundary
          COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_mc_truth_boundary.py --root ${CMAKE_SOURCE_DIR}
                  --graph ${mc_truth_link_graph} --overlay ${CMAKE_CURRENT_BINARY_DIR}/mc_truth_sources)
+
+# The Kalman core includes neither the geometry nor the tracker types (check_kalman_core_includes.py, allow-list
+# there): it shares the target sand_tracker_kalman_engine with the bridge and the global, so the link does not check it.
+# The copy of the src/ code made above for mc_truth_boundary holds every code file of src/, which the resolution of
+# the includes needs when the CI test job has deleted src/.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                                       ${CMAKE_CURRENT_SOURCE_DIR}/check_kalman_core_includes.py)
+add_test(NAME kalman_core_includes
+         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_kalman_core_includes.py
+                 --root ${CMAKE_SOURCE_DIR} --overlay ${CMAKE_CURRENT_BINARY_DIR}/mc_truth_sources)

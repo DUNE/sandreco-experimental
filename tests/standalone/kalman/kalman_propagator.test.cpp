@@ -3,14 +3,15 @@
 
 #include <test_helpers.hpp>
 #include "kalman_test_helpers.hpp"
-#include <kalman/particle.hpp>
-#include <kalman/propagator.hpp>
+#include <kalman_engine/kalman/particle.hpp>
+#include <kalman_engine/kalman/propagator.hpp>
 
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -18,6 +19,7 @@
 using namespace sand::tracker::kalman;
 using sand::tracker::kalman::test::alpha;
 using sand::tracker::kalman::test::mu;
+using sand::tracker::kalman::test::momentum_of;
 using sand::tracker::kalman::test::proton;
 using sand::tracker::kalman::test::uniform_probe;
 
@@ -44,6 +46,24 @@ namespace {
 
 BOOST_AUTO_TEST_SUITE(propagator)
 
+// The named accessors of the state read par and z, bit for bit.
+BOOST_AUTO_TEST_CASE(state_accessors) {
+  auto in = make_state(10.5, -20.25, 0.3, -0.2, -1. / 700., 5.125, -1);
+  in.z    = 123.5;
+  BOOST_CHECK_EQUAL(in.x(), in.par[X]);
+  BOOST_CHECK_EQUAL(in.y(), in.par[Y]);
+  BOOST_CHECK_EQUAL(in.tx(), in.par[TX]);
+  BOOST_CHECK_EQUAL(in.ty(), in.par[TY]);
+  BOOST_CHECK_EQUAL(in.qop(), in.par[QOP]);
+  BOOST_CHECK_EQUAL(in.t(), in.par[T]);
+  BOOST_CHECK_EQUAL(in.position().x(), 10.5);
+  BOOST_CHECK_EQUAL(in.position().y(), -20.25);
+  BOOST_CHECK_EQUAL(in.position().z(), 123.5);
+  BOOST_CHECK_EQUAL(in.x(), 10.5);
+  BOOST_CHECK_EQUAL(in.qop(), -1. / 700.);
+  BOOST_CHECK_EQUAL(in.t(), 5.125);
+}
+
 // A track starting along z in a field along x stays in the yz plane and follows a circle of radius
 // R = p_{perp} / (kappa |q| B), with p_{perp} the momentum component perpendicular to the field: here the track is
 // perpendicular to the field, so p_{perp} = p, and |q| = 1. For a negative charge the force q v x B points towards -y.
@@ -65,7 +85,6 @@ BOOST_AUTO_TEST_CASE(helix_in_uniform_field) {
     BOOST_CHECK_CLOSE(res->out.par[Y], y, 1e-6);
     BOOST_CHECK_CLOSE(res->out.par[TY], ty, 1e-6);
     BOOST_CHECK_CLOSE(res->out.par[T], s / (beta * CLHEP::c_light), 1e-6);
-    BOOST_CHECK_CLOSE(res->path_length, s, 1e-4);
   }
 }
 
@@ -80,9 +99,8 @@ BOOST_AUTO_TEST_CASE(alpha_time_of_flight_and_momentum) {
   uniform_probe ub(B, 0., 0.);
   auto& bf      = ub.probe;
   auto const in = make_state(0., 0., 0., 0., q / p, 0.);
-  BOOST_CHECK_CLOSE(momentum(in, he), p, 1e-12);
-  BOOST_CHECK_CLOSE(momentum(in, mu), p / 2., 1e-12); // the same q/p read as a unit charge
-  BOOST_CHECK_EQUAL(momentum(make_state(0., 0., 0., 0., 0., 0.), he), HUGE_VAL);
+  BOOST_CHECK_CLOSE(momentum_of(in, he), p, 1e-12);
+  BOOST_CHECK_CLOSE(momentum_of(in, mu), p / 2., 1e-12); // the same q/p read as a unit charge
   auto const res = propagate(in, z1, he, bf, {10., 1e3});
   BOOST_REQUIRE(res);
   double const R    = p / (kappa * q * B);
@@ -92,7 +110,7 @@ BOOST_AUTO_TEST_CASE(alpha_time_of_flight_and_momentum) {
   BOOST_CHECK_CLOSE(res->out.par[Y], R - root, 1e-6);
   BOOST_CHECK_CLOSE(res->out.par[TY], z1 / root, 1e-6);
   BOOST_CHECK_CLOSE(res->out.par[T], s / (beta * CLHEP::c_light), 1e-6);
-  BOOST_CHECK_CLOSE(momentum(res->out, he), p, 1e-12);
+  BOOST_CHECK_CLOSE(momentum_of(res->out, he), p, 1e-12);
   // The unit-charge formula sqrt(1 + m^2 (q/p)^2) would give a time about twice as long for this alpha
   double const beta_unit = 1. / std::sqrt(1. + he.mass * he.mass * (q / p) * (q / p));
   BOOST_CHECK_GT(s / (beta_unit * CLHEP::c_light) / res->out.par[T], 1.9);
@@ -118,7 +136,8 @@ BOOST_AUTO_TEST_CASE(derivatives_vs_finite_differences) {
     s[TY]  = u(rng);
     s[QOP] = u(rng) / 200.; // |p| down to 200 MeV for |q| = 1
     s[T]   = 10. * u(rng);
-    detail::field_vector const b{0.6 + 0.2 * u(rng), 0.2 * u(rng), 0.2 * u(rng)};
+    // Braces: the three draws in this order
+    sand::dir_3d const b{0.6 + 0.2 * u(rng), 0.2 * u(rng), 0.2 * u(rng)};
     int const sigma = n % 2 ? +1 : -1;
     auto const& hyp = hyps[n % 3];
     vector_t f;
@@ -251,7 +270,6 @@ BOOST_AUTO_TEST_CASE(straight_track_time_independent_of_mass) {
   auto const rpr = propagate(in, 1000., proton, bf, cfg);
   BOOST_REQUIRE(rmu && rpr);
   double const length = 1000. * std::sqrt(1. + 0.3 * 0.3 + 0.4 * 0.4);
-  BOOST_CHECK_CLOSE(rmu->path_length, length, 1e-9);
   BOOST_CHECK_CLOSE(rmu->out.par[T], 2. + length / CLHEP::c_light, 1e-9);
   BOOST_CHECK_EQUAL(rmu->out.par[T], rpr->out.par[T]);
   BOOST_CHECK_EQUAL(rmu->F(T, QOP), rpr->F(T, QOP));
@@ -262,7 +280,7 @@ BOOST_AUTO_TEST_CASE(straight_track_time_independent_of_mass) {
 //   z = zc + R cos phi_h,  y = yc + R sin phi_h,  x = x0 + sign(q) R tan(lambda_dip) (phi_h - phi_h0),
 // travelled with phi_h increasing for a positive charge. The state built from the helix parameters is propagated with
 // the Runge-Kutta propagator to another point of the helix and compared with it; the inverse relations, |v| and the
-// path length are checked too. The same q/p gives the same trajectory for a unit charge and for an alpha.
+// momentum are checked too. The same q/p gives the same trajectory for a unit charge and for an alpha.
 BOOST_AUTO_TEST_CASE(helix_parametrisation) {
   double const B = 0.6, R = 2000., x0 = 100., zc = 300., yc = -50., dphi = 0.3;
   uniform_probe ub(B, 0., 0.);
@@ -284,7 +302,7 @@ BOOST_AUTO_TEST_CASE(helix_parametrisation) {
           in.par[T]    = 0.;
           in.direction = -sq * std::sin(phi0) > 0 ? +1 : -1;
           // p_perp = kappa |q| B R and p = p_perp / cos lambda_dip
-          BOOST_CHECK_CLOSE(momentum(in, hyp), kappa * hyp.abs_charge * B * R / cl, 1e-10);
+          BOOST_CHECK_CLOSE(momentum_of(in, hyp), kappa * hyp.abs_charge * B * R / cl, 1e-10);
           // |v| = 1 / (cos lambda_dip |sin phi_h|)
           double const nv = std::sqrt(1. + in.par[TX] * in.par[TX] + in.par[TY] * in.par[TY]);
           BOOST_CHECK_CLOSE(nv, 1. / (cl * std::abs(std::sin(phi0))), 1e-10);
@@ -298,7 +316,6 @@ BOOST_AUTO_TEST_CASE(helix_parametrisation) {
           BOOST_CHECK_SMALL(o[Y] - (yc + R * std::sin(phi1)), 1e-5);
           BOOST_CHECK_SMALL(o[TX] - (-sq * tl / std::sin(phi1)), 1e-8);
           BOOST_CHECK_SMALL(o[TY] - (-std::cos(phi1) / std::sin(phi1)), 1e-8);
-          BOOST_CHECK_CLOSE(res->path_length, R * dphi / cl, 1e-2); // trapezoidal rule on |v|: 1e-4 relative
           // Inverse relations on the propagated state: sigma, tan lambda_dip, phi_h, 1/R~
           int const sg = res->out.direction;
           BOOST_CHECK_EQUAL(sg, in.direction);
@@ -316,29 +333,25 @@ BOOST_AUTO_TEST_CASE(helix_parametrisation) {
   }
 }
 
-// The particle hypothesis must have a positive |q| (it divides the mass) and a mass that is not negative.
-BOOST_AUTO_TEST_CASE(hypothesis_is_checked) {
+// A massless hypothesis is valid (time of flight at beta = 1). abs_charge > 0 and mass >= 0 are a precondition, not
+// checked by propagate(): hypothesis_from_pdg() guarantees them (framework test 042).
+BOOST_AUTO_TEST_CASE(massless_hypothesis) {
   uniform_probe ub(0.6, 0., 0.);
   auto& bf      = ub.probe;
   auto const in = make_state(0., 0., 0.1, 0.1, -1. / 1000., 0.);
-  BOOST_CHECK_THROW(propagate(in, 100., particle_hypothesis{mu.mass, 0.}, bf, cfg), std::invalid_argument);
-  BOOST_CHECK_THROW(propagate(in, 100., particle_hypothesis{mu.mass, -1.}, bf, cfg), std::invalid_argument);
-  BOOST_CHECK_THROW(propagate(in, 100., particle_hypothesis{-1., 1.}, bf, cfg), std::invalid_argument);
-  BOOST_CHECK_THROW(propagate(in, 100., particle_hypothesis{std::nan(""), 1.}, bf, cfg), std::invalid_argument);
-  BOOST_CHECK_THROW(propagate(in, 100., particle_hypothesis{mu.mass, std::nan("")}, bf, cfg), std::invalid_argument);
   BOOST_CHECK(propagate(in, 100., particle_hypothesis{0., 1.}, bf, cfg));
 }
 
-// The settings have no defaults: a value-initialised config, or a non-positive value, is rejected.
+// The settings have no defaults: a value-initialised config, or a non-positive value, fails the check of their owner
+// (propagate() does not check them, its precondition).
 BOOST_AUTO_TEST_CASE(settings_are_required) {
-  uniform_probe ub(0.6, 0., 0.);
-  auto& bf      = ub.probe;
-  auto const in = make_state(0., 0., 0.1, 0.1, -1. / 1000., 0.);
-  BOOST_CHECK_THROW(propagate(in, 100., mu, bf, propagator_config{}), std::invalid_argument);
-  BOOST_CHECK_THROW(propagate(in, 100., mu, bf, {0., 1e3}), std::invalid_argument);
-  BOOST_CHECK_THROW(propagate(in, 100., mu, bf, {10., -1.}), std::invalid_argument);
-  BOOST_CHECK_THROW(propagate(in, 100., mu, bf, {std::nan(""), 1e3}), std::invalid_argument);
-  BOOST_CHECK(propagate(in, 100., mu, bf, cfg));
+  BOOST_CHECK(check(propagator_config{}));
+  BOOST_CHECK(check(propagator_config{0., 1e3}));
+  BOOST_CHECK(check(propagator_config{10., -1.}));
+  BOOST_CHECK(check(propagator_config{std::nan(""), 1e3}));
+  BOOST_CHECK(check(propagator_config{std::numeric_limits<double>::infinity(), 1e3}));
+  BOOST_CHECK(*check(propagator_config{10., 0.}) == "'propagator.max_slope' must be a finite number > 0, got 0.");
+  BOOST_CHECK(!check(cfg));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

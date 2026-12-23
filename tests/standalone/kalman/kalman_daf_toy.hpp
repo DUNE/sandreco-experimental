@@ -6,12 +6,12 @@
 // BOOST_TEST_MESSAGE): include <boost/test/included/unit_test.hpp> first.
 
 #include "kalman_test_helpers.hpp"
-#include <kalman/daf.hpp>
-#include <kalman/material.hpp>
-#include <kalman/measurement.hpp>
-#include <kalman/particle.hpp>
-#include <kalman/propagator.hpp>
-#include <kalman/track.hpp>
+#include <kalman_engine/kalman/daf.hpp>
+#include <kalman_engine/kalman/material.hpp>
+#include <kalman_engine/kalman/measurement.hpp>
+#include <kalman_engine/kalman/particle.hpp>
+#include <kalman_engine/kalman/propagator.hpp>
+#include <kalman_engine/kalman/track.hpp>
 
 #include <magnetic_field/magnetic_field.hpp>
 
@@ -28,7 +28,7 @@ namespace sand::tracker::kalman::test {
   // The library has no default values: the tests set every setting. These are the values of the toy, the defaults of
   // the library before the configuration became required; the DAF settings are standard_daf() of the helpers.
   /// Reconstruction calibration: drift velocity 0.05 mm/ns, wire velocity 200 mm/ns, time resolution 3.5 ns, no offset
-  inline reco_calibration const cal{0.05, 200., 3.5, 0.};
+  inline reco_calibration const cal{{0.05}, 200., 3.5, 0.};
   /// Runge-Kutta settings
   inline propagator_config const prop{50., 1e3};
 
@@ -209,7 +209,7 @@ namespace sand::tracker::kalman::test {
         double d, L;
         detail::wire_distance(h.truth.par, wire, d, L);
         double const tdc =
-            h.truth.par[T] + L / cal.wire_velocity + cal.t0_offset + u(rng) * cal.drift_time(0.5 * wire_pitch);
+            h.truth.par[T] + L / cal.wire_velocity + cal.t0_offset + u(rng) * cal.drift.time(0.5 * wire_pitch);
         for (int side : {+1, -1}) {
           s.candidates.push_back({wire, tdc, side, candidate_id(no_noise + h.plane, side)});
         }

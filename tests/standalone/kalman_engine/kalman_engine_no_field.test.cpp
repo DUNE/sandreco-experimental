@@ -1,17 +1,17 @@
 #define BOOST_TEST_MODULE kalman_engine_no_field
 #include <boost/test/included/unit_test.hpp>
 
-#include <kalman/engine.hpp>
+#include <kalman_engine/engine.hpp>
 #include <test_helpers.hpp>
 
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>
 
-#include <exception>
+#include <stdexcept>
 #include <string>
 
 // sand::tracker::kalman::engine takes the field from sand::geoinfo: with a sand::geoinfo that has no field, the
-// construction fails with a message that says how to configure it. sand::geoinfo is a global of the context, built
+// construction fails with std::invalid_argument (a configuration error) and a message that says how to configure it. sand::geoinfo is a global of the context, built
 // once per program, so this case has its own test program.
 #ifndef SAND_IMAGE_DATA_DIR
 #  error "SAND_IMAGE_DATA_DIR must be defined"
@@ -53,7 +53,7 @@ BOOST_AUTO_TEST_CASE(geoinfo_without_field) {
   std::string what;
   try {
     engine const kf(cfg);
-  } catch (const std::exception& e) {
+  } catch (const std::invalid_argument& e) {
     what = e.what();
   }
   BOOST_CHECK_MESSAGE(contains(what, "sand::geoinfo has no magnetic field"), "unexpected error: '" << what << "'");

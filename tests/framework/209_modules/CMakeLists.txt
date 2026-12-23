@@ -1,0 +1,11 @@
+sandreco_add_test_process(sand_test_ecal_split_input)
+
+target_sources(sand_test_ecal_split_input PRIVATE ecal_split_input.cpp)
+
+target_link_libraries(sand_test_ecal_split_input PRIVATE ROOT::MathCore)
+
+sandreco_add_test_process(sand_test_ecal_split)
+
+target_sources(sand_test_ecal_split PRIVATE ecal_split.cpp)
+
+target_link_libraries(sand_test_ecal_split PRIVATE sand_ecal_clustering)

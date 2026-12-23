@@ -22,9 +22,9 @@ the particle hypothesis and a list of `site`s, ordered along the motion of the p
 [Fit direction](#fit-direction). A site is a wire plane (`z`) with its `measurement_candidate`s.
 Each candidate is a wire, a measured TDC time and a side (+1 or -1), plus an opaque `id` that the fit does not use
 (for example the index of the digit). A wire digit gives two candidates, one per side. Other digits on the same plane
-are more candidates. The wires of a site must lie on its plane, within 1 μm. The reconstruction module builds the
-sites from the digits. That, the track finder and the competition of several tracks for the same digits are outside
-the library.
+are more candidates. The wires of a site must lie on its plane: a precondition that the fit does not check, guaranteed by
+the planes of `sand::geoinfo` from which the reconstruction modules build the sites. Building the sites, the track finder
+and the competition of several tracks for the same digits are outside the library.
 
 The particle hypothesis is the one of the track (`track::hypothesis`). It enters every propagation of the fit: time of
 flight, energy loss and multiple scattering ([Propagator f](propagation.md#propagator-f) and [Material effects](propagation.md#material-effects)).
@@ -79,8 +79,8 @@ In the toy, `prediction` gives the same left-right efficiency as `equal` with a 
 with a 1 mm, 2 ns seed ([toy results](validation.md#deterministic-annealing-filter-on-toy-tracks)). The tests use `equal`.
 
 A track can also bring its own weights for the first pass, `track::initial_weights` (one per candidate, each in [0, 1]):
-when not empty they replace the configured choice for that track only. The refit of a stored track uses them to start
-from the weights of its previous fit ([Conversion to tracker::track](usage.md#conversion-to-trackertrack)). Weights that do not match the candidates of the
+when not empty they replace the configured choice for that track only. The track finder uses them to refit the hits it
+keeps from the weights of its first fit (`prune_and_refit()`). Weights that do not match the candidates of the
 track, in number or range, make the input invalid.
 
 ## Final pass
@@ -119,11 +119,15 @@ values of chi2/ndf in the toy are in the [toy results](validation.md#determinist
 pass and the site. Failures do not throw. The result is valid only if the outcome is `ok()`; after a failure
 `track::fit` is empty.
 
+The settings are not checked here: they must pass `check()` of each struct (`daf_config`, `reco_calibration`,
+`propagator_config`), which their owner, the engine, runs on its configuration (precondition of `daf_fit()`). There
+is therefore no status for invalid settings; the value `invalid_config` of `sand::tracker::track::fit_status` stays in
+the file format and is not produced.
+
 | `status` | When |
 |----------|------|
 | `ok` | the fit succeeded |
-| `invalid_config` | the `daf_config` is not valid (`check()` explains why), or the calibration or the propagation settings are not positive (a value-initialised struct) |
-| `invalid_input` | a particle hypothesis with \|q\| <= 0 or a negative mass, a seed direction other than ±1, a fit direction other than the two values, no sites, a site without candidates, a side other than ±1, a wire off the plane of its site, sites not strictly monotonic in z in the order that the fit direction and the seed direction require ([Fit direction](#fit-direction)), initial weights of the track (`track::initial_weights`) not one per candidate or not in [0, 1] |
+| `invalid_input` | a seed direction other than ±1, a fit direction other than the two values, no sites, a site without candidates, a side other than ±1, sites not strictly monotonic in z in the order that the fit direction and the seed direction require ([Fit direction](#fit-direction)), initial weights of the track (`track::initial_weights`) not one per candidate or not in [0, 1] |
 | `propagation_failed` | a propagation failed (track too steep; along the motion, particle stopped in the material), in a pass or when propagating the seed for the initial weights |
 | `not_positive_definite` | the seed, a filtered or a smoothed covariance is not positive definite, or the smoother could not invert a predicted covariance |
 | `no_measurements` | in a pass every candidate of every site was below `min_weight` |
