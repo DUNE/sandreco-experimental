@@ -4,7 +4,6 @@
 #include <test_helpers.hpp>
 
 #include <common/timeslicer.h>
-#include <time_windows/timed_hit.hpp>
 #include <time_windows/time_windows.hpp>
 
 #include <cmath>
@@ -20,7 +19,6 @@
 
 using sand::tracker::hits_per_window;
 using sand::tracker::make_time_windows;
-using sand::tracker::time_ordered_hits;
 using sand::tracker::tracker_hits;
 using sand::tracker::tracker_hits_index;
 
@@ -68,7 +66,6 @@ namespace {
 BOOST_AUTO_TEST_CASE(empty_store_gives_no_window) {
   tracker_hits const store;
   BOOST_TEST(make_time_windows(store, 25., 1).empty());
-  BOOST_TEST(time_ordered_hits(store).empty());
   BOOST_TEST(hits_per_window(store, sand::reco::timeranges{}).empty());
 }
 
@@ -165,15 +162,8 @@ BOOST_AUTO_TEST_CASE(best_is_the_median_of_the_best_times) {
 }
 
 BOOST_AUTO_TEST_CASE(identical_times_are_ordered_by_key) {
-  // Same start, different ends: the order is by position in the store
+  // Same start, different ends: the order of the hits of a window is by position in the store
   auto const store = make_store({{50., 80.}, {50., 60.}, {50., 70.}, {10., 20.}});
-  auto const refs  = time_ordered_hits(store);
-  std::vector<std::size_t> order;
-  for (auto const& r : refs) {
-    order.push_back(r.position());
-    BOOST_TEST(r.t() == store[r.position()].crossing_interval().earliest());
-  }
-  BOOST_TEST(order == (std::vector<std::size_t>{3, 0, 1, 2}), boost::test_tools::per_element());
   auto const w = make_time_windows(store, 0., 1);
   BOOST_TEST_REQUIRE(w.size() == 2u);
   auto const keys = hits_per_window(store, to_timeranges(w));
@@ -241,17 +231,6 @@ BOOST_AUTO_TEST_CASE(every_hit_is_in_exactly_one_window) {
       BOOST_TEST(s == 1);
     }
   }
-}
-
-BOOST_AUTO_TEST_CASE(timed_hit_is_time_ordered_for_the_timeslicer) {
-  BOOST_TEST(sand::reco::is_time_ordered<sand::tracker::timed_hit>);
-  auto const store = make_store({{10., 30.}, {0., 5.}});
-  auto const refs  = time_ordered_hits(store);
-  BOOST_TEST_REQUIRE(refs.size() == 2u);
-  BOOST_TEST(refs[0].t() == 0.);
-  BOOST_TEST(refs[0].key() == store.key(1));
-  BOOST_TEST(refs[1].t() == 10.);
-  BOOST_TEST(refs[1].key() == store.key(0));
 }
 
 BOOST_AUTO_TEST_CASE(hits_per_window_keeps_one_entry_per_window) {

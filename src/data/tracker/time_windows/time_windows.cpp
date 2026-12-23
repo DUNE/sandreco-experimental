@@ -1,5 +1,4 @@
 #include "time_windows.hpp"
-#include "timed_hit.hpp"
 
 #include <common/timeslicer.h>
 
@@ -9,9 +8,54 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <limits>
+#include <vector>
 
 namespace sand::tracker {
+
+  namespace {
+
+    // A time-ordered reference to a hit of the store `tracker_hits`, for sand::reco::timeslicer: the key of the hit and
+    // the time t() the windows are made of, the start (earliest) of the interval of the crossing times of the hit,
+    // sand::tracker::wire_hit::crossing_interval().earliest(). It does not resolve the key; the hit is *key() in the
+    // context of the store.
+    class timed_hit {
+     public:
+      timed_hit(tracker_hits_index key, double time) : m_key(key), m_time(time) {}
+
+      // Start of the crossing interval of the hit [ns]: the time of the windows, used by sand::reco::timeslicer
+      double t() const { return m_time; }
+
+      // Key of the hit in the store `tracker_hits`
+      const tracker_hits_index& key() const { return m_key; }
+
+      // Position of the hit in the store
+      std::size_t position() const { return m_key.get(); }
+
+     private:
+      tracker_hits_index m_key; // Key of the hit
+      double m_time;            // Start of the crossing interval [ns]
+    };
+
+    static_assert(sand::reco::is_time_ordered<timed_hit>, "sand::reco::timeslicer needs t() on the references");
+
+    // The hits of a store as time-ordered references: by t() (the start of the crossing interval), equal times by
+    // position in the store, so that the order is reproducible. The crossing interval of every hit is finite: not
+    // checked here, the hit builder checks it as it makes each hit.
+    std::vector<timed_hit> time_ordered_hits(const tracker_hits& hits) {
+      std::vector<timed_hit> refs;
+      refs.reserve(hits.size());
+      for (std::size_t i = 0; i < hits.size(); ++i) {
+        refs.emplace_back(hits.key(i), hits[i].crossing_interval().earliest());
+      }
+      std::sort(refs.begin(), refs.end(), [](const timed_hit& lhs, const timed_hit& rhs) {
+        return lhs.t() < rhs.t() || (lhs.t() == rhs.t() && lhs.position() < rhs.position());
+      });
+      return refs;
+    }
+
+  } // namespace
 
   std::vector<reco::timerange> make_time_windows(const tracker_hits& hits, double margin, std::size_t min_hits) {
     std::vector<reco::timerange> windows;

@@ -24,7 +24,7 @@ namespace sand::tracker {
    * @brief Time windows from the crossing intervals of the tracker hits.
    *
    * 1. The hits are ordered by the start (earliest) of their crossing interval,
-   *    sand::tracker::wire_hit::crossing_interval(), equal starts by position in the store (time_ordered_hits()), so
+   *    sand::tracker::wire_hit::crossing_interval(), equal starts by position in the store, so
    *    that the result is reproducible.
    * 2. A window starts with the first hit; each following hit joins it if its interval overlaps the window or starts
    *    at most `margin` after its end (start - end <= margin); otherwise it starts the next window. The end of a
@@ -53,7 +53,7 @@ namespace sand::tracker {
   /**
    * @brief The keys of the hits of each time window.
    *
-   * The hits are ordered by time_ordered_hits() and sliced with sand::reco::timeslicer::slice_disjoint(): a hit
+   * The hits are ordered as in make_time_windows() and sliced with sand::reco::timeslicer::slice_disjoint(): a hit
    * belongs to the window [earliest, latest) that contains the start of its crossing interval, and to at most one
    * window. A hit outside every window (for example in a window dropped by the `min_hits` of the slicer) is in none.
    *

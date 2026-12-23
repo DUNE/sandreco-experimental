@@ -133,15 +133,11 @@ alone on one core: negligible in the job (9 s for the 250 spills, digitization a
 ### Using the windows
 
 A consumer (seed, track finding) reads the store and the windows and slices locally; the hits are never copied. The
-time windows library (`sand_tracker_time_windows`, headers `time_windows/timed_hit.hpp` and
-`time_windows/time_windows.hpp`) gives what it needs:
+time windows library (`sand_tracker_time_windows`, header `time_windows/time_windows.hpp`) gives what it needs:
 
-- `sand::tracker::timed_hit`: a time-ordered reference to a hit of the store, its key and `t()`, the start of its
-  crossing interval, the time of the windows. It is what `sand::reco::timeslicer` slices.
-- `sand::tracker::time_ordered_hits(hits)`: the hits of the store as `timed_hit`, ordered by `t()`, equal times by
-  position in the store.
 - `sand::tracker::hits_per_window(hits, windows)`: the keys of the hits of each window, one vector per window in the
-  order of the windows (empty for a window without hits), each ordered by time; made with
+  order of the windows (empty for a window without hits), each ordered by the start of the crossing interval, equal
+  starts by position in the store; made with
   `sand::reco::timeslicer::slice_disjoint()`. The windows must be ordered and disjoint, as the slicer makes them.
 
 ```cpp
