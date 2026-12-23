@@ -19,9 +19,11 @@ covered here.
 These rules hold for every file of the chain.
 
 1. **Layers.** Each layer uses only the layers below it. No module depends on another module. No library depends on
-   a module.
+   a module. A library of the chain is a service offered by a global data object (rule 12); code used by one module
+   only is in the folder of that module.
 2. **Every file has a purpose.** One recognisable concept per file, named after it. No file created only to hold
-   leftover code, no file mixing unrelated code, no concept split across files without reason.
+   leftover code, no file mixing unrelated code, no concept split across files without reason. For headers, rule 11
+   says when a concept has a header of its own.
 3. **Validation is separate from reconstruction.** Everything used only for validation or studies lives under
    validation, in its folders and its targets.
 4. **One source for every piece of information.** One measurement model, one geometry convention, one definition of
@@ -52,10 +54,19 @@ These rules hold for every file of the chain.
    through them go with them.
 10. **The tests do not decide the structure of the code.** A public function, a type or a separate file exists only
     if something other than a test uses it; a function used only in its own file is in the unnamed namespace of
-    that file. The tests go through what the chain uses. The exception is the numerical formulas where a small error
+    that file (rule 11), and a library exists only for the users of rule 12, never for its tests. The tests go through what the chain uses. The exception is the numerical formulas where a small error
     would not show in the final result: those of the Kalman core (Jacobians, material effects, wire distance), and the
     circle of the triplet seeder (`seeding::triplets::detail::circle_state()`), since the seed is refitted on the
     wires. They keep tests of their own, through a function in `detail` where they are not public.
+11. **Headers.** A header holds one concept and has its name. What a single .cpp uses is in the unnamed namespace of
+    that file. A header with a single user, tests excluded, is merged into that user when it is a detail of it; it
+    stays on its own when it is a concept of its own. The headers of the modules, the data types of `include/tracker`
+    and the code kept for a step already in the plan (rule 9) are not concerned.
+12. **Libraries.** A library is a service that offers an algorithm. It exists only when different processes run the
+    same calculation on different inputs, and a global data object offers it. Its public headers hold only the global
+    and the types and functions needed to use it. Headers and code are in the folder of the global, in subfolders
+    where needed. When the input is the same, the calculation runs once, in a process, and its result goes to the
+    next ones as data.
 
 Two examples of "checks once, at the source":
 
