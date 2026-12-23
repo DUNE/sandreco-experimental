@@ -1,14 +1,14 @@
 #include <tracker_hit_builder.hpp>
 
-#include "make_hit.hpp"
-
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
 #include <kalman_engine/engine.hpp>
 
 #include <ufw/context.hpp>
 #include <ufw/factory.hpp>
+#include <ufw/utils.hpp>
 
+#include <cmath>
 #include <stdexcept>
 
 namespace sand::tracker {
@@ -19,8 +19,8 @@ namespace sand::tracker {
    * \brief Builds the store of tracker hits, `tracker_hits`, from the digits of the tracker.
    *
    * One sand::tracker::wire_hit per digit, in the order of the digits, so that the position of a hit in the store is
-   * the position of its digit in the collection (sand::tracker::wire_hit::digit()). Each hit is made by
-   * sand::tracker::make_hit() (make_hit.hpp) with the wire of the digit, sand::geoinfo::tracker_info::wire_at() of its
+   * the position of its digit in the collection (sand::tracker::wire_hit::digit()). Each hit is made by make_hit(), a
+   * private member function of the module, with the wire of the digit, sand::geoinfo::tracker_info::wire_at() of its
    * channel, and the reconstruction calibration of the Kalman engine (drift and wire velocities, t0 offset), for the
    * interval of the crossing times compatible with the TDC. The hits are shared between the tracks, which hold keys
    * into the store (sand::tracker::track). make_hit() is the only check of the crossing interval: every hit of the
@@ -63,6 +63,18 @@ namespace sand::tracker {
    */
   tracker_hit_builder::tracker_hit_builder()
     : process({{"digi", "sand::tracker::digits"}}, {{"hits", "sand::tracker::tracker_hits"}}) {}
+
+  sand::tracker::wire_hit tracker_hit_builder::make_hit(std::size_t digit_index, const sand::tracker::digi& d,
+                                                        const sand::geoinfo::tracker_info::wire& w,
+                                                        const kalman::reco_calibration& cal) {
+    auto const t = kalman::crossing_time(d.tdc(), w.max_radius, w.length(), cal);
+    // The only check of the crossing interval of a hit: the time windows and the time order of the hits rely on it
+    if (!std::isfinite(t.earliest()) || !std::isfinite(t.best()) || !std::isfinite(t.latest())) {
+      UFW_ERROR("sand::tracker::make_hit: digit {} (TDC {} ns) has a crossing interval {} that is not finite.",
+                digit_index, d.tdc(), t);
+    }
+    return sand::tracker::wire_hit(digit_index, d.channel(), d.tdc(), t);
+  }
 
   /// \brief Fills the store with one hit per digit of the current context.
   void tracker_hit_builder::run() {

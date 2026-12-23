@@ -34,8 +34,8 @@ namespace sand::tracker {
    *
    * One hit per digit of sand::tracker::digits, in the store `tracker_hits` (public id `tracker_hits_store`), shared
    * between the tracks that use it: a track holds keys into the store (sand::tracker::tracker_hits_index), never
-   * copies. Hits are made by the module sand::tracker::tracker_hit_builder with sand::tracker::make_hit() (its
-   * make_hit.hpp), which reads the wire from sand::geoinfo and the calibration from the Kalman engine.
+   * copies. Hits are made by the module sand::tracker::tracker_hit_builder with its member function make_hit(), which
+   * reads the wire from sand::geoinfo and the calibration from the Kalman engine.
    */
   class wire_hit {
    public:

@@ -454,7 +454,7 @@ Thin modules: they read their configuration, call the libraries and write their 
 | Module (target) | Files | Purpose |
 |---|---|---|
 | spill slicer (`sand_tracker_spill_slicer`) | `spill_slicer.hpp/.cpp` | Reads and checks `margin` and `min_hits`, writes the time windows of the spill |
-| hit builder (`sand_tracker_hit_builder`, class `hit_builder`) | `hit_builder.hpp/.cpp`, `make_hit.hpp/.cpp` | Builds the store of hits from the digits; `make_hit` comes from the engine library and checks the hit it makes, its crossing interval included |
+| hit builder (`sand_tracker_hit_builder`, class `hit_builder`) | `hit_builder.hpp/.cpp` | Builds the store of hits from the digits; `make_hit`, a private static member function of the class, comes from the engine library and checks the hit it makes, its crossing interval included |
 | seed finder (`sand_tracker_seed_finder`) | `seed_finder.hpp/.cpp` | Calls the seed service on each window and writes the seeds |
 | track finder (`sand_tracker_track_finder`, class `track_finder`) | `track_finder.hpp/.cpp` | Reads the finding settings, calls `find_tracks` on each window with the seeds and the reseeding of the seed service, writes the tracks |
 
@@ -591,7 +591,7 @@ used only by tests are step 7.
 | `station_material.hpp/.cpp` | fit service, `kalman_engine/station_material.hpp/.cpp`; `layers()` removed (used only by tests) |
 | `hypothesis.hpp/.cpp` | bridge, with `is_electron(pdg)` |
 | `tracker_hit.hpp/.cpp`: `crossing_time` | core, `measurement.hpp/.cpp` |
-| `tracker_hit.hpp/.cpp`: `make_hit` | hit builder module, `make_hit.hpp/.cpp` |
+| `tracker_hit.hpp/.cpp`: `make_hit` | hit builder module, a private static member function of the class (after step 7b; at step 3 in `make_hit.hpp/.cpp`) |
 | `track_conversion`: `to_tracker_track` ×2, `to_tracker_direction`, `to_tracker_status`, layout checks | bridge, `track_conversion.hpp/.cpp`, with one state copy |
 | `track_conversion`: `add_hypothesis_fit` and the summary composition | bridge, `hypothesis_summary.hpp/.cpp` |
 | `track_conversion`: `to_wire_geometry` | bridge, `kalman_wire.hpp/.cpp` |

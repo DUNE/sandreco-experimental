@@ -4,6 +4,7 @@
 #include <test_helpers.hpp>
 
 #include <tracker/track.h>
+#include <tracker/wire_hit.h>
 
 #include <cmath>
 #include <algorithm>
@@ -14,7 +15,8 @@
 #include <vector>
 
 // sand::tracker::track without the Kalman library: the compact covariance, the content of a track that is not
-// fitted, and the rules of the fit hypothesis and of the hypothesis summaries (validate()). The conversions from and to the Kalman track are tested in tests/standalone/kalman_engine.
+// fitted, the rules of the fit hypothesis and of the hypothesis summaries (validate()), and the default constructed
+// sand::tracker::wire_hit. The conversions from and to the Kalman track are tested in tests/standalone/kalman_engine.
 
 using sand::tracker::track;
 
@@ -240,6 +242,16 @@ BOOST_AUTO_TEST_CASE(not_fitted_track) {
   BOOST_CHECK_THROW(t.validate(), std::invalid_argument);
   // The default track has no valid hypothesis
   BOOST_CHECK_THROW(track{}.validate(), std::invalid_argument);
+}
+
+// The hit that ROOT constructs before reading: no digit, NaN TDC and interval
+BOOST_AUTO_TEST_CASE(default_constructed_hit_is_invalid) {
+  sand::tracker::wire_hit const h;
+  BOOST_TEST(h.digit() == std::numeric_limits<std::size_t>::max());
+  BOOST_TEST(std::isnan(h.tdc()));
+  BOOST_TEST(std::isnan(h.crossing_interval().earliest()));
+  BOOST_TEST(std::isnan(h.crossing_interval().best()));
+  BOOST_TEST(std::isnan(h.crossing_interval().latest()));
 }
 
 FIX_TEST_EXIT
