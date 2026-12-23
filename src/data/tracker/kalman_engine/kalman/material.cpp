@@ -1,4 +1,4 @@
-#include <kalman/material.hpp>
+#include "material.hpp"
 
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>

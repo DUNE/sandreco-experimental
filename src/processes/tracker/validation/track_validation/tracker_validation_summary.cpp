@@ -1,7 +1,7 @@
 #include <tracker_validation.hpp>
 #include <tracker_validation_internal.hpp>
 
-#include <kalman_bridge/hypothesis.hpp>
+#include <kalman_engine/kalman_bridge/hypothesis.hpp>
 #include <validation/output_files.hpp>
 #include <validation/statistics.hpp>
 

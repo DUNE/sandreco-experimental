@@ -2,11 +2,11 @@
 #include <boost/test/included/unit_test.hpp>
 
 #include <kalman_engine/engine.hpp>
-#include <kalman/measurement.hpp>
-#include <kalman/propagator.hpp>
-#include <kalman/session.hpp>
+#include <kalman_engine/kalman/measurement.hpp>
+#include <kalman_engine/kalman/propagator.hpp>
+#include <kalman_engine/kalman/session.hpp>
 #include <kalman_engine/station_material.hpp>
-#include <kalman/track.hpp>
+#include <kalman_engine/kalman/track.hpp>
 #include <test_helpers.hpp>
 
 #include <geoinfo/geoinfo.hpp>

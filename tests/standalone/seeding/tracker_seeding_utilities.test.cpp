@@ -9,10 +9,10 @@
 
 #include "kalman/kalman_test_helpers.hpp"
 
-#include <kalman/measurement.hpp>
-#include <kalman/propagator.hpp>
-#include <kalman/session.hpp>
-#include <kalman/state.hpp>
+#include <kalman_engine/kalman/measurement.hpp>
+#include <kalman_engine/kalman/propagator.hpp>
+#include <kalman_engine/kalman/session.hpp>
+#include <kalman_engine/kalman/state.hpp>
 #include <magnetic_field/magnetic_field.hpp>
 
 #include <algorithm>

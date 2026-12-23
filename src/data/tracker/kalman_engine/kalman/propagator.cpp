@@ -1,4 +1,4 @@
-#include <kalman/propagator.hpp>
+#include "propagator.hpp"
 
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>

@@ -1,12 +1,12 @@
 #pragma once
 
-#include <kalman/daf.hpp>
-#include <kalman/material.hpp>
-#include <kalman/measurement.hpp>
-#include <kalman/particle.hpp>
-#include <kalman/propagator.hpp>
-#include <kalman/state.hpp>
-#include <kalman/track.hpp>
+#include "daf.hpp"
+#include "material.hpp"
+#include "measurement.hpp"
+#include "particle.hpp"
+#include "propagator.hpp"
+#include "state.hpp"
+#include "track.hpp"
 
 #include <magnetic_field/magnetic_field.hpp>
 
@@ -72,7 +72,7 @@ namespace sand::tracker::kalman {
    * In a process:
    * \code{.cpp}
    * #include <kalman_engine/engine.hpp>
-   * #include <kalman_bridge/hypothesis.hpp>
+   * #include <kalman_engine/kalman_bridge/hypothesis.hpp>
    *
    * sand::tracker::kalman::session m_kf; // a member of the process, unbound
    * ...

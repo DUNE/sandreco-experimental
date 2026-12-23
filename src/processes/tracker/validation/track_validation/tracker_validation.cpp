@@ -5,9 +5,9 @@
 #include <genie_reader/genie_reader.hpp>
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
-#include <kalman_bridge/hypothesis.hpp>
-#include <kalman_bridge/kalman_wire.hpp>
-#include <kalman/measurement.hpp>
+#include <kalman_engine/kalman_bridge/hypothesis.hpp>
+#include <kalman_engine/kalman_bridge/kalman_wire.hpp>
+#include <kalman_engine/kalman/measurement.hpp>
 #include <mc_truth/energy_loss.hpp>
 #include <mc_truth/mc_truth.hpp>
 #include <particle_table/particle_table.hpp>

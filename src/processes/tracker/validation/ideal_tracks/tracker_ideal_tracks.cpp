@@ -4,10 +4,10 @@
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
 #include <kalman_engine/engine.hpp>
-#include <kalman_bridge/hypothesis.hpp>
-#include <kalman_bridge/hypothesis_summary.hpp>
-#include <kalman_bridge/kalman_wire.hpp>
-#include <kalman_bridge/track_conversion.hpp>
+#include <kalman_engine/kalman_bridge/hypothesis.hpp>
+#include <kalman_engine/kalman_bridge/hypothesis_summary.hpp>
+#include <kalman_engine/kalman_bridge/kalman_wire.hpp>
+#include <kalman_engine/kalman_bridge/track_conversion.hpp>
 #include <mc_truth/mc_truth.hpp>
 #include <particle_table/particle_table.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>

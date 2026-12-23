@@ -3,11 +3,11 @@
 
 #include <test_helpers.hpp>
 #include "kalman_test_helpers.hpp"
-#include <kalman/drift_model.hpp>
-#include <kalman/filter.hpp>
-#include <kalman/measurement.hpp>
-#include <kalman/particle.hpp>
-#include <kalman/propagator.hpp>
+#include <kalman_engine/kalman/drift_model.hpp>
+#include <kalman_engine/kalman/filter.hpp>
+#include <kalman_engine/kalman/measurement.hpp>
+#include <kalman_engine/kalman/particle.hpp>
+#include <kalman_engine/kalman/propagator.hpp>
 
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
 

@@ -19,8 +19,8 @@
 // Build against sand_tracker_kalman, sand_particle_table (and ufw), ROOT and the edep-sim I/O library; see
 // docs/kalman/validation.md, section "Tests".
 
-#include <kalman/particle.hpp>
-#include <kalman/propagator.hpp>
+#include <kalman_engine/kalman/particle.hpp>
+#include <kalman_engine/kalman/propagator.hpp>
 
 #include <magnetic_field/magnetic_field.hpp>
 #include <particle_table/particle_table.hpp>

@@ -21,5 +21,5 @@ target_sources(sand_tracker_seeding PRIVATE utilities/wire_groups.cpp utilities/
                                             utilities/bending_frame.cpp utilities/seed_time_fit.cpp
                                             triplet_seeding.cpp seed_builder.cpp seed_fit_interface.cpp)
 
-target_link_libraries(sand_tracker_seeding PUBLIC sand_tracker_kalman sand_tracker_kalman_bridge sand_geoinfo
+target_link_libraries(sand_tracker_seeding PUBLIC sand_tracker_kalman_engine sand_geoinfo
                                            PRIVATE sand_tracker_time_windows)

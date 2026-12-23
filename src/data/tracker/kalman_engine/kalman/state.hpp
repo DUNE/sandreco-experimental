@@ -1,6 +1,6 @@
 #pragma once
 
-#include <kalman/particle.hpp>
+#include "particle.hpp"
 
 #include <common/sand.h>
 

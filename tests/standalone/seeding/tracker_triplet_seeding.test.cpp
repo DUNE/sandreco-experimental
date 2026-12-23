@@ -4,7 +4,7 @@
 #include <seeding/triplet_seeding.hpp>
 #include <test_helpers.hpp>
 
-#include <kalman/state.hpp>
+#include <kalman_engine/kalman/state.hpp>
 
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>

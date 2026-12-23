@@ -6,12 +6,12 @@
 // BOOST_TEST_MESSAGE): include <boost/test/included/unit_test.hpp> first.
 
 #include "kalman_test_helpers.hpp"
-#include <kalman/daf.hpp>
-#include <kalman/material.hpp>
-#include <kalman/measurement.hpp>
-#include <kalman/particle.hpp>
-#include <kalman/propagator.hpp>
-#include <kalman/track.hpp>
+#include <kalman_engine/kalman/daf.hpp>
+#include <kalman_engine/kalman/material.hpp>
+#include <kalman_engine/kalman/measurement.hpp>
+#include <kalman_engine/kalman/particle.hpp>
+#include <kalman_engine/kalman/propagator.hpp>
+#include <kalman_engine/kalman/track.hpp>
 
 #include <magnetic_field/magnetic_field.hpp>
 

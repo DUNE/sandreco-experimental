@@ -35,8 +35,6 @@ SCOPE = [
     "src/data/common/magnetic_field",
     "src/data/common/material",
     "src/data/common/particle_table",
-    "src/data/tracker/kalman",
-    "src/data/tracker/kalman_bridge",
     "src/data/tracker/kalman_engine",
     "src/data/tracker/finding",
     "src/data/tracker/validation",

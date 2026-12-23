@@ -4,14 +4,14 @@
 #include <test_helpers.hpp>
 #include "kalman_daf_toy.hpp"
 #include "kalman_test_helpers.hpp"
-#include <kalman/daf.hpp>
-#include <kalman/filter.hpp>
-#include <kalman/material.hpp>
-#include <kalman/measurement.hpp>
-#include <kalman/particle.hpp>
-#include <kalman/propagator.hpp>
-#include <kalman/session.hpp>
-#include <kalman/track.hpp>
+#include <kalman_engine/kalman/daf.hpp>
+#include <kalman_engine/kalman/filter.hpp>
+#include <kalman_engine/kalman/material.hpp>
+#include <kalman_engine/kalman/measurement.hpp>
+#include <kalman_engine/kalman/particle.hpp>
+#include <kalman_engine/kalman/propagator.hpp>
+#include <kalman_engine/kalman/session.hpp>
+#include <kalman_engine/kalman/track.hpp>
 
 #include <magnetic_field/magnetic_field.hpp>
 

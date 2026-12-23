@@ -1,14 +1,13 @@
 #include "tracker_track_finder.hpp"
 
-
 #include <common/timerange.h>
 #include <common/utils/settings_reader.h>
 #include <geoinfo/geoinfo.hpp>
 #include <kalman_engine/engine.hpp>
-#include <kalman_bridge/hypothesis.hpp>
-#include <kalman_bridge/kalman_wire.hpp>
-#include <kalman/measurement.hpp>
-#include <kalman_bridge/track_conversion.hpp>
+#include <kalman_engine/kalman_bridge/hypothesis.hpp>
+#include <kalman_engine/kalman_bridge/kalman_wire.hpp>
+#include <kalman_engine/kalman/measurement.hpp>
+#include <kalman_engine/kalman_bridge/track_conversion.hpp>
 #include <particle_table/particle_table.hpp>
 #include <seeding/seed_builder.hpp>
 #include <tracker/wire_hit.h>

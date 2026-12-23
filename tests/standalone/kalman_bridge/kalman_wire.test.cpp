@@ -9,7 +9,7 @@
 
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
-#include <kalman_bridge/kalman_wire.hpp>
+#include <kalman_engine/kalman_bridge/kalman_wire.hpp>
 
 #include <ufw/context.hpp>
 #include <ufw/utils.hpp>

@@ -13,8 +13,8 @@
 
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
-#include <kalman/measurement.hpp>
-#include <kalman/session.hpp>
+#include <kalman_engine/kalman/measurement.hpp>
+#include <kalman_engine/kalman/session.hpp>
 #include <seeding/seed_fit_interface.hpp>
 
 #include <ufw/context.hpp>

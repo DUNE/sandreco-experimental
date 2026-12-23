@@ -1,7 +1,7 @@
 #pragma once
 
-#include <kalman/particle.hpp>
-#include <kalman/session.hpp>
+#include <kalman_engine/kalman/particle.hpp>
+#include <kalman_engine/kalman/session.hpp>
 
 #include <common/utils/settings_checks.h>
 #include <tracker/digi.h>

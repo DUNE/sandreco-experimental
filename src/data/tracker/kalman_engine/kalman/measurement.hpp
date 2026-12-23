@@ -1,7 +1,7 @@
 #pragma once
 
-#include <kalman/drift_model.hpp>
-#include <kalman/state.hpp>
+#include "drift_model.hpp"
+#include "state.hpp"
 
 #include <common/sand.h>
 #include <common/timerange.h>

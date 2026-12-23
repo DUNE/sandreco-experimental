@@ -9,6 +9,5 @@ target_sources(sand_tracker_seed_validation PRIVATE seed_validation.cpp seed_val
 target_link_libraries(sand_tracker_seed_validation PUBLIC sand_tracker_validation)
 target_link_libraries(sand_tracker_seed_validation PRIVATE sand_edep_reader sand_geoinfo sand_particle_table
                                                            sand_root_tgeomanager sand_tracker_mc_truth
-                                                           sand_tracker_kalman sand_tracker_kalman_engine
-                                                           sand_tracker_seeding ROOT::Hist ROOT::Tree ROOT::RIO
-                                                           ROOT::Geom)
+                                                           sand_tracker_kalman_engine sand_tracker_seeding ROOT::Hist
+                                                           ROOT::Tree ROOT::RIO ROOT::Geom)

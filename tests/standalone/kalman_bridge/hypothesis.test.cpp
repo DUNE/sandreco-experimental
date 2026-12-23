@@ -3,7 +3,7 @@
 
 #include <test_helpers.hpp>
 
-#include <kalman_bridge/hypothesis.hpp>
+#include <kalman_engine/kalman_bridge/hypothesis.hpp>
 
 // sand::tracker::kalman::is_electron(): electrons and positrons, with or without sign, and nothing else. The
 // hypotheses of the PDG codes, which need the particle table of a job, are checked by tests/framework/042.
