@@ -47,7 +47,7 @@
       "prods" : { "digi" : "drift_digi" }
     },
     {
-      "sand::tracker::tracker_hit_builder" : {},
+      "sand::tracker::hit_builder" : {},
       "reqs" : { "digi" : "drift_digi" },
       "prods" : { "hits" : "tracker_hits_store" }
     },

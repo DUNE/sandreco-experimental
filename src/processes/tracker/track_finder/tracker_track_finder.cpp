@@ -178,7 +178,7 @@ namespace sand::tracker {
    * \subsection Requirements
    * | Name         | Type                          | Comment                                                   |
    * |--------------|-------------------------------|-----------------------------------------------------------|
-   * | `hits`       | `sand::tracker::tracker_hits` | `tracker_hits_store`, from sand::tracker::tracker_hit_builder |
+   * | `hits`       | `sand::tracker::tracker_hits` | `tracker_hits_store`, from sand::tracker::hit_builder     |
    * | `timeranges` | `sand::reco::timeranges`      | The time windows, from sand::tracker::spill_slicer        |
    * | `seeds`      | `sand::tracker::seeds`        | The seeds of the windows, from sand::tracker::seed_finder |
    *

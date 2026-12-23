@@ -1,4 +1,4 @@
-#include <tracker_hit_builder.hpp>
+#include <hit_builder.hpp>
 
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
@@ -14,7 +14,7 @@
 namespace sand::tracker {
 
   /**
-   * \class sand::tracker::tracker_hit_builder
+   * \class sand::tracker::hit_builder
    *
    * \brief Builds the store of tracker hits, `tracker_hits`, from the digits of the tracker.
    *
@@ -55,18 +55,18 @@ namespace sand::tracker {
    * Example:
    * \code{.json}
    * {
-   *   "sand::tracker::tracker_hit_builder" : {},
+   *   "sand::tracker::hit_builder" : {},
    *   "reqs" : { "digi" : "drift_digi" },
    *   "prods" : { "hits" : "tracker_hits_store" }
    * }
    * \endcode
    */
-  tracker_hit_builder::tracker_hit_builder()
+  hit_builder::hit_builder()
     : process({{"digi", "sand::tracker::digits"}}, {{"hits", "sand::tracker::tracker_hits"}}) {}
 
-  sand::tracker::wire_hit tracker_hit_builder::make_hit(std::size_t digit_index, const sand::tracker::digi& d,
-                                                        const sand::geoinfo::tracker_info::wire& w,
-                                                        const kalman::reco_calibration& cal) {
+  sand::tracker::wire_hit hit_builder::make_hit(std::size_t digit_index, const sand::tracker::digi& d,
+                                                const sand::geoinfo::tracker_info::wire& w,
+                                                const kalman::reco_calibration& cal) {
     auto const t = kalman::crossing_time(d.tdc(), w.max_radius, w.length(), cal);
     // The only check of the crossing interval of a hit: the time windows and the time order of the hits rely on it
     if (!std::isfinite(t.earliest()) || !std::isfinite(t.best()) || !std::isfinite(t.latest())) {
@@ -77,22 +77,20 @@ namespace sand::tracker {
   }
 
   /// \brief Fills the store with one hit per digit of the current context.
-  void tracker_hit_builder::run() {
+  void hit_builder::run() {
     const auto& digits = get<sand::tracker::digits>("digi");
     auto& hits         = set<sand::tracker::tracker_hits>("hits");
     // Configuration errors of the job, which configure() cannot see: the public id of a product is resolved here, and
     // a store that is not empty has another producer
     if (&hits != &sand::tracker::tracker_hits_store()) {
-      UFW_EXCEPT(std::invalid_argument,
-                 "sand::tracker::tracker_hit_builder: the product 'hits' must have the public id "
-                 "tracker_hits_store, the id of the store of tracker hits.");
+      UFW_EXCEPT(std::invalid_argument, "sand::tracker::hit_builder: the product 'hits' must have the public id "
+                                        "tracker_hits_store, the id of the store of tracker hits.");
     }
     if (!hits.empty()) {
-      UFW_EXCEPT(
-          std::invalid_argument,
-          fmt::format("sand::tracker::tracker_hit_builder: the store of tracker hits has {} hits at the start of a "
-                      "context: another module of the job produces it.",
-                      hits.size()));
+      UFW_EXCEPT(std::invalid_argument,
+                 fmt::format("sand::tracker::hit_builder: the store of tracker hits has {} hits at the start of a "
+                             "context: another module of the job produces it.",
+                             hits.size()));
     }
     const auto& tracker = instance<sand::geoinfo>().tracker();
     const auto& cal     = instance<sand::tracker::kalman::engine>().calibration();
@@ -100,9 +98,9 @@ namespace sand::tracker {
       const auto& d = digits[i];
       hits.push_back(make_hit(i, d, tracker.wire_at(d.channel()), cal));
     }
-    UFW_DEBUG("sand::tracker::tracker_hit_builder: {} hits from {} digits.", hits.size(), digits.size());
+    UFW_DEBUG("sand::tracker::hit_builder: {} hits from {} digits.", hits.size(), digits.size());
   }
 
 } // namespace sand::tracker
 
-UFW_REGISTER_DYNAMIC_PROCESS_FACTORY(sand::tracker::tracker_hit_builder)
+UFW_REGISTER_DYNAMIC_PROCESS_FACTORY(sand::tracker::hit_builder)

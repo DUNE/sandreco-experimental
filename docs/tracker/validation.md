@@ -18,7 +18,7 @@ the global, `tracker_validation` the configuration and the files of the module a
 
 ## Running it
 
-After the digitization, `tracker_hit_builder` and the step that makes the tracks, with the global
+After the digitization, `hit_builder` and the step that makes the tracks, with the global
 `sand::tracker::validation::truth_comparison` in "globals":
 
 ```json

@@ -39,7 +39,7 @@ All are run by ctest. The table lists them by the page and section they check.
 - Tracks from the truth: the standalone test `tracker_mc_truth` (`tests/standalone/mc_truth/`, links only
   `sand_tracker_mc_truth`) checks the truth of the digits and of the particles on constructed data; the framework test
   `506_tracker_ideal_tracks` (`tests/framework/506_tracker_ideal_tracks.json`, check module
-  `sand::test::ideal_tracks_check` in `506_modules/`) runs `drift_fast_digi`, `tracker_hit_builder` and
+  `sand::test::ideal_tracks_check` in `506_modules/`) runs `drift_fast_digi`, `hit_builder` and
   `tracker_ideal_tracks` with the `"stations"` model on the test events of the image.
 
 | Page and section | Test | Executable | What it checks |
@@ -714,7 +714,7 @@ tracks of the diffuse seeds.
 Issue [180](https://baltig.infn.it/dune/sandreco/-/issues/180). The module `sand::tracker::tracker_ideal_tracks`
 ([Tracks from the truth](usage.md#tracks-from-the-truth)) in a full job on the 28 particle-gun samples: digitization
 by `sand::drift::drift_fast_digi` (drift velocity 0.05 mm/ns, wire velocity 200 mm/ns, TDC resolution 3.5 ns,
-integration time 100 ns, dead time 50 ns), `tracker_hit_builder`, then the module with `min_hits` 10 and its defaults
+integration time 100 ns, dead time 50 ns), `hit_builder`, then the module with `min_hits` 10 and its defaults
 (seed smearing 1 mm, 0.01, 10% of \|q/p\| and 2 ns; the true \|PDG\| as hypothesis; direction from the truth). The
 field is uniform, 0.6 T along x, the material model `"stations"`, the engine configured as in the studies of
 [Fit direction](#fit-direction) and [Energy-loss fluctuations in the fits](#energy-loss-fluctuations-in-the-fits), with

@@ -25,7 +25,7 @@
 namespace sand::test {
 
   /**
-   * Checks the store of tracker hits built by sand::tracker::tracker_hit_builder from the digits of
+   * Checks the store of tracker hits built by sand::tracker::hit_builder from the digits of
    * drift_fast_digi (504_tracker_hits_write.json), then makes tracks with keys into it and records hits and tracks in
    * a csv file for 505_tracker_hits_read.json, which reads them back from the root file.
    *

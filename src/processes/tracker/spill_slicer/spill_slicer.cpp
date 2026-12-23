@@ -73,9 +73,9 @@ namespace sand::tracker {
    * None.
    *
    * \subsection Requirements
-   * | Name   | Type                          | Comment                                                                   |
-   * |--------|-------------------------------|---------------------------------------------------------------------------|
-   * | `hits` | `sand::tracker::tracker_hits` | The store `tracker_hits_store`, from sand::tracker::tracker_hit_builder    |
+   * | Name   | Type                          | Comment                                                         |
+   * |--------|-------------------------------|-----------------------------------------------------------------|
+   * | `hits` | `sand::tracker::tracker_hits` | The store `tracker_hits_store`, from sand::tracker::hit_builder |
    *
    * \subsection Products
    * | Name         | Type                     | Comment                                                         |

@@ -145,10 +145,10 @@ namespace sand::tracker {
    * | `sand::tracker::kalman::engine` | Field, material, calibration and fit settings; configured in "globals"   |
    *
    * \subsection Requirements
-   * | Name   | Type                          | Comment                                                         |
-   * |--------|-------------------------------|-----------------------------------------------------------------|
-   * | `digi` | `sand::tracker::digits`       | Digits of the tracker, with their truth                         |
-   * | `hits` | `sand::tracker::tracker_hits` | The store `tracker_hits_store`, made from these digits by sand::tracker::tracker_hit_builder |
+   * | Name   | Type                          | Comment                                                                       |
+   * |--------|-------------------------------|-------------------------------------------------------------------------------|
+   * | `digi` | `sand::tracker::digits`       | Digits of the tracker, with their truth                                       |
+   * | `hits` | `sand::tracker::tracker_hits` | The store `tracker_hits_store`, built from them by sand::tracker::hit_builder |
    *
    * \subsection Products
    * | Name     | Type                    | Comment                                                     |
@@ -252,7 +252,7 @@ namespace sand::tracker {
     }
     if (hits.size() != digits.size()) {
       UFW_ERROR("{}: the store of tracker hits has {} hits and the digits are {}: the hits must be made from these "
-                "digits, one per digit (sand::tracker::tracker_hit_builder).",
+                "digits, one per digit (sand::tracker::hit_builder).",
                 s_name, hits.size(), digits.size());
     }
 

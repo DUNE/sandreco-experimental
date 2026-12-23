@@ -84,10 +84,10 @@ namespace sand::tracker {
    * | `sand::tracker::kalman::engine`        | Session for the fit and seed_quality(): calibration, settings |
    *
    * \subsection Requirements
-   * | Name         | Type                          | Comment                                                   |
-   * |--------------|-------------------------------|-----------------------------------------------------------|
-   * | `hits`       | `sand::tracker::tracker_hits` | `tracker_hits_store`, from sand::tracker::tracker_hit_builder |
-   * | `timeranges` | `sand::reco::timeranges`      | The time windows, from sand::tracker::spill_slicer        |
+   * | Name         | Type                          | Comment                                               |
+   * |--------------|-------------------------------|-------------------------------------------------------|
+   * | `hits`       | `sand::tracker::tracker_hits` | `tracker_hits_store`, from sand::tracker::hit_builder |
+   * | `timeranges` | `sand::reco::timeranges`      | The time windows, from sand::tracker::spill_slicer    |
    *
    * \subsection Products
    * | Name    | Type                   | Comment                                       |

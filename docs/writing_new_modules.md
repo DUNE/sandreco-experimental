@@ -250,7 +250,7 @@ common base. The convention in this codebase is one store per concrete type (her
 subdetector hit type — `SAND_SHARED_COLLECTION(sand::grain, hit, grain_hits)` and
 equivalents for `sand::tracker` and `sand::ecal`). The element types of GRAIN and ECAL derive from `sand::reco::hit`,
 whose accessors are virtual precisely so this works; they are still stubs. The element type of the tracker,
-`sand::tracker::wire_hit` (`include/tracker/wire_hit.h`, filled by the module `sand::tracker::tracker_hit_builder`, one
+`sand::tracker::wire_hit` (`include/tracker/wire_hit.h`, filled by the module `sand::tracker::hit_builder`, one
 hit per digit), does **not** derive from `sand::reco::hit`: the centre, axis and time of a `reco::hit` describe a
 reconstructed particle, while a tracker hit is a measurement on a wire. It knows its digit, the channel of the wire,
 the TDC and the interval of times in which the particle can have crossed the plane of the wire, not where along the

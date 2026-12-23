@@ -13,7 +13,7 @@ hits compatible in time: the time windows.
 ### Module
 
 `sand::tracker::spill_slicer` (`src/processes/tracker/spill_slicer/`) reads the store of tracker hits, `tracker_hits`
-(made by `sand::tracker::tracker_hit_builder`), and produces only the windows, as `sand::reco::timeranges`. The hits are
+(made by `sand::tracker::hit_builder`), and produces only the windows, as `sand::reco::timeranges`. The hits are
 not copied, split or changed. It follows the pattern of the ECAL and GRAIN slicers (`sand::ecal::spill_slicer`,
 `sand::grain::spill_slicer`). The requirements and products are in the Doxygen block of the module
 (`src/processes/tracker/spill_slicer/spill_slicer.cpp`), and so are its keys: every key is
@@ -67,7 +67,7 @@ the time of the tracks of the window.
 
 The recommended margin is **10 ns**. It comes from the study of issue 188, with the Monte Carlo truth of the tracker
 digits (`sand::tracker::mc_truth`, issues 180 and 181) on the local integration of the tracker chain: digitization
-(`drift_fast_digi`, seed 188), `tracker_hit_builder` (engine calibration with t0 offset 0), the slicer, and a study
+(`drift_fast_digi`, seed 188), `hit_builder` (engine calibration with t0 offset 0), the slicer, and a study
 module that computes the windows for margins of 0, 10, 25, 50 and 100 ns in the same job. The owner of a digit is the
 particle that set its TDC; the interaction of a particle is the interaction number of its top ancestor. A particle is
 *reconstructable* as in the validation of issue 181 (`docs/tracker/validation.md`): charged, at least 10 owned digits in
@@ -163,7 +163,7 @@ for (std::size_t w = 0; w < windows.size(); ++w) {
 - `tracker_spill_slicer_config` (standalone, `tests/standalone/spill_slicer`): the configuration of the module; valid values are accepted;
   a configuration that is not an object, a missing `margin` or `min_hits`, and invalid values of `margin` (negative,
   NaN, infinite, not a number) and `min_hits` (below 1, not an integer) are rejected with `std::invalid_argument`.
-- `510_tracker_spill_slicer` and `511_tracker_spill_slicer_rerun` (framework): digitization, `tracker_hit_builder`
+- `510_tracker_spill_slicer` and `511_tracker_spill_slicer_rerun` (framework): digitization, `hit_builder`
   and the slicer on the first three events of the test sample of the image; each has one window that contains all its
   hits, the windows agree with an independent check of the rules above, and a second run of the chain gives the same
   windows bit for bit.
@@ -344,7 +344,7 @@ on the hits only.
 
 Measured with `sand::tracker::seed_validation` (`docs/tracker/validation.md`, section "Seeds"), the reference
 configuration, on the local integration of the tracker chain (tracking-integration with issues 181, 188 and 189):
-digitization (`drift_fast_digi`, seed 189), `tracker_hit_builder` (engine calibration with t0 offset 0), the slicer
+digitization (`drift_fast_digi`, seed 189), `hit_builder` (engine calibration with t0 offset 0), the slicer
 (margin 10 ns), the seed finder. Geometry `nd_hall_with_lar_tms_sand_drift1_v2026.03.06`, uniform field 0.6 T along x.
 A particle is reconstructable as for the tracks (charged, 10 owned digits in 2 stations); a seed is matched to the
 owner of most of its digits. Residuals are seed minus truth on the seed plane, for every matched seed (a particle has
@@ -631,7 +631,7 @@ The scan of `road_first_stations` with the final code is in "Choice of the refer
 
 Measured with `sand::tracker::tracker_validation` (`docs/tracker/validation.md`: association, reconstructable
 particles, clones, fakes, fit quality) on the local integration of the tracker chain (issues 181, 188, 189 and 190):
-digitization (`drift_fast_digi`, seed 189), `tracker_hit_builder`, the slicer (margin 10 ns), the seed finder and the
+digitization (`drift_fast_digi`, seed 189), `hit_builder`, the slicer (margin 10 ns), the seed finder and the
 track finder. Geometry `nd_hall_with_lar_tms_sand_drift1_v2026.03.06`, uniform field 0.6 T along x. Samples: 28
 particle guns of 1000 events (e±, µ±, π± and protons from 100 MeV to 4 GeV), 868 single interactions (1124
 reconstructable primaries) and 250 spills (565 reconstructable primaries). The resolutions are compared with
