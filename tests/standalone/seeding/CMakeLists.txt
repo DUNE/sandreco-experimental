@@ -22,3 +22,9 @@ add_test_with_libs(tracker_seed_builder_config sand_tracker_seeding sand_geoinfo
 # The construction of the global with a sand::geoinfo without a field: a context of its own
 add_executable(tracker_seed_builder_no_field tracker_seed_builder_no_field.test.cpp)
 add_test_with_libs(tracker_seed_builder_no_field sand_tracker_seeding sand_geoinfo sand_root_tgeomanager)
+
+# The selection of the triplets through seed_builder::build(), on hits computed from known tracks on the wires of the
+# test geometry: needs a context with geoinfo, the engine and the global
+add_executable(seed_builder_selection seed_builder_selection.test.cpp)
+add_test_with_libs(seed_builder_selection sand_tracker_seeding sand_tracker_kalman_engine sand_geoinfo
+                   sand_root_tgeomanager)

@@ -451,6 +451,19 @@ study material is outside the repository (issue 189).
 - `tracker_seed_builder_config` (same folder): the global built in a context with `sand::geoinfo`; the values of a
   configuration read into its settings, other values, missing keys, invalid values (`std::invalid_argument`),
   `min_wires` 6 refused and 7 accepted.
+- `seed_builder_selection` (same folder): the selection of the triplets through `seed_builder::build()`, in a context
+  with `sand::geoinfo`, the engine and the global, on hits computed from known tracks on the wires of the test geometry
+  (in each plane the wire nearest to the track, the TDC that the measurement model predicts, the crossing interval of
+  the hit builder): a track on three stations gives one seed on its nine hits, its state within three standard
+  deviations of the seed covariance from the true state and the sign of its charge right; two tracks apart give two
+  seeds, each on the hits of one track; two planes per station (six wires, below `min_wires`) and nine wires on
+  stations two apart (no triplet with `max_gap` 1) give no seed; the keys in other orders and the hits in the reverse
+  order in the store give the same seeds on the same wires, their states within 1e-9 standard deviations (the fit sums
+  over the hits in the order of the keys: the order changes the rounding, 2e-12 standard deviations measured). The
+  tracks are among those that the seeder finds: on three stations alone the circle through the wire positions can
+  start the time fit far from the true state, which then converges to another minimum, rejected by `max_chi2_ndf`,
+  while the true state has chi2 0 on the same hits; on a scan of 600 clean tracks of 1 GeV on three stations (slopes
+  0 to 0.2, both charges) 228 gave a seed.
 - `seed_quality` (standalone, `tests/standalone/seeding`): `seeding::seed_quality()` alone on a constructed track
   of nine wires: exact TDC give chi2 = 0 and ndf = 3; TDC shifted by known amounts give their chi2 (1, 4 + 9,
   (1 mm / v_d / sigma_t)^2, and 9 for the time of the seed late by sigma_t); TDC written from the unsigned distance
