@@ -116,11 +116,6 @@ BOOST_AUTO_TEST_CASE(configuration_errors) {
     BOOST_TEST_INFO(b.patch << ": " << what);
     BOOST_TEST(what.find(std::string("sand::tracker::tracker_validation: ") + b.key) != std::string::npos);
   }
-  // min_purity is a key of the global truth_comparison: in the module it is refused, saying where it goes
-  BOOST_TEST(error_of(R"({"min_purity": 0.5})")
-                 .find("sand::tracker::tracker_validation: 'min_purity' is a key of the global "
-                       "sand::tracker::validation::truth_comparison")
-             != std::string::npos);
 }
 
 BOOST_AUTO_TEST_CASE(files_of_a_job_without_events) {

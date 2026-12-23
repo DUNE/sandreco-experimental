@@ -39,12 +39,4 @@ namespace sand::tracker::validation {
     UFW_INFO("{}: min_purity {}.", s_name, m_min_purity);
   }
 
-  void reject_moved_min_purity(const ufw::config& cfg, std::string_view owner) {
-    if (cfg.is_object() && cfg.contains("min_purity")) {
-      UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: 'min_purity' is a key of the global {} in \"globals\", not of the module.", owner,
-                             s_name));
-    }
-  }
-
 } // namespace sand::tracker::validation

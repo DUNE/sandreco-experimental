@@ -70,16 +70,6 @@ BOOST_TEST_GLOBAL_FIXTURE(validation_context);
 
 BOOST_AUTO_TEST_CASE(valid_configuration) { BOOST_TEST(error_of(scenario()) == ""); }
 
-// min_purity is a key of the global truth_comparison: in the module it is refused, saying where it goes
-BOOST_AUTO_TEST_CASE(min_purity_is_a_key_of_the_global) {
-  auto cfg          = scenario();
-  cfg["min_purity"] = 0.5;
-  auto const what   = error_of(cfg);
-  BOOST_TEST_INFO(what);
-  BOOST_TEST(contains(what, "sand::tracker::seed_validation: 'min_purity' is a key of the global "
-                            "sand::tracker::validation::truth_comparison"));
-}
-
 BOOST_AUTO_TEST_CASE(missing_keys_are_rejected) {
   for (std::string const path : {"/reconstructable/min_hits", "/reconstructable/min_stations_with_digits", "/label",
                                  "/output/root", "/output/summary", "/output"}) {

@@ -292,20 +292,6 @@ BOOST_AUTO_TEST_CASE(configuration_of_the_global) {
   BOOST_TEST(error("[0.5]").find("must be an object") != std::string::npos);
 }
 
-// A validation module given the key min_purity, now a key of the global, is told where it goes
-BOOST_AUTO_TEST_CASE(min_purity_is_not_a_key_of_the_modules) {
-  BOOST_CHECK_NO_THROW(val::reject_moved_min_purity(ufw::config(ufw::json{{"label", "a"}}), "module_a"));
-  std::string message;
-  try {
-    val::reject_moved_min_purity(ufw::config(ufw::json{{"min_purity", 0.5}}), "module_a");
-  } catch (const std::invalid_argument& e) {
-    message = e.what();
-  }
-  BOOST_TEST_INFO(message);
-  BOOST_TEST(message.find("module_a: 'min_purity' is a key of the global sand::tracker::validation::truth_comparison")
-             != std::string::npos);
-}
-
 BOOST_AUTO_TEST_CASE(dp_over_p_and_pulls_on_a_known_state) {
   mc::plane_crossing truth;
   truth.x   = 10.;

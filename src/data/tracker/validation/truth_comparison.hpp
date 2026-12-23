@@ -6,7 +6,6 @@
 #include <map>
 #include <mutex>
 #include <string>
-#include <string_view>
 
 /**
  * @file truth_comparison.hpp
@@ -84,15 +83,6 @@ namespace sand::tracker::validation {
     std::map<std::string, std::string> m_paths; ///< The output paths claimed (normal paths), with their owner
     std::mutex m_paths_mutex;                  ///< Guards m_paths
   };
-
-  /**
-   * @brief Rejects the key min_purity in the configuration of a validation module: it was a key of each module and is
-   *        now the one key of the global truth_comparison, so that a job does not set it twice.
-   * @param cfg   The configuration of the module
-   * @param owner The module, for the message
-   * @throws std::invalid_argument if cfg has the key min_purity; the message says where it goes
-   */
-  void reject_moved_min_purity(const ufw::config& cfg, std::string_view owner);
 
 } // namespace sand::tracker::validation
 

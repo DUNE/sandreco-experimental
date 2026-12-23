@@ -174,7 +174,6 @@ namespace sand::tracker {
     // Every key is required: no defaults in the code. The types are checked as the keys are read
     // (common/utils/settings_reader.h), the ranges once all the keys are read, so that a key left out of the reading
     // fails them with its value not set
-    val::reject_moved_min_purity(cfg, s_name);
     auto& comparison               = instance<val::truth_comparison>();
     m_min_purity                   = comparison.min_purity();
     m_cut.min_hits                 = su::integer<std::size_t>(cfg, s_name, "reconstructable.min_hits");
