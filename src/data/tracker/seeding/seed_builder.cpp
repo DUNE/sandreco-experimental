@@ -75,8 +75,8 @@ namespace sand::tracker::seeding {
     build_result r;
     // A probe for this call only: the builder keeps no lookup state
     auto probe = m_geo->make_field_probe();
-    r.seeds =
-        triplets::build_triplet_seeds(hits, keys, window, range, m_geo->tracker(), probe, kfs, m_settings, r.counters);
+    r.seeds    = triplets::build_triplet_seeds(hits, keys, window, range, m_geo->tracker(), probe, kfs, m_settings,
+                                               r.quality_failed);
     return r;
   }
 

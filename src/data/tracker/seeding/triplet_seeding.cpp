@@ -190,7 +190,7 @@ namespace sand::tracker::seeding::triplets {
   std::vector<seed> build_triplet_seeds(const tracker_hits& hits, const std::vector<tracker_hits_index>& keys,
                                         std::size_t window, const reco::timerange& range,
                                         const sand::geoinfo::tracker_info& tracker, sand::field_probe& probe,
-                                        kf::session& kfs, const triplet_settings& s, build_counters& counters) {
+                                        kf::session& kfs, const triplet_settings& s, std::size_t& quality_failed) {
     std::vector<seed> output;
     // The hits, with their wires
     std::vector<kf::located_hit> in;
@@ -308,7 +308,7 @@ namespace sand::tracker::seeding::triplets {
           auto const q = seed_quality(sd, hits, lookup, kfs);
           if (!q.ok()) {
             // A failure that depends on the data: the triplet gives no seed
-            ++counters.quality_failed;
+            ++quality_failed;
             UFW_DEBUG("{}", q.reason);
             continue;
           }

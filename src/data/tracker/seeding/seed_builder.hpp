@@ -32,10 +32,12 @@ namespace sand {
 
 namespace sand::tracker::seeding {
 
-  /// What seed_builder::build() returns: the seeds of one call and the counters of that call
+  /// What seed_builder::build() returns: the seeds of one call and the counter of that call
   struct build_result {
-    std::vector<seed> seeds;           ///< The seeds, in the order of triplets::build_triplet_seeds()
-    triplets::build_counters counters; ///< The counters of this call only; the caller sums them if it wants totals
+    std::vector<seed> seeds; ///< The seeds, in the order of triplets::build_triplet_seeds()
+    /// Fitted triplets of this call only dropped because seeding::seed_quality() failed (a failure that depends on the
+    /// data); the caller sums them if it wants totals
+    std::size_t quality_failed{0};
   };
 
   /**
@@ -54,8 +56,8 @@ namespace sand::tracker::seeding {
    * \par Immutable
    * The builder is not modified after construction, so several modules and threads can use it at the same time, as
    * sand::tracker::kalman::engine. It holds no lookup state and no counter: build() binds its own field probe for
-   * the call, takes the Kalman session of its caller (one per caller and per thread) and returns the counters of the
-   * call, which the caller sums.
+   * the call, takes the Kalman session of its caller (one per caller and per thread) and returns the number of
+   * seeds of the call dropped by seed_quality(), which the caller sums.
    *
    * \par Construction
    * The constructor reads the settings (triplet_seeding.hpp, triplets::triplet_settings), then gets sand::geoinfo from
@@ -212,7 +214,7 @@ namespace sand::tracker::seeding {
      * @param range  The window, for the time cut of the seeds
      * @param kfs    Session of the Kalman engine of the caller: propagation and calibration of the time fit and of
      *               seeding::seed_quality()
-     * @return The seeds and the counters of this call
+     * @return The seeds and the number of seeds of this call dropped by seed_quality()
      * @throws ufw::exception as triplets::build_triplet_seeds()
      */
     build_result build(const tracker_hits& hits, const std::vector<tracker_hits_index>& keys, std::size_t window,

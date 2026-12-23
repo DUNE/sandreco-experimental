@@ -126,7 +126,7 @@ The seeds are built by the global complex data `sand::tracker::seeding::seed_bui
 Its constructor reads the settings (`seeding::triplets::triplet_settings`) and gets the tracker and the field from
 `sand::geoinfo`, so a job needs `sand::geoinfo` with a field in `globals`. Its one function, `build()`, is const: it
 builds the seeds of a window from the given hits with the caller's Kalman session and returns the seeds and the
-counters of that call. It has no mutable state, so several threads may share it.
+count of the seeds of that call dropped by `seed_quality()`. It has no mutable state, so several threads may share it.
 
 Two modules use it:
 

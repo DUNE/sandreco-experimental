@@ -130,16 +130,16 @@ namespace sand::tracker {
       m_session = instance<sand::tracker::kalman::engine>().make_session();
     }
     auto const keys          = hits_per_window(hits, windows);
-    std::size_t const before = m_counters.quality_failed;
+    std::size_t const before = m_quality_failed;
     for (std::size_t iw = 0; iw < windows.size(); ++iw) {
       auto r = builder.build(hits, keys[iw], iw, windows[iw], m_session);
-      m_counters.quality_failed += r.counters.quality_failed;
+      m_quality_failed += r.quality_failed;
       for (auto& sd : r.seeds) {
         output.push_back(std::move(sd));
       }
     }
     UFW_DEBUG("{}: {} windows, {} seeds; {} fitted triplets dropped because seed_quality() failed ({} in the job).",
-              s_name, windows.size(), output.size(), m_counters.quality_failed - before, m_counters.quality_failed);
+              s_name, windows.size(), output.size(), m_quality_failed - before, m_quality_failed);
   }
 
 } // namespace sand::tracker

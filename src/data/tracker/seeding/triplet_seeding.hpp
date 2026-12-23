@@ -142,13 +142,6 @@ namespace sand::tracker::seeding::triplets {
    */
   std::optional<std::string> check(const triplet_settings& s);
 
-  /// Counters of build_triplet_seeds(), summed over the calls that share them
-  struct build_counters {
-    /// Fitted triplets dropped because seeding::seed_quality() failed (a failure that depends on the data, such as a
-    /// propagation of the fitted state to the plane of a wire that fails)
-    std::size_t quality_failed{0};
-  };
-
   /**
    * @brief The seeds of a set of hits of one time window: the algorithm of sand::tracker::seed_finder.
    *
@@ -167,8 +160,9 @@ namespace sand::tracker::seeding::triplets {
    * @param probe    Field probe, for the bending frame of each triplet
    * @param kfs      Session of the Kalman engine: propagation and calibration of the time fit and of seed_quality()
    * @param settings Settings
-   * @param counters Incremented for each fitted triplet dropped because seeding::seed_quality() failed (logged with
-   *                 UFW_DEBUG and its reason)
+   * @param quality_failed Incremented for each fitted triplet dropped because seeding::seed_quality() failed, a
+   *                 failure that depends on the data, such as a propagation of the fitted state to the plane of a wire
+   *                 that fails (logged with UFW_DEBUG and its reason)
    * @return The seeds, with their chi2 and ndf from seeding::seed_quality(), whose status is ok for every seed
    * @pre settings passes check(): its owner, the module or the global that reads the configuration, checks it there
    * @throws ufw::exception if the channel of a hit has no wire in the tracker
@@ -177,6 +171,6 @@ namespace sand::tracker::seeding::triplets {
                                         std::size_t window, const reco::timerange& range,
                                         const sand::geoinfo::tracker_info& tracker, sand::field_probe& probe,
                                         sand::tracker::kalman::session& kfs, const triplet_settings& settings,
-                                        build_counters& counters);
+                                        std::size_t& quality_failed);
 
 } // namespace sand::tracker::seeding::triplets

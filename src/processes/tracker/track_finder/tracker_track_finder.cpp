@@ -294,7 +294,7 @@ namespace sand::tracker {
           free_keys.push_back(hits.key(p));
         }
         auto r = builder.build(hits, free_keys, iw, windows[iw], m_session);
-        m_reseed_counters.quality_failed += r.counters.quality_failed;
+        m_reseed_quality_failed += r.quality_failed;
         return std::move(r.seeds);
       };
       for (auto& a : finding::find_tracks(seeds_of[iw], wh, step, reseed, m_session, m_finder, m_counters)) {
@@ -311,7 +311,7 @@ namespace sand::tracker {
              "seed_quality() failed.",
              s_name, m_tracks - before, m_tracks, m_counters.seeds, m_counters.skipped_used, m_counters.no_candidate,
              m_counters.fit_failed, m_counters.few_wires, m_counters.bad_chi2, fmt::join(m_counters.accepted, ", "),
-             fmt::join(m_counters.new_seeds, ", "), m_reseed_counters.quality_failed);
+             fmt::join(m_counters.new_seeds, ", "), m_reseed_quality_failed);
   }
 
 } // namespace sand::tracker

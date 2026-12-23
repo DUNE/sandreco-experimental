@@ -17,7 +17,7 @@ namespace sand::tracker {
 
    private:
     sand::tracker::kalman::session m_session;     ///< Propagations and calibration of the engine
-    seeding::triplets::build_counters m_counters; ///< Counters of the job, the sum of those of each call
+    std::size_t m_quality_failed{0}; ///< Seeds dropped by seeding::seed_quality() in the job, the sum of each call
   };
 
 } // namespace sand::tracker
