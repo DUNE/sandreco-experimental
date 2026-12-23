@@ -10,19 +10,26 @@ gives. The requirements and output names are in the Doxygen block of the module.
 
 It is a validation module: it reads the truth library `sand_tracker_mc_truth`, which no reconstruction component may use
 (the ctest `mc_truth_boundary`; allow-list in `tests/code_rules/check_mc_truth_boundary.py`). The functions that
-implement the definitions are in the library `sand_tracker_validation` (`src/data/tracker/validation`:
-`association.hpp`, `comparison.hpp`, `statistics.hpp`), shared with the seed validation, and the energy lost by a true
-particle in `mc_truth/energy_loss.hpp` of the truth library; the standalone tests `tracker_validation_library` and
-`tracker_mc_truth` check them, and `tracker_validation` the configuration and the files of the module.
+implement the definitions are in the library `sand_tracker_validation_truth_comparison` (`src/data/tracker/validation`:
+`association.hpp`, `comparison.hpp`, `statistics.hpp`, `output_files.hpp`), offered by the global
+`sand::tracker::validation::truth_comparison` and shared with the seed validation; the energy lost by a true particle
+is in `energy_loss.hpp`, a file of the module. The standalone test `tracker_validation_library` checks the library and
+the global, `tracker_validation` the configuration and the files of the module and the energy loss.
 
 ## Running it
 
-After the digitization, `tracker_hit_builder` and the step that makes the tracks:
+After the digitization, `tracker_hit_builder` and the step that makes the tracks, with the global
+`sand::tracker::validation::truth_comparison` in "globals":
+
+```json
+"globals" : {
+  "sand::tracker::validation::truth_comparison" : { "min_purity" : 0.5 }
+}
+```
 
 ```json
 {
   "sand::tracker::tracker_validation" : {
-    "min_purity" : 0.5,
     "reconstructable" : { "min_hits" : 10, "min_stations_with_digits" : 2 },
     "electrons" : { "photon_threshold" : 10.0 },
     "genie" : false,
@@ -40,8 +47,8 @@ After the digitization, `tracker_hit_builder` and the step that makes the tracks
 Every key is required; a missing key, a wrong type or a value out of range stops the job at configuration with
 `std::invalid_argument` ([Configuration of the chain](configuration.md)). The keys, with their type, unit, range,
 reference value and justification, are in the Configuration section of the Doxygen block of the module
-(`src/processes/tracker/validation/track_validation/tracker_validation.cpp`); a job sets its own label and output
-files.
+(`src/processes/tracker/validation/track_validation/tracker_validation.cpp`), and `min_purity` in that of the global
+(`src/data/tracker/validation/truth_comparison.hpp`); a job sets its own label and output files.
 
 The module writes a ROOT file with histograms and two ntuples, and a JSON summary of the main numbers of the job (one
 sample). Both are written at the end of the job. The script `tools/validation_summary.py` compares two
@@ -65,7 +72,8 @@ The **hits** of a track are its distinct digits: a digit enters a site twice, on
   owner only; a digit without an owner counts in the hits only. Among particles with the same count, the lowest track
   id is taken.
 - **Hit purity**: the number of hits owned by that particle over the hits of the track.
-- **Matched**: purity at least `min_purity`.
+- **Matched**: purity at least `min_purity`, the one key of the global `sand::tracker::validation::truth_comparison`,
+  the same for the tracks and the seeds.
 - **Primary match** of a particle: among the matched tracks of that particle, the one with the highest purity, then
   the most owned hits, then the first in the collection.
 - **Clone**: a matched track that is not the primary match of its particle.
@@ -213,27 +221,26 @@ writes its own file, opened at configuration (a path that cannot be written stop
 destructor at the end of the job, as the streamers do with theirs. The summary is JSON because the framework already
 reads and writes it (`ufw::json`) and a script can compare two of them without ROOT.
 
-**When the files are written.** ufw creates one instance of a process per entry of the job's `run` list, configures
-it once and runs all the entries in one thread, over the contexts one after the other; `ufw::process` has no
-end-of-job call (only `configure()`, `run()` and the destructor), so the destructor is where the job ends for a
-process. Two entries of the module in one job (two track collections, say) are two instances: each must name its own
-`output.root` and `output.summary`, and a path already held by a living instance stops the job at configuration. The
-registry of the paths (`output_files.hpp` of the library) is one for the track and the seed validation: a seed
-validation cannot write a file of a track validation either. A failure to write at the end (a full disk, say) cannot
-stop the job any more: it is logged as an error and the files may be incomplete.
+**When the files are written.** ufw creates one instance of a process per entry of the job's `run` list, configures it
+once and runs all the entries in one thread, over the contexts one after the other; `ufw::process` has no end-of-job
+call (only `configure()`, `run()` and the destructor), so the destructor is where the job ends for a process. Two
+entries of the module in one job (two track collections, say) are two instances: each must name its own `output.root`
+and `output.summary`, and a path already held by a living instance stops the job at configuration. The registry of the
+paths (state of the global `truth_comparison`, claimed through `output_files.hpp` of the library) is one for the track
+and the seed validation: a seed validation cannot write a file of a track validation either. A failure to write at the
+end (a full disk, say) cannot stop the job any more: it is logged as an error and the files may be incomplete.
 
 ## Seeds
 
 The module `sand::tracker::seed_validation` (`src/processes/tracker/validation/seed_validation/`) is the sibling of
-`tracker_validation` for the seeds of `sand::tracker::seed_finder` (issue 189; the algorithm and the measured
-numbers are in `docs/tracker/pattern_recognition.md`, section "Seeds"). It uses the definitions above where they
-apply, with the same functions of the library `sand_tracker_validation`, and is bound by the same rule: validation
-only.
+`tracker_validation` for the seeds of `sand::tracker::seed_finder` (issue 189; the algorithm and the measured numbers
+are in `docs/tracker/pattern_recognition.md`, section "Seeds"). It uses the definitions above where they apply, with the
+same functions of the library `sand_tracker_validation_truth_comparison` and the same global, and is bound by the same
+rule: validation only.
 
 ```json
 {
   "sand::tracker::seed_validation" : {
-    "min_purity" : 0.5,
     "reconstructable" : { "min_hits" : 10, "min_stations_with_digits" : 2 },
     "label" : "gun_mu+_1000MeV",
     "output" : { "root" : "seeds_mu+_1000MeV.root", "summary" : "seeds_mu+_1000MeV.json" }

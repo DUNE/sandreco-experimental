@@ -41,7 +41,8 @@ HEADER_FOLDER = "mc_truth"
 #: is allowed if its source directory is one of these or lies below one; a code file likewise.
 ALLOWED = [
     ("src/data/tracker/validation",
-     "the libraries of the validation: sand_tracker_validation and the Monte Carlo truth itself (mc_truth)"),
+     "the libraries of the validation: sand_tracker_validation_truth_comparison and the Monte Carlo truth itself "
+     "(mc_truth)"),
     ("tests", "standalone tests and framework test modules: they compare the reconstruction with the truth"),
     ("src/processes/tracker/validation",
      "the validation modules: tracker_validation and seed_validation (the tracks and the seeds against the truth) and "

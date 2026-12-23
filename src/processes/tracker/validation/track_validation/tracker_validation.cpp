@@ -14,6 +14,7 @@
 #include <root_tgeomanager/root_tgeomanager.hpp>
 #include <validation/comparison.hpp>
 #include <validation/statistics.hpp>
+#include <validation/truth_comparison.hpp>
 
 #include <TDirectory.h>
 #include <TEfficiency.h>
@@ -62,9 +63,10 @@ namespace sand::tracker {
    *   particle that set its TDC, even if other particles contributed to it.
    * - **Association.** Each track goes to the particle that owns the largest number of its hits (its distinct digits;
    *   the lowest track id among equal counts); the purity is that fraction. A track is matched if its purity is at
-   *   least `min_purity`; among the matched tracks of one particle the one with the highest purity, then the most owned
-   *   hits, then the first in the collection, is the primary match, the others are clones. A track that is not
-   *   matched is a fake (sand::tracker::validation::associate(), classify()).
+   *   least `min_purity` of the global sand::tracker::validation::truth_comparison; among the matched tracks of one
+   *   particle the one with the highest purity, then the most owned hits, then the first in the collection, is the
+   *   primary match, the others are clones. A track that is not matched is a fake
+   *   (sand::tracker::validation::associate(), classify()).
    * - **Reconstructable.** A charged particle of the truth with at least `reconstructable.min_hits` owned digits in at
    *   least `reconstructable.min_stations_with_digits` stations with digits (tracker stations where it owns at least
    *   one digit, not every station it crosses): the denominator of the efficiency. The efficiency is the
@@ -115,7 +117,6 @@ namespace sand::tracker {
    *
    * | Name                                       | Type            | Unit     | Range     | Description              |
    * |--------------------------------------------|-----------------|----------|-----------|--------------------------|
-   * | `min_purity`                               | `double`        |          | (0, 1]    | Least purity of a match  |
    * | `reconstructable.min_hits`                 | `int`           | digits   | >= 1      | Least owned digits       |
    * | `reconstructable.min_stations_with_digits` | `int`           | stations | >= 1      | Least stations hit       |
    * | `electrons.photon_threshold`               | `double`        | MeV      | >= 0      | Least photon energy      |
@@ -138,51 +139,47 @@ namespace sand::tracker {
    *
    * | Name                                       | Reference                    | Justification                       |
    * |--------------------------------------------|------------------------------|-------------------------------------|
-   * | `min_purity`                               | 0.5                          | Majority of the hits (1)            |
-   * | `reconstructable.min_hits`                 | 10                           | Hand-chosen, issue 181 (2)          |
-   * | `reconstructable.min_stations_with_digits` | 2                            | Hand-chosen, issue 181 (2)          |
-   * | `electrons.photon_threshold`               | 10.0                         | Gamma threshold of edep-sim (3)     |
-   * | `genie`                                    | false                        | Not every sample has GENIE (4)      |
-   * | `label`                                    | ""                           | Each job sets its own (5)           |
+   * | `reconstructable.min_hits`                 | 10                           | Hand-chosen, issue 181 (1)          |
+   * | `reconstructable.min_stations_with_digits` | 2                            | Hand-chosen, issue 181 (1)          |
+   * | `electrons.photon_threshold`               | 10.0                         | Gamma threshold of edep-sim (2)     |
+   * | `genie`                                    | false                        | Not every sample has GENIE (3)      |
+   * | `label`                                    | ""                           | Each job sets its own (4)           |
    * | `output.root`                              | "tracker_validation.root"    | A file name; each job sets its own. |
    * | `output.summary`                           | "tracker_validation.json"    | A file name; each job sets its own. |
-   * | `binning.momentum`                         | [40, 0.0, 4000.0]            | Presentation only (6)               |
-   * | `binning.theta`                            | [36, 0.0, 3.141592653589793] | Presentation only (7)               |
-   * | `binning.dp_over_p`                        | [200, -0.5, 0.5]             | Presentation only (8)               |
-   * | `binning.pull`                             | [100, -10.0, 10.0]           | Presentation only (9)               |
-   * | `binning.chi2_ndf`                         | [100, 0.0, 10.0]             | Presentation only (10)              |
-   * | `binning.purity`                           | [20, 0.0, 1.0001]            | Presentation only (11)              |
-   * | `binning.radiated_fraction`                | [10, 0.0, 1.0]               | Presentation only (12)              |
+   * | `binning.momentum`                         | [40, 0.0, 4000.0]            | Presentation only (5)               |
+   * | `binning.theta`                            | [36, 0.0, 3.141592653589793] | Presentation only (6)               |
+   * | `binning.dp_over_p`                        | [200, -0.5, 0.5]             | Presentation only (7)               |
+   * | `binning.pull`                             | [100, -10.0, 10.0]           | Presentation only (8)               |
+   * | `binning.chi2_ndf`                         | [100, 0.0, 10.0]             | Presentation only (9)              |
+   * | `binning.purity`                           | [20, 0.0, 1.0001]            | Presentation only (10)              |
+   * | `binning.radiated_fraction`                | [10, 0.0, 1.0]               | Presentation only (11)              |
    *
-   * (1) The particle owns the majority of the hits of the track: the usual definition of a match (issue 181,
-   * docs/tracker/validation.md).
-   *
-   * (2) Hand-chosen definition of a reconstructable particle, issue 181 (docs/tracker/validation.md); the same in the
+   * (1) Hand-chosen definition of a reconstructable particle, issue 181 (docs/tracker/validation.md); the same in the
    * studies of issues 188, 189 and 190.
    *
-   * (3) The gamma threshold of edep-sim: photons are recorded only above about 10 MeV, so the radiated fraction is
+   * (2) The gamma threshold of edep-sim: photons are recorded only above about 10 MeV, so the radiated fraction is
    * complete above it (docs/tracker/validation.md).
    *
-   * (4) Without GENIE the vertex is the first point of the primary ancestor, which every sample has; the particle guns
+   * (3) Without GENIE the vertex is the first point of the primary ancestor, which every sample has; the particle guns
    * have no GENIE record. A job on neutrino interactions with their GENIE record may set true.
    *
-   * (5) A name of the sample in the summary; each job sets its own.
+   * (4) A name of the sample in the summary; each job sets its own.
    *
-   * (6) Presentation only, no selection depends on it: 40 bins of 100 MeV up to 4 GeV, the highest momentum of the
+   * (5) Presentation only, no selection depends on it: 40 bins of 100 MeV up to 4 GeV, the highest momentum of the
    * particle guns.
    *
-   * (7) Presentation only, no selection depends on it: 36 bins of 5 deg over [0, pi].
+   * (6) Presentation only, no selection depends on it: 36 bins of 5 deg over [0, pi].
    *
-   * (8) Presentation only, no selection depends on it: 200 bins of 0.005 over [-0.5, 0.5].
+   * (7) Presentation only, no selection depends on it: 200 bins of 0.005 over [-0.5, 0.5].
    *
-   * (9) Presentation only, no selection depends on it: 100 bins of 0.2 over [-10, 10].
+   * (8) Presentation only, no selection depends on it: 100 bins of 0.2 over [-10, 10].
    *
-   * (10) Presentation only, no selection depends on it: 100 bins of 0.1 over [0, 10].
+   * (9) Presentation only, no selection depends on it: 100 bins of 0.1 over [0, 10].
    *
-   * (11) Presentation only, no selection depends on it: 20 bins of 0.05; the upper edge is above 1, so that a purity of
+   * (10) Presentation only, no selection depends on it: 20 bins of 0.05; the upper edge is above 1, so that a purity of
    * 1 is in the last bin.
    *
-   * (12) Presentation only, no selection depends on it: 10 bins of 0.1; also the bins of the electron summary.
+   * (11) Presentation only, no selection depends on it: 10 bins of 0.1; also the bins of the electron summary.
    *
    * The output files are opened at configuration: a path that cannot be written stops the job there, and so does a
    * path already written by another instance of this module in the same program (two entries of the module in one job
@@ -194,13 +191,14 @@ namespace sand::tracker {
    * logged as an error and the files may be incomplete; it cannot stop the job, which has already ended.
    *
    * \subsection Dependencies
-   * | Type                     | Comment                                                                         |
-   * |--------------------------|---------------------------------------------------------------------------------|
-   * | `sand::edep_reader`      | Truth of the event, a local of "contexts"                                       |
-   * | `sand::genie_reader`     | Only with `genie`: vertex and target nucleus, a local of "contexts"             |
-   * | `sand::geoinfo`          | Wires and stations of the tracker                                               |
-   * | `sand::root_tgeomanager` | Volumes of the end of each particle and of the vertex                           |
-   * | `sand::particle_table`   | Charges, masses and names of the true particles                                 |
+   * | Type                                          | Comment                                                        |
+   * |-----------------------------------------------|----------------------------------------------------------------|
+   * | `sand::edep_reader`                           | Truth of the event, a "contexts" local                         |
+   * | `sand::genie_reader`                          | With `genie` only: vertex and target nucleus, "contexts" local |
+   * | `sand::geoinfo`                               | Wires and stations of the tracker                              |
+   * | `sand::root_tgeomanager`                      | Volumes of the end of each particle and of the vertex          |
+   * | `sand::particle_table`                        | Charges, masses and names of the true particles                |
+   * | `sand::tracker::validation::truth_comparison` | `min_purity`, registry of the output paths                     |
    *
    * \subsection Requirements
    * | Name     | Type                          | Comment                                                       |
@@ -216,7 +214,6 @@ namespace sand::tracker {
    * \code{.json}
    * {
    *   "sand::tracker::tracker_validation" : {
-   *     "min_purity" : 0.5,
    *     "reconstructable" : { "min_hits" : 10, "min_stations_with_digits" : 2 },
    *     "electrons" : { "photon_threshold" : 10.0 },
    *     "genie" : false,
@@ -282,7 +279,9 @@ namespace sand::tracker {
     // Every key is required: no defaults in the code. The types are checked as the keys are read
     // (common/utils/settings_reader.h), the ranges once all the keys are read, so that a key left out of the reading
     // fails them with its value not set
-    m_min_purity                   = su::number(cfg, s_name, "min_purity");
+    val::reject_moved_min_purity(cfg, s_name);
+    auto& comparison               = instance<val::truth_comparison>();
+    m_min_purity                   = comparison.min_purity();
     m_cut.min_hits                 = su::integer<std::size_t>(cfg, s_name, "reconstructable.min_hits");
     m_cut.min_stations_with_digits = su::integer<std::size_t>(cfg, s_name, "reconstructable.min_stations_with_digits");
     m_photon_threshold             = su::number(cfg, s_name, "electrons.photon_threshold");
@@ -305,7 +304,7 @@ namespace sand::tracker {
     }
 
     // The ranges, once all the keys are read: NaN, the sentinels and an empty path (not set) fail them
-    su::check(s_name, val::check_common_settings(m_min_purity, m_cut, m_root_path, m_summary_path));
+    su::check(s_name, val::check_common_settings(m_cut, m_root_path, m_summary_path));
     su::check(s_name, su::number("electrons.photon_threshold", m_photon_threshold, 0., true));
     for (auto const* name : s_axis_names) {
       auto const it = m_axes.find(name);
@@ -317,8 +316,8 @@ namespace sand::tracker {
       }
     }
 
-    m_claims.claim(s_name, m_root_path);
-    m_claims.claim(s_name, m_summary_path);
+    m_claims.claim(comparison, s_name, m_root_path);
+    m_claims.claim(comparison, s_name, m_summary_path);
     m_summary.open(m_summary_path, std::ios::out | std::ios::trunc);
     if (!m_summary) {
       UFW_ERROR("{}: cannot open the summary file '{}' for writing.", s_name, m_summary_path);

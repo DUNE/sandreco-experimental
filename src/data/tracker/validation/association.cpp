@@ -87,10 +87,9 @@ namespace sand::tracker::validation {
          su::integer("reconstructable.min_stations_with_digits", cut.min_stations_with_digits, std::size_t{1}, top)});
   }
 
-  std::optional<std::string> check_common_settings(double min_purity, const reconstructable_cut& cut,
-                                                   const std::string& root_path, const std::string& summary_path) {
-    namespace su = sand::utils;
-    if (auto p = su::first({su::number("min_purity", min_purity, 0., false, 1.), check(cut)})) {
+  std::optional<std::string> check_common_settings(const reconstructable_cut& cut, const std::string& root_path,
+                                                   const std::string& summary_path) {
+    if (auto p = check(cut)) {
       return p;
     }
     for (auto const& [key, path] : {std::pair<const char*, const std::string&>{"output.root", root_path},

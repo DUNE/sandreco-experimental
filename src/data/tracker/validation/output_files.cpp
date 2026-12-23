@@ -1,4 +1,5 @@
 #include <validation/output_files.hpp>
+#include <validation/truth_comparison.hpp>
 
 #include <TFile.h>
 
@@ -7,27 +8,10 @@
 #include <cmath>
 #include <exception>
 #include <filesystem>
-#include <map>
 #include <mutex>
 #include <stdexcept>
 
 namespace sand::tracker::validation {
-
-  namespace {
-
-    /// The output paths held by the living output_claims of the program (normal paths), with their owner
-    std::map<std::string, std::string>& paths_in_use() {
-      static std::map<std::string, std::string> paths;
-      return paths;
-    }
-
-    /// Guards paths_in_use()
-    std::mutex& paths_mutex() {
-      static std::mutex m;
-      return m;
-    }
-
-  } // namespace
 
   std::string normal_path(std::string_view owner, const std::string& path) {
     try {
@@ -38,22 +22,30 @@ namespace sand::tracker::validation {
   }
 
   output_claims::~output_claims() {
-    std::lock_guard<std::mutex> const lock(paths_mutex());
+    if (m_registry == nullptr) {
+      return;
+    }
+    std::lock_guard<std::mutex> const lock(m_registry->m_paths_mutex);
     for (auto const& key : m_keys) {
-      paths_in_use().erase(key);
+      m_registry->m_paths.erase(key);
     }
   }
 
-  void output_claims::claim(std::string_view owner, const std::string& path) {
+  void output_claims::claim(truth_comparison& registry, std::string_view owner, const std::string& path) {
+    if (m_registry != nullptr && m_registry != &registry) {
+      UFW_EXCEPT(std::logic_error,
+                 fmt::format("{}: the output paths of one instance must be claimed in one registry.", owner));
+    }
     auto const key = normal_path(owner, path);
-    std::lock_guard<std::mutex> const lock(paths_mutex());
-    auto const [it, inserted] = paths_in_use().emplace(key, std::string(owner));
+    std::lock_guard<std::mutex> const lock(registry.m_paths_mutex);
+    auto const [it, inserted] = registry.m_paths.emplace(key, std::string(owner));
     if (!inserted) {
       UFW_EXCEPT(std::invalid_argument,
                  fmt::format("{}: the output file '{}' is already written by this or another instance of {}; give each "
                              "instance its own output.root and output.summary.",
                              owner, path, it->second));
     }
+    m_registry = &registry;
     m_keys.push_back(key);
   }
 

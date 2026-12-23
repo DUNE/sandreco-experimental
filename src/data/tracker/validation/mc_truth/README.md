@@ -20,7 +20,7 @@ simulation and could not be reproduced on data. Only these may use it:
 - the validation modules (`src/processes/tracker/validation`): `tracker_ideal_tracks`, the tracks built from the
   truth; `tracker_validation` and `seed_validation`, the validation of the tracks and of the seeds against the truth
   ([docs/tracker/validation.md](../../../../../docs/tracker/validation.md));
-- the validation library `sand_tracker_validation` (`src/data/tracker/validation`);
+- the validation library `sand_tracker_validation_truth_comparison` (`src/data/tracker/validation`);
 - tests: standalone tests and framework test modules (`tests/`).
 
 The ctest `mc_truth_boundary` enforces it. It fails, naming the target and its link path, when a target outside the

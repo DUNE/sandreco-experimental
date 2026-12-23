@@ -49,7 +49,8 @@
         "sigma_qop_relative" : 0.5,
         "sigma_qop_min" : 0.0001
       }
-    }
+    },
+    "sand::tracker::validation::truth_comparison" : { "min_purity" : 0.5 }
   },
   "contexts" : {
     "keys" : 3,
@@ -96,7 +97,6 @@
     },
     {
       "sand::tracker::seed_validation" : {
-        "min_purity" : 0.5,
         "reconstructable" : { "min_hits" : 10, "min_stations_with_digits" : 2 },
         "label" : "512 test sample",
         "output" : { "root" : "512_seed_validation.root", "summary" : "512_seed_validation.json" }

@@ -11,6 +11,7 @@
 #include <seeding/seed_fit_interface.hpp>
 #include <validation/comparison.hpp>
 #include <validation/statistics.hpp>
+#include <validation/truth_comparison.hpp>
 #include <tracker/digi.h>
 #include <tracker/wire_hit.h>
 #include <tracker/seed.h>
@@ -47,10 +48,11 @@ namespace sand::tracker {
    *        and a JSON summary.
    *
    * The sibling of sand::tracker::tracker_validation for the seeds, with the same definitions where they apply
-   * (library sand_tracker_validation, docs/tracker/validation.md, section "Seeds"):
+   * (library sand_tracker_validation_truth_comparison, docs/tracker/validation.md, section "Seeds"):
    * - association by the majority of the hits of the seed (its distinct digits; a digit counts for its owner), matched
-   *   at purity >= `min_purity`; among the matched seeds of a particle the primary match is the one of highest purity,
-   *   the others are clones, which for seeds are expected: a particle crossing many stations has several seeds;
+   *   at purity >= `min_purity` of the global sand::tracker::validation::truth_comparison; among the matched seeds of a
+   *   particle the primary match is the one of highest purity, the others are clones, which for seeds are expected: a
+   *   particle crossing many stations has several seeds;
    * - reconstructable particles and efficiency as for the tracks: the fraction of reconstructable particles with at
    *   least one matched seed, in total, per species, for primaries and secondaries, versus momentum and polar angle at
    *   production;
@@ -74,7 +76,6 @@ namespace sand::tracker {
    *
    * | Name                                       | Type     | Unit     | Range    | Description             |
    * |--------------------------------------------|----------|----------|----------|-------------------------|
-   * | `min_purity`                               | `double` |          | (0, 1]   | Least purity of a match |
    * | `reconstructable.min_hits`                 | `int`    | digits   | >= 1     | Least owned digits      |
    * | `reconstructable.min_stations_with_digits` | `int`    | stations | >= 1     | Least stations hit      |
    * | `label`                                    | `string` |          |          | Name of the sample      |
@@ -85,27 +86,24 @@ namespace sand::tracker {
    *
    * | Name                                       | Reference              | Justification                       |
    * |--------------------------------------------|------------------------|-------------------------------------|
-   * | `min_purity`                               | 0.5                    | Majority of the hits (1)            |
-   * | `reconstructable.min_hits`                 | 10                     | Hand-chosen, issue 181 (2)          |
-   * | `reconstructable.min_stations_with_digits` | 2                      | Hand-chosen, issue 181 (2)          |
-   * | `label`                                    | ""                     | Each job sets its own (3)           |
+   * | `reconstructable.min_hits`                 | 10                     | Hand-chosen, issue 181 (1)          |
+   * | `reconstructable.min_stations_with_digits` | 2                      | Hand-chosen, issue 181 (1)          |
+   * | `label`                                    | ""                     | Each job sets its own (2)           |
    * | `output.root`                              | "seed_validation.root" | A file name; each job sets its own. |
    * | `output.summary`                           | "seed_validation.json" | A file name; each job sets its own. |
    *
-   * (1) The particle owns the majority of the hits of the seed: the usual definition of a match (issue 181,
-   * docs/tracker/validation.md).
-   *
-   * (2) Hand-chosen definition of a reconstructable particle, issue 181 (docs/tracker/validation.md); the same in the
+   * (1) Hand-chosen definition of a reconstructable particle, issue 181 (docs/tracker/validation.md); the same in the
    * studies of issues 188, 189 and 190.
    *
-   * (3) A name of the sample in the summary; each job sets its own.
+   * (2) A name of the sample in the summary; each job sets its own.
    *
    * Each instance needs its own output files: a path held by another living instance of the module stops the job at
    * configuration.
    *
    * \subsection Dependencies
    * `sand::geoinfo`, `sand::particle_table`, `sand::edep_reader` (the truth of the event), `sand::root_tgeomanager`,
-   * `sand::tracker::kalman::engine` (the session of seed_quality()).
+   * `sand::tracker::kalman::engine` (the session of seed_quality()), `sand::tracker::validation::truth_comparison` (the
+   * least purity of a match, `min_purity`, and the registry of the output paths).
    *
    * \subsection Requirements
    * | Name         | Type                          | Comment                                       |
@@ -123,7 +121,6 @@ namespace sand::tracker {
    * \code{.json}
    * {
    *   "sand::tracker::seed_validation" : {
-   *     "min_purity" : 0.5,
    *     "reconstructable" : { "min_hits" : 10, "min_stations_with_digits" : 2 },
    *     "label" : "gun_mu+_1000MeV",
    *     "output" : { "root" : "seeds_mu+_1000MeV.root", "summary" : "seeds_mu+_1000MeV.json" }
@@ -177,16 +174,18 @@ namespace sand::tracker {
     // Every key is required: no defaults in the code. The types are checked as the keys are read
     // (common/utils/settings_reader.h), the ranges once all the keys are read, so that a key left out of the reading
     // fails them with its value not set
-    m_min_purity                   = su::number(cfg, s_name, "min_purity");
+    val::reject_moved_min_purity(cfg, s_name);
+    auto& comparison               = instance<val::truth_comparison>();
+    m_min_purity                   = comparison.min_purity();
     m_cut.min_hits                 = su::integer<std::size_t>(cfg, s_name, "reconstructable.min_hits");
     m_cut.min_stations_with_digits = su::integer<std::size_t>(cfg, s_name, "reconstructable.min_stations_with_digits");
     m_label                        = su::text(cfg, s_name, "label");
     m_root_path                    = su::text(cfg, s_name, "output.root");
     m_summary_path                 = su::text(cfg, s_name, "output.summary");
-    su::check(s_name, val::check_common_settings(m_min_purity, m_cut, m_root_path, m_summary_path));
+    su::check(s_name, val::check_common_settings(m_cut, m_root_path, m_summary_path));
 
-    m_claims.claim(s_name, m_root_path);
-    m_claims.claim(s_name, m_summary_path);
+    m_claims.claim(comparison, s_name, m_root_path);
+    m_claims.claim(comparison, s_name, m_summary_path);
     m_summary.open(m_summary_path, std::ios::out | std::ios::trunc);
     if (!m_summary) {
       UFW_ERROR("{}: cannot open the summary file '{}' for writing.", s_name, m_summary_path);

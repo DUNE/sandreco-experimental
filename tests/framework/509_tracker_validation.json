@@ -23,7 +23,8 @@
         "initial_weights" : "equal", "final_prior_scale" : 10000.0
       },
       "material_model" : { "type" : "stations" }
-    }
+    },
+    "sand::tracker::validation::truth_comparison" : { "min_purity" : 0.5 }
   },
   "contexts" : {
     "keys" : 4,
@@ -62,7 +63,6 @@
     },
     {
       "sand::tracker::tracker_validation" : {
-        "min_purity" : 0.5,
         "reconstructable" : { "min_hits" : 5, "min_stations_with_digits" : 1 },
         "electrons" : { "photon_threshold" : 10.0 },
         "genie" : true,

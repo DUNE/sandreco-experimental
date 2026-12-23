@@ -2,6 +2,7 @@
 #include <boost/test/included/unit_test.hpp>
 
 #include <test_helpers.hpp>
+#include "truth_comparison_context.hpp"
 
 #include <energy_loss.hpp>
 #include <seed_validation.hpp>
@@ -25,20 +26,25 @@
 #include <string>
 #include <vector>
 
-// The module sand::tracker::tracker_validation without events and without truth: the configuration (rejected values
-// and missing keys, std::invalid_argument naming the key), the files of a job without events, one output file per instance (also against the seed
-// validation, which shares the registry of the paths) and a write failure at the end. The definitions are checked by
-// tracker_validation_library; the module, with the truth of a real sample, by the framework test
-// 509_tracker_validation. The energy a true particle loses (energy_loss.hpp, a file of the module) on constructed
-// photons and momenta.
+// The module sand::tracker::tracker_validation without events and without truth: the configuration (rejected values and
+// missing keys, std::invalid_argument naming the key), the files of a job without events, one output file per instance
+// (also against the seed validation, which shares the registry of the paths) and a write failure at the end. The
+// definitions are checked by tracker_validation_library; the module, with the truth of a real sample, by the framework
+// test 509_tracker_validation. The modules get the global truth_comparison (min_purity, the registry of the paths) from
+// the context of truth_comparison_context.hpp, made before the first test case. The energy a true particle loses
+// (energy_loss.hpp, a file of the module) on constructed photons and momenta.
 
 namespace {
+
+  /// Makes the context of the global truth_comparison before the test cases
+  struct validation_context {
+    validation_context() { sand::test::truth_comparison_context(); }
+  };
 
   /// The configuration of the test (the cuts of the studies of issues 181 to 190) with patch applied as a JSON merge
   /// patch: a value replaces the one of the test, null removes the key
   ufw::json scenario_with(const ufw::json& patch) {
     auto cfg = ufw::json::parse(R"({
-      "min_purity" : 0.5,
       "reconstructable" : { "min_hits" : 10, "min_stations_with_digits" : 2 },
       "electrons" : { "photon_threshold" : 10.0 },
       "genie" : false,
@@ -66,6 +72,8 @@ namespace {
 
 } // namespace
 
+BOOST_TEST_GLOBAL_FIXTURE(validation_context);
+
 BOOST_AUTO_TEST_CASE(configuration_errors) {
   // Every invalid configuration stops at configure, before any file is opened (the configuration of the test with
   // one value changed or removed): std::invalid_argument, with a message that names the module and the key. A value
@@ -75,9 +83,6 @@ BOOST_AUTO_TEST_CASE(configuration_errors) {
     const char* key;
   };
   bad const invalid[] = {
-      {R"({"min_purity": 0})", "'min_purity'"},
-      {R"({"min_purity": 1.5})", "'min_purity'"},
-      {R"({"min_purity": "high"})", "'min_purity'"},
       {R"({"reconstructable": {"min_hits": 0}})", "'reconstructable.min_hits'"},
       {R"({"reconstructable": {"min_hits": -1}})", "'reconstructable.min_hits'"},
       {R"({"reconstructable": {"min_stations_with_digits": 1.5}})", "'reconstructable.min_stations_with_digits'"},
@@ -99,7 +104,6 @@ BOOST_AUTO_TEST_CASE(configuration_errors) {
   }
   // A missing key (null removes it from the configuration) or a group that is not an object
   bad const missing[] = {
-      {R"({"min_purity": null})", "missing required key 'min_purity'"},
       {R"({"reconstructable": {"min_hits": null}})", "missing required key 'reconstructable.min_hits'"},
       {R"({"electrons": null})", "missing required key 'electrons.photon_threshold'"},
       {R"({"genie": null})", "missing required key 'genie'"},
@@ -112,6 +116,11 @@ BOOST_AUTO_TEST_CASE(configuration_errors) {
     BOOST_TEST_INFO(b.patch << ": " << what);
     BOOST_TEST(what.find(std::string("sand::tracker::tracker_validation: ") + b.key) != std::string::npos);
   }
+  // min_purity is a key of the global truth_comparison: in the module it is refused, saying where it goes
+  BOOST_TEST(error_of(R"({"min_purity": 0.5})")
+                 .find("sand::tracker::tracker_validation: 'min_purity' is a key of the global "
+                       "sand::tracker::validation::truth_comparison")
+             != std::string::npos);
 }
 
 BOOST_AUTO_TEST_CASE(files_of_a_job_without_events) {
@@ -133,6 +142,7 @@ BOOST_AUTO_TEST_CASE(files_of_a_job_without_events) {
   BOOST_TEST(s.at("tracks").at("tracks").get<int>() == 0);
   BOOST_TEST(s.at("tracks").at("fake_rate").is_null()); // NaN is null in JSON
   BOOST_TEST(s.at("settings").at("min_stations_with_digits").get<int>() == 2);
+  BOOST_TEST(s.at("settings").at("min_purity").get<double>() == 0.5); // from the global truth_comparison
   BOOST_TEST(s.at("electrons").at("versus_photon_fraction").size() == 4u);
   std::unique_ptr<TFile> f(TFile::Open(root.c_str()));
   BOOST_REQUIRE(f && !f->IsZombie());
@@ -210,7 +220,6 @@ BOOST_AUTO_TEST_CASE(one_output_file_for_both_validations) {
   auto const root    = (dir / "a.root").string();
   auto const summary = (dir / "a.json").string();
   ufw::json seeds    = ufw::json::parse(R"({
-    "min_purity" : 0.5,
     "reconstructable" : { "min_hits" : 10, "min_stations_with_digits" : 2 },
     "label" : "test"
   })");

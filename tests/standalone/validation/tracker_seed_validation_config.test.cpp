@@ -2,6 +2,7 @@
 #include <boost/test/included/unit_test.hpp>
 
 #include <test_helpers.hpp>
+#include "truth_comparison_context.hpp"
 
 #include <seed_validation.hpp>
 
@@ -17,10 +18,17 @@
 // The configuration of sand::tracker::seed_validation: a configuration is accepted (its files are opened at
 // configuration, here in a temporary directory); a missing key, a value of the wrong type and values out of range are
 // rejected with std::invalid_argument, with a message that names the module and the key, before any file is opened.
+// The module gets the global truth_comparison (min_purity, the registry of the paths) from the context of
+// truth_comparison_context.hpp, made before the first test case.
 
 namespace {
 
   namespace fs = std::filesystem;
+
+  /// Makes the context of the global truth_comparison before the test cases
+  struct validation_context {
+    validation_context() { sand::test::truth_comparison_context(); }
+  };
 
   /// A directory for the outputs of the module
   fs::path output_dir() {
@@ -35,7 +43,6 @@ namespace {
   /// The configuration of the test: the cuts of the studies of issues 181 to 190
   ufw::json scenario() {
     auto cfg      = ufw::json::parse(R"({
-      "min_purity" : 0.5,
       "reconstructable" : { "min_hits" : 10, "min_stations_with_digits" : 2 },
       "label" : "test"
     })");
@@ -59,12 +66,23 @@ namespace {
 
 } // namespace
 
+BOOST_TEST_GLOBAL_FIXTURE(validation_context);
+
 BOOST_AUTO_TEST_CASE(valid_configuration) { BOOST_TEST(error_of(scenario()) == ""); }
 
+// min_purity is a key of the global truth_comparison: in the module it is refused, saying where it goes
+BOOST_AUTO_TEST_CASE(min_purity_is_a_key_of_the_global) {
+  auto cfg          = scenario();
+  cfg["min_purity"] = 0.5;
+  auto const what   = error_of(cfg);
+  BOOST_TEST_INFO(what);
+  BOOST_TEST(contains(what, "sand::tracker::seed_validation: 'min_purity' is a key of the global "
+                            "sand::tracker::validation::truth_comparison"));
+}
+
 BOOST_AUTO_TEST_CASE(missing_keys_are_rejected) {
-  for (std::string const path :
-       {"/min_purity", "/reconstructable/min_hits", "/reconstructable/min_stations_with_digits", "/label",
-        "/output/root", "/output/summary", "/output"}) {
+  for (std::string const path : {"/reconstructable/min_hits", "/reconstructable/min_stations_with_digits", "/label",
+                                 "/output/root", "/output/summary", "/output"}) {
     auto cfg       = scenario();
     auto const ptr = ufw::json::json_pointer(path);
     cfg[ptr.parent_pointer()].erase(ptr.back());
@@ -78,10 +96,7 @@ BOOST_AUTO_TEST_CASE(missing_keys_are_rejected) {
 }
 
 BOOST_AUTO_TEST_CASE(invalid_values_are_rejected) {
-  std::vector<std::pair<std::string, ufw::json>> const invalid = {{"/min_purity", 0.},
-                                                                  {"/min_purity", 1.5},
-                                                                  {"/min_purity", "0.5"},
-                                                                  {"/reconstructable/min_hits", 0},
+  std::vector<std::pair<std::string, ufw::json>> const invalid = {{"/reconstructable/min_hits", 0},
                                                                   {"/reconstructable/min_hits", -1},
                                                                   {"/reconstructable/min_hits", true},
                                                                   {"/reconstructable/min_stations_with_digits", 0},

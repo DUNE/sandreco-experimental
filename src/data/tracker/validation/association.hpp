@@ -18,9 +18,10 @@
  * @brief The association of a track or a seed with a true particle: the owner of the most of its hits, the purity,
  *        the classes matched, clone and fake, and the cut of a reconstructable particle.
  *
- * Library sand_tracker_validation (src/data/tracker/validation), used by the validation modules
- * sand::tracker::tracker_validation and sand::tracker::seed_validation; the definitions are those of
- * docs/tracker/validation.md. Checked by the standalone test tracker_validation_library on constructed cases.
+ * Library sand_tracker_validation_truth_comparison (src/data/tracker/validation), offered by the global
+ * truth_comparison to the validation modules sand::tracker::tracker_validation and sand::tracker::seed_validation; the
+ * definitions are those of docs/tracker/validation.md. Checked by the standalone test tracker_validation_library on
+ * constructed cases.
  * For validation only: these functions read the Monte Carlo truth (sand_tracker_mc_truth), and no reconstruction
  * component may use them (ctest mc_truth_boundary).
  */
@@ -103,17 +104,17 @@ namespace sand::tracker::validation {
   std::optional<std::string> check(const reconstructable_cut& cut);
 
   /**
-   * @brief The first problem of the settings shared by the validation modules, once all their keys are read: a minimum
-   *        purity not in (0, 1] (NaN, not set, included), a problem of the cuts (check(const reconstructable_cut&)),
-   *        an empty output path (not set). The message names the keys of the modules; the owner adds its name.
-   * @param min_purity   Key min_purity
+   * @brief The first problem of the settings that the validation modules have in common, once all their keys are read:
+   *        a problem of the cuts (check(const reconstructable_cut&)), an empty output path (not set). The message names
+   *        the keys of the modules; the owner adds its name. The least purity of a match is a setting of the global
+   *        truth_comparison, checked there.
    * @param cut          Keys reconstructable.min_hits and reconstructable.min_stations_with_digits
    * @param root_path    Key output.root
    * @param summary_path Key output.summary
    * @return Nothing if the settings are valid
    */
-  std::optional<std::string> check_common_settings(double min_purity, const reconstructable_cut& cut,
-                                                   const std::string& root_path, const std::string& summary_path);
+  std::optional<std::string> check_common_settings(const reconstructable_cut& cut, const std::string& root_path,
+                                                   const std::string& summary_path);
 
   /**
    * @brief Whether a true particle is reconstructable: charged, with at least cut.min_hits owned digits in at least

@@ -8,6 +8,7 @@
 #include <validation/comparison.hpp>
 #include <validation/output_files.hpp>
 #include <validation/statistics.hpp>
+#include <validation/truth_comparison.hpp>
 
 #include <tracker/wire_hit.h>
 #include <tracker/seed.h>
@@ -34,13 +35,14 @@
 #include <string>
 #include <vector>
 
-// The library of the validation (sand_tracker_validation, src/data/tracker/validation, docs/tracker/validation.md) on
+// The library of the validation (sand_tracker_validation_truth_comparison, src/data/tracker/validation,
+// docs/tracker/validation.md) and its global truth_comparison (its configuration, built without a context) on
 // constructed cases, without the modules: the association of a track with a particle (clear owner, tie, below the
 // threshold, shared digits, digits without owner), matched, clone and fake tracks, the reconstructable cut
 // (association.hpp); dp/p and the pulls on a known state, the residuals and pulls of a seed, the left-right side
 // against the Kalman library (comparison.hpp); the core statistics, quantiles, tails and the summary of a sample
-// (statistics.hpp); the registry of the output paths, the JSON of a summary, the report of a write failure and the
-// end of a ROOT file (output_files.hpp).
+// (statistics.hpp); the claims of the output paths in the registry of the global, the JSON of a summary, the report of
+// a write failure and the end of a ROOT file (output_files.hpp).
 
 namespace val = sand::tracker::validation;
 namespace mc  = sand::tracker::mc_truth;
@@ -249,23 +251,59 @@ BOOST_AUTO_TEST_CASE(particle_info_of_a_particle) {
   BOOST_TEST(c.reconstructable);
 }
 
-// The settings shared by the validation modules: the first problem, with the key, in the order min_purity, cuts, paths.
+// The settings that the validation modules have in common: the first problem, with the key, in the order cuts, paths.
 BOOST_AUTO_TEST_CASE(common_settings) {
   val::reconstructable_cut const cut{10, 2};
-  double const nan = std::numeric_limits<double>::quiet_NaN();
-  BOOST_TEST(!val::check_common_settings(0.5, cut, "a.root", "a.json").has_value());
-  BOOST_TEST(!val::check_common_settings(1., cut, "a.root", "a.json").has_value());
-  auto const problem = [&](double purity, const val::reconstructable_cut& c, const std::string& root,
-                           const std::string& summary) {
-    return val::check_common_settings(purity, c, root, summary).value_or("");
+  BOOST_TEST(!val::check_common_settings(cut, "a.root", "a.json").has_value());
+  auto const problem = [&](const val::reconstructable_cut& c, const std::string& root, const std::string& summary) {
+    return val::check_common_settings(c, root, summary).value_or("");
   };
-  BOOST_TEST(problem(0., cut, "a.root", "a.json").find("'min_purity'") != std::string::npos);
-  BOOST_TEST(problem(nan, cut, "a.root", "a.json").find("'min_purity'") != std::string::npos);
-  BOOST_TEST(problem(1.5, cut, "a.root", "a.json").find("'min_purity'") != std::string::npos);
-  BOOST_TEST(problem(0.5, {}, "a.root", "a.json") == val::check(val::reconstructable_cut{}).value());
-  BOOST_TEST(problem(0.5, cut, "", "a.json") == "'output.root' must be a nonempty path, got \"\".");
-  BOOST_TEST(problem(0.5, cut, "a.root", "") == "'output.summary' must be a nonempty path, got \"\".");
-  BOOST_TEST(problem(0., cut, "", "").find("'min_purity'") != std::string::npos);
+  BOOST_TEST(problem({}, "a.root", "a.json") == val::check(val::reconstructable_cut{}).value());
+  BOOST_TEST(problem(cut, "", "a.json") == "'output.root' must be a nonempty path, got \"\".");
+  BOOST_TEST(problem(cut, "a.root", "") == "'output.summary' must be a nonempty path, got \"\".");
+  BOOST_TEST(problem({}, "", "") == val::check(val::reconstructable_cut{}).value());
+}
+
+// The global truth_comparison, built here from its configuration without a context (one configuration of a global per
+// program in a context): min_purity in (0, 1], required, of type number; no other key
+BOOST_AUTO_TEST_CASE(configuration_of_the_global) {
+  auto const error = [](const char* cfg) {
+    try {
+      val::truth_comparison const c(ufw::config(ufw::json::parse(cfg)));
+    } catch (const std::invalid_argument& e) {
+      return std::string(e.what());
+    }
+    return std::string();
+  };
+  BOOST_TEST(val::truth_comparison(ufw::config(ufw::json{{"min_purity", 0.5}})).min_purity() == 0.5);
+  BOOST_TEST(val::truth_comparison(ufw::config(ufw::json{{"min_purity", 1.}})).min_purity() == 1.);
+  std::string const name = "sand::tracker::validation::truth_comparison";
+  for (auto const* cfg : {R"({"min_purity": 0})", R"({"min_purity": 1.5})", R"({"min_purity": -0.5})",
+                          R"({"min_purity": "high"})", R"({"min_purity": null})"}) {
+    auto const what = error(cfg);
+    BOOST_TEST_INFO(cfg << ": " << what);
+    BOOST_TEST(what.find(name + ": ") != std::string::npos);
+    BOOST_TEST(what.find("'min_purity'") != std::string::npos);
+  }
+  BOOST_TEST(error("{}").find(name + ": missing required key 'min_purity'") != std::string::npos);
+  auto const unknown = error(R"({"min_purity": 0.5, "min_hits": 10})");
+  BOOST_TEST_INFO(unknown);
+  BOOST_TEST(unknown.find("Unknown key 'min_hits' in the configuration of " + name) != std::string::npos);
+  BOOST_TEST(error("[0.5]").find("must be an object") != std::string::npos);
+}
+
+// A validation module given the key min_purity, now a key of the global, is told where it goes
+BOOST_AUTO_TEST_CASE(min_purity_is_not_a_key_of_the_modules) {
+  BOOST_CHECK_NO_THROW(val::reject_moved_min_purity(ufw::config(ufw::json{{"label", "a"}}), "module_a"));
+  std::string message;
+  try {
+    val::reject_moved_min_purity(ufw::config(ufw::json{{"min_purity", 0.5}}), "module_a");
+  } catch (const std::invalid_argument& e) {
+    message = e.what();
+  }
+  BOOST_TEST_INFO(message);
+  BOOST_TEST(message.find("module_a: 'min_purity' is a key of the global sand::tracker::validation::truth_comparison")
+             != std::string::npos);
 }
 
 BOOST_AUTO_TEST_CASE(dp_over_p_and_pulls_on_a_known_state) {
@@ -493,24 +531,29 @@ BOOST_AUTO_TEST_CASE(one_registry_of_output_paths) {
   auto const dir = std::filesystem::temp_directory_path() / "sandreco_validation_claims";
   std::filesystem::create_directories(dir);
   auto const a = (dir / "a.root").string();
+  // The registry is state of the global; here one built from its configuration, outliving the claims
+  val::truth_comparison registry(ufw::config(ufw::json{{"min_purity", 0.5}}));
   {
     val::output_claims first;
-    first.claim("module_a", a);
+    first.claim(registry, "module_a", a);
     // The same file, spelled otherwise, by an object of another module: refused, naming the holder
     val::output_claims other;
-    auto const message = error_of([&] { other.claim("module_b", (dir / "." / "a.root").string()); });
+    auto const message = error_of([&] { other.claim(registry, "module_b", (dir / "." / "a.root").string()); });
     BOOST_TEST_INFO(message);
     BOOST_TEST(message.find("module_b: the output file") != std::string::npos);
     BOOST_TEST(message.find("instance of module_a") != std::string::npos);
     // The same object twice: refused too
-    BOOST_CHECK_THROW(first.claim("module_a", a), std::invalid_argument);
+    BOOST_CHECK_THROW(first.claim(registry, "module_a", a), std::invalid_argument);
     // Another file: accepted
-    BOOST_CHECK_NO_THROW(other.claim("module_b", (dir / "b.root").string()));
+    BOOST_CHECK_NO_THROW(other.claim(registry, "module_b", (dir / "b.root").string()));
+    // The claims of one object go to one registry
+    val::truth_comparison another(ufw::config(ufw::json{{"min_purity", 0.5}}));
+    BOOST_CHECK_THROW(other.claim(another, "module_b", (dir / "c.root").string()), std::logic_error);
   }
   // The destructors freed the paths
   val::output_claims again;
-  BOOST_CHECK_NO_THROW(again.claim("module_b", a));
-  BOOST_CHECK_NO_THROW(again.claim("module_b", (dir / "b.root").string()));
+  BOOST_CHECK_NO_THROW(again.claim(registry, "module_b", a));
+  BOOST_CHECK_NO_THROW(again.claim(registry, "module_b", (dir / "b.root").string()));
   std::filesystem::remove_all(dir);
 }
 

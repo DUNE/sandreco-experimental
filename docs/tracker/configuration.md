@@ -80,8 +80,11 @@ The Configuration section of the Doxygen block of each module, in the `run` sect
 - `sand::tracker::seed_validation`:
   `src/processes/tracker/validation/seed_validation/seed_validation.cpp`.
 
-The global of the seeds, `sand::tracker::seeding::seed_builder`, in the `globals` section of a job:
-`src/data/tracker/seeding/seed_builder.hpp`.
+The globals, in the `globals` section of a job:
+
+- the global of the seeds, `sand::tracker::seeding::seed_builder`: `src/data/tracker/seeding/seed_builder.hpp`;
+- the global of the validation, `sand::tracker::validation::truth_comparison`, whose one key `min_purity` is shared by
+  the track and the seed validation: `src/data/tracker/validation/truth_comparison.hpp`.
 
 One reference value changes how a key is written in a job rather than what it does: `hypotheses` of
 `tracker_ideal_tracks` is `[]`, which means "fit with the hypothesis of the true particle". Before issue 193 this was
