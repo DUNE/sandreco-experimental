@@ -17,11 +17,6 @@ namespace sand::tracker {
   /// Track finding in each time window of the tracker, from the seeds, with a DAF fit. See the .cpp.
   class tracker_track_finder : public ufw::process {
    public:
-    /// The algorithm-specific step: the key `algorithm`
-    enum class algorithm_kind {
-      road_daf, ///< A road around the seed plus the DAF (road_daf.hpp)
-    };
-
     /// The value of the direction before configure(): neither direction
     static constexpr sand::tracker::kalman::fit_direction s_unset_direction =
         static_cast<sand::tracker::kalman::fit_direction>(-1);

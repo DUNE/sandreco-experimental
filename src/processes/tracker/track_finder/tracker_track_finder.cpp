@@ -219,8 +219,9 @@ namespace sand::tracker {
     process::configure(cfg);
     // Every key is required: no defaults in the code. The types and the names of the choices are checked as the keys
     // are read (common/utils/settings_reader.h), the ranges by the checks of the finding library. The algorithm has one
-    // value for now: its key is read and checked, and selects nothing.
-    su::choice<algorithm_kind>(cfg, s_name, "algorithm", {{"road_daf", algorithm_kind::road_daf}});
+    // value for now, "road_daf" (a road around the seed plus the DAF, road_daf.hpp): its key is read and checked, and
+    // selects nothing.
+    su::choice<bool>(cfg, s_name, "algorithm", {{"road_daf", true}});
     m_direction = su::choice<kf::fit_direction>(
         cfg, s_name, "direction",
         {{"along", kf::fit_direction::along_motion}, {"against", kf::fit_direction::against_motion}});
