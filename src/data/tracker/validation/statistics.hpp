@@ -75,7 +75,7 @@ namespace sand::tracker::validation {
 
   /// The values the tail of sample_summary() is counted on
   enum class tail_scale {
-    values,     ///< The values themselves: |x| > 3 (pulls; every quantity of the seed validation)
+    values,     ///< The values themselves: |x| > 3 (the pulls of both validation modules)
     core_sigmas ///< The values in units of the core: |x - core mean| / core sigma > 3, NaN if core sigma <= 0
   };
 
@@ -85,8 +85,8 @@ namespace sand::tracker::validation {
    *        0.16 and 0.84, the central 68%, one sigma of a Gaussian) and "tail_3" (tail_fraction() beyond 3 of the
    *        values or of the values in units of the core, as tail says).
    *
-   * The track validation counts the tail of the pulls on the values and that of dp/p and of the residuals in units of
-   * the core; the seed validation counts every tail on the values (docs/tracker/validation.md).
+   * Both validation modules count the tail of the pulls on the values and that of dp/p and of the residuals in units
+   * of the core (docs/tracker/validation.md).
    *
    * @param values The sample, in any order
    * @param tail   What the tail is counted on

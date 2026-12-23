@@ -157,13 +157,13 @@ namespace sand::tracker {
       j["seeds"]          = rows.size();
       j["with_truth"]     = with_truth;
       j["charge_correct"] = with_truth > 0 ? static_cast<double>(charge) / static_cast<double>(with_truth) : val::s_nan;
-      j["dp_over_p"]      = val::sample_summary(dp, val::tail_scale::values);
+      j["dp_over_p"]      = val::sample_summary(dp, val::tail_scale::core_sigmas);
       // Reporting thresholds: each is part of the definition of its key, whose name carries the value
       j["dp_over_p_within_20"] = fraction_within(dp, 0.2);
       j["t_within_2"]          = fraction_within(res[tt::T], 2.);
       j["t_within_5"]          = fraction_within(res[tt::T], 5.);
       for (std::size_t k = 0; k < tt::state_size; ++k) {
-        j["residual_" + std::string(s_par_names[k])] = val::sample_summary(res[k], val::tail_scale::values);
+        j["residual_" + std::string(s_par_names[k])] = val::sample_summary(res[k], val::tail_scale::core_sigmas);
         j["pull_" + std::string(s_par_names[k])]     = val::sample_summary(pull[k], val::tail_scale::values);
       }
       return j;

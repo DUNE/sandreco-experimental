@@ -570,10 +570,10 @@ Where step 6 departs from this page as it was, and why:
   outputs.
 - The core of the summaries takes its width and iterations as named constants (`s_core_sigmas`, `s_core_iterations`)
   passed explicitly, instead of default arguments.
-- `sample_summary` keeps the two definitions of the tail of the two modules, made explicit by `tail_scale`: the track
-  validation counts the tail of dp/p and of the residuals in units of the core, the seed validation every tail on the
-  values (as [validation.md](validation.md) says). Whether the seed validation should count in units of the core is a
-  change of an output, left to an issue of its own.
+- `sample_summary` keeps the two definitions of the tail, made explicit by `tail_scale`: the pulls on the values, dp/p
+  and the residuals in units of the core. Until issue 207 the seed validation counted every tail on the values; since
+  then it counts them as the track validation does ([validation.md](validation.md)), a change of an output of the
+  seed validation (the tail_3 of dp/p and of the residuals in its summary).
 - The reading helpers (`number`, `count`, `text`) and `check_common` stay copied in the two validation modules until
   step 7 (`settings_checks.h`, `cfg.at`); step 7a replaced the helpers with `settings_reader.h`, step 7b the two
   copies of `check_common` with `check_common_settings()` of the validation library. The common part of

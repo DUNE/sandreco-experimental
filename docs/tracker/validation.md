@@ -271,10 +271,12 @@ justification, are in the Configuration section of the Doxygen block of the modu
 - **Residuals and pulls.** For every matched seed (primary match or clone) whose particle crosses the seed plane: seed
   minus true state of x, y, tx, ty, q/p and t on that plane (`mc_truth::particle_truth::crossing_at()`, the crossing
   closest in time to the seed), and the pulls with the diagonal of the seed covariance. A matched seed whose most
-  downstream point was made by another particle has no true state on its plane (`with_truth` counts the others).
-  Per group: core mean and core sigma ([Fit quality](#fit-quality)), median, half width of the central 68% (16-84%),
-  and `tail_3`, the fraction of |x| beyond 3. Also: **dp/p** with p = |q| / |q/p| and the fraction within 20%,
-  **charge correct** (sign of q/p), and the fractions of seeds with |t - t_true| within 2 and 5 ns.
+  downstream point was made by another particle has no true state on its plane (`with_truth` counts the others). Per
+  group: core mean and core sigma ([Fit quality](#fit-quality)), median, half width of the central 68% (16-84%), and
+  `tail_3`: for the pulls the fraction of |x| beyond 3, for the residuals and dp/p the fraction of |x - core mean|
+  beyond 3 core sigmas, as in the track validation (until issue 207 the seed validation counted every tail on the
+  values, so beyond 3 mm, 3 ns or 3 1/MeV for the residuals). Also: **dp/p** with p = |q| / |q/p| and the fraction
+  within 20%, **charge correct** (sign of q/p), and the fractions of seeds with |t - t_true| within 2 and 5 ns.
 - **Time separation.** For each pair of matched seeds of one window, the time difference dt against
   sigma = sqrt(C_tt,a + C_tt,b), and the true difference. Pairs of seeds of different interactions (the interaction of
   the top ancestor of the particle) measure how well the seed time separates interactions that share a window: median
