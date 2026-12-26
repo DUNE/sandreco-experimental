@@ -6,6 +6,9 @@ file with the same datasets, in the same order (x, y, z, sensor), and half the s
  - /row_scale/<camera>: a 32-bit float for each voxel (x, y, z)
 so that weight = integer * row_scale. The largest weight of each voxel is stored as 65535, so the error on a weight is
 less than 1e-5 of the largest weight that the same voxel has in the same camera.
+
+mask_weights_computation can also write this format directly, with "weights_type" : "uint16" in its configuration:
+keep the two aligned.
 """
 import argparse
 import os

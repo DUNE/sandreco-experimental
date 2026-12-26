@@ -7,10 +7,55 @@
 #include <ufw/factory.hpp>
 #include <ufw/process.hpp>
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
 #include <mask_weights_computation.hpp>
 #include <ocl/ocl.hpp>
 
 namespace sand::grain {
+
+  namespace {
+
+    struct quantized_weights {
+      std::vector<uint16_t> codes;  // same order as the weights
+      std::vector<float> row_scale; // one for each voxel
+    };
+
+    /**
+     * Converts the weights of a camera to 16-bit integers, so that weight = code * row_scale.
+     * The largest weight of each voxel becomes 65535.
+     * @note tools/data/quantize_mask_weights.py does the same on an existing file: keep the two aligned.
+     */
+    quantized_weights quantize(const float* weights, size_t n_voxels, size_t n_sensors) {
+      constexpr float max_code = std::numeric_limits<uint16_t>::max();
+      quantized_weights ret{std::vector<uint16_t>(n_voxels * n_sensors, 0), std::vector<float>(n_voxels, 0.f)};
+      for (size_t voxel = 0; voxel < n_voxels; ++voxel) {
+        const float* row = weights + voxel * n_sensors;
+        float row_max    = 0.f;
+        for (size_t sensor = 0; sensor < n_sensors; ++sensor) {
+          UFW_ASSERT(std::isfinite(row[sensor]) && row[sensor] >= 0.f, "Invalid weight {} at voxel {}, sensor {}.",
+                     row[sensor], voxel, sensor);
+          row_max = std::max(row_max, row[sensor]);
+        }
+        const float scale = row_max / max_code;
+        // Rows without weights keep a null scale, so that volumereco skips them. The same for weights too small to be
+        // represented.
+        if (scale < std::numeric_limits<float>::min()) {
+          continue;
+        }
+        const float inverse = 1.f / scale;
+        uint16_t* codes     = ret.codes.data() + voxel * n_sensors;
+        for (size_t sensor = 0; sensor < n_sensors; ++sensor) {
+          codes[sensor] = static_cast<uint16_t>(std::min(std::rint(row[sensor] * inverse), max_code));
+        }
+        ret.row_scale[voxel] = scale;
+      }
+      return ret;
+    }
+
+  } // namespace
 
   /**
    * \class sand::grain::mask_weights_computation
@@ -20,7 +65,8 @@ namespace sand::grain {
    * Computes geometric solid angles for voxels in the detector volume by leveraging OpenCL acceleration.
    * This process calculates the probability for a photon emitted in each voxel to reach each sensor pixel.
    * A voxel is subdivided into smaller voxels for increased precision, the result is then averaged.
-   * Outputs weights stored in HDF5 format.
+   * Outputs weights stored in HDF5 format, as 32-bit floats or as 16-bit integers with a scale for each voxel.
+   * The two formats are described in volumereco.md.
    *
    * \subsection Configuration
    * | Parameter Name           | Type   | Unit            | Required/Default | Description                                                                         |
@@ -28,6 +74,7 @@ namespace sand::grain {
    * | `voxel_size`             | double | mm              | Required         | Size of each voxel in the grid to be computed.                                      |
    * | `lar_attenuation_length` | double | mm              | Required         | Mean free path length for light attenuation in liquid argon.                        |
    * | `minivoxels_per_side`    | uint   |                 | Required         | Number of minivoxels per side of larger voxels for refined solid angle computation. |
+   * | `weights_type`           | string |                 | Default: float32 | Type of the weights in the output file: `float32`, or `uint16` to halve its size.   |
    */
   class mask_weights_computation : public ufw::process {
    public:
@@ -39,6 +86,7 @@ namespace sand::grain {
     void configure_frustum(cl::platform& platform);
     void configure_solidangle(cl::platform& platform);
     solidangle_cfg m_solidangle_cfg;
+    bool m_uint16_weights = false;
     static constexpr size_t s_max_platforms = 4;
     cl::Program m_frustum_program;
     cl::Kernel m_frustum_kernel;
@@ -69,6 +117,11 @@ namespace sand::grain {
   void mask_weights_computation::configure(const ufw::config& cfg) {
     process::configure(cfg);
     m_solidangle_cfg = {cfg.at("voxel_size"), cfg.at("lar_attenuation_length"), cfg.at("minivoxels_per_side")};
+    const auto weights_type = cfg.value("weights_type", std::string("float32"));
+    if (weights_type != "float32" && weights_type != "uint16") {
+      UFW_ERROR("Invalid weights_type '{}', values include 'float32' and 'uint16'.", weights_type);
+    }
+    m_uint16_weights = weights_type == "uint16";
     auto& platform   = instance<cl::platform>();
     configure_frustum(platform);
     configure_solidangle(platform);
@@ -103,7 +156,10 @@ namespace sand::grain {
     auto& array = instance<sand::hdf5::ndarray>("angle_writer");
     sand::hdf5::ndarray::ndrange range(
         {solidangle_global_size[0], solidangle_global_size[1], solidangle_global_size[2], sensor_rects_size});
-    range.set_type(H5::PredType::NATIVE_FLOAT);
+    range.set_type(m_uint16_weights ? H5::PredType::NATIVE_UINT16 : H5::PredType::NATIVE_FLOAT);
+    sand::hdf5::ndarray::ndrange row_scale_range(
+        {solidangle_global_size[0], solidangle_global_size[1], solidangle_global_size[2]});
+    row_scale_range.set_type(H5::PredType::NATIVE_FLOAT);
 
     for (const auto& camera : gi.grain().mask_cameras()) {
       UFW_INFO("Processing camera: {}", camera.name);
@@ -189,7 +245,13 @@ namespace sand::grain {
 
       // Write to hdf5
       UFW_INFO("{} completed, range: {}", camera.name, range);
-      array.write(camera.name, range, h_solidangle_array.get());
+      if (m_uint16_weights) {
+        const auto quantized = quantize(h_solidangle_array.get(), fiducial_size, sensor_rects_size);
+        array.write(camera.name, range, quantized.codes);
+        array.write("row_scale/" + camera.name, row_scale_range, quantized.row_scale);
+      } else {
+        array.write(camera.name, range, h_solidangle_array.get());
+      }
       array.set_attribute(camera.name, "camera_id", std::to_string(camera.id));
       auto t_stop         = std::chrono::high_resolution_clock::now();
       double elapsed_time = std::chrono::duration<double>(t_stop - t_start).count();

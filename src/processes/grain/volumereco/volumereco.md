@@ -18,8 +18,6 @@ The work is split between two modules:
 flowchart LR
     weights["mask_weights_computation
 (once per geometry and voxel size)"] -->|"HDF5 file"| reco["volumereco"]
-    weights -.->|"HDF5 file"| quantize["quantize_mask_weights.py
-(optional, 16-bit weights)"] -.->|"HDF5 file"| reco
     digi["detector_response_fast"] -->|"digi"| slicer["spill_slicer"]
     slicer -->|"images, timeranges"| reco
     reco -->|"voxels"| next["voxels_to_point_cloud,
@@ -179,18 +177,23 @@ While loading, the manager also computes, from the weights:
 
 ### 16-bit weights
 
-The kernels spend most of the time reading the weights from the GPU memory. To halve their size, convert the file written by
-`mask_weights_computation` once, with a script that needs only Python, `h5py` and `numpy`:
+The kernels spend most of the time reading the weights from the GPU memory. With 16-bit integers their size is halved. There
+are two ways to get them, which give the same file:
+
+- to compute new weights, set `"weights_type" : "uint16"` in the configuration of `mask_weights_computation`. The default is
+  `"float32"`.
+- to convert an existing file, without computing the weights again, use a script that needs only Python, `h5py` and `numpy`.
+  The original file is not modified, and can still be used:
 
 ```bash
 python3 tools/data/quantize_mask_weights.py voxel_weights_15mm.h5 voxel_weights_15mm_uint16.h5
 ```
 
-and give the new file to `angle_reader`. Nothing else changes in the configuration: the type of the weights is read from the
-file. The original file is not modified, and can still be used.
+Nothing changes in the configuration of `volumereco`, except for the name of the file: the type of the weights is read from
+the file.
 
-The new file has the same datasets, but the weights are unsigned 16-bit integers. For each camera there is also a dataset
-`row_scale/<camera>` of 32-bit floats with shape `(x, y, z)`, so that
+The datasets are the same as with 32-bit weights, but contain unsigned 16-bit integers. For each camera there is also a
+dataset `row_scale/<camera>` of 32-bit floats with shape `(x, y, z)`, so that
 
 ```text
 w(j,s) = integer(j,s) * row_scale(j)
@@ -255,12 +258,18 @@ the job. With 15 mm voxels this is about 70 GB, or 40 GB with 16-bit weights.
 
 ### Time
 
-On an NVIDIA H100 80GB, with 60 cameras, 15 mm voxels, 200 iterations and 32-bit weights:
+Average reconstruction time on an NVIDIA H100 80GB, with 60 cameras, 15 mm voxels and 200 iterations, setup excluded:
 
-- setup, once per job: about 3 min, mostly to load the weights
-- reconstruction: about 8 s per event on average, setup excluded
+| weights | average time per event (s) | measured with |
+| ------ | ------ | ------ |
+| 32-bit | 7.3 | Release build, `info` log level |
+| 16-bit | 4.1 | Release build, `info` log level |
 
-It is better to process many events in each job, so that the setup is not repeated.
+The averages do not include the first events of the job, which take longer: the very first one took 14 s with 32-bit weights
+and 8 s with 16-bit weights.
+
+The setup is done once per job and mostly consists in loading the weights: about 3 min with 32-bit weights, between 0.5 and
+2.5 min with 16-bit weights. It is better to process many events in each job, so that it is not repeated.
 
 ## Known limitations
 
@@ -274,5 +283,5 @@ It is better to process many events in each job, so that the setup is not repeat
 - `tests/framework/190_grain_full_masks_3mm.json` and `192_grain_full_masks_4mm.json`: full chain, from the optical
   simulation to the reconstruction, with the two camera designs.
 
-They check the size of the volumes, their time ranges, that no amplitude is negative and that the voxels outside the
-fiducial volume are 0. They do not check the quality of the reconstruction.
+They check the size of the voxels, their time ranges, that no amplitude is negative and that the voxels outside the
+fiducial volume are 0. They do not check the quality of the reconstruction (yet).

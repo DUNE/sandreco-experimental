@@ -58,10 +58,20 @@ namespace sand::test {
     //check weights have reasonable values
     for (const auto& g_cam : in_geometry) {
       UFW_INFO("camera name {}", g_cam.name);
-      auto ws = weights.read<float>(g_cam.name);
       std::size_t total_size = weights.range(g_cam.name).flat_size();
       std::size_t cam_size = g_cam.sipm_active_areas.size();
-      const float* base_ptr = ws.get();
+      std::vector<float> ws(total_size);
+      if (weights.range(g_cam.name).type() == H5::PredType::NATIVE_UINT16) {
+        //16-bit weights: multiply each integer by the scale of its voxel
+        auto codes = weights.read<uint16_t>(g_cam.name);
+        auto row_scale = weights.read<float>("row_scale/" + g_cam.name);
+        for (std::size_t i = 0; i != total_size; ++i) {
+          ws[i] = codes[i] * row_scale[i / cam_size];
+        }
+      } else {
+        weights.read(g_cam.name, ws);
+      }
+      const float* base_ptr = ws.data();
       float w_sum = 0.f;
       voxels.for_each([&](auto idx, auto fid_val) {
         const float* cam_ptr = base_ptr + voxels.linear(idx) * cam_size;
