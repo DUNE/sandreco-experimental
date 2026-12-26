@@ -21,21 +21,13 @@ namespace sand::grain {
     m_voxels_count       = m_fiducial.size().x() * m_fiducial.size().y() * m_fiducial.size().z();
     m_pixels_count       = gi.grain().at(0).sipm_active_areas.size();
     UFW_ASSERT(m_pixels_count % 4 == 0, "The kernels need a multiple of 4 sensors per camera, not {}", m_pixels_count);
-    // These kernels are compiled for a given number of sensors
-    configure_expectation();
+    // This kernel is compiled for a given number of sensors. The kernels that read the weights depend also on their type:
+    // see load_weights()
     configure_expectation_sum();
-    configure_maximization();
-    size_t voxels_bytes  = m_voxels_count * sizeof(float);
-    size_t weights_bytes = m_voxels_count * m_pixels_count * sizeof(float);
+    size_t voxels_bytes = m_voxels_count * sizeof(float);
     UFW_INFO("Will allocate {} MB for voxel buffers", voxels_bytes / 1024 / 1024);
-    UFW_INFO("Will allocate {} MB for each system_matrix buffer", weights_bytes / 1024 / 1024);
-    for (const auto& camera : gi.grain().mask_cameras()) {
-      m_system_matrix_buffers[camera.id].allocate<CL_MEM_READ_ONLY>(r_platform.context(), weights_bytes);
-      m_row_mask_buffers[camera.id].allocate<CL_MEM_READ_ONLY>(r_platform.context(), voxels_bytes);
-    }
     m_sensitivity_matrix_buffers          = std::vector<sand::cl::buffer>(m_n_devices);
     m_inverted_sensitivity_matrix_buffers = std::vector<sand::cl::buffer>(m_n_devices);
-    m_partial_expectation_buffers         = std::vector<sand::cl::buffer>(m_n_devices);
     m_expectation_buffers                 = std::vector<sand::cl::buffer>(m_n_devices);
     m_maximization_buffers                = std::vector<sand::cl::buffer>(m_n_devices);
     m_previous_amplitude_buffers          = std::vector<sand::cl::buffer>(m_n_devices);
@@ -44,12 +36,29 @@ namespace sand::grain {
     for (size_t idev = 0; idev < m_n_devices; ++idev) {
       m_sensitivity_matrix_buffers[idev].allocate<CL_MEM_READ_ONLY>(r_platform.context(), voxels_bytes);
       m_inverted_sensitivity_matrix_buffers[idev].allocate<CL_MEM_READ_WRITE>(r_platform.context(), voxels_bytes);
-      m_partial_expectation_buffers[idev].allocate<CL_MEM_READ_WRITE>(
-          r_platform.context(), expectation_blocks() * m_pixels_count * sizeof(float));
       m_expectation_buffers[idev].allocate<CL_MEM_READ_WRITE>(r_platform.context(), m_pixels_count * sizeof(float));
       m_maximization_buffers[idev].allocate<CL_MEM_READ_WRITE>(r_platform.context(), voxels_bytes);
       m_previous_amplitude_buffers[idev].allocate<CL_MEM_READ_WRITE>(r_platform.context(), voxels_bytes);
       m_normalized_amplitude_buffers[idev].allocate<CL_MEM_READ_WRITE>(r_platform.context(), voxels_bytes);
+    }
+  }
+
+  void volumereco_cl_manager::allocate_weights() {
+    const auto& gi       = ufw::context::current()->instance<geoinfo>();
+    size_t voxels_bytes  = m_voxels_count * sizeof(float);
+    size_t weights_bytes = m_voxels_count * m_pixels_count * (m_uint16_weights ? sizeof(cl_ushort) : sizeof(float));
+    UFW_INFO("Will allocate {} MB for each system_matrix buffer", weights_bytes / 1024 / 1024);
+    // Release the previous weights, if any
+    m_system_matrix_buffers.clear();
+    m_row_scale_buffers.clear();
+    for (const auto& camera : gi.grain().mask_cameras()) {
+      m_system_matrix_buffers[camera.id].allocate<CL_MEM_READ_ONLY>(r_platform.context(), weights_bytes);
+      m_row_scale_buffers[camera.id].allocate<CL_MEM_READ_ONLY>(r_platform.context(), voxels_bytes);
+    }
+    m_partial_expectation_buffers = std::vector<sand::cl::buffer>(m_n_devices);
+    for (auto& partial_expectation : m_partial_expectation_buffers) {
+      partial_expectation.allocate<CL_MEM_READ_WRITE>(r_platform.context(),
+                                                      expectation_blocks() * m_pixels_count * sizeof(float));
     }
   }
 
@@ -62,25 +71,49 @@ namespace sand::grain {
                weights_shape.Z() == m_fiducial.size().z() && weights_shape.T() == m_pixels_count,
                "hdf5 voxels shape: {}. Geometry voxels shape: {}, {}.", weights_shape, m_fiducial.size(), m_pixels_count);
 
+    // The weights are either 32-bit floats or 16-bit integers to be multiplied by the scale of their voxel
+    m_uint16_weights = weights_dim_tmp.type() == H5::PredType::NATIVE_UINT16;
+    UFW_ASSERT(m_uint16_weights || weights_dim_tmp.type() == H5::PredType::NATIVE_FLOAT,
+               "The weights must be 32-bit floats or unsigned 16-bit integers.");
+    UFW_INFO("Loading {} weights", m_uint16_weights ? "16-bit integer" : "32-bit float");
+    m_voxels_per_block = m_uint16_weights ? s_voxels_per_block_uint16 : s_voxels_per_block_float;
+    configure_expectation();
+    configure_maximization();
+    allocate_weights();
+
     // Calculate combined sensitivity matrix
     std::vector<float> accumulate_sensitivity(m_voxels_count, 0.f);
     for (const auto& camera : weights.datasets()) {
       const auto camera_id = static_cast<channel_id::link_t>(std::stoi(weights.attribute(camera, "camera_id")));
       UFW_DEBUG("Loading camera {} with id {}", camera, camera_id);
+      UFW_ASSERT(weights.range(camera).type() == weights_dim_tmp.type(), "Camera {} has weights of another type.",
+                 camera);
       auto& system_buf = m_system_matrix_buffers.at(camera_id);
       auto mapped_ptr  = system_buf.map(r_platform.queues()[camera_id % m_n_devices]);
-      weights.read(camera, static_cast<float*>(mapped_ptr.get()));
+      weights.read(camera, mapped_ptr.get());
       // Sensitivity matrix is system matrix summed over the sensors
-      auto sensitivity = get_sensitivity_from_system_matrix(static_cast<float*>(mapped_ptr.get()), weights_shape);
+      std::vector<float> sensitivity;
+      std::vector<float> row_scale(m_voxels_count);
+      if (m_uint16_weights) {
+        const std::string scale_name = "row_scale/" + camera;
+        const auto scale_dim         = weights.range(scale_name);
+        UFW_ASSERT(scale_dim.flat_size() == m_voxels_count && scale_dim.type() == H5::PredType::NATIVE_FLOAT,
+                   "{} must contain a 32-bit float for each voxel.", scale_name);
+        weights.read(scale_name, row_scale);
+        sensitivity = get_sensitivity_from_system_matrix(static_cast<cl_ushort*>(mapped_ptr.get()), weights_shape);
+        std::transform(sensitivity.begin(), sensitivity.end(), row_scale.begin(), sensitivity.begin(),
+                       std::multiplies<float>());
+      } else {
+        sensitivity = get_sensitivity_from_system_matrix(static_cast<float*>(mapped_ptr.get()), weights_shape);
+        // Weights are never negative: a null sum means that no sensor of this camera sees the voxel
+        std::transform(sensitivity.begin(), sensitivity.end(), row_scale.begin(),
+                       [](float s) { return s > 0.f ? 1.f : 0.f; });
+      }
       UFW_ASSERT(accumulate_sensitivity.size() == sensitivity.size(), "sizes differ: {}, {}",
                  accumulate_sensitivity.size(), sensitivity.size());
       std::transform(accumulate_sensitivity.begin(), accumulate_sensitivity.end(), sensitivity.begin(),
                      accumulate_sensitivity.begin(), std::plus<float>());
-      // Weights are never negative: a null sum means that no sensor of this camera sees the voxel
-      std::vector<float> row_mask(m_voxels_count);
-      std::transform(sensitivity.begin(), sensitivity.end(), row_mask.begin(),
-                     [](float s) { return s > 0.f ? 1.f : 0.f; });
-      m_row_mask_buffers.at(camera_id).write(row_mask, r_platform.queues()[camera_id % m_n_devices]).wait();
+      m_row_scale_buffers.at(camera_id).write(row_scale, r_platform.queues()[camera_id % m_n_devices]).wait();
     }
     wait();
     // Transfer combined sensitivity matrix and generate its inverse (1/element, not the matrix inverse)
@@ -101,7 +134,8 @@ namespace sand::grain {
 #include "cl_src/expectation.cl"
         ;
     const std::string constants =
-        fmt::format("#define N_SENSORS {}\n#define VOXELS_PER_BLOCK {}\n", m_pixels_count, s_voxels_per_block);
+        fmt::format("#define WEIGHT4 {}\n#define N_SENSORS {}\n#define VOXELS_PER_BLOCK {}\n",
+                    m_uint16_weights ? "ushort4" : "float4", m_pixels_count, m_voxels_per_block);
     r_platform.build_program(m_expectation_program, (constants + expectation_kernel_src).c_str());
     m_expectation_kernel = cl::Kernel(m_expectation_program, "expectation");
   }
@@ -120,8 +154,9 @@ namespace sand::grain {
 #include "cl_src/maximization.cl"
         ;
     const std::string constants =
-        fmt::format("#define N_SENSORS {}\n#define ITEMS_PER_VOXEL {}\n#define VOXELS_PER_GROUP {}\n", m_pixels_count,
-                    s_items_per_voxel, s_voxels_per_group);
+        fmt::format("#define WEIGHT4 {}\n#define N_SENSORS {}\n"
+                    "#define ITEMS_PER_VOXEL {}\n#define VOXELS_PER_GROUP {}\n",
+                    m_uint16_weights ? "ushort4" : "float4", m_pixels_count, s_items_per_voxel, s_voxels_per_group);
     r_platform.build_program(m_maximization_program, (constants + maximization_kernel_src).c_str());
     m_maximization_kernel = cl::Kernel(m_maximization_program, "maximization");
   }
@@ -159,7 +194,8 @@ namespace sand::grain {
     m_add_matrices_in_place_kernel = cl::Kernel(m_add_matrices_in_place_program, "add_matrices_in_place");
   }
 
-  std::vector<float> volumereco_cl_manager::get_sensitivity_from_system_matrix(const float* system_matrix,
+  template <typename T>
+  std::vector<float> volumereco_cl_manager::get_sensitivity_from_system_matrix(const T* system_matrix,
                                                                                size_4d dimensions) {
     std::vector<float> sensitivity_matrix(dimensions.X() * dimensions.Y() * dimensions.Z(), 0.f);
     // sum over the sensor axis

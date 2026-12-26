@@ -151,7 +151,7 @@ namespace sand::grain {
                 cl_manager.expectation(), idev, cl::NullRange, cl_manager.expectation_global_range(),
                 cl_manager.expectation_local_range(),
                 /*kernel args*/
-                cl_manager.system_matrix(image.camera_id), cl_manager.row_mask(image.camera_id),
+                cl_manager.system_matrix(image.camera_id), cl_manager.row_scale(image.camera_id),
                 cl_manager.normalized_amplitudes()[idev], static_cast<cl_uint>(n_voxels),
                 cl_manager.partial_expectation_buffers()[idev]);
 
@@ -170,7 +170,7 @@ namespace sand::grain {
                 cl_manager.maximization(), idev, cl::NullRange, cl_manager.maximization_global_range(),
                 cl_manager.maximization_local_range(), maximization_wait_for,
                 /*kernel args*/
-                cl_manager.system_matrix(image.camera_id), cl_manager.row_mask(image.camera_id),
+                cl_manager.system_matrix(image.camera_id), cl_manager.row_scale(image.camera_id),
                 cl_manager.inverted_sensitivity()[idev], cl_manager.expectation_buffers()[idev],
                 static_cast<cl_uint>(n_voxels), cl_manager.maximization_buffers()[idev],
                 cl_manager.maximization_local_sums());

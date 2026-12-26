@@ -18,6 +18,8 @@ The work is split between two modules:
 flowchart LR
     weights["mask_weights_computation
 (once per geometry and voxel size)"] -->|"HDF5 file"| reco["volumereco"]
+    weights -.->|"HDF5 file"| quantize["quantize_mask_weights.py
+(optional, 16-bit weights)"] -.->|"HDF5 file"| reco
     digi["detector_response_fast"] -->|"digi"| slicer["spill_slicer"]
     slicer -->|"images, timeranges"| reco
     reco -->|"voxels"| next["voxels_to_point_cloud,
@@ -160,19 +162,43 @@ Assoc. 80 (1985) 8, doi:10.2307/2288030.
 The weights (system matrix) are computed by `mask_weights_computation`. They depend only on the geometry, the voxel size
 and the parameters of that process, so they are computed once and reused. The HDF5 file has one dataset per camera:
 
-- 32-bit floats of shape `(x, y, z, sensor)`, in this order: the sensors of a voxel are contiguous in memory. **The kernels
-  rely on this order.**
+- 32-bit floats, or 16-bit integers (see below), of shape `(x, y, z, sensor)`, in this order: the sensors of a voxel are
+  contiguous in memory. **The kernels rely on this order.**
 - a string attribute `camera_id` with the id of the camera in the geometry. The file must contain all the cameras, with
   ids from 0 to the number of cameras minus 1.
 
 They are loaded once per job, when the process is configured. The job stops if the shape of the weights does not match
-the geometry, `voxel_size` and the number of sensors. Only the shape is checked, so be careful with weights made for another
-camera layout or with other parameters.
+the geometry, `voxel_size` and the number of sensors. Only the shape and the type are checked, so be careful with weights
+made for another camera layout or with other parameters.
 
 While loading, the manager also computes, from the weights:
 
 - the inverse of the sensitivity `1 / S(j)`, summed over all the cameras (0 where `S(j) = 0`)
-- a mask for each camera (`row_mask`), 0 for the voxels that the camera does not see at all, which the kernels skip
+- with 32-bit weights, a factor for each voxel and camera (`row_scale`): 0 for the voxels that the camera does not see at
+  all, which the kernels skip, and 1 for the others
+
+### 16-bit weights
+
+The kernels spend most of the time reading the weights from the GPU memory. To halve their size, convert the file written by
+`mask_weights_computation` once, with a script that needs only Python, `h5py` and `numpy`:
+
+```bash
+python3 tools/data/quantize_mask_weights.py voxel_weights_15mm.h5 voxel_weights_15mm_uint16.h5
+```
+
+and give the new file to `angle_reader`. Nothing else changes in the configuration: the type of the weights is read from the
+file. The original file is not modified, and can still be used.
+
+The new file has the same datasets, but the weights are unsigned 16-bit integers. For each camera there is also a dataset
+`row_scale/<camera>` of 32-bit floats with shape `(x, y, z)`, so that
+
+```text
+w(j,s) = integer(j,s) * row_scale(j)
+```
+
+The largest weight of each voxel is stored as 65535, therefore the rounding error on a weight is less than 1e-5 of the largest
+weight that the same voxel has in the same camera. The sensitivity `S(j)` is computed from the rounded weights, so the number of
+photons is still conserved.
 
 ## Kernels
 
@@ -181,7 +207,7 @@ The sources are in `src/data/grain/volumereco_cl_manager/cl_src`. For each itera
 | Kernel | Runs once per | What it does |
 | ------ | ------ | ------ |
 | `multiply_matrices` | device | Computes `n(j) / S(j)`, so that it is not repeated for each weight |
-| `expectation` | camera | Partial sums of `E(s)`. Each work-group sums a block of 512 consecutive voxels, each work-item handles 4 sensors. |
+| `expectation` | camera | Partial sums of `E(s)`. Each work-group sums a block of 512 consecutive voxels (256 with 16-bit weights), each work-item handles 4 sensors. |
 | `expectation_sum` | camera | Adds the blocks together and stores `h(s) / E(s)`, or 0 where `E(s)` is 0. |
 | `maximization` | camera | Adds the contribution of the camera to `M(j)`. 64 work-items share the sensors of each voxel; a work-group handles 4 voxels. |
 | `add_matrices_in_place` | additional device | Adds the `M(j)` of the other devices to that of the first one. |
@@ -190,9 +216,10 @@ The sources are in `src/data/grain/volumereco_cl_manager/cl_src`. For each itera
 `invert_matrix` runs only once, when the weights are loaded.
 
 `expectation` and `maximization` take most of the time, because they read the whole matrix at each iteration. They are
-arranged to read it in memory order: keep this in mind when changing them. The sizes above are the constants
-`s_voxels_per_block`, `s_items_per_voxel` and `s_voxels_per_group` in `volumereco_cl_manager.hpp`; they are tuned for
-an NVIDIA H100 and do not affect the format of the weights.
+arranged to read it in memory order: keep this in mind when changing them. They are compiled when the weights are loaded,
+because they depend on their type. The sizes above are the constants `s_voxels_per_block_float`,
+`s_voxels_per_block_uint16`, `s_items_per_voxel` and `s_voxels_per_group` in `volumereco_cl_manager.hpp`; they are tuned
+for an NVIDIA H100 and do not affect the format of the weights.
 
 The number of sensors per camera must be a multiple of 4 (checked at startup) and at most 1024.
 
@@ -206,28 +233,29 @@ are the weights.
 
 ### Memory
 
-Almost all the memory is taken by the weights: `voxels * sensors * 4 bytes` for each camera. The following table shows the
-total for the full GRAIN geometry (60 cameras with 1024 sensors) as a function of the voxel size.
+Almost all the memory is taken by the weights: `voxels * sensors * 4 bytes` for each camera, or half of it with 16-bit
+weights. The following table shows the total for the full GRAIN geometry (60 cameras with 1024 sensors) as a function of the
+voxel size.
 
-| voxel size (mm) | voxels (x, y, z) | weights (GB) |
-| ------ | ------ | ------ |
-|   10     |   48 x 120 x 134   |    190    |
-|   12     |   40 x 100 x 112   |    110    |
-|   14     |   34 x 86 x 96     |    69     |
-|   15     |   32 x 80 x 90     |    57     |
-|   16     |   30 x 75 x 84     |    46     |
-|   18     |   27 x 67 x 75     |    33     |
-|   20     |   24 x 60 x 67     |    24     |
+| voxel size (mm) | voxels (x, y, z) | 32-bit weights (GB) | 16-bit weights (GB) |
+| ------ | ------ | ------ | ------ |
+|   10     |   48 x 120 x 134   |    190    |    95     |
+|   12     |   40 x 100 x 112   |    110    |    55     |
+|   14     |   34 x 86 x 96     |    69     |    35     |
+|   15     |   32 x 80 x 90     |    57     |    28     |
+|   16     |   30 x 75 x 84     |    46     |    23     |
+|   18     |   27 x 67 x 75     |    33     |    17     |
+|   20     |   24 x 60 x 67     |    24     |    12     |
 
-These values are calculated (1 GB = 10^9 bytes). The size for one camera is printed at startup: `Will allocate 900 MB for
-each system_matrix buffer` with 15 mm voxels.
+These values are calculated (1 GB = 10^9 bytes). The size for one camera is printed when the weights are loaded: with 15 mm
+voxels, `Will allocate 900 MB for each system_matrix buffer`, or 450 MB with 16-bit weights.
 
 Loading the weights also takes host memory: as an estimate, the total size of the weights plus about 10 GB for the rest of
-the job. With 15 mm voxels this is about 70 GB.
+the job. With 15 mm voxels this is about 70 GB, or 40 GB with 16-bit weights.
 
 ### Time
 
-On an NVIDIA H100 80GB, with 60 cameras, 15 mm voxels and 200 iterations:
+On an NVIDIA H100 80GB, with 60 cameras, 15 mm voxels, 200 iterations and 32-bit weights:
 
 - setup, once per job: about 3 min, mostly to load the weights
 - reconstruction: about 8 s per event on average, setup excluded
