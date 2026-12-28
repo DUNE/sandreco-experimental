@@ -80,6 +80,12 @@ namespace sand::hdf5 {
   }
 
   void ndarray::write(const std::string& ds, const ndrange& nd, const void* ptr) {
+    for (auto pos = ds.find('/', 1); pos != std::string::npos; pos = ds.find('/', pos + 1)) {
+      const auto group = ds.substr(0, pos);
+      if (!m_file.nameExists(group)) {
+        m_file.createGroup(group);
+      }
+    }
     H5::DataSpace dataspace(nd.size(), nd.data());
     H5::DataSet dataset = m_file.createDataSet(ds, nd.type(), dataspace);
     dataset.write(ptr, nd.type());

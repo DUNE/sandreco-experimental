@@ -54,6 +54,7 @@ namespace sand::hdf5 {
     /**
      * Writes the entire dataset from the user provided pointer.
      * Does not take ownership of the memory.
+     * The dataset can be in a group, e.g. "group/dataset": the group is created if missing.
      */
     void write(const std::string&, const ndrange&, const void*);
 

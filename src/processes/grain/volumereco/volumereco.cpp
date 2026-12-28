@@ -18,6 +18,44 @@
 
 namespace sand::grain {
 
+  /**
+   * \class sand::grain::volumereco
+   *
+   * \brief Reconstructs the 3D distribution of the scintillation photons emitted in GRAIN from the mask camera images.
+   *
+   * This process combines the images (`images` input) of all the coded aperture cameras in each time slice (`slices` input)
+   * and estimates the number of photons emitted in each voxel of the fiducial volume (`photon_amplitudes` output).
+   * It uses an iterative Maximum Likelihood Expectation Maximization algorithm (ML-EM), starting from a uniform distribution;
+   * the computations are performed on GPU (if available). Time slices without images are skipped.
+   * The voxel weights are computed beforehand by `sand::grain::mask_weights_computation` and loaded once, in `configure()`.
+   * The voxel size is a parameter of `sand::grain::volumereco_cl_manager` and must match the one of the weights.
+   * See `volumereco.md` for the algorithm, the format of the weights and the computing resources.
+   *
+   * \subsection Configuration
+   * | Parameter Name   | Type  | Unit            | Required/Default | Description                                                           |
+   * |------------------|-------|-----------------|------------------|-----------------------------------------------------------------------|
+   * | `max_iterations` | uint  |                 | Required         | Number of iterations, always all executed.                            |
+   * | `pde`            | float | ratio (0.0-1.0] | Required         | Photon detection efficiency, if not already included in the weights.  |
+   * | `write_to_hdf5`  | bool  |                 | Default: true    | Also write the reconstructed volumes to the `score_writer` HDF5 file. |
+   *
+   * \subsection Dependencies
+   * | Type                                 | Comment                                                                                |
+   * |--------------------------------------|----------------------------------------------------------------------------------------|
+   * | `sand::grain::volumereco_cl_manager` | OpenCL kernels, device buffers and voxel weights                                       |
+   * | `sand::hdf5::ndarray`                | `angle_reader`: input weights; `score_writer`: output, only if `write_to_hdf5` is true |
+   *
+   * \subsection Requirements
+   * | Name     | Type                     | Comment                                  |
+   * |----------|--------------------------|------------------------------------------|
+   * | `images` | `sand::grain::images`    | Camera images                            |
+   * | `slices` | `sand::reco::timeranges` | Time slices to reconstruct, time ordered |
+   *
+   * \subsection Products
+   * | Name                | Type                  | Comment                                                                  |
+   * |---------------------|-----------------------|--------------------------------------------------------------------------|
+   * | `photon_amplitudes` | `sand::grain::voxels` | Number of photons emitted in each voxel, for each time slice with images |
+   */
+  
   class volumereco : public ufw::process {
    public:
     volumereco();
@@ -81,7 +119,7 @@ namespace sand::grain {
         for (const auto& image : slice) {
           // Sharing load evenly among GPUs, assuming camera ids range [0, n_cameras -1]
           const size_t idev = image.camera_id % m_n_devices;
-          UFW_INFO("Image id: {}, processing on device {}", image.camera_id, idev);
+          UFW_DEBUG("Image id: {}, processing on device {}", image.camera_id, idev);
           // Copy data to device buffer. The array is a temporary: wait for the copy before it is destroyed
           m_image_buffers[image.camera_id]
               .write(image.amplitude_array<float>().data(),
@@ -92,7 +130,7 @@ namespace sand::grain {
               starting_score.data(), cl_manager.platform().queues()[image.camera_id % m_n_devices]);
         }
         for (int iteration = 0; iteration < m_max_iterations; ++iteration) {
-          UFW_INFO("Iteration: {}", iteration);
+          UFW_DEBUG("Iteration: {}", iteration);
           // Fill maximization buffers with 0
           for (size_t idev = 0; idev < m_n_devices; ++idev) {
             cl_manager.maximization_buffers()[idev].write(starting_maximization, cl_manager.platform().queues()[idev]);
@@ -113,7 +151,7 @@ namespace sand::grain {
                 cl_manager.expectation(), idev, cl::NullRange, cl_manager.expectation_global_range(),
                 cl_manager.expectation_local_range(),
                 /*kernel args*/
-                cl_manager.system_matrix(image.camera_id), cl_manager.row_mask(image.camera_id),
+                cl_manager.system_matrix(image.camera_id), cl_manager.row_scale(image.camera_id),
                 cl_manager.normalized_amplitudes()[idev], static_cast<cl_uint>(n_voxels),
                 cl_manager.partial_expectation_buffers()[idev]);
 
@@ -132,7 +170,7 @@ namespace sand::grain {
                 cl_manager.maximization(), idev, cl::NullRange, cl_manager.maximization_global_range(),
                 cl_manager.maximization_local_range(), maximization_wait_for,
                 /*kernel args*/
-                cl_manager.system_matrix(image.camera_id), cl_manager.row_mask(image.camera_id),
+                cl_manager.system_matrix(image.camera_id), cl_manager.row_scale(image.camera_id),
                 cl_manager.inverted_sensitivity()[idev], cl_manager.expectation_buffers()[idev],
                 static_cast<cl_uint>(n_voxels), cl_manager.maximization_buffers()[idev],
                 cl_manager.maximization_local_sums());
