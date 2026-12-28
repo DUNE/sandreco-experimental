@@ -2,8 +2,8 @@
 #include <boost/test/included/unit_test.hpp>
 
 #include <kalman_engine/engine.hpp>
-#include <kalman_engine/kalman/measurement.hpp>
-#include <kalman_engine/kalman/propagator.hpp>
+#include <tracker_kalman/expected_measurement.hpp>
+#include <tracker_kalman/propagation.hpp>
 #include <kalman_engine/kalman/session.hpp>
 #include <kalman_engine/kalman/track.hpp>
 #include <test_helpers.hpp>

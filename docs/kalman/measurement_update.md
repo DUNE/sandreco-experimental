@@ -7,7 +7,7 @@ covariance update. The symbols are those of [Notation](conventions.md#notation).
 ## Measurement prediction h
 
 **Definition.** The measurement prediction h_k gives the value that the wire of plane k should measure for a given
-state on its plane. Two models are provided (header `measurement.hpp`):
+state on its plane. Two models are provided (header `expected_measurement.hpp`):
 
 - `wire_time`: the TDC time, used in the final fit;
 - `wire_position`: the coordinate of the track across the wire, used in track finding.
@@ -136,7 +136,7 @@ value = n . Delta,    H = (nx, ny, 0, 0, 0, 0)
 
 Used in track finding, with the wire position as measurement (value 0) and a flat error ([Measurement noise V](#measurement-noise-v)).
 
-**Implementation.** `measurement.hpp`, `measurement.cpp`: `wire_geometry`,
+**Implementation.** `expected_measurement.hpp`, `expected_measurement.cpp`: `wire_geometry`,
 `prediction`, `wire_time()`, `wire_position()`; `detail::wire_distance()` computes d and L.
 A session gives its calibration to `wire_time()` with `session::calibration()`. The normal n is
 `wire_geometry::normal()`.
@@ -191,7 +191,7 @@ dt_{TDC}/dt     = 1
 
 For `wire_position` the row is H = (nx, ny, 0, 0, 0, 0) ([Measurement prediction h](#measurement-prediction-h)).
 
-**Implementation.** `wire_time()` and `wire_position()` in `measurement.cpp` fill `prediction::H`, a 1 x 6 row
+**Implementation.** `wire_time()` and `wire_position()` in `expected_measurement.cpp` fill `prediction::H`, a 1 x 6 row
 stored as a `state::vector_t`.
 
 **Approximations.** Those of the model ([Measurement prediction h](#measurement-prediction-h)): H is exact for the side-fixed straight-line model; the side is
@@ -288,7 +288,7 @@ The chi2 increment uses the unweighted variance, so that it measures the compati
 prediction independently of the weight; for w = 1 it is r^2 / S. The residual after the update is the linearised
 residual of the updated state: measured - predicted(x_{k|k}) to first order in x_{k|k} - x_{k|k-1}.
 
-**Implementation.** `filter.hpp`, `filter.cpp`: `update()` returns an `update_result` (`out`, `residual`, `chi2`,
+**Implementation.** `update.hpp`, `update.cpp`: `update()` returns an `update_result` (`out`, `residual`, `chi2`,
 `residual_after`); the locals `S`, `K` and `IKH` are S, K and I - K H. The code follows the formulas in matrix form,
 with `ROOT::Math::TensorProd` for the outer products K H and K K^T. The covariance is symmetrised with
 `detail::symmetrize()`, which returns (C + C^T) / 2. The formulas are those of references [1] and [2]; the pulls of
@@ -319,7 +319,7 @@ starting from x_{N|N}, C_{N|N} (the last filtered state) and going backwards.
 the first step). Since the predicted covariance is stored as it was used by the filter, process noise added to it in
 the prediction is included automatically.
 
-**Implementation.** `smooth()` in `filter.cpp`; the gain is the local `Gk`, the difference C_{k+1|N} - C_{k+1|k}
+**Implementation.** `smooth()` in `smoother.cpp`; the gain is the local `Gk`, the difference C_{k+1|N} - C_{k+1|k}
 the local `dC`, and the smoothed covariance is symmetrised with `detail::symmetrize()`, as in the update ([Gain K and update](#gain-k-and-update)). The function returns nothing if a predicted covariance cannot be inverted. The smoothed pulls on the first plane
 of the [toy fits](validation.md#toy-fits) check it.
 

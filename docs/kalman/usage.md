@@ -23,23 +23,21 @@ What the library does not do:
   held by the engine, a complex data object configured once per job; the field is the one of `sand::geoinfo`, and the
   material the one of `sand::tracker::tracker_material` ([Engine and session](#engine-and-session)).
 
-The library is one target, `sand_tracker_kalman_engine`, offered by the global `sand::tracker::kalman::engine` (rule 12
-of [the architecture of the chain](../tracker/architecture.md)), in the folder `src/data/tracker/kalman_engine/`. It has
-three parts, each with its include prefix: the core in `kalman/` (`<kalman_engine/kalman/...>`), the bridge to the
-tracker types in `kalman_bridge/` (`<kalman_engine/kalman_bridge/...>`) and the global itself
-(`<kalman_engine/engine.hpp>`):
+The library is two targets: the formulas, `sand_tracker_tracker_kalman`, in `src/data/tracker/tracker_kalman/`
+(`<tracker_kalman/...>`), and the fit, `sand_tracker_kalman_engine`, in `src/data/tracker/kalman_engine/`, offered by
+the global `sand::tracker::kalman::engine` (rule 12 of [the architecture of the chain](../tracker/architecture.md)). The
+second has the annealing filter in `kalman/` (`<kalman_engine/kalman/...>`), the bridge to the tracker types in
+`kalman_bridge/` (`<kalman_engine/kalman_bridge/...>`) and the global itself (`<kalman_engine/engine.hpp>`):
 
-- the core: `propagator.hpp`, `material.hpp`, `measurement.hpp`,
-  `filter.hpp`, `track.hpp`, `daf.hpp` and `session.hpp`. It works on `sand::tracker::state`
-  (`include/tracker/state.h`), and takes the field as a `sand::magnetic_field`, the material as a
-  `sand::material_model`, the wire as a `wire_geometry`, the particle as a
-  `sand::particle`, and the calibration and settings as values. It depends on ROOT `SMatrix` (`ROOT::MathCore`), on
-  the CLHEP units and constants of the Geant4 installation (header only), on `sand_magnetic_field` and on the types of
-  the material component, `sand_material` ([src/data/common/material](../../src/data/common/material/README.md)); not on
-  the geometry, nor on the material table (`sand_material_table`, which links the geometry and the Geant4 materials
-  library), nor on the particle table, so its tests load no geometry. The core shares the target with the rest, so the
-  link does not check this: the ctest `kalman_core_includes` (`tests/code_rules/check_kalman_core_includes.py`) fails
-  when a file of the core includes a header of the repository outside its allow-list;
+- the formulas, plain functions, one file per concept: `propagation.hpp`, `multiple_scattering.hpp`, `energy_loss.hpp`,
+  `material_step.hpp`, `expected_measurement.hpp` and `update.hpp`. They work on `sand::tracker::state`
+  (`include/tracker/state.h`), and take the field as a `sand::magnetic_field`, the material as a
+  `sand::material_model`, the wire as a `wire_geometry`, the particle as a `sand::particle`, and the calibration and
+  settings as values. The target depends on ROOT `SMatrix` (`ROOT::MathCore`), on the CLHEP units and constants of the
+  Geant4 installation (header only), on `sand_magnetic_field` and on the types of the material component,
+  `sand_material` ([src/data/common/material](../../src/data/common/material/README.md)); not on the material table
+  (`sand_material_table`, which links the Geant4 materials library);
+- the fit: `smoother.hpp`, `track.hpp`, `daf.hpp` and `session.hpp`;
 - the global, the fit service: `engine.hpp`, the complex data object. It uses the core, `sand_geoinfo`,
   `sand_tracker_tracker_calibration` and `sand_tracker_tracker_material`;
 - the bridge: `track_conversion.hpp` (the conversions between `kalman::track` and
@@ -49,9 +47,8 @@ tracker types in `kalman_bridge/` (`<kalman_engine/kalman_bridge/...>`) and the 
   its wire and its place in the geometry, from `make_located_hit()`). It uses the core, `sand_geoinfo` and
   `sand_particle_table`, not the engine.
 
-The installed headers are those of the users of the global and of the core: all of the above but `filter.hpp`, the
-Kalman update and the smoother used by `daf.cpp` only (rule 11 of the architecture); the tests reach it in the build
-tree. A module links `sand_tracker_kalman_engine` and gets the three parts.
+The installed headers are all of the above but `smoother.hpp`, used by `daf.cpp` only (rule 11 of the architecture); the
+tests reach it in the build tree. A module links `sand_tracker_kalman_engine` and gets the three parts.
 
 ## Engine and session
 
@@ -157,7 +154,7 @@ The energy loss of the library is that of heavy charged particles: Bethe-Bloch, 
 
 Electrons and positrons are rejected until their energy-loss model exists (issue
 [174](https://baltig.infn.it/dune/sandreco/-/issues/174)), with `std::invalid_argument`, a usage error and not an
-outcome of the fit. The core rejects them by their PDG code (`reject_electron()`, `material.hpp`) at the entry of
+outcome of the fit. The core rejects them by their PDG code (`reject_electron()`, `energy_loss.hpp`) at the entry of
 `daf_fit()` (every `session::fit()`, with or without material) and of `propagate()` with material, before any
 computation, and where the energy-loss model is chosen (`energy_loss_model()`, `material_step()`,
 `material_step_mixture()`).
@@ -470,9 +467,9 @@ The framework test `506_tracker_ideal_tracks` runs it after the digitization and
 
 ## Public interface and namespace detail
 
-Everything in `sand::tracker::kalman` is the public interface, used by the reconstruction modules, but the Kalman
-update and the smoother of `filter.hpp` (`update()`, `smooth()`), which is not installed: the modules reach them through
-`daf_fit()` and `session::fit()`.
+Everything in `sand::tracker::kalman` is the public interface, used by the reconstruction modules, but the
+smoother of `smoother.hpp` (`smooth()`), which is not installed: the modules reach it through `daf_fit()` and
+`session::fit()`.
 
 The nested namespace `sand::tracker::kalman::detail` holds helpers that are not part of that interface:
 

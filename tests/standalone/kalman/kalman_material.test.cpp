@@ -3,9 +3,9 @@
 
 #include <test_helpers.hpp>
 #include "kalman_test_helpers.hpp"
-#include <kalman_engine/kalman/material.hpp>
-#include <kalman_engine/kalman/measurement.hpp>
-#include <kalman_engine/kalman/propagator.hpp>
+#include <tracker_kalman/material_step.hpp>
+#include <tracker_kalman/expected_measurement.hpp>
+#include <tracker_kalman/propagation.hpp>
 #include <kalman_engine/kalman/session.hpp>
 
 #include <magnetic_field/uniform_field.hpp>

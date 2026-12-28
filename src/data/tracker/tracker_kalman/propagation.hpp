@@ -1,6 +1,7 @@
 #pragma once
 
-#include "material.hpp"
+#include "material_step.hpp"
+
 #include <tracker/state.h>
 
 #include <particle_table/particle.hpp>
@@ -16,7 +17,7 @@
 #include <string>
 
 /**
- * @file propagator.hpp
+ * @file propagation.hpp
  * @brief Runge-Kutta propagation of the track state in z, with the transport Jacobian.
  *
  * Units used throughout sand::tracker::kalman:
@@ -62,7 +63,7 @@
  * and "Propagation matrix F".
  *
  * A second overload of propagate() crosses the layers given by a sand::material_model: energy loss and multiple
- * scattering are applied at the centre of each layer (material.hpp; docs/kalman/propagation.md, section "Material
+ * scattering are applied at the centre of each layer (material_step.hpp; docs/kalman/propagation.md, section "Material
  * effects").
  */
 

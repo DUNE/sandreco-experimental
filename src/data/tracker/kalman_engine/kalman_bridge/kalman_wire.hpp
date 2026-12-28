@@ -4,7 +4,7 @@
 #include <tracker/wire_hit.h>
 
 #include <geoinfo/tracker_info.hpp>
-#include <kalman_engine/kalman/measurement.hpp>
+#include <tracker_kalman/expected_measurement.hpp>
 
 #include <cstddef>
 

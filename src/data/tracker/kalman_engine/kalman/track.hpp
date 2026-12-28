@@ -1,6 +1,6 @@
 #pragma once
 
-#include "measurement.hpp"
+#include <tracker_kalman/expected_measurement.hpp>
 #include <tracker/state.h>
 
 #include <particle_table/particle.hpp>

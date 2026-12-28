@@ -3,7 +3,7 @@
 
 #include <test_helpers.hpp>
 #include "kalman_test_helpers.hpp"
-#include <kalman_engine/kalman/propagator.hpp>
+#include <tracker_kalman/propagation.hpp>
 
 #include <magnetic_field/uniform_field.hpp>
 

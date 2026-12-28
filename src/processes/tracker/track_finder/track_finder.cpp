@@ -5,7 +5,7 @@
 #include <geoinfo/geoinfo.hpp>
 #include <kalman_engine/engine.hpp>
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
-#include <kalman_engine/kalman/measurement.hpp>
+#include <tracker_kalman/expected_measurement.hpp>
 #include <kalman_engine/kalman_bridge/track_conversion.hpp>
 #include <particle_table/particle_table.hpp>
 #include <seeding/seed_builder.hpp>

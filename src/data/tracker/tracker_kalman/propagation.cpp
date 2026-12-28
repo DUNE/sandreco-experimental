@@ -1,4 +1,4 @@
-#include "propagator.hpp"
+#include "propagation.hpp"
 
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>

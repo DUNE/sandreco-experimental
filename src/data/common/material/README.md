@@ -12,10 +12,10 @@ The directory has two libraries, both with headers included as `<material/...>`:
 | `sand_material` | the types: `material_properties`, `density_effect`, `material_layer`, `material_model`, `material_map`, `layer_in_interval()` | ufw, `ROOT::GenVector` (for `sand::pos_3d`) |
 | `sand_material_table` | the global complex data `sand::material_table` | `sand_material`; privately `sand_root_tgeomanager`, `ROOT::Geom` and the Geant4 materials library (`Geant4::G4materials`, which brings `G4global`, `G4intercoms` and `G4clhep`) |
 
-The core of the tracker Kalman filter (`kalman/` of `sand_tracker_kalman_engine`,
+The formulas of the tracker Kalman filter (`sand_tracker_tracker_kalman`,
 [docs/kalman](../../../../docs/kalman/README.md), [Material
-effects](../../../../docs/kalman/propagation.md#material-effects)) includes the material types of `sand_material` only
-(ctest `kalman_core_includes`), so it reads neither a geometry nor Geant4. The physics of the material effects
+effects](../../../../docs/kalman/propagation.md#material-effects)) include the material types of `sand_material` only,
+so they read neither a material table nor Geant4. The physics of the material effects
 (Highland, Bethe-Bloch, the material step) stays in the Kalman library.
 
 Units: those of sandreco (CLHEP: mm, MeV), positions in the global frame of the geometry, with two exceptions in

@@ -86,7 +86,7 @@ checks the order). For a uniform field the two are identical. A negative step pr
 target plane for the particle hypothesis. The path length is not computed: the material step takes the path in each
 layer from its thickness and the slopes ([Material effects](#material-effects)).
 
-**Implementation.** `propagator.hpp`, `propagator.cpp`: `propagate()` does the Runge-Kutta loop and returns a
+**Implementation.** `propagation.hpp`, `propagation.cpp`: `propagate()` does the Runge-Kutta loop and returns a
 `propagation_result` (`out`, `F`), or nothing if the track becomes too steep (|tx| or |ty| above
 `max_slope`); `detail::derivatives()` computes phi (output `f`) and A, with m/|q| in the local `mq`. `propagate()`
 throws `std::invalid_argument` if `max_step` or `max_slope` is not positive ([Configuration](usage.md#configuration)). The comparison with the
@@ -236,7 +236,7 @@ an error of 10% on T is about 0.4% on theta0. Where T comes from:
 
 There is no configuration key for T. With `"none"` there is no material and no scattering.
 
-**Implementation.** `material.hpp`, `material.cpp`: `highland_theta0(p, particle, length, x0,
+**Implementation.** `multiple_scattering.hpp`, `multiple_scattering.cpp`: `highland_theta0(p, particle, length, x0,
 traversed_radiation_lengths)` gives theta0, the only form of the formula (a single slab is T = its own Delta s / X0),
 and `scattering_noise(theta0, tx, ty)` the matrix. `material_step()` evaluates them at the centre of the layer with the
 midpoint momentum ([Material effects](#material-effects)); since the midpoint and T are the same in the two directions,
@@ -434,15 +434,16 @@ d(q/p)_1 / dty      = d(q/p)/dE (at E1) dE1/d(Delta s) Delta z ty / |v|
 
 The noise is not differentiated.
 
-**Implementation.** `material.hpp`, `material.cpp`: `layer_path_length()`, `highland_theta0()`, `scattering_noise()`,
-`density_effect_delta()`, `bethe_bloch()`, `max_energy_transfer()`, `landau_xi()`, `bohr_energy_variance()`,
+**Implementation.** `multiple_scattering.hpp`, `energy_loss.hpp`, `material_step.hpp` and their `.cpp`:
+`layer_path_length()`, `highland_theta0()`, `scattering_noise()`, `density_effect_delta()`, `bethe_bloch()`,
+`max_energy_transfer()`, `landau_xi()`, `bohr_energy_variance()`,
 `energy_loss_sign()` and `material_step()`, which take a `sand::material_layer`, and the
 constants `s_bethe_k` and `s_highland_*`; the output of `material_step()` is `material_effects` (`par`, `F`, `noise`,
 `energy_change`, `energy_variance`). The mixture and its reduction are described in
-[Mixture of energy-loss components](#mixture-of-energy-loss-components). The overload of `propagate()` is in `propagator.cpp`, the
-one of `session::propagate()` in `session.cpp`. `material_step()` throws `std::invalid_argument` for an
-electron or a positron, as `propagate()` with material, and for traversed radiation lengths that
-are negative or not finite (`check_traversed_radiation_lengths()`).
+[Mixture of energy-loss components](#mixture-of-energy-loss-components). The overload of `propagate()` is in
+`propagation.cpp`, the one of `session::propagate()` in `session.cpp`. `material_step()` throws `std::invalid_argument`
+for an electron or a positron, as `propagate()` with material, and for traversed radiation lengths that are negative or
+not finite (`check_traversed_radiation_lengths()`).
 
 **Approximations.**
 
@@ -592,13 +593,14 @@ In both cases the material step, its output and the propagator are unchanged: th
 filter, the smoother and the DAF, use the reduced effects. A Gaussian-sum filter (step 33 of the plan) will instead
 call `material_step_mixture()` and keep one Kalman filter per component, with the weights of the components.
 
-**Implementation.** `material.hpp`, `material.cpp`: `energy_loss_component`, `energy_loss_mixture`,
-`max_energy_loss_components`, `add_component()`, `energy_loss_model()`, `material_step_mixture(par, layer, particle,
-eta, model, traversed_radiation_lengths)`, whose output is a `material_mixture` of `material_component` (`weight`, and
-`effects`, empty if the component stops), and `reduce_material_mixture()`. `material_step(par, layer, particle, eta,
-traversed_radiation_lengths)` is the reduction of `material_step_mixture()` with `energy_loss_model()`. Electrons and
-positrons have, like the other particles, the ionisation component only: nothing rejects them, and their results are not
-physical (no bremsstrahlung, and the Bethe-Bloch formula of heavy particles).
+**Implementation.** `energy_loss.hpp`, `material_step.hpp` and their `.cpp`: `energy_loss_component`,
+`energy_loss_mixture`, `max_energy_loss_components`, `add_component()`, `energy_loss_model()`,
+`material_step_mixture(par, layer, particle, eta, model, traversed_radiation_lengths)`, whose output is a
+`material_mixture` of `material_component` (`weight`, and `effects`, empty if the component stops), and
+`reduce_material_mixture()`. `material_step(par, layer, particle, eta, traversed_radiation_lengths)` is the reduction of
+`material_step_mixture()` with `energy_loss_model()`. Electrons and positrons have, like the other particles, the
+ionisation component only: nothing rejects them, and their results are not physical (no bremsstrahlung, and the
+Bethe-Bloch formula of heavy particles).
 
 ## Material models
 

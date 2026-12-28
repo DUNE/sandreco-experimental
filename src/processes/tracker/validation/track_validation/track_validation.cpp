@@ -8,7 +8,7 @@
 #include <geoinfo/tracker_info.hpp>
 #include <particle_table/particle.hpp>
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
-#include <kalman_engine/kalman/measurement.hpp>
+#include <tracker_kalman/expected_measurement.hpp>
 #include <mc_truth/mc_truth.hpp>
 #include <particle_table/particle_table.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>

@@ -3,9 +3,10 @@
 
 #include <test_helpers.hpp>
 #include "kalman_test_helpers.hpp"
-#include <kalman_engine/kalman/filter.hpp>
-#include <kalman_engine/kalman/measurement.hpp>
-#include <kalman_engine/kalman/propagator.hpp>
+#include <kalman_engine/kalman/smoother.hpp>
+#include <tracker_kalman/update.hpp>
+#include <tracker_kalman/expected_measurement.hpp>
+#include <tracker_kalman/propagation.hpp>
 
 #include <magnetic_field/uniform_field.hpp>
 

@@ -5,7 +5,7 @@
 #include <tracker/seed.h>
 
 #include <geoinfo/tracker_info.hpp>
-#include <kalman_engine/kalman/measurement.hpp>
+#include <tracker_kalman/expected_measurement.hpp>
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
 #include <kalman_engine/kalman/session.hpp>
 #include <tracker/state.h>

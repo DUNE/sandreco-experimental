@@ -1,5 +1,7 @@
 #include "daf.hpp"
-#include "filter.hpp"
+#include "smoother.hpp"
+
+#include <tracker_kalman/update.hpp>
 
 #include <Math/CholeskyDecomp.h>
 
@@ -369,7 +371,7 @@ namespace sand::tracker::kalman {
     sand::pos_3d const first(seed.x() + seed.tx() * dz, seed.y() + seed.ty() * dz, sites.front().z);
     double const traversed_radiation_lengths = material.radiation_lengths(first, seed.direction(), sites.back().z);
     res.traversed_radiation_lengths = traversed_radiation_lengths;
-    auto const make_inputs          = [&](const state& initial) {
+    auto const make_inputs                   = [&](const state& initial) {
       return fit_inputs{initial,     sites,    trk.particle, field, material, traversed_radiation_lengths,
                         calibration, prop_cfg, cfg};
     };

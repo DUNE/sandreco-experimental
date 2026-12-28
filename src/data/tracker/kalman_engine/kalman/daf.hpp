@@ -1,8 +1,8 @@
 #pragma once
 
-#include "material.hpp"
-#include "measurement.hpp"
-#include "propagator.hpp"
+#include <tracker_kalman/material_step.hpp>
+#include <tracker_kalman/expected_measurement.hpp>
+#include <tracker_kalman/propagation.hpp>
 #include <tracker/state.h>
 #include "track.hpp"
 

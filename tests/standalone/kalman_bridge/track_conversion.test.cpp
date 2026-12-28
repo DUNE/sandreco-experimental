@@ -12,7 +12,7 @@
 #include "kalman/kalman_test_helpers.hpp"
 
 #include <kalman_engine/kalman/daf.hpp>
-#include <kalman_engine/kalman/measurement.hpp>
+#include <tracker_kalman/expected_measurement.hpp>
 #include <kalman_engine/kalman/track.hpp>
 #include <kalman_engine/kalman_bridge/hypothesis_summary.hpp>
 #include <kalman_engine/kalman_bridge/track_conversion.hpp>

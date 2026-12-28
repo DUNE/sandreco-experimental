@@ -12,7 +12,7 @@
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
 #include <kalman_engine/engine.hpp>
-#include <kalman_engine/kalman/measurement.hpp>
+#include <tracker_kalman/expected_measurement.hpp>
 #include <kalman_engine/kalman/session.hpp>
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
 #include <seeding/seed_builder.hpp>

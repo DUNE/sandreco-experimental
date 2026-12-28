@@ -7,7 +7,7 @@
 #include <common/sand.h>
 
 /**
- * @file measurement.hpp
+ * @file expected_measurement.hpp
  * @brief Measurement models for a single tracker wire.
  *
  * The same model describes a drift-chamber wire and a straw tube: it is the model of the fast digitizations

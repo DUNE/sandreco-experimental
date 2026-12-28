@@ -4,7 +4,7 @@
 #include "kalman_daf_toy.hpp"
 #include "kalman_test_helpers.hpp"
 #include <kalman_engine/kalman/daf.hpp>
-#include <kalman_engine/kalman/material.hpp>
+#include <tracker_kalman/material_step.hpp>
 #include <kalman_engine/kalman/track.hpp>
 
 #include <magnetic_field/uniform_field.hpp>

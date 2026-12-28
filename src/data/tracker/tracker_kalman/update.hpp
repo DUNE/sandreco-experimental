@@ -1,14 +1,12 @@
 #pragma once
 
-#include "measurement.hpp"
+#include "expected_measurement.hpp"
+
 #include <tracker/state.h>
 
-#include <optional>
-#include <vector>
-
 /**
- * @file filter.hpp
- * @brief Kalman update for a scalar measurement, and Rauch-Tung-Striebel smoother.
+ * @file update.hpp
+ * @brief Kalman update for a scalar measurement.
  *
  * The update uses the Joseph form of the covariance, which is much more robust under rounding than the short form
  * (I - K H) C, and symmetrises the result explicitly. A positive weight w scales the measurement variance as V / w:
@@ -16,7 +14,7 @@
  * weight in (0, 1]. Weights above 1 are accepted and scale the variance down. A weight that is zero, negative or NaN
  * is rejected.
  *
- * The formulas are in docs/kalman/measurement_update.md, sections "Gain K and update" and "Smoother".
+ * The formulas are in docs/kalman/measurement_update.md, section "Gain K and update".
  */
 
 namespace sand::tracker::kalman {
@@ -51,30 +49,6 @@ namespace sand::tracker::kalman {
    * @throws std::invalid_argument if weight is not positive or is NaN
    */
   update_result update(const state& in, const prediction& pred, double measured, double variance, double weight = 1.);
-
-  /**
-   * @brief One step of a forward filter pass, kept for the smoother.
-   *
-   * The smoother needs, at each plane k + 1, the predicted state x_{k+1|k} with its covariance, the filtered state
-   * x_{k+1|k+1}, and the transport Jacobian F_{k+1} from plane k to plane k + 1. See docs/kalman/measurement_update.md,
-   * section "Smoother".
-   */
-  struct filter_step {
-    state predicted; ///< Before the update at this plane
-    state filtered;  ///< After the update at this plane
-    state::matrix_t F; ///< Transport from the previous filtered state to this plane
-  };
-
-  /**
-   * @brief Rauch-Tung-Striebel smoother.
-   *
-   * Smoother gain G_k = C_{k|k} F_{k+1}^T (C_{k+1|k})^-1, then x_{k|N} and C_{k|N} backwards from the last plane N.
-   * See docs/kalman/measurement_update.md, section "Smoother".
-   *
-   * @param steps Forward filter steps in the order they were filtered; steps[0].F is not used.
-   * @return Smoothed states, one per step, or nothing if a predicted covariance cannot be inverted.
-   */
-  std::optional<std::vector<state>> smooth(const std::vector<filter_step>& steps);
 
   namespace detail {
 

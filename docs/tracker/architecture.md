@@ -158,13 +158,11 @@ flowchart BT
 GitLab renders the diagram. The Doxygen pages show its source, which reads as a list of layers and dependencies. The
 layers are those of the code, not of the targets: the core (layer 2), the bridge and the fit service (layer 3) are one
 target, `sand_tracker_kalman_engine`, offered by the global `sand::tracker::kalman::engine` (rule 12), and the track
-finding (layer 5) is code of the track finder module (rule 1). The Kalman core uses no other layer of the chain: it
-knows neither the tracker types nor the geometry, and since it shares a target with the bridge the ctest
-`kalman_core_includes` (`tests/code_rules/check_kalman_core_includes.py`) checks its includes instead of the link. The
-track finding uses the seed library for `to_kalman_state(seed)` and its reseeding; the modules and the validation
-modules use the bridge for the conversions of the tracks, the hypotheses and the wire hits (arrows added at step 3,
-found by the link graph of the code). No validation module uses the seed library since issue 207, which removed the
-recomputed `seed_quality()` of the seed validation.
+finding (layer 5) is code of the track finder module (rule 1). The formulas of the core are a target of their own,
+`sand_tracker_tracker_kalman` (issue 210). The track finding uses the seed library for `to_kalman_state(seed)` and its
+reseeding; the modules and the validation modules use the bridge for the conversions of the tracks, the hypotheses and
+the wire hits (arrows added at step 3, found by the link graph of the code). No validation module uses the seed library
+since issue 207, which removed the recomputed `seed_quality()` of the seed validation.
 
 The time windows library exists since step 7b. Only the modules link it (`make_time_windows`, `hits_per_window`); it
 links only the tracker types and the common types. The two time tests it held at step 7b, `in_half_open_interval` and
@@ -179,7 +177,8 @@ Targets and folders, bottom to top:
 | 0 | tracker types | header only, no target | `include/tracker` |
 | 0 | `sand_tracker_time_windows` | library | `src/data/tracker/time_windows` |
 | 1 | `sand_geoinfo` (`tracker_info`) | library, on main | `src/data/common/geoinfo` |
-| 2, 3 | `sand_tracker_kalman_engine`, global `sand::tracker::kalman::engine` | library | `src/data/tracker/kalman_engine`: the core in `kalman/`, the bridge in `kalman_bridge/` |
+| 2, 3 | `sand_tracker_kalman_engine`, global `sand::tracker::kalman::engine` | library | `src/data/tracker/kalman_engine`: the annealing filter in `kalman/`, the bridge in `kalman_bridge/` |
+| 2 | `sand_tracker_tracker_kalman` | library | `src/data/tracker/tracker_kalman` |
 | below | `sand_tracker_tracker_calibration`, global `sand::tracker::tracker_calibration` | library | `src/data/tracker/tracker_calibration` |
 | below | `sand_tracker_tracker_material`, global `sand::tracker::tracker_material` | library | `src/data/tracker/tracker_material` |
 | 4 | `sand_tracker_seeding`, global `sand::tracker::seeding::seed_builder` | library | `src/data/tracker/seeding`, utilities in `seeding/utilities` |
@@ -189,7 +188,7 @@ Targets and folders, bottom to top:
 | 7 | `sand_tracker_track_validation`, `sand_tracker_seed_validation`, `sand_tracker_ideal_tracks` | modules | `src/processes/tracker/validation/<module>`: `track_validation`, `seed_validation`, `ideal_tracks` (step 6) |
 
 Installed headers (rule 11 and 12), since the step "headers and libraries": for `sand_tracker_kalman_engine`
-`engine.hpp`, the core but `filter.hpp` and the bridge; for `sand_tracker_seeding` `seed_builder.hpp` and
+`engine.hpp`, the core but `smoother.hpp` and the bridge; for `sand_tracker_seeding` `seed_builder.hpp` and
 `seed_fit_interface.hpp`; for `sand_tracker_validation_truth_comparison` `truth_comparison.hpp`, `association.hpp`,
 `comparison.hpp`, `statistics.hpp` and `output_files.hpp`; for `sand_tracker_time_windows` `time_windows.hpp`; for
 `sand_tracker_mc_truth` `mc_truth.hpp`. The other files of a library are reached by its tests in the build tree.
@@ -320,13 +319,11 @@ On the three geometries compared in the inventory (drift v2026.03.06, the drift 
 
 ### Layer 2: Kalman core
 
-Folder `src/data/tracker/kalman_engine/kalman`, headers `<kalman_engine/kalman/...>`, namespace
-`sand::tracker::kalman`, in the target `sand_tracker_kalman_engine` of the global (rule 12; until the step "headers
-and libraries" the target `sand_tracker_kalman` in `src/data/tracker/kalman`). It knows states, wires, the field, the
-material and the fit; it does not know the tracker types or `sand_geoinfo`, and it keeps no plane tolerance: the
-ctest `kalman_core_includes` fails when a file of the core includes a header of the repository outside the core, the
-`sand.h` and `timerange.h` types, `settings_checks.h`, the field and the material types. `filter.hpp` (the Kalman
-update and the smoother, used by `daf.cpp`) is not installed.
+Namespace `sand::tracker::kalman`, in two targets (issue 210): the formulas, plain functions with one file per concept,
+in `src/data/tracker/tracker_kalman` (`<tracker_kalman/...>`, target `sand_tracker_tracker_kalman`), and the annealing
+filter with its smoother in `src/data/tracker/kalman_engine/kalman` (`<kalman_engine/kalman/...>`, target
+`sand_tracker_kalman_engine` of the global, rule 12). It keeps no plane tolerance. `smoother.hpp`, used by `daf.cpp`, is
+not installed.
 
 It owns the only measurement model: the wire time model and its inverses (earliest crossing time, drift radius from
 a time, the side), the wire normal and the measurement variance. Every current copy (inventory D1, D2, D3) calls
@@ -339,21 +336,24 @@ The DAF states "the candidates of a site lie on the plane of the site" as a prec
 | File | Purpose |
 |---|---|
 | `include/tracker/state.h` | The 6-parameter state (x, y, tx, ty, t, q/p at z) and its covariance, `sand::tracker::state` (issue 210) |
-| `measurement.hpp/.cpp` | The measurement model: the geometry of a wire (`wire_geometry`, ends as `pos_3d`, the normal), the predictions (`wire_position`, `wire_distance`, `wire_time`) and their inverses (the drift radius from a time, the side) |
-| `propagator.hpp/.cpp` | RK4 propagation of the state and its Jacobian in the field, with the material steps |
-| `material.hpp/.cpp` | Material effects: multiple scattering, energy loss and its models, mixtures; the mixtures in a `boost::container::static_vector` |
-| `filter.hpp/.cpp` | Kalman update (Joseph form) and RTS smoother |
+| `expected_measurement.hpp/.cpp` | The measurement model: the geometry of a wire (`wire_geometry`, ends as `pos_3d`, the normal), the predictions (`wire_position`, `wire_distance`, `wire_time`) and their inverses (the drift radius from a time, the side) |
+| `propagation.hpp/.cpp` | RK4 propagation of the state and its Jacobian in the field, with the material steps |
+| `multiple_scattering.hpp/.cpp` | The Highland formula and its covariance |
+| `energy_loss.hpp/.cpp` | The energy loss: mean, fluctuations, and the mixture of components, in a `boost::container::static_vector` |
+| `material_step.hpp/.cpp` | The crossing of one layer: energy loss and scattering applied to the state |
+| `update.hpp/.cpp` | Kalman update (Joseph form) |
+| `smoother.hpp/.cpp` | RTS smoother |
 | `track.hpp` | The input and result of a fit: sites, candidates, `daf_result` |
 | `daf.hpp/.cpp` | The deterministic annealing filter; the positive-definite check uses ROOT (`ROOT::Math::CholeskyDecomp`) |
 | `session.hpp/.cpp` | A bound bundle of field, material, calibration and settings, with the calls a user needs |
 
 **Boost.** The hand-written `fixed_capacity_vector` is replaced by `boost::container::static_vector` (rule 5). The
-development image has the Boost headers (1.75), which the tests already need. `material.hpp` is a public header, so the
-CMake of the core (since the step "headers and libraries" that of `sand_tracker_kalman_engine`) declares Boost
-(`Boost::headers`) as a public dependency of the core, visible to its users; before step 4 Boost was declared only for
-the tests (`tools/cmake/standalone_test.cmake`). The package configuration of sandreco (`Config.cmake.in`) finds none of
-the dependencies of its targets, ROOT included, and step 4 leaves it so. `sand_geoinfo` already uses Boost
-(`boost::combine` in `ecal_info.cpp`) without declaring it: to be reported to the geoinfo maintainers.
+development image has the Boost headers (1.75), which the tests already need. `energy_loss.hpp` is a public header, so
+the CMake of `sand_tracker_tracker_kalman` declares Boost (`Boost::headers`) as a public dependency of the core, visible
+to its users; before step 4 Boost was declared only for the tests (`tools/cmake/standalone_test.cmake`). The package
+configuration of sandreco (`Config.cmake.in`) finds none of the dependencies of its targets, ROOT included, and step 4
+leaves it so. `sand_geoinfo` already uses Boost (`boost::combine` in `ecal_info.cpp`) without declaring it: to be
+reported to the geoinfo maintainers.
 
 Where step 4 departs from this page as it was, and why:
 
@@ -842,6 +842,8 @@ Kalman filter. The first piece of the new design gives each of them its own plac
 - **State**: `sand::tracker::state`, in `include/tracker/state.h`, is the former `kalman::state`; the names of its
   components are inside the type (`state::X`). Its direction of motion along z is a type, `z_direction`, not an `int`.
   ROOT can store it (ctest `tracker_state_storage`).
+- **Formulas**: plain functions, one file per concept, in `src/data/tracker/tracker_kalman/`, out of the library of the
+  engine. The check of the includes of the core, `kalman_core_includes`, is removed.
 
 ## Open items
 
