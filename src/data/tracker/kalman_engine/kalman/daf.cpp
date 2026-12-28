@@ -33,7 +33,7 @@ namespace sand::tracker::kalman {
       /// Radiation lengths traversed by the track, for the logarithm of the Highland formula: the same in every
       /// propagation; set only in daf_fit(), from sand::material_model::radiation_lengths() along the seed line
       double traversed_radiation_lengths;
-      const wire_calibration& cal;
+      const wire_calibration& calibration;
       const propagator_config& prop_cfg;
       const daf_config& cfg;
     };
@@ -63,7 +63,7 @@ namespace sand::tracker::kalman {
     pass_output run_pass(const fit_inputs& in, const std::vector<std::vector<double>>& weights,
                          const std::vector<state>* reference, double temperature) {
       auto const& sites            = in.sites;
-      double const variance        = in.cal.time_resolution * in.cal.time_resolution;
+      double const variance        = in.calibration.time_resolution * in.calibration.time_resolution;
       double const update_variance = in.cfg.anneal_variance ? temperature * variance : variance;
       state current                = in.initial; // filtered state on the previous plane
       state::vector_t current_ref{};             // reference parameters on the previous plane
@@ -112,7 +112,7 @@ namespace sand::tracker::kalman {
             continue;
           }
           auto const& c = sites[k].candidates[i];
-          prediction p  = wire_time(lin, c.wire, c.side, in.cal);
+          prediction p  = wire_time(lin, c.wire, c.side, in.calibration);
           p.value += ROOT::Math::Dot(p.H, filtered.par - lin.par);
           double const r   = c.tdc - p.value;
           double const hch = ROOT::Math::Dot(p.H, filtered.cov * p.H);
@@ -157,7 +157,7 @@ namespace sand::tracker::kalman {
       std::vector<std::vector<double>> r(in.sites.size());
       for (std::size_t k = 0; k < in.sites.size(); ++k) {
         for (auto const& c : in.sites[k].candidates) {
-          r[k].push_back(c.tdc - wire_time(smoothed[k], c.wire, c.side, in.cal).value);
+          r[k].push_back(c.tdc - wire_time(smoothed[k], c.wire, c.side, in.calibration).value);
         }
       }
       return r;
@@ -167,7 +167,7 @@ namespace sand::tracker::kalman {
     std::vector<std::vector<double>> weights_from_residuals(const fit_inputs& in,
                                                             const std::vector<std::vector<double>>& residuals,
                                                             double temperature) {
-      double const variance = in.cal.time_resolution * in.cal.time_resolution;
+      double const variance = in.calibration.time_resolution * in.calibration.time_resolution;
       std::vector<std::vector<double>> w(residuals.size());
       for (std::size_t k = 0; k < residuals.size(); ++k) {
         std::vector<double> chi2;
@@ -196,7 +196,7 @@ namespace sand::tracker::kalman {
      */
     pass_output prediction_weights(const fit_inputs& in, double temperature,
                                    std::vector<std::vector<double>>& weights) {
-      double const variance = in.cal.time_resolution * in.cal.time_resolution;
+      double const variance = in.calibration.time_resolution * in.calibration.time_resolution;
       state current         = in.initial;
       for (std::size_t k = 0; k < in.sites.size(); ++k) {
         auto const prop = propagate(current, in.sites[k].z, in.particle, in.field, in.material,
@@ -208,7 +208,7 @@ namespace sand::tracker::kalman {
         current = prop->out;
         std::vector<double> chi2;
         for (auto const& c : in.sites[k].candidates) {
-          auto const p     = wire_time(current, c.wire, c.side, in.cal);
+          auto const p     = wire_time(current, c.wire, c.side, in.calibration);
           double const r   = c.tdc - p.value;
           double const hch = ROOT::Math::Dot(p.H, current.cov * p.H);
           // daf_weights divides by 2T: this gives exp(-r^2 / (2 (T V + H C H^T))).
@@ -344,7 +344,7 @@ namespace sand::tracker::kalman {
   }
 
   daf_outcome daf_fit(track& trk, const state& seed, const sand::magnetic_field& field,
-                      const sand::material_model& material, const wire_calibration& cal,
+                      const sand::material_model& material, const wire_calibration& calibration,
                       const propagator_config& prop_cfg, const daf_config& cfg, fit_direction dir) {
     // The result is rebuilt at each call; on failure it is left empty.
     trk.fit         = daf_result{};
@@ -374,10 +374,11 @@ namespace sand::tracker::kalman {
         material.radiation_lengths(first, direction_of_motion(seed), sites.back().z);
     res.traversed_radiation_lengths = traversed_radiation_lengths;
     auto const make_inputs          = [&](const state& initial) {
-      return fit_inputs{initial, sites, trk.particle, field, material, traversed_radiation_lengths, cal, prop_cfg, cfg};
+      return fit_inputs{initial,     sites,    trk.particle, field, material, traversed_radiation_lengths,
+                        calibration, prop_cfg, cfg};
     };
     fit_inputs const in   = make_inputs(seed);
-    double const variance = cal.time_resolution * cal.time_resolution;
+    double const variance = calibration.time_resolution * calibration.time_resolution;
 
     // Weights of the first pass: those of the track if given, otherwise equal (1/n on the n candidates of a site) or
     // from the prediction of the seed.

@@ -59,7 +59,7 @@ namespace {
             {"sand::geoinfo", {{"field_model", {{"type", "uniform"}, {"value", ufw::json::array({bx, by, bz})}}}}},
             {"sand::tracker::tracker_calibration", sand::test::tracker_calibration_config()},
             {"sand::material_table", ufw::json::object()},
-            {"sand::tracker::tracker_material", {{"type", "stations"}}}}},
+            {"sand::tracker::tracker_material", {{"type", "map"}}}}},
           {"contexts", {{"keys", 1}}}});
       ctx.before_run();
       return true;

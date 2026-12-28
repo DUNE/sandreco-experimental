@@ -27,17 +27,16 @@ namespace sand::tracker {
      * is not included.
      *
      * @param digit_index Position of the digit in its sand::tracker::digits collection
-     * @param d           The digit
-     * @param w           The wire of the digit: sand::geoinfo::tracker_info::wire_at(d.channel()). Precondition: it
-     *                    has a length, as every wire of sand::geoinfo
+     * @param digit       The digit
+     * @param wire        The wire of the digit: sand::geoinfo::tracker_info::wire_at(digit.channel()). Precondition:
+     *                    it has a length, as every wire of sand::geoinfo
      * @param calibration The calibration of the wire
      * @return The hit, whose crossing interval is finite (earliest, best and latest): the time windows
      *         (make_time_windows()) and the time order of the hits (time_ordered_hits()) rely on it and do not check it
      * @throws ufw::exception if the crossing interval is not finite (a digit with a TDC that is not finite)
      */
-    static sand::tracker::wire_hit make_hit(std::size_t digit_index, const sand::tracker::digi& d,
-                                            const sand::geoinfo::tracker_info::wire& w,
-                                            const wire_calibration& calibration);
+    static wire_hit make_hit(std::size_t digit_index, const digi& digit, const geoinfo::tracker_info::wire& wire,
+                             const wire_calibration& calibration);
   };
 
 } // namespace sand::tracker

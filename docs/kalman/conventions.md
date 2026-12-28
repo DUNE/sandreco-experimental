@@ -129,8 +129,8 @@ The covariance `C` is the symmetric 6 x 6 matrix of the same parameters, in the 
 crossings of planes at fixed z, which is where the tracker measures it. Consequences:
 
 - the state also carries `direction` = sigma = sign(p_z), +1 for a particle moving towards larger z and -1 towards
-  smaller z. The slopes keep their meaning as dx/dz and dy/dz in both cases; the direction of motion is
-  tau = sigma v / |v|, with v = (tx, ty, 1);
+  smaller z. The slopes keep their meaning as dx/dz and dy/dz in both cases; the direction of
+  motion is tau = sigma v / |v|, with v = (tx, ty, 1);
 - a track parallel to the planes (p_z = 0) cannot be represented: its slopes are infinite. The propagation stops
   when |tx| or |ty| exceed `propagator_config::max_slope`, which happens for tracks that curl back in the field;
 - the direction is a property of the particle, not of the propagation: propagating a state to a plane behind it
@@ -164,8 +164,8 @@ described in [Propagator f](propagation.md#propagator-f).
 
 **Implementation.** `include/tracker/state.h`: struct `state` (`z`, `par`, `cov`, `direction`, and the named accessors
 `x()`,
-`y()`, `tx()`, `ty()`, `qop()`, `t()` and `position()`, which read `par` and `z`: `par` is the only way to write the
-parameters, and the matrix algebra uses it with the indices), the index enum `component` and the matrix types
+`y()`, `tx()`, `ty()`, `qop()`, `t()` and `position()`, which read `par` and `z`: `par` is the only way to
+write the parameters, and the matrix algebra uses it with the indices), the index enum `component` and the matrix types
 `vector_t`, `matrix_t`, `sym_matrix_t`. `particle_table/particle.hpp`: `sand::particle`.
 
 ## Relation to the helix parametrisation

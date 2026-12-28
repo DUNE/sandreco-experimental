@@ -22,12 +22,12 @@ namespace sand::tracker {
    * \par Configuration
    * | Key    | Type     | Description                                                                           |
    * |--------|----------|---------------------------------------------------------------------------------------|
-   * | `type` | `string` | `"stations"`: the layers of the stations of sand::geoinfo; `"none"`: no material       |
+   * | `type` | `string` | `"map"`: the layers of the stations of sand::geoinfo; `"none"`: no material            |
    *
-   * The key is required, and an unknown key is an error. `"stations"` needs sand::material_table in "globals".
+   * The key is required, and an unknown key is an error. `"map"` needs sand::material_table in "globals".
    *
    * \code{.json}
-   * "sand::tracker::tracker_material" : { "type" : "stations" }
+   * "sand::tracker::tracker_material" : { "type" : "map" }
    * \endcode
    *
    * See docs/kalman/propagation.md, section "Material models".
@@ -37,7 +37,7 @@ namespace sand::tracker {
     /**
      * @brief Build the material of the configuration.
      * @throws std::invalid_argument on an invalid configuration
-     * @throws ufw::exception if a layer of the stations does not agree with sand::material_table
+     * @throws ufw::exception if the material of a layer is not in sand::material_table
      */
     explicit tracker_material(const ufw::config& cfg);
 

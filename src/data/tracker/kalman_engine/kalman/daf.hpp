@@ -101,11 +101,11 @@ namespace sand::tracker::kalman {
    *                 of motion, whatever the direction of the fit.
    * @param field    Magnetic field, used by every propagation
    * @param material Material, used by every propagation
-   * @param cal      Reconstruction calibration (drift and wire velocity, time resolution, offset)
+   * @param calibration      Reconstruction calibration (drift and wire velocity, time resolution, offset)
    * @param prop_cfg Runge-Kutta settings
    * @param cfg      Annealing settings
-   * @pre cal, prop_cfg and cfg are valid: not checked here, their owners (sand::tracker::tracker_calibration and the
-   *      engine) check them on their configuration
+   * @pre calibration, prop_cfg and cfg are valid: not checked here, their owners (the global tracker_calibration and
+   *      the engine) check them on their configuration
    * @param dir      Direction of the fit: whether the sites are given along the motion (the default) or against it.
    *                 It must match the order of the sites and the direction of the seed, otherwise the input is
    *                 invalid.
@@ -172,7 +172,7 @@ namespace sand::tracker::kalman {
    * section "Fit direction", for the choice of the direction.
    */
   daf_outcome daf_fit(track& trk, const state& seed, const sand::magnetic_field& field,
-                      const sand::material_model& material, const wire_calibration& cal,
+                      const sand::material_model& material, const wire_calibration& calibration,
                       const propagator_config& prop_cfg, const daf_config& cfg,
                       fit_direction dir = fit_direction::along_motion);
 

@@ -95,12 +95,12 @@ namespace sand::tracker::kalman {
      * @param field    Magnetic field, not owned
      * @param material Material, not owned; without layers for a session without material
      * @param prop     Runge-Kutta settings
-     * @param cal      Reconstruction calibration
+     * @param calibration      Reconstruction calibration
      * @param daf      Settings of the deterministic annealing filter, used by fit(); not checked: the settings pass their checks (the engine checks them on its configuration), as
      *                 daf_fit() requires
      */
     session(const sand::magnetic_field& field, const sand::material_model& material, const propagator_config& prop,
-            const wire_calibration& cal, const daf_config& daf);
+            const wire_calibration& calibration, const daf_config& daf);
 
     ~session();
 

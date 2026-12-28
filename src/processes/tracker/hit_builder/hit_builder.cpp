@@ -61,20 +61,20 @@ namespace sand::tracker {
   hit_builder::hit_builder()
     : process({{"digi", "sand::tracker::digits"}}, {{"hits", "sand::tracker::tracker_hits"}}) {}
 
-  sand::tracker::wire_hit hit_builder::make_hit(std::size_t digit_index, const sand::tracker::digi& d,
-                                                const sand::geoinfo::tracker_info::wire& w,
-                                                const wire_calibration& calibration) {
+  wire_hit hit_builder::make_hit(std::size_t digit_index, const digi& digit, const geoinfo::tracker_info::wire& wire,
+                                 const wire_calibration& calibration) {
     // The time model of kalman::wire_time() solved for the time of the track: the two must change together
-    double const latest = d.tdc() - calibration.t0;
-    double const earliest =
-        d.tdc() - (w.max_radius / calibration.drift_velocity + w.length() / calibration.wire_velocity + calibration.t0);
-    reco::timerange const t(0.5 * (earliest + latest), earliest, latest);
+    double const max_drift_time  = wire.max_radius / calibration.drift_velocity;
+    double const max_signal_time = wire.length() / calibration.wire_velocity;
+    double const latest          = digit.tdc() - calibration.t0;
+    double const earliest        = digit.tdc() - (max_drift_time + max_signal_time + calibration.t0);
+    reco::timerange const interval(0.5 * (earliest + latest), earliest, latest);
     // The only check of the crossing interval of a hit: the time windows and the time order of the hits rely on it
-    if (!std::isfinite(t.earliest()) || !std::isfinite(t.best()) || !std::isfinite(t.latest())) {
+    if (!std::isfinite(interval.earliest()) || !std::isfinite(interval.best()) || !std::isfinite(interval.latest())) {
       UFW_ERROR("sand::tracker::make_hit: digit {} (TDC {} ns) has a crossing interval {} that is not finite.",
-                digit_index, d.tdc(), t);
+                digit_index, digit.tdc(), interval);
     }
-    return sand::tracker::wire_hit(digit_index, d.channel(), d.tdc(), t);
+    return wire_hit(digit_index, digit.channel(), digit.tdc(), interval);
   }
 
   /// \brief Fills the store with one hit per digit of the current context.
@@ -96,9 +96,8 @@ namespace sand::tracker {
     const auto& tracker     = instance<sand::geoinfo>().tracker();
     const auto& calibration = instance<sand::tracker::tracker_calibration>();
     for (std::size_t i = 0; i < digits.size(); ++i) {
-      const auto& d = digits[i];
-      const auto& w = tracker.wire_at(d.channel());
-      hits.push_back(make_hit(i, d, w, calibration.at(w)));
+      const auto& wire = tracker.wire_at(digits[i].channel());
+      hits.push_back(make_hit(i, digits[i], wire, calibration.at(wire)));
     }
     UFW_DEBUG("sand::tracker::hit_builder: {} hits from {} digits.", hits.size(), digits.size());
   }

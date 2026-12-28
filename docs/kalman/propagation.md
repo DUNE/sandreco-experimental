@@ -603,7 +603,7 @@ physical (no bremsstrahlung, and the Bethe-Bloch formula of heavy particles).
 ## Material models
 
 The global `sand::tracker::tracker_material` gives the material of the job, a `sand::material_map`. Its key `"type"`
-([Configuration](usage.md#configuration)) chooses the layers: `"stations"`, those of the tracker stations described
+([Configuration](usage.md#configuration)) chooses the layers: `"map"`, those of the tracker stations described
 below, or `"none"`, no layers, so that the propagation is in the field only.
 
 **Material of the tracker stations.** The list is built once from the layers of every station of
@@ -620,9 +620,7 @@ taken as they are (the table and the layers agree on units). `crossed_layers()` 
 binary search on the centres and applies the interval rule of [Material effects](#material-effects). A layer is a thin
 scatterer at its centre, so a layer whose slab contains an end of the interval is crossed whole if its centre is in the
 interval, and not at all otherwise. The layers cover the whole plane, also outside the transverse extent of the
-station. The construction stops the job for a material that is not in the table (the message names it), a layer without
-thickness, or a radiation length that differs from that of the table for the same material (both come from the same
-`TGeoMaterial`, so a difference means two different geometries).
+station. The construction stops the job for a material that is not in the table (the message names it).
 
 - The gaps between stations are not described: `tracker_info` samples the material inside the station boxes only, so
   there is no layer between two stations (nor before the first or after the last).
@@ -632,7 +630,7 @@ thickness, or a radiation length that differs from that of the table for the sam
 ## Known limits and planned extensions
 
 - Tracks that stop in the tracker: fitted along the motion, the protons of 100 and 200 MeV mostly fail with
-  `"stations"`. The energy loss amplifies the q/p error of the seed, and when the momentum of the fit is slightly low
+  `"map"`. The energy loss amplifies the q/p error of the seed, and when the momentum of the fit is slightly low
   the energy-loss step stops the particle before the last site, correctly for that energy; the energy-loss step itself
   is accurate ([Material effects](#material-effects)). Fitted against the motion, where the energy only grows, 99.6-99.7%
   succeed ([Fit direction](daf.md#fit-direction), results in [Fit direction](validation.md#fit-direction)). The
@@ -655,9 +653,9 @@ thickness, or a radiation length that differs from that of the table for the sam
   non-uniform map will be another type of `sand::magnetic_field`. The
   bias of dy in the comparison with the edep-sim truth ([Open: the dy bias](validation.md#open-the-dy-bias)) will be
   revisited with it.
-- Material between the stations: not described by `"stations"` ([Material models](#material-models)). Along z it is
+- Material between the stations: not described by `"map"` ([Material models](#material-models)). Along z it is
   only the air of the gaps between supermodules (0.00033 X0 over the tracker); outside the extent of the stations
-  there are the graphite frames of the supermodules, where `"stations"` keeps the station layers. The wires of the
+  there are the graphite frames of the supermodules, where `"map"` keeps the station layers. The wires of the
   drift planes are not in the layers either: 0.0016 X0 per station on average, 13% of the X0 and 1.1% of the mean
   energy loss of a track ([Material scan and Highland per layer](validation.md#material-scan-and-highland-per-layer)).
 

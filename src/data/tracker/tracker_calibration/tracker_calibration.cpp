@@ -19,16 +19,21 @@ namespace sand::tracker {
 
     constexpr std::string_view s_name = "sand::tracker::tracker_calibration";
 
-    /// The constants of the configuration, checked
+    /// The number of a key, which must be finite and above lower
+    double read_above(const ufw::json& cfg, std::string_view key, double lower) {
+      double const value = su::number(cfg, s_name, key);
+      su::check(s_name, su::number(key, value, lower, false));
+      return value;
+    }
+
     wire_calibration read_constants(const ufw::json& cfg) {
       su::known_keys(cfg, s_name, {"drift_velocity", "wire_velocity", "time_resolution", "t0"});
-      wire_calibration const c{su::number(cfg, s_name, "drift_velocity"), su::number(cfg, s_name, "wire_velocity"),
-                               su::number(cfg, s_name, "time_resolution"), su::number(cfg, s_name, "t0")};
-      su::check(s_name, su::first({su::number("drift_velocity", c.drift_velocity, 0., false),
-                                   su::number("wire_velocity", c.wire_velocity, 0., false),
-                                   su::number("time_resolution", c.time_resolution, 0., false),
-                                   su::number("t0", c.t0, -std::numeric_limits<double>::infinity(), false)}));
-      return c;
+      wire_calibration calibration;
+      calibration.drift_velocity  = read_above(cfg, "drift_velocity", 0.);
+      calibration.wire_velocity   = read_above(cfg, "wire_velocity", 0.);
+      calibration.time_resolution = read_above(cfg, "time_resolution", 0.);
+      calibration.t0              = read_above(cfg, "t0", -std::numeric_limits<double>::infinity());
+      return calibration;
     }
 
   } // namespace

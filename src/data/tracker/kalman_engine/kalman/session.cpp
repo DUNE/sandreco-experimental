@@ -19,8 +19,8 @@ namespace sand::tracker::kalman {
   session::session() : m_propagator{}, m_calibration{}, m_daf{} {}
 
   session::session(const sand::magnetic_field& field, const sand::material_model& material,
-                   const propagator_config& prop, const wire_calibration& cal, const daf_config& daf)
-    : m_field(&field), m_material(&material), m_propagator(prop), m_calibration(cal), m_daf(daf) {}
+                   const propagator_config& prop, const wire_calibration& calibration, const daf_config& daf)
+    : m_field(&field), m_material(&material), m_propagator(prop), m_calibration(calibration), m_daf(daf) {}
 
   session::~session() = default;
 

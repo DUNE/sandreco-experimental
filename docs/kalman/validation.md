@@ -41,7 +41,7 @@ All are run by ctest. The table lists them by the page and section they check.
   `sand_tracker_mc_truth`) checks the truth of the digits and of the particles on constructed data; the framework test
   `506_tracker_ideal_tracks` (`tests/framework/506_tracker_ideal_tracks.json`, check module
   `sand::test::ideal_tracks_check` in `506_modules/`) runs `drift_fast_digi`, `hit_builder` and
-  `ideal_tracks` with the `"stations"` model on the test events of the image.
+  `ideal_tracks` with the `"map"` model on the test events of the image.
 
 | Page and section | Test | Executable | What it checks |
 |---------|------|------------|----------------|
@@ -127,7 +127,6 @@ All are run by ctest. The table lists them by the page and section they check.
 | [Engine and session](usage.md#engine-and-session) | `material_of_the_job` | `kalman_engine` | The sessions propagate as `propagate()` with the material of `sand::tracker::tracker_material` and the radiation lengths of that propagation, bit for bit, losing energy and adding scattering noise. |
 | [Material models](propagation.md#material-models), [Engine and session](usage.md#engine-and-session) | `stations_have_the_layers_of_geoinfo` | `tracker_material` | One layer for each layer of `tracker_info`, sorted by z, with its centre, thickness and the properties of `sand::material_table` (every property, bit for bit); a 4 mm graphite target with X0 = 191.5 mm. |
 | [Material models](propagation.md#material-models) | `crossed_layers_of_the_stations` | `tracker_material` | The layers between two planes, forward and backward in order, with partly crossed layers at both ends (in if the centre is in the interval, out otherwise), ends on layer centres, nothing inside a gap, outside the tracker or for an empty interval, all of them across the tracker. |
-| [Material models](propagation.md#material-models) | `layer_that_does_not_agree_with_the_table` | `tracker_material` | A material not in the table (named in the message), a layer without thickness and an X0 different from that of the table stop the construction. |
 | [Deterministic annealing filter](daf.md), [Engine and session](usage.md#engine-and-session) | `fit_with_station_material` | `kalman_engine` | A 1 GeV/c muon simulated with a session of the engine through the first metre of the tracker, wire planes in three views at the gas layers, exact times, both sides: `session.fit(track, seed)` succeeds. |
 | [Configuration](usage.md#configuration) | `configured_values` | `kalman_engine` | Configured values, the DAF settings included, and their copies in a session of the engine; the session propagates with the field of `sand::geoinfo` (three components, each of them used). |
 | [Configuration](usage.md#configuration) | `missing_keys`, `invalid_configurations`, `wrong_type_and_out_of_range`, `field_key_rejected`, `daf_unknown_key` | `kalman_engine` | Rejection of invalid configurations with `std::invalid_argument`, invalid DAF values included: each missing key, value of the wrong type (integers not converted) and value out of range is named with its full path; a `"field"` key is unknown and the message points to the `"field_model"` key of `sand::geoinfo`; an unknown key in `"daf"` is rejected and named. |
@@ -221,7 +220,7 @@ field map ([Known limits and planned extensions](propagation.md#known-limits-and
 
 ### With the material of the stations
 
-Validation of the material `"stations"` ([Configuration](usage.md#configuration)) on the same
+Validation of the material `"map"` ([Configuration](usage.md#configuration)) on the same
 samples, with a uniform 0.6 T field and the station layers of the simulated geometry (645 layers):
 
 - Propagator check: with the material of the stations the mean energy loss is applied between the two points, and the
@@ -230,7 +229,7 @@ samples, with a uniform 0.6 T field and the station layers of the simulated geom
   the bias; the energy loss adds to it, as expected if the bias comes from the field.
 - DAF fits of the primary, one site per wire plane crossed (about 150 for the muons), times from the `wire_time` model
   smeared by 3.5 ns, both sides as candidates, seed smeared by (1 mm, 0.01, 10% of q/p, 2 ns). On the first site, with
-  `"stations"`: momentum bias between -0.4% and +0.2% for the muons, pions and protons of 500 and 750 MeV (with
+  `"map"`: momentum bias between -0.4% and +0.2% for the muons, pions and protons of 500 and 750 MeV (with
   `"none"`, -1.0% to -4.8%), resolution 3.1-3.4% for the muons; pull core widths 0.97-1.18 for x, y, tx, ty and t,
   1.18-1.29 for q/p (with `"none"`, 11-110 for ty and q/p); chi2/ndf 0.96-1.00 for the muons (1.5-2.1 with `"none"`).
   These are the numbers of the mean energy loss alone. With its fluctuations in the noise the q/p pulls of the muons
@@ -240,7 +239,7 @@ samples, with a uniform 0.6 T field and the station layers of the simulated geom
   ([Material scan and Highland per layer](#material-scan-and-highland-per-layer)). These are the numbers before issue
   185; with the logarithm on the radiation lengths traversed by the track see
   [Highland on the traversed radiation lengths](#highland-on-the-traversed-radiation-lengths).
-- Low-energy protons (100 and 200 MeV) mostly fail with `"stations"` (about 30% of the fits succeed; 71% and 56%
+- Low-energy protons (100 and 200 MeV) mostly fail with `"map"` (about 30% of the fits succeed; 71% and 56%
   with the seed q/p smeared by 1%). The failures happen mostly in the first DAF pass (temperature 81, equal weights):
   the fitted momentum drifts far below the true one (at the layer where the fit stops, the fitted kinetic energy is a
   median 0.33 of the true one at 100 MeV and 0.18 at 200 MeV), and the energy-loss step then stops the particle, as it
@@ -248,12 +247,12 @@ samples, with a uniform 0.6 T field and the station layers of the simulated geom
   ([Material effects](propagation.md#material-effects)): replacing it with a fine integration leaves the success rates
   unchanged within 1%. Fitted against the motion they succeed in 99.6-99.7% of the cases
   ([Fit direction](#fit-direction)).
-- Cost, Debug build: 206 ms per fit of a 1 GeV muon with `"none"`, 332 ms with `"stations"` (x1.6), with 2.68 layers
+- Cost, Debug build: 206 ms per fit of a 1 GeV muon with `"none"`, 332 ms with `"map"` (x1.6), with 2.68 layers
   crossed on average per propagation step.
 
 ### Material scan and Highland per layer
 
-Issue [178](https://baltig.infn.it/dune/sandreco/-/issues/178). Two systematic effects of the `"stations"` model: the
+Issue [178](https://baltig.infn.it/dune/sandreco/-/issues/178). Two systematic effects of the `"map"` model: the
 q/p pulls of the tracks that leave the tracker are 1.17-1.31 wide (slopes up to 1.17), and the stopping protons fitted
 against the motion have a momentum bias of -1.16% (100 MeV) and -0.61% (200 MeV). The field is uniform in the simulation
 and in the fit. A study compares the material of the geometry with that of the model along straight lines, and fits the
@@ -462,7 +461,7 @@ the radiation lengths T traversed by the track, approximated by `sand::material_
 along the straight line of the seed from the first to the last site, computed once per fit
 ([Process noise matrix Q](propagation.md#process-noise-matrix-q)). The same jobs as in
 [Material scan and Highland per layer](#material-scan-and-highland-per-layer) (28 particle-gun samples, 1000 events
-each, `ideal_tracks` with `track_validation`, seed 180, uniform 0.6 T field, `"stations"`), run with the
+each, `ideal_tracks` with `track_validation`, seed 180, uniform 0.6 T field, `"map"`), run with the
 library before the change ("per layer"), with the change ("track T") and with the study variant of issue 178 that fixes
 T = 0.62 for every track ("fixed 0.62").
 
@@ -554,7 +553,7 @@ widths (RMS of the pulls within ±4) by class of T:
 ### Fit direction
 
 Issue [169](https://baltig.infn.it/dune/sandreco/-/issues/169). Studies with a copy of `daf_fit()` that gives the
-result of the library bit for bit, on the particle-gun samples above, `"stations"` model, about 1000 events per
+result of the library bit for bit, on the particle-gun samples above, `"map"` model, about 1000 events per
 sample. The fit along the motion has its seed on the first site, the fit against the motion on the last; both seeds
 are the true state smeared by (1 mm, 0.01, 10% of q/p, 2 ns), with the same deviates. The two fits are compared on the
 first site along the motion: the smoothed state along the motion, the filtered (and smoothed) state against it. The
@@ -631,7 +630,7 @@ interaction, and those are the tracks with the kinks.
   the distribution has tails ([Energy-loss fluctuations in the fits](#energy-loss-fluctuations-in-the-fits)).
 - Against the motion the momentum of the stopping protons is biased by -0.5% to -0.8%. The energy-loss fluctuations
   do not change it (the mean loss is the same): -0.80% and -0.49% with and without them. The wires of the drift
-  planes, missing from the `"stations"` model, explain about 0.3 points of it; the rest is not explained yet
+  planes, missing from the `"map"` model, explain about 0.3 points of it; the rest is not explained yet
   ([Material scan and Highland per layer](#material-scan-and-highland-per-layer)).
 - In the study the seed on the last site is the true state there, smeared; a real seed needs the stopping point and
   an end momentum within about 10-50% (with 50% the success rate is 89-95%).
@@ -710,7 +709,7 @@ Issue [180](https://baltig.infn.it/dune/sandreco/-/issues/180). The module `sand
 by `sand::drift::drift_fast_digi` (drift velocity 0.05 mm/ns, wire velocity 200 mm/ns, TDC resolution 3.5 ns,
 integration time 100 ns, dead time 50 ns), `hit_builder`, then the module with `min_hits` 10 and its defaults
 (seed smearing 1 mm, 0.01, 10% of \|q/p\| and 2 ns; the true \|PDG\| as hypothesis; direction from the truth). The
-field is uniform, 0.6 T along x, the material `"stations"`, the engine configured as in the studies of
+field is uniform, 0.6 T along x, the material `"map"`, the engine configured as in the studies of
 [Fit direction](#fit-direction) and [Energy-loss fluctuations in the fits](#energy-loss-fluctuations-in-the-fits), with
 which the fits are compared: on the first site along the motion, the success rate, the core mean and sigma of dp/p and
 the core widths of the pulls (mean and rms iterated within 3 rms, as in those studies).

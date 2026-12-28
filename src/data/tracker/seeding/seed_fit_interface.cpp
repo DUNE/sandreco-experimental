@@ -75,8 +75,8 @@ namespace sand::tracker::seeding {
         || std::any_of(s.state.begin(), s.state.end(), [](double x) { return !std::isfinite(x); })) {
       UFW_EXCEPT(std::invalid_argument, fmt::format("{}: the state of the seed is not finite", name));
     }
-    auto const& cal       = kf.calibration();
-    double const variance = cal.time_resolution * cal.time_resolution;
+    auto const& calibration = kf.calibration();
+    double const variance   = calibration.time_resolution * calibration.time_resolution;
     seed_quality_result q;
     // A failure that depends on the data: the reason, chi2 NaN and ndf 0
     auto const failure = [](std::string reason) {
@@ -94,7 +94,7 @@ namespace sand::tracker::seeding {
                                    name, st.z, w.z(), h.hit));
       }
       // The unsigned distance: the side is the one of the state
-      double const r = h.tdc - kalman::wire_time(p->out, w, kalman::wire_side(p->out, w), cal).value;
+      double const r = h.tdc - kalman::wire_time(p->out, w, kalman::wire_side(p->out, w), calibration).value;
       if (!std::isfinite(r)) {
         return failure(fmt::format("{}: the residual of hit {} is not finite (TDC {} ns)", name, h.hit, h.tdc));
       }

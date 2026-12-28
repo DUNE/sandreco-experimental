@@ -170,7 +170,7 @@ accepts any charged particle. Issue 174 lifts the rejection. The limit is listed
 
 The engine is configured in the `"globals"` section of the job. It needs `sand::geoinfo` with a field,
 `sand::tracker::tracker_calibration` for the constants of the wires,
-`sand::tracker::tracker_material` for the material, which with `"stations"` needs `sand::material_table`, and
+`sand::tracker::tracker_material` for the material, which with `"map"` needs `sand::material_table`, and
 `sand::root_tgeomanager` for the geometry;
 modules that choose the particle of a fit need `sand::particle_table`, with the extra table for the light nuclei.
 Every key of the engine is required:
@@ -183,7 +183,7 @@ Every key of the engine is required:
   "sand::particle_table" : { "extra_table" : "particle_table/light_nuclei.json" },
   "sand::tracker::tracker_calibration" : { "drift_velocity" : 0.05, "wire_velocity" : 200.0,
                                            "time_resolution" : 3.5, "t0" : 0.0 },
-  "sand::tracker::tracker_material" : { "type" : "stations" },
+  "sand::tracker::tracker_material" : { "type" : "map" },
   "sand::tracker::kalman::engine" : {
     "propagator" : { "max_step" : 50.0, "max_slope" : 1000.0 },
     "daf" : { "temperatures" : [81, 81, 9, 4, 1, 1], "chi2_cut" : 9.0, "max_iterations" : 10,
@@ -210,7 +210,7 @@ The key `"type"` of `sand::tracker::tracker_material`:
 
 | `type` | Material | Needs |
 |--------|--------------------------|-------|
-| `"stations"` | the layers of the tracker stations ([Material models](propagation.md#material-models)) | `sand::material_table` in `"globals"` |
+| `"map"` | the layers of the tracker stations ([Material models](propagation.md#material-models)) | `sand::material_table` in `"globals"` |
 | `"none"` | no material: propagation in the field only | |
 
 Step and slope must be positive. The temperatures, the cutoff, the convergence threshold and
@@ -252,7 +252,7 @@ session m_kf; // member of the process, unbound until the first event
 if (!m_kf) {
   m_kf = instance<engine>().make_session();
 }
-auto const& cal = m_kf.calibration();
+auto const& calibration = m_kf.calibration();
 auto const& muon = instance<sand::particle_table>().at(13);
 
 wire_geometry const w(head, tail);   // ends from the wire description of the geometry service
@@ -264,7 +264,7 @@ if (!prop) {
   // track lost
 }
 auto const pred = wire_time(prop->out, w, side, m_kf.calibration());
-auto const upd  = update(prop->out, pred, tdc, cal.time_resolution * cal.time_resolution);
+auto const upd  = update(prop->out, pred, tdc, calibration.time_resolution * calibration.time_resolution);
 steps.push_back({prop->out, upd.out, prop->F});
 current = upd.out;
 
@@ -309,9 +309,10 @@ with `key()` of the store.
 
 **To tracker::track.** `to_tracker_track()` always gives a track:
 
-- with the outcome of a fit (`to_tracker_track(trk, outcome, fit_hypothesis, z_direction, dir, hits, calibration)`): with an ok
-  outcome, the smoothed states with their covariance (lower triangle), chi2, ndf and, for each candidate, weight,
-  residual, resolved drift radius and pull; with a failed one, its status and reason (`status_reason`), and NaN in the fit quantities;
+- with the outcome of a fit (`to_tracker_track(trk, outcome, fit_hypothesis, z_direction, dir, hits, calibration)`): with
+  an ok outcome, the smoothed states with their covariance (lower triangle), chi2, ndf and, for each candidate, weight,
+  residual, resolved drift radius and pull; with a failed one, its status and reason (`status_reason`), and NaN in the
+  fit quantities;
 - without a fit (`to_tracker_track(trk, fit_hypothesis, z_direction, order, hits)`, for example from the track finder): sites
   and hits, status `not_fitted`, NaN in the fit quantities.
 
@@ -388,7 +389,7 @@ converts it and computes its quality, in `seeding/seed_fit_interface.hpp`, with 
   an empty reason.
 
 `session::propagate_in_field()` is the field-only propagation of a session whatever its material: a session of a
-`"stations"` engine refuses a massless hypothesis in `propagate()` (energy loss), and a seed needs the time of flight
+`"map"` engine refuses a massless hypothesis in `propagate()` (energy loss), and a seed needs the time of flight
 at beta = 1.
 
 ```cpp

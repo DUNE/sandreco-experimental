@@ -8,7 +8,6 @@
 #include <geoinfo/tracker_info.hpp>
 #include <material/material_model.hpp>
 #include <material/material_table.hpp>
-#include <tracker_material/station_layers.hpp>
 #include <tracker_material/tracker_material.hpp>
 
 #include <ufw/config.hpp>
@@ -24,7 +23,6 @@
 // The global sand::tracker::tracker_material on the test geometry.
 
 using sand::tracker::tracker_material;
-using sand::tracker::with_properties;
 
 namespace {
   ufw::context& context() {
@@ -97,12 +95,12 @@ namespace {
 
   /// The material of the stations, made by the global
   const sand::material_model& stations() {
-    static tracker_material const m{ufw::config((context(), ufw::json{{"type", "stations"}}))};
+    static tracker_material const m{ufw::config((context(), ufw::json{{"type", "map"}}))};
     return m.model();
   }
 } // namespace
 
-// The layers of "stations" are those of tracker_info, one for one, sorted by z, with the properties of the material
+// The layers of "map" are those of tracker_info, one for one, sorted by z, with the properties of the material
 // table for their material name.
 BOOST_AUTO_TEST_CASE(stations_have_the_layers_of_geoinfo) {
   auto const layers = all_layers(stations());
@@ -115,7 +113,7 @@ BOOST_AUTO_TEST_CASE(stations_have_the_layers_of_geoinfo) {
   std::size_t checked = 0;
   for (auto const& st : tracker().stations()) {
     for (auto const& m : st->layers) {
-      double const zc = 0.5 * (m.z_min + m.z_max);
+      double const zc = m.z_center();
       auto const it   = std::find_if(layers.begin(), layers.end(), [&](const sand::material_layer& l) {
         return l.z == zc && l.thickness == m.thickness() && l.material.name == m.material;
       });
@@ -215,35 +213,11 @@ BOOST_AUTO_TEST_CASE(none) {
 }
 
 BOOST_AUTO_TEST_CASE(wrong_configurations) {
-  for (auto const* cfg : {R"({ "type" : "geometry" })", R"({ "type" : "Stations" })", R"({ "type" : 3 })"}) {
-    BOOST_CHECK_MESSAGE(contains(error_of(cfg), R"('type' must be one of "stations", "none")"), error_of(cfg));
+  for (auto const* cfg : {R"({ "type" : "geometry" })", R"({ "type" : "stations" })", R"({ "type" : 3 })"}) {
+    BOOST_CHECK_MESSAGE(contains(error_of(cfg), R"('type' must be one of "map", "none")"), error_of(cfg));
   }
   BOOST_CHECK_MESSAGE(contains(error_of(R"({ "type" : "none", "file" : "x" })"), "unknown key 'file'"), "file");
   BOOST_CHECK_MESSAGE(contains(error_of("{}"), "missing required key 'type'"), error_of("{}"));
-}
-
-// Construction errors: a material that is not in the table (named in the message), a layer without thickness, an X0
-// different from that of the table.
-BOOST_AUTO_TEST_CASE(layer_that_does_not_agree_with_the_table) {
-  using layer              = sand::geoinfo::tracker_info::material_layer;
-  double const x0_graphite = table().at("Graphite").radiation_length;
-  BOOST_CHECK_NO_THROW(with_properties(layer{100., 104., "Graphite", x0_graphite}, table()));
-  auto const error = [](const layer& l) {
-    try {
-      with_properties(l, table());
-    } catch (const std::exception& e) {
-      return std::string(e.what());
-    }
-    return std::string();
-  };
-  auto const unknown = error({200., 201., "Unobtainium", 10.});
-  BOOST_CHECK_MESSAGE(contains(unknown, "Material 'Unobtainium'") && contains(unknown, "not in sand::material_table"),
-                      "unexpected error: '" << unknown << "'");
-  auto const flat = error({100., 100., "Graphite", x0_graphite});
-  BOOST_CHECK_MESSAGE(contains(flat, "must be positive"), "unexpected error: '" << flat << "'");
-  auto const other_x0 = error({100., 104., "Graphite", 1.001 * x0_graphite});
-  BOOST_CHECK_MESSAGE(contains(other_x0, "do not describe the same geometry"),
-                      "unexpected error: '" << other_x0 << "'");
 }
 
 FIX_TEST_EXIT

@@ -93,7 +93,7 @@ namespace sand::tracker::kalman {
    *   "sand::tracker::tracker_calibration" : {
    *     "drift_velocity" : 0.05, "wire_velocity" : 200.0, "time_resolution" : 3.5, "t0" : 0.0
    *   },
-   *   "sand::tracker::tracker_material" : { "type" : "stations" },
+   *   "sand::tracker::tracker_material" : { "type" : "map" },
    *   "sand::tracker::kalman::engine" : {
    *     "propagator" : { "max_step" : 50.0, "max_slope" : 1000.0 },
    *     "daf" : { "temperatures" : [81, 81, 9, 4, 1, 1], "chi2_cut" : 9.0, "max_iterations" : 10,
@@ -104,7 +104,7 @@ namespace sand::tracker::kalman {
    * \endcode
    *
    * sand::particle_table is needed only by the modules that choose the particle of a fit; the extra table only for the
-   * light nuclei. sand::material_table is needed only with the material "stations".
+   * light nuclei. sand::material_table is needed only with the material "map".
    *
    * See docs/kalman/usage.md, section "Engine and session".
    */

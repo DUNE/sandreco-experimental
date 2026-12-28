@@ -67,7 +67,7 @@ namespace sand::tracker::kalman {
    * and its standard deviation on the first site along the motion (NaN if the fit failed). Summaries of fits with
    * other hypotheses are added with add_hypothesis_fit() (hypothesis_summary.hpp).
    *
-   * For each candidate, on the smoothed state s of its site and with the calibration cal:
+   * For each candidate, on the smoothed state s of its site and with the calibration calibration:
    * - drift radius: drift_radius() of s and the TDC, v_d (TDC - t - L / v_w - t0);
    * - pull: residual / sqrt(V - H C H^T), V = wire_calibration::time_resolution^2, C the covariance of s and H the
    *   derivative of wire_time() on s; NaN if V - H C H^T is not positive.
@@ -79,7 +79,7 @@ namespace sand::tracker::kalman {
    * @param z_direction Sign of p_z along the motion (the direction of the seed): +1 or -1
    * @param dir         Direction of the fit, the one given to daf_fit() or session::fit()
    * @param hits        The `tracker_hits` store: the id of each candidate is the position of its hit in it
-   * @param cal         Calibration of the fit (session::calibration())
+   * @param calibration         Calibration of the fit (session::calibration())
    * @throws std::invalid_argument if fit_hypothesis is zero, z_direction is not +1 or -1 or a side is not +1 or -1,
    *         or, with an ok outcome,
    *         if dir or z_direction is not the one of the fit result, or the result does not have one state per site
@@ -88,7 +88,7 @@ namespace sand::tracker::kalman {
    */
   sand::tracker::track to_tracker_track(const track& trk, const daf_outcome& outcome, int fit_hypothesis,
                                         int z_direction, fit_direction dir, const sand::tracker::tracker_hits& hits,
-                                        const wire_calibration& cal);
+                                        const wire_calibration& calibration);
 
   /**
    * @brief Write the parameters and the covariance of a Kalman state into the arrays of a stored state, those of

@@ -116,6 +116,9 @@ namespace sand {
       /// gives for this material, because both read it from the same TGeoMaterial.
       double radiation_length;
 
+      /// Global z of the centre of the layer [mm].
+      double z_center() const { return 0.5 * (z_min + z_max); }
+
       /// Thickness of the layer along z [mm].
       double thickness() const { return z_max - z_min; }
 

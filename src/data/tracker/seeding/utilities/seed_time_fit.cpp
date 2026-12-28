@@ -27,7 +27,7 @@ namespace sand::tracker::seeding {
     };
 
     std::optional<evaluation> evaluate(const state& s, const std::vector<kf::located_hit>& wires, kf::session& kfs) {
-      auto const& cal = kfs.calibration();
+      auto const& calibration = kfs.calibration();
       evaluation e;
       e.residuals.reserve(wires.size());
       e.H.reserve(wires.size());
@@ -38,7 +38,7 @@ namespace sand::tracker::seeding {
           return std::nullopt;
         }
         int const side  = kf::wire_side(res->out, h.wire);
-        auto const pred = kf::wire_time(res->out, h.wire, side, cal);
+        auto const pred = kf::wire_time(res->out, h.wire, side, calibration);
         e.residuals.push_back(h.tdc - pred.value);
         e.H.push_back(pred.H * res->F);
         e.sides.push_back(side);
