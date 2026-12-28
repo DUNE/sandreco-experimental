@@ -29,7 +29,7 @@ three parts, each with its include prefix: the core in `kalman/` (`<kalman_engin
 tracker types in `kalman_bridge/` (`<kalman_engine/kalman_bridge/...>`) and the global itself
 (`<kalman_engine/engine.hpp>`):
 
-- the core: `state.hpp`, `particle.hpp`, `propagator.hpp`, `material.hpp`, `drift_model.hpp`, `measurement.hpp`,
+- the core: `state.hpp`, `particle.hpp`, `propagator.hpp`, `material.hpp`, `measurement.hpp`,
   `filter.hpp`, `track.hpp`, `daf.hpp` and `session.hpp`. It takes the field as a
   `sand::magnetic_field`, the material as a `sand::material_probe`, the wire as a `wire_geometry`, the particle as a
   `particle_hypothesis`, and the calibration and settings as values. It depends on ROOT `SMatrix` (`ROOT::MathCore`), on
@@ -62,7 +62,8 @@ track, is what the session fits.
 
 **Engine.** Header `engine.hpp`, target `sand_tracker_kalman_engine`. `sand::tracker::kalman::engine` is a global,
 unique complex data object: configured once per job, and every module sees the same instance. It owns the
-configuration (`calibration()`, `propagator_settings()`, `daf_settings()`) and a pointer to the field of
+configuration (`propagator_settings()`, `daf_settings()`), the constants of the wires
+from `sand::tracker::tracker_calibration` and a pointer to the field of
 `sand::geoinfo`, which it gets from the context in its constructor. It has no field of its own. If `sand::geoinfo` has
 no field, the construction fails with `sand::geoinfo::field_not_configured`.
 
@@ -102,8 +103,8 @@ studies use them with a `sand::fixed_material_budget`. The caller keeps that pro
 - a default-constructed or moved-from session is unbound, without field nor material: `operator bool` is false, and
   `propagate()`, `fit()`, `calibration()`, `propagator_settings()` and `daf_settings()` throw `std::logic_error`.
 
-A session can also be built directly, `session(field, propagator_config, reco_calibration, daf_config)` without
-material or `session(field, material, propagator_config, reco_calibration, daf_config)` with a bound material probe:
+A session can also be built directly, `session(field, propagator_config, wire_calibration, daf_config)` without
+material or `session(field, material, propagator_config, wire_calibration, daf_config)` with a bound material probe:
 this is what the standalone tests do, without geometry.
 
 **Track.** Header `kalman/track.hpp`, the core. `sand::tracker::kalman::track` is the track
@@ -146,7 +147,7 @@ The rule recommended to that module, from the studies of [Fit direction](validat
 
 The operations that use neither the field nor the material stay free functions: `wire_position()`, `wire_time()`
 (with `session::calibration()`), `update()`, `smooth()`. The free `propagate()`, `wire_time()` and `daf_fit()` stay available with explicit arguments.
-`wire_side()`, `drift_radius()` and `crossing_time()`, the inverses of the time model, are free functions too
+`wire_side()` and `drift_radius()`, the inverses of the time model, are free functions too
 ([Measurement prediction h](measurement_update.md#measurement-prediction-h)).
 
 Since the library is compiled once, every module runs the same code, instead of its own copy of header-only functions
@@ -181,7 +182,8 @@ the time of flight and accepts any mass >= 0. Issue 174 lifts both rejections. T
 
 ## Configuration
 
-The engine is configured in the `"globals"` section of the job. It needs `sand::geoinfo` with a field, and
+The engine is configured in the `"globals"` section of the job. It needs `sand::geoinfo` with a field,
+`sand::tracker::tracker_calibration` for the constants of the wires, and
 `sand::root_tgeomanager` for the geometry; with the `"stations"` material model it needs `sand::material_table` too;
 modules that call `hypothesis_from_pdg()` need `sand::particle_table`, with the extra table for the light nuclei.
 Every key of the engine is required:
@@ -192,9 +194,9 @@ Every key of the engine is required:
   "sand::geoinfo" : { "field_model" : { "type" : "uniform", "value" : [0.6, 0.0, 0.0] } },
   "sand::material_table" : {},
   "sand::particle_table" : { "extra_table" : "particle_table/light_nuclei.json" },
+  "sand::tracker::tracker_calibration" : { "drift_velocity" : 0.05, "wire_velocity" : 200.0,
+                                           "time_resolution" : 3.5, "t0" : 0.0 },
   "sand::tracker::kalman::engine" : {
-    "calibration" : { "drift_velocity" : 0.05, "wire_velocity" : 200.0,
-                      "time_resolution" : 3.5, "t0_offset" : 0.0 },
     "propagator" : { "max_step" : 50.0, "max_slope" : 1000.0 },
     "daf" : { "temperatures" : [81, 81, 9, 4, 1, 1], "chi2_cut" : 9.0, "max_iterations" : 10,
               "convergence_threshold" : 0.001, "min_weight" : 0.001, "anneal_variance" : true,
@@ -206,10 +208,6 @@ Every key of the engine is required:
 
 | Parameter Name                | Type       | Unit  | Description                                                       |
 |-------------------------------|------------|-------|-------------------------------------------------------------------|
-| `calibration.drift_velocity`  | `double`   | mm/ns | Drift velocity assumed by the reconstruction.                     |
-| `calibration.wire_velocity`   | `double`   | mm/ns | Signal propagation speed along the wire.                          |
-| `calibration.time_resolution` | `double`   | ns    | Total resolution sigma_t on the measured time ([Measurement noise V](measurement_update.md#measurement-noise-v)).      |
-| `calibration.t0_offset`       | `double`   | ns    | Fixed electronics offset.                                         |
 | `propagator.max_step`         | `double`   | mm    | Maximum Runge-Kutta step.                                         |
 | `propagator.max_slope`        | `double`   |       | Propagation fails if \|tx\| or \|ty\| exceed it.                    |
 | `daf.temperatures`            | `double[]` |       | Annealing schedule, one pass per temperature ([Deterministic annealing filter](daf.md)).      |
@@ -235,21 +233,21 @@ that key, the error for an unknown `"type"` lists the two accepted values, and t
 key and the `material_model` configuration. A new type (a material that walks the ROOT geometry,
 [Material models](propagation.md#material-models)) is one more branch of `make_material_budget()` in `engine.cpp`.
 
-Velocities, resolution, step and slope must be positive. The temperatures, the cutoff, the convergence threshold and
+Step and slope must be positive. The temperatures, the cutoff, the convergence threshold and
 the final prior scale must be positive, `max_iterations` a non-negative integer and `anneal_variance` a boolean. The
 DAF settings must also pass `check()` ([Settings](daf.md#settings)): `min_weight` in [0, 1), `final_prior_scale` at least 1. The engine has no `"field"` key: the field is configured by
 the `"field_model"` key of `sand::geoinfo` (`docs/geoinfo.md`), and a `"field"` key in the engine is an unknown key.
 
-The parameters of `reco_calibration` (drift velocity, in its `drift_model drift`, wire velocity, time resolution, time
-offset) are what the reconstruction assumes. They are kept separate from the parameters of the digitization, even when
-they have the same values.
+The constants of the wires (`wire_calibration`: drift velocity, wire velocity, time resolution, t0) are what the
+reconstruction assumes. They are kept separate from the parameters of the digitization, even when they have the same
+values.
 
-**No defaults in the code.** The structs that carry the parameters (`reco_calibration`, `propagator_config`,
+**No defaults in the code.** The structs that carry the parameters (`propagator_config`,
 `daf_config`) have no default values: their members start not set (NaN, `s_unset_int`, no temperature), which their
 `check()` rejects. `propagate()` has no default settings argument. The settings are checked once, by their owner: the
 engine reads every key (`common/utils/settings_reader.h`) and checks the structs with `check()`; `propagate()` and
 `daf_fit()` do not check them again (their precondition). Every key of the configuration is required: a missing key
-is a `std::invalid_argument` that names it with its full path (for example `calibration.drift_velocity`), and unknown
+is a `std::invalid_argument` that names it with its full path (for example `propagator.max_step`), and unknown
 keys are rejected, so a misspelt key is an error and not a silent default. Code that builds the structs directly (tests, standalone tools)
 sets every member. The rule applies to configuration parameters, not to function arguments: the weight of `update()`
 defaults to 1 ([Gain K and update](measurement_update.md#gain-k-and-update)). Physical constants come from CLHEP ([Units, frame and field](conventions.md#units-frame-and-field)), masses and charges from the particle
@@ -286,7 +284,7 @@ if (!prop) {
   // track lost
 }
 auto const pred = wire_time(prop->out, w, side, m_kf.calibration());
-auto const upd  = update(prop->out, pred, tdc, cal.time_variance());
+auto const upd  = update(prop->out, pred, tdc, cal.time_resolution * cal.time_resolution);
 steps.push_back({prop->out, upd.out, prop->F});
 current = upd.out;
 

@@ -25,9 +25,8 @@ namespace sand::tracker {
    * - channel(): the readout channel of the wire. The wire itself is sand::geoinfo::tracker_info::wire_at(channel());
    * - tdc(): the TDC of the digit [ns];
    * - crossing_interval(): the interval of the times at which the particle can have crossed the plane of the wire,
-   *   given the TDC, the wire and the reconstruction calibration [ns]. The formula is that of
-   *   sand::tracker::kalman::crossing_time() (kalman/measurement.hpp). Every hit of the store has a finite interval:
-   *   the hit builder checks it as it makes the hit.
+   *   given the TDC, the wire and its calibration [ns]. Every hit of the store has a finite interval: the hit
+   *   builder checks it as it makes the hit.
    *
    * The channel and the TDC are kept, although the digit has them, so that a track can be refitted from the store of
    * hits and the geometry alone.
@@ -35,7 +34,7 @@ namespace sand::tracker {
    * One hit per digit of sand::tracker::digits, in the store `tracker_hits` (public id `tracker_hits_store`), shared
    * between the tracks that use it: a track holds keys into the store (sand::tracker::tracker_hits_index), never
    * copies. Hits are made by the module sand::tracker::hit_builder with its member function make_hit(), which
-   * reads the wire from sand::geoinfo and the calibration from the Kalman engine.
+   * reads the wire from sand::geoinfo and the calibration from sand::tracker::tracker_calibration.
    */
   class wire_hit {
    public:
@@ -62,8 +61,7 @@ namespace sand::tracker {
     /// TDC of the digit [ns]
     double tdc() const { return m_tdc; }
 
-    /// Times at which the particle can have crossed the plane of the wire [ns], see
-    /// sand::tracker::kalman::crossing_time()
+    /// Times at which the particle can have crossed the plane of the wire [ns]
     const reco::timerange& crossing_interval() const { return m_crossing_interval; }
 
    private:

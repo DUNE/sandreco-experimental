@@ -53,7 +53,7 @@ using kf::test::standard_daf;
 
 namespace {
 
-  const kf::reco_calibration s_cal{{0.05}, 200., 3.5, 12.};
+  const sand::tracker::wire_calibration s_cal{0.05, 200., 3.5, 12.};
   const kf::propagator_config s_prop{50., 1000.};
   constexpr double s_half_len = 1600.; // mm, half length of the wires
   constexpr double s_offset   = 4.;    // mm, distance of the wires from the track, within the 10 mm of a cell
@@ -115,7 +115,8 @@ namespace {
         sand::channel_id ch;
         ch.raw = i;
         double const radius = 10.;
-        hits.push_back(sand::tracker::wire_hit(i, ch, recorded[i], kf::crossing_time(t[i], radius, w.length(), s_cal)));
+        hits.push_back(sand::tracker::wire_hit(i, ch, recorded[i],
+                                               sand::test::crossing_interval(t[i], radius, w.length(), s_cal)));
       }
       return hits;
     }
@@ -199,10 +200,10 @@ BOOST_AUTO_TEST_CASE(known_shifts_give_their_chi2) {
   // A shift of the drift distance by 1 mm: (1 mm / v_d / sigma)^2
   {
     auto t = c.tdc;
-    t[2] += s_cal.drift.time(1.);
+    t[2] += (1. / s_cal.drift_velocity);
     auto const hits    = c.store(t);
     auto const q       = sd::seed_quality(c.seed(hits), c.located(hits, c.seed(hits)), c.kfs);
-    double const shift = s_cal.drift.time(1.) / sigma;
+    double const shift = (1. / s_cal.drift_velocity) / sigma;
     BOOST_TEST(std::abs(q.chi2 - shift * shift) < 1e-9, "chi2 " << q.chi2);
   }
   // The time of the seed late by one sigma: every residual is -sigma, chi2 = 9
@@ -216,7 +217,7 @@ BOOST_AUTO_TEST_CASE(known_shifts_give_their_chi2) {
 }
 
 BOOST_AUTO_TEST_CASE(the_distance_is_unsigned) {
-  // The TDC from the unsigned drift distance, written out: t + L / v_w + |d| / v_d + t0_offset, with no side. For the
+  // The TDC from the unsigned drift distance, written out: t + L / v_w + |d| / v_d + t0, with no side. For the
   // wires of the track and for the same wires moved to the other side of it, at the same distance, seed_quality()
   // gives chi2 0 up to the rounding of the two orders of operations (below 1e-12 ns at 1000 ns: chi2 < 1e-9).
   for (double sign : {+1., -1.}) {
@@ -234,7 +235,7 @@ BOOST_AUTO_TEST_CASE(the_distance_is_unsigned) {
       double d, L;
       kf::detail::wire_distance(p->out.par, c.wires[i], d, L);
       (d >= 0. ? plus : minus)++;
-      t.push_back(p->out.par[kf::T] + L / s_cal.wire_velocity + s_cal.drift.time(std::abs(d)) + s_cal.t0_offset);
+      t.push_back(p->out.par[kf::T] + L / s_cal.wire_velocity + (std::abs(d) / s_cal.drift_velocity) + s_cal.t0);
     }
     BOOST_TEST(plus > 0);
     BOOST_TEST(minus > 0);

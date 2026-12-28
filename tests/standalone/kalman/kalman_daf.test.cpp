@@ -474,10 +474,9 @@ BOOST_AUTO_TEST_CASE(failures) {
   daf_config no_cut = standard_daf();
   no_cut.chi2_cut   = std::numeric_limits<double>::infinity();
   BOOST_CHECK(!check(no_cut));
-  // No default values: a configuration that is not set has no temperatures and is invalid, and so are a calibration
-  // and propagator settings that are not set (NaN)
+  // No default values: a configuration that is not set has no temperatures and is invalid, and so are
+  // propagator settings that are not set (NaN)
   BOOST_CHECK(check(daf_config{}));
-  BOOST_CHECK(check(reco_calibration{}));
   BOOST_CHECK(check(propagator_config{}));
   BOOST_CHECK(!check(prop));
 
@@ -596,7 +595,7 @@ BOOST_AUTO_TEST_CASE(prior_off_the_first_site) {
 BOOST_AUTO_TEST_CASE(session_fit_matches_free_function) {
   small_case c(909);
   // Settings other than those of the toy, so that the check sees that the session uses its own
-  reco_calibration const scal{{0.05}, 200., 3., 0.};
+  sand::tracker::wire_calibration const scal{0.05, 200., 3., 0.};
   propagator_config const sprop{25., 1e3};
   daf_config sdaf            = standard_daf();
   sdaf.temperatures          = {50., 5., 1.};

@@ -1,18 +1,8 @@
 #include "measurement.hpp"
 
 #include <cmath>
-#include <limits>
 
 namespace sand::tracker::kalman {
-
-  std::optional<std::string> check(const reco_calibration& cal) {
-    namespace su = sand::utils;
-    return su::first(
-        {su::number("calibration.drift_velocity", cal.drift.velocity, 0., false),
-         su::number("calibration.wire_velocity", cal.wire_velocity, 0., false),
-         su::number("calibration.time_resolution", cal.time_resolution, 0., false),
-         su::number("calibration.t0_offset", cal.t0_offset, -std::numeric_limits<double>::infinity(), false)});
-  }
 
   wire_geometry::wire_geometry(const sand::pos_3d& head, const sand::pos_3d& tail) : m_head(head), m_tail(tail) {
     sand::dir_3d const d = tail - head;
@@ -53,11 +43,11 @@ namespace sand::tracker::kalman {
 
   } // namespace detail
 
-  prediction wire_time(const state& s, const wire_geometry& w, int side, const reco_calibration& cal) {
+  prediction wire_time(const state& s, const wire_geometry& w, int side, const wire_calibration& calibration) {
     double d, L;
     detail::wire_distance(s.par, w, d, L);
     prediction p;
-    p.value = s.t() + L / cal.wire_velocity + side * cal.drift.time(d) + cal.t0_offset;
+    p.value = s.t() + L / calibration.wire_velocity + side * (d / calibration.drift_velocity) + calibration.t0;
 
     // Analytic derivatives of the side-fixed model. In the frame of the wire, with a = Delta . u, b = Delta . n,
     // t_u = u . (tx, ty), t_n = n . (tx, ty) and rho^2 = 1 + t_n^2 (see docs/kalman/measurement_update.md,
@@ -82,8 +72,8 @@ namespace sand::tracker::kalman {
     double const dL_dtn = -b * tu * (1. - tn * tn) / (rho2 * rho2);
 
     // d(t_TDC) with respect to a, b, t_u, t_n
-    double const sv  = side * cal.drift.dtime_dradius(d);
-    double const iw  = 1. / cal.wire_velocity;
+    double const sv  = side * (1. / calibration.drift_velocity);
+    double const iw  = 1. / calibration.wire_velocity;
     double const dta = iw * dL_da;
     double const dtb = iw * dL_db + sv * dd_db;
     double const dtu = iw * dL_dtu;
@@ -104,16 +94,10 @@ namespace sand::tracker::kalman {
     return d >= 0. ? +1 : -1;
   }
 
-  double drift_radius(const state& s, const wire_geometry& w, double tdc, const reco_calibration& cal) {
+  double drift_radius(const state& s, const wire_geometry& w, double tdc, const wire_calibration& calibration) {
     double d, L;
     detail::wire_distance(s.par, w, d, L);
-    return cal.drift.radius(tdc - s.t() - L / cal.wire_velocity - cal.t0_offset);
-  }
-
-  sand::reco::timerange crossing_time(double tdc, double max_radius, double wire_length, const reco_calibration& cal) {
-    double const latest   = tdc - cal.t0_offset;
-    double const earliest = tdc - (cal.drift.time(max_radius) + wire_length / cal.wire_velocity + cal.t0_offset);
-    return sand::reco::timerange(0.5 * (earliest + latest), earliest, latest);
+    return (tdc - s.t() - L / calibration.wire_velocity - calibration.t0) * calibration.drift_velocity;
   }
 
 } // namespace sand::tracker::kalman

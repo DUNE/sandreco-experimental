@@ -237,7 +237,7 @@ BOOST_AUTO_TEST_CASE(bending_frame_of_the_field) {
 
 namespace {
 
-  const kf::reco_calibration s_cal{0.05, 200., 3.5, 12.};
+  const sand::tracker::wire_calibration s_cal{0.05, 200., 3.5, 12.};
   const kf::propagator_config s_prop{50., 1000.};
   constexpr kf::particle_hypothesis s_massless{0., 1.};
 

@@ -1,13 +1,10 @@
 #pragma once
 
-#include "drift_model.hpp"
 #include "state.hpp"
 
-#include <common/sand.h>
-#include <common/timerange.h>
+#include <tracker_calibration/wire_calibration.hpp>
 
-#include <optional>
-#include <string>
+#include <common/sand.h>
 
 /**
  * @file measurement.hpp
@@ -22,16 +19,13 @@
  * Two models are provided:
  *  - wire_position: the wire is a coordinate measurement across the wire, with a flat error. Used in track finding.
  *  - wire_time: the measurement is the TDC time, predicted as
- *      t_{TDC} = t + L / v_w + side * d / v_d + t0_offset
+ *      t_{TDC} = t + L / v_w + side * d / v_d + t0
  *    with t the track time on the wire plane, d the signed distance of closest approach between track and wire, L
  *    the distance from the closest approach point to the readout end, v_w and v_d the wire (signal) and drift
- *    velocities and side the left-right hypothesis. Used in the final fit. The drift term d / v_d is the x-t relation
- *    of drift_model (drift_model.hpp).
+ *    velocities and side the left-right hypothesis. Used in the final fit.
  *
- * The inverses of the time model are here too, so that the model is written only once: crossing_time() (the interval of
- * the track time t allowed by a TDC), drift_radius() (the drift distance from a TDC and a state) and wire_side() (the
- * side on which a state passes). So are the normal to a wire (wire_geometry::normal()) and the variance of a measured
- * time (reco_calibration::time_variance()).
+ * The inverses of the time model are here too: drift_radius() (the drift distance from a TDC and a state) and
+ * wire_side() (the side on which a state passes). So is the normal to a wire (wire_geometry::normal()).
  *
  * The two models return the predicted value and the 1 x 6 derivative row H with respect to the state on the wire plane.
  * The state passed in must already be on the wire plane (state.z == wire z).
@@ -92,41 +86,6 @@ namespace sand::tracker::kalman {
     double m_uy;
   };
 
-  /**
-   * @brief What the reconstruction assumes about the detector response. Distinct from the simulation parameters.
-   *
-   * No default values: every tunable parameter comes from the configuration (keys `calibration.*` of the engine). The
-   * members start at NaN (not set), which check(const reco_calibration&) rejects; code that builds the struct directly
-   * sets every member.
-   */
-  struct reco_calibration {
-    drift_model drift;                        ///< Relation between drift distance and drift time, with v_d
-    double wire_velocity{sand::utils::s_nan}; ///< v_w, signal propagation along the wire [mm/ns]
-    /**
-     * @brief Total resolution on the measured time [ns]: its square is the measurement variance of the time update.
-     *
-     * It includes the TDC resolution and the intrinsic spatial resolution sigma_x of the cell, converted to time:
-     * sigma_t^2 = sigma_{TDC}^2 + (sigma_x / v_d)^2. The current fast digitizations (drift_fast_digi, stt_fast_digi)
-     * smear only the TDC time, so with them it equals their sigma_tdc; the spatial term will be added when the
-     * digitization models it. See docs/kalman/measurement_update.md, section
-     * "Measurement noise V".
-     */
-    double time_resolution{sand::utils::s_nan};
-    double t0_offset{sand::utils::s_nan}; ///< Fixed electronics offset [ns]
-
-    /// Variance V = time_resolution^2 of a measured time [ns^2]
-    double time_variance() const { return time_resolution * time_resolution; }
-  };
-
-  /**
-   * @brief Check a calibration: the check of its owner, the engine, on its configuration.
-   * @param cal The calibration
-   * @return The first problem, naming the key of the engine (calibration.drift_velocity, calibration.wire_velocity,
-   *         calibration.time_resolution: finite and positive; calibration.t0_offset: finite), or nothing; NaN (not
-   *         set) is a problem
-   */
-  std::optional<std::string> check(const reco_calibration& cal);
-
   /// Predicted measurement and its derivative with respect to the state.
   struct prediction {
     double value{0}; ///< Predicted measurement
@@ -183,9 +142,9 @@ namespace sand::tracker::kalman {
    *
    * The model is
    *
-   *     t_{TDC} = t + L / v_w + side * d / v_d + t0_offset
+   *     t_{TDC} = t + L / v_w + side * d / v_d + t0
    *
-   * with d and L from detail::wire_distance() and d / v_d the drift_model::time() of d. The drift time is |d| / v_d,
+   * with d and L from detail::wire_distance(). The drift time is |d| / v_d,
    * but |d| is not differentiable at d = 0, so the model uses side * d with a fixed left-right hypothesis. With
    * the right hypothesis (side = sign of d) the term equals |d| / v_d and is never subtracted. With the wrong one it
    * predicts a negative drift time, and the residual is about 2 |d| / v_d: large only far from the wire, where the
@@ -196,12 +155,15 @@ namespace sand::tracker::kalman {
    * The derivative row H is computed analytically from the same side-fixed model. See
    * docs/kalman/measurement_update.md, section "Projection matrix H".
    *
+   * The crossing interval of a hit (sand::tracker::hit_builder) is this model solved for t: the two must change
+   * together.
+   *
    * @param s    State on the wire plane
    * @param w    Wire
    * @param side Left-right hypothesis: +1 or -1, the sign of the distance d
-   * @param cal  Reconstruction calibration
+   * @param calibration Calibration of the wire
    */
-  prediction wire_time(const state& s, const wire_geometry& w, int side, const reco_calibration& cal);
+  prediction wire_time(const state& s, const wire_geometry& w, int side, const wire_calibration& calibration);
 
   /**
    * @brief The side of the wire on which a track passes: the sign of the distance of closest approach d.
@@ -219,7 +181,7 @@ namespace sand::tracker::kalman {
   /**
    * @brief Drift distance that a TDC gives for a track: the time model of wire_time() solved for side * d.
    *
-   *     r = v_d (TDC - t - L / v_w - t0_offset)
+   *     r = v_d (TDC - t - L / v_w - t0)
    *
    * with t the time of the state and L the distance along the wire of the closest approach of the state. It does not
    * depend on the side, nor on the distance d of the state. With the TDC predicted by wire_time() for the same state
@@ -230,30 +192,10 @@ namespace sand::tracker::kalman {
    * @param s   State on the wire plane; q/p is not used
    * @param w   Wire
    * @param tdc TDC [ns]
-   * @param cal Reconstruction calibration
+   * @param calibration Calibration of the wire
    * @return The drift distance [mm]. Not bounded: negative for a TDC earlier than the model allows at d = 0, and it can
    *         be larger than the cell
    */
-  double drift_radius(const state& s, const wire_geometry& w, double tdc, const reco_calibration& cal);
-
-  /**
-   * @brief Interval of the times at which a particle can have crossed the plane of a wire, given its TDC.
-   *
-   * The time model of wire_time() solved for t, with the right side (drift time |d| / v_d), for all |d| in
-   * [0, max_radius] and all L in [0, wire_length]. The crossing time t is then in
-   *
-   *     [TDC - (max_radius / v_d + wire_length / v_w + t0_offset), TDC - t0_offset]
-   *
-   * and the best value is the midpoint. The time resolution is not included.
-   *
-   * @param tdc         TDC [ns]
-   * @param max_radius  Maximum drift radius of the cell [mm]
-   * @param wire_length Length of the wire [mm]
-   * @param cal         Reconstruction calibration (drift and wire velocities, offset)
-   * @return The interval [ns]
-   * @throws ufw::exception (from sand::reco::timerange) if the interval is not ordered or its midpoint is NaN, for
-   *         example with a negative radius or length, or a NaN TDC
-   */
-  sand::reco::timerange crossing_time(double tdc, double max_radius, double wire_length, const reco_calibration& cal);
+  double drift_radius(const state& s, const wire_geometry& w, double tdc, const wire_calibration& calibration);
 
 } // namespace sand::tracker::kalman

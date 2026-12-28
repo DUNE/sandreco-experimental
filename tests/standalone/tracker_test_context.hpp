@@ -3,6 +3,9 @@
 // common/version.h must precede the ufw headers
 #include <common/version.h>
 
+#include <common/timerange.h>
+#include <tracker_calibration/wire_calibration.hpp>
+
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>
 
@@ -27,6 +30,20 @@ namespace sand::test {
                   "view_spacing" : [10.0, 10.0, 10.0] },
       "field_model" : { "type" : "uniform", "value" : [0.6, 0.0, 0.0] }
     })");
+  }
+
+  /// The configuration of sand::tracker::tracker_calibration of the tests, with a t0 that is not zero
+  inline ufw::json tracker_calibration_config(double t0 = 12.) {
+    return {{"drift_velocity", 0.05}, {"wire_velocity", 200.}, {"time_resolution", 3.5}, {"t0", t0}};
+  }
+
+  /// The crossing interval of a hit, as sand::tracker::hit_builder makes it
+  inline sand::reco::timerange crossing_interval(double tdc, double max_radius, double wire_length,
+                                                 const sand::tracker::wire_calibration& calibration) {
+    double const latest = tdc - calibration.t0;
+    double const earliest =
+        tdc - (max_radius / calibration.drift_velocity + wire_length / calibration.wire_velocity + calibration.t0);
+    return sand::reco::timerange(0.5 * (earliest + latest), earliest, latest);
   }
 
   /// The configuration of sand::tracker::seeding::seed_builder of the context: the values of the framework tests

@@ -59,7 +59,8 @@ namespace sand::tracker::seeding {
         r.reason = "no wires";
         return r;
       }
-      double const var = kfs.calibration().time_variance();
+      double const time_error = kfs.calibration().time_resolution;
+      double const var        = time_error * time_error;
       kf::state p      = start;
       p.cov            = kf::sym_matrix_t();
       p.par[kf::T]     = 0.;

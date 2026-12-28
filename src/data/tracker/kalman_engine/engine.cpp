@@ -2,7 +2,9 @@
 #include <kalman_engine/station_material.hpp>
 
 #include <geoinfo/geoinfo.hpp>
+#include <geoinfo/tracker_info.hpp>
 #include <material/material_table.hpp>
+#include <tracker_calibration/tracker_calibration.hpp>
 
 #include <common/utils/settings_reader.h>
 
@@ -53,11 +55,9 @@ namespace sand::tracker::kalman {
 
   } // namespace
 
-  engine::engine(const ufw::config& cfg) : m_field(nullptr) {
+  engine::engine(const ufw::config& cfg) : m_field(nullptr), m_calibration{} {
     // Unknown keys are rejected at every level, so that a misspelt key is not silently ignored
-    check_keys(cfg, "top level", {"calibration", "propagator", "daf", "material_model"});
-    check_keys(su::required(cfg, s_name, "calibration"), "calibration",
-               {"drift_velocity", "wire_velocity", "time_resolution", "t0_offset"});
+    check_keys(cfg, "top level", {"propagator", "daf", "material_model"});
     check_keys(su::required(cfg, s_name, "propagator"), "propagator", {"max_step", "max_slope"});
     check_keys(su::required(cfg, s_name, "daf"), "daf",
                {"temperatures", "chi2_cut", "max_iterations", "convergence_threshold", "min_weight", "anneal_variance",
@@ -67,10 +67,6 @@ namespace sand::tracker::kalman {
 
     // Every tunable parameter is required: neither the engine nor the structs have default values. The types are
     // checked as the keys are read (common/utils/settings_reader.h), the ranges by the checks of the structs
-    m_calibration.drift.velocity  = su::number(cfg, s_name, "calibration.drift_velocity");
-    m_calibration.wire_velocity   = su::number(cfg, s_name, "calibration.wire_velocity");
-    m_calibration.time_resolution = su::number(cfg, s_name, "calibration.time_resolution");
-    m_calibration.t0_offset       = su::number(cfg, s_name, "calibration.t0_offset");
     m_propagator.max_step         = su::number(cfg, s_name, "propagator.max_step");
     m_propagator.max_slope        = su::number(cfg, s_name, "propagator.max_slope");
     m_daf.temperatures            = su::numbers(cfg, s_name, "daf.temperatures");
@@ -85,23 +81,24 @@ namespace sand::tracker::kalman {
     m_daf.final_prior_scale = su::number(cfg, s_name, "daf.final_prior_scale");
     auto const material     = su::choice<material_kind>(
         cfg, s_name, "material_model.type", {{"stations", material_kind::stations}, {"none", material_kind::none}});
-    su::check(s_name, su::first({check(m_calibration), check(m_propagator), check(m_daf)}));
+    su::check(s_name, su::first({check(m_propagator), check(m_daf)}));
 
     // The field of the job is the one of sand::geoinfo (field in tesla, see state.hpp)
     auto& ctx      = *ufw::context::current();
     auto const& gi = ctx.instance<sand::geoinfo>();
     m_field        = &gi.field();
 
+    // Every wire has the same constants: those of any wire serve the whole session
+    m_calibration = ctx.instance<tracker_calibration>().at(*gi.tracker().stations().front()->wires.front());
+
     // After the field: the material of the stations needs sand::geoinfo too. nullptr: no material
     if (material == material_kind::stations) {
       m_material = std::make_unique<station_material_budget>(gi.tracker(), ctx.instance<sand::material_table>());
     }
 
-    UFW_INFO("{}: field of sand::geoinfo: {}; material: {}; drift velocity {} mm/ns, wire velocity {} mm/ns, time "
-             "resolution {} ns, t0 offset {} ns, max step {} mm, max slope {}.",
-             s_name, m_field->description(), m_material ? m_material->description() : "none",
-             m_calibration.drift.velocity, m_calibration.wire_velocity, m_calibration.time_resolution,
-             m_calibration.t0_offset, m_propagator.max_step, m_propagator.max_slope);
+    UFW_INFO("{}: field of sand::geoinfo: {}; material: {}; max step {} mm, max slope {}.", s_name,
+             m_field->description(), m_material ? m_material->description() : "none", m_propagator.max_step,
+             m_propagator.max_slope);
     UFW_INFO("{}: DAF with temperatures [{}], chi2 cut {}, at most {} extra passes, convergence threshold {}, minimum "
              "weight {}, variance annealing {}, {} initial weights, final prior scale {}.",
              s_name, fmt::join(m_daf.temperatures, ", "), m_daf.chi2_cut, m_daf.max_iterations,

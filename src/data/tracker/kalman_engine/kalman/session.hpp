@@ -109,7 +109,7 @@ namespace sand::tracker::kalman {
      * @param daf   Settings of the deterministic annealing filter, used by fit(); not checked: the settings pass their checks (the engine checks them on its configuration), as
      *              daf_fit() requires
      */
-    session(const sand::magnetic_field& field, const propagator_config& prop, const reco_calibration& cal,
+    session(const sand::magnetic_field& field, const propagator_config& prop, const wire_calibration& cal,
             const daf_config& daf);
 
     /**
@@ -123,7 +123,7 @@ namespace sand::tracker::kalman {
      * @throws std::invalid_argument if the material probe is unbound
      */
     session(const sand::magnetic_field& field, sand::material_probe material, const propagator_config& prop,
-            const reco_calibration& cal, const daf_config& daf);
+            const wire_calibration& cal, const daf_config& daf);
 
     ~session();
 
@@ -217,7 +217,7 @@ namespace sand::tracker::kalman {
      * @brief Reconstruction calibration of the session.
      * @throws std::logic_error if the session is unbound
      */
-    const reco_calibration& calibration() const;
+    const wire_calibration& calibration() const;
 
     /**
      * @brief Runge-Kutta settings of the session.
@@ -242,7 +242,7 @@ namespace sand::tracker::kalman {
     sand::material_probe m_material; ///< Material lookup of this session; unbound if the session has no material
 
     propagator_config m_propagator; ///< Runge-Kutta settings (copy)
-    reco_calibration m_calibration; ///< Reconstruction calibration (copy)
+    wire_calibration m_calibration; ///< Reconstruction calibration (copy)
     daf_config m_daf;               ///< Settings of the deterministic annealing filter (copy)
   };
 

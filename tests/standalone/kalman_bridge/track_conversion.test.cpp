@@ -2,6 +2,7 @@
 #include <boost/test/included/unit_test.hpp>
 
 #include <test_helpers.hpp>
+#include <tracker_test_context.hpp>
 
 // The sandreco data headers first: common/version.h must precede the ufw headers
 #include <tracker/wire_hit.h>
@@ -68,8 +69,8 @@ namespace {
             sand::channel_id ch;
             ch.raw         = hits.size();
             double const radius = 0.5 * wire_pitch;
-            auto const key      = hits.push_back(
-                sand::tracker::wire_hit(digit, ch, c.tdc, crossing_time(c.tdc, radius, c.wire.length(), cal)));
+            auto const key      = hits.push_back(sand::tracker::wire_hit(
+                digit, ch, c.tdc, sand::test::crossing_interval(c.tdc, radius, c.wire.length(), cal)));
             it = hit_of_digit.emplace(digit, key.get()).first;
           }
           c.id = it->second;
@@ -321,7 +322,7 @@ BOOST_AUTO_TEST_CASE(drift_radius_and_pull) {
       auto const& h = t.sites[k].hits[i];
       double d, L;
       detail::wire_distance(st.par, c.wire, d, L);
-      BOOST_CHECK_EQUAL(h.drift_radius, cal.drift.radius(c.tdc - st.par[T] - L / cal.wire_velocity - cal.t0_offset));
+      BOOST_CHECK_EQUAL(h.drift_radius, (c.tdc - st.par[T] - L / cal.wire_velocity - cal.t0) * cal.drift_velocity);
       auto const p   = wire_time(st, c.wire, c.side, cal);
       double const v = cal.time_resolution * cal.time_resolution - ROOT::Math::Dot(p.H, st.cov * p.H);
       BOOST_REQUIRE_GT(v, 0.);

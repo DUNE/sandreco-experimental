@@ -31,7 +31,7 @@ required, and the Configuration section gives the type, unit, range, reference v
 ### Algorithm
 
 Each hit carries the interval of the times at which its particle can have crossed the plane of the wire, given its TDC
-(`sand::tracker::wire_hit::crossing_interval()`, issue 176): with the reconstruction calibration of the Kalman engine (drift velocity v_d,
+(`sand::tracker::wire_hit::crossing_interval()`, issue 176): with the calibration of the wire (drift velocity v_d,
 wire velocity v_w, offset t0), earliest = TDC - (max_radius / v_d + length / v_w + t0), latest = TDC - t0, best = the
 midpoint. In the drift chambers of the samples below the interval is 224 to 240 ns wide, dominated by the maximum drift
 time: the window of the hits of one interaction is about 470 ns wide (median), the spread of the crossing times plus the
@@ -67,7 +67,7 @@ the time of the tracks of the window.
 
 The recommended margin is **10 ns**. It comes from the study of issue 188, with the Monte Carlo truth of the tracker
 digits (`sand::tracker::mc_truth`, issues 180 and 181) on the local integration of the tracker chain: digitization
-(`drift_fast_digi`, seed 188), `hit_builder` (engine calibration with t0 offset 0), the slicer, and a study
+(`drift_fast_digi`, seed 188), `hit_builder` (calibration with t0 = 0), the slicer, and a study
 module that computes the windows for margins of 0, 10, 25, 50 and 100 ns in the same job. The owner of a digit is the
 particle that set its TDC; the interaction of a particle is the interaction number of its top ancestor. A particle is
 *reconstructable* as in the validation of issue 181 (`docs/tracker/validation.md`): charged, at least 10 owned digits in
@@ -211,14 +211,14 @@ that the chi2 is summed in that order; the triplet seeder has them already. An o
 is propagated with the session, field only (`session::propagate_in_field()`, beta = 1), to the plane of its wire, and
 the TDC is compared with the measurement model of the DAF:
 
-    r = TDC - (t + L / v_w + |d| / v_d + t0_offset),    chi2 = sum r^2 / sigma_t^2,    ndf = hits - 6
+    r = TDC - (t + L / v_w + |d| / v_d + t0),    chi2 = sum r^2 / sigma_t^2,    ndf = hits - 6
 
 with d the distance of closest approach of the propagated state to the wire, L the distance of that point from the
-readout end, the calibration of the session, and sigma_t = `calibration.time_resolution`, the measurement variance of
-the DAF. The distance is unsigned: no left-right choice is made; `kalman::wire_time()` takes a side, and the side used
-is the sign of d, which gives exactly |d|. The state is taken as exact: its covariance is not used, and there is no
-multiple scattering and no energy loss (field-only propagation). A seed with fewer than 7 hits (ndf < 1), a hit twice,
-a state that is not finite, or hits that are not one per key of the seed in its order are refused with
+readout end, the calibration of the session, and sigma_t = `time_resolution` of `tracker_calibration`, the measurement
+variance of the DAF. The distance is unsigned: no left-right choice is made; `kalman::wire_time()` takes a side, and the
+side used is the sign of d, which gives exactly |d|. The state is taken as exact: its covariance is not used, and there
+is no multiple scattering and no energy loss (field-only propagation). A seed with fewer than 7 hits (ndf < 1), a hit
+twice, a state that is not finite, or hits that are not one per key of the seed in its order are refused with
 `std::invalid_argument`; the overload with the geometry refuses a key outside the store with `std::out_of_range`. The
 failures that depend on the data are returned, not thrown, as for the DAF (`daf_outcome`): a propagation to the plane
 of a wire that fails (for example a state too steep for the propagator) and a residual that is not finite (a TDC that
@@ -321,11 +321,11 @@ The finder takes everything from `sand::geoinfo`; with the drift geometry of the
    the side of the centre (motion downstream).
 3. **Time.** The state and the time are fitted to the TDC of the wires of the triplet (one hit per wire, the
    earliest), with the measurement model of the Kalman fit (`kalman::wire_time()`: TDC = t + L / v_w + |d| / v_d + t0,
-   calibration of the engine) and propagation at beta = 1 from the seed plane to each wire: the time of the seed is the
-   crossing time at its plane. The sides of the wires are unknown and the wire grids of the views are aligned, so a
-   shift of the track across the wires changes the drift distances of most wires together: the fit starts from the
-   triplet state and from copies of it moved by `fit.start_offsets` along the bending coordinate (y here, the one all
-   the views measure), and keeps the smallest chi2. This chi2 steers the search only.
+   constants of `tracker_calibration`) and propagation at beta = 1 from the seed plane to each wire: the time of the
+   seed is the crossing time at its plane. The sides of the wires are unknown and the wire grids of the views are
+   aligned, so a shift of the track across the wires changes the drift distances of most wires together: the fit starts
+   from the triplet state and from copies of it moved by `fit.start_offsets` along the bending coordinate (y here, the
+   one all the views measure), and keeps the smallest chi2. This chi2 steers the search only.
 4. **Quality.** The seed is the fitted state on the hits of the fit; its `chi2` and `ndf` are those of
    `seeding::seed_quality()`. A seed with a failed fit, chi2 / ndf (of `seed_quality()`) above `max_chi2_ndf`, fewer
    than `min_wires` wires, a momentum below `min_momentum` or a time outside its window by more than
@@ -346,7 +346,7 @@ on the hits only.
 
 Measured with `sand::tracker::seed_validation` (`docs/tracker/validation.md`, section "Seeds"), the reference
 configuration, on the local integration of the tracker chain (tracking-integration with issues 181, 188 and 189):
-digitization (`drift_fast_digi`, seed 189), `hit_builder` (engine calibration with t0 offset 0), the slicer
+digitization (`drift_fast_digi`, seed 189), `hit_builder` (calibration with t0 = 0), the slicer
 (margin 10 ns), the seed finder. Geometry `nd_hall_with_lar_tms_sand_drift1_v2026.03.06`, uniform field 0.6 T along x.
 A particle is reconstructable as for the tracks (charged, 10 owned digits in 2 stations); a seed is matched to the
 owner of most of its digits. Residuals are seed minus truth on the seed plane, for every matched seed (a particle has

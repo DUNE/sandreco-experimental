@@ -180,6 +180,7 @@ Targets and folders, bottom to top:
 | 0 | `sand_tracker_time_windows` | library | `src/data/tracker/time_windows` |
 | 1 | `sand_geoinfo` (`tracker_info`) | library, on main | `src/data/common/geoinfo` |
 | 2, 3 | `sand_tracker_kalman_engine`, global `sand::tracker::kalman::engine` | library | `src/data/tracker/kalman_engine`: the core in `kalman/`, the bridge in `kalman_bridge/` |
+| below | `sand_tracker_tracker_calibration`, global `sand::tracker::tracker_calibration` | library | `src/data/tracker/tracker_calibration` |
 | 4 | `sand_tracker_seeding`, global `sand::tracker::seeding::seed_builder` | library | `src/data/tracker/seeding`, utilities in `seeding/utilities` |
 | 5, 6 | `sand_tracker_spill_slicer`, `sand_tracker_hit_builder`, `sand_tracker_seed_finder`, `sand_tracker_track_finder` | modules | `src/processes/tracker/<module>`; the track finding in the folder of the track finder |
 | 7 | `sand_tracker_mc_truth` | library | `src/data/tracker/validation/mc_truth` |
@@ -338,8 +339,7 @@ The DAF states "the candidates of a site lie on the plane of the site" as a prec
 |---|---|
 | `state.hpp` | The 6-parameter state (x, y, tx, ty, t, q/p at z) and its covariance |
 | `particle.hpp` | Mass and charge of the hypothesis of a fit |
-| `drift_model.hpp` | The relation between drift distance and drift time (`drift_model`): time, radius and slope, linear with the drift velocity |
-| `measurement.hpp/.cpp` | The measurement model: the geometry of a wire (`wire_geometry`, ends as `pos_3d`, the normal), the calibration (`reco_calibration`, with a `drift_model`), the predictions (`wire_position`, `wire_distance`, `wire_time`) and their inverses (`crossing_time`, moved from the engine, the drift radius from a time, the side) and the measurement variance |
+| `measurement.hpp/.cpp` | The measurement model: the geometry of a wire (`wire_geometry`, ends as `pos_3d`, the normal), the predictions (`wire_position`, `wire_distance`, `wire_time`) and their inverses (the drift radius from a time, the side) |
 | `propagator.hpp/.cpp` | RK4 propagation of the state and its Jacobian in the field, with the material steps |
 | `material.hpp/.cpp` | Material effects: multiple scattering, energy loss and its models, mixtures; the mixtures in a `boost::container::static_vector` |
 | `filter.hpp/.cpp` | Kalman update (Joseph form) and RTS smoother |
@@ -386,7 +386,7 @@ name because it holds the global `sand::tracker::kalman::engine`, whose class an
 
 | File | Purpose |
 |---|---|
-| `engine.hpp/.cpp` | The `engine` global: reads and checks the calibration, propagator, DAF and material settings once, and makes sessions |
+| `engine.hpp/.cpp` | The `engine` global: reads and checks the propagator, DAF and material settings once, and makes sessions |
 | `station_material.hpp/.cpp` | The material budget of the tracker stations, from geoinfo (`station_material_budget`); a file of the engine, not installed |
 
 **Conversions and geometry for the Kalman** (folder `src/data/tracker/kalman_engine/kalman_bridge`, headers
@@ -825,6 +825,16 @@ Step 7 is done in three parts, each with its own "done":
   (the key is now ignored there, like any key a module does not read; the global still rejects unknown keys), and the
   standalone test `seed_builder_selection` of the triplet selection through `seed_builder::build()`, on hits computed
   from known tracks on the wires of the test geometry. Outputs identical.
+
+### Issue 210: one global per job
+
+The global `sand::tracker::kalman::engine` held the field, the calibration, the material and the settings of the
+Kalman filter. The first piece of the new design gives each of them its own place, without changing the results:
+
+- **Field**: `sand::geoinfo::field()` alone; `field_probe` removed, the functions take a `const sand::magnetic_field&`.
+- **Calibration**: `sand::tracker::tracker_calibration`, the constants of each wire (`wire_calibration`). It replaces
+  the block `calibration` of the engine, `reco_calibration` and `drift_model`. `crossing_time()` is written in
+  `make_hit()`, its only user.
 
 ## Open items
 

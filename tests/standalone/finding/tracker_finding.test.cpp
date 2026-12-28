@@ -41,7 +41,7 @@ namespace {
   constexpr double s_station   = 35.;                             // distance of the stations [mm]
   constexpr double s_view_step = 10.;                             // distance of the views of a station [mm]
   constexpr double s_angles[3] = {0., -0.087266463, 0.087266463}; // wire angles of the three views [rad]
-  const kf::reco_calibration s_cal{{0.05}, 200., 3.5, 0.};
+  const sand::tracker::wire_calibration s_cal{0.05, 200., 3.5, 0.};
   const kf::propagator_config s_prop{50., 1000.};
   constexpr kf::particle_hypothesis s_pion{139.57039, 1.}; // PDG mass [MeV]
 
@@ -106,8 +106,8 @@ namespace {
   /// geometry: the planes of make_planes(), three views per station, plane is the position of its plane along z
   kf::located_hit make_hit(std::size_t store, const kf::wire_geometry& w, double tdc, std::size_t plane,
                            std::size_t wire_id) {
-    double const earliest = tdc - (s_cal.drift.time(s_radius) + w.length() / s_cal.wire_velocity + s_cal.t0_offset);
-    double const latest   = tdc - s_cal.t0_offset;
+    double const earliest = tdc - ((s_radius / s_cal.drift_velocity) + w.length() / s_cal.wire_velocity + s_cal.t0);
+    double const latest   = tdc - s_cal.t0;
     return {store,
             w,
             nullptr,

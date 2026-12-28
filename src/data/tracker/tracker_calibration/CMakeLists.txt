@@ -1,0 +1,5 @@
+sandreco_add_complex_data(sand_tracker_tracker_calibration EXPORT_HEADERS tracker_calibration.hpp wire_calibration.hpp)
+
+target_sources(sand_tracker_tracker_calibration PRIVATE tracker_calibration.cpp)
+
+target_link_libraries(sand_tracker_tracker_calibration PUBLIC sand_geoinfo)

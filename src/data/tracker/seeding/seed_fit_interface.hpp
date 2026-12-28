@@ -73,7 +73,7 @@ namespace sand::tracker::seeding {
    * scattering); the measured TDC is compared with the model of the fit, kalman::wire_time() with the calibration of
    * the session,
    *
-   *     r = TDC - (t + L / v_w + |d| / v_d + t0_offset)
+   *     r = TDC - (t + L / v_w + |d| / v_d + t0)
    *
    * with |d| the unsigned distance between the trajectory and the wire: the side of wire_time() is the sign of d of
    * the state, so no left-right choice is made. Equivalently, the drift radius of the TDC, given the time of the

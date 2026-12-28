@@ -72,7 +72,7 @@ namespace sand::tracker::seeding {
    * sand::tracker::kalman::wire_time() on the state propagated to the plane of the wire, at beta = 1 (a massless
    * particle hypothesis: the time of flight along the seed is its length over c):
    *
-   *     TDC = t - tof + L / v_w + |d| / v_d + t0_offset
+   *     TDC = t - tof + L / v_w + |d| / v_d + t0
    *
    * with the side of each wire the sign of its distance d. Solved for t, each wire gives its time
    * t_i = TDC_i - (prediction at t = 0); their mean is the time of the seed for a fixed geometry. The positions of the

@@ -156,6 +156,14 @@ BOOST_AUTO_TEST_CASE(choices) {
   }
 }
 
+BOOST_AUTO_TEST_CASE(unknown_keys) {
+  auto const cfg = ufw::json::parse(R"({ "a" : 1, "b" : 2 })");
+  BOOST_CHECK_NO_THROW(su::known_keys(cfg, who, {"a", "b", "c"}));
+  BOOST_TEST(error_of([&] { su::known_keys(cfg, who, {"a"}); }) == "sand::test::owner: unknown key 'b'.");
+  BOOST_TEST(error_of([&] { su::known_keys(ufw::json(1), who, {"a"}); })
+             == "sand::test::owner: the configuration must be an object, got 1.");
+}
+
 BOOST_AUTO_TEST_CASE(check_throws_the_problem) {
   BOOST_CHECK_NO_THROW(su::check(who, std::nullopt));
   BOOST_TEST(error_of([] { su::check(who, std::string("'k' must be positive.")); })

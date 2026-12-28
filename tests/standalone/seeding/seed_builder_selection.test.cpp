@@ -16,6 +16,7 @@
 #include <kalman_engine/kalman/session.hpp>
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
 #include <seeding/seed_builder.hpp>
+#include <tracker_calibration/tracker_calibration.hpp>
 #include <seeding/seed_fit_interface.hpp>
 
 #include <ufw/config.hpp>
@@ -63,8 +64,6 @@ namespace {
       std::string const data_dir = SAND_IMAGE_DATA_DIR;
       ufw::config::set_basepath(data_dir);
       auto const engine = ufw::json::parse(R"({
-        "calibration" : { "drift_velocity" : 0.05, "wire_velocity" : 200.0, "time_resolution" : 3.5,
-                          "t0_offset" : 0.0 },
         "propagator" : { "max_step" : 50.0, "max_slope" : 1000.0 },
         "daf" : { "temperatures" : [81.0, 81.0, 9.0, 4.0, 1.0, 1.0], "chi2_cut" : 9.0, "max_iterations" : 10,
                   "convergence_threshold" : 0.001, "min_weight" : 0.001, "anneal_variance" : true,
@@ -76,6 +75,7 @@ namespace {
            {{"sand::root_tgeomanager",
              {{"geometry", data_dir + "/test/SAND_opt3_DRIFT1.sand-events-in-sand_inner_volume.2.edep.root"}}},
             {"sand::geoinfo", sand::test::tracker_geoinfo_config()},
+            {"sand::tracker::tracker_calibration", sand::test::tracker_calibration_config(0.)},
             {"sand::tracker::kalman::engine", engine},
             {"sand::tracker::seeding::seed_builder", sand::test::tracker_seed_builder_config()}}},
           {"contexts", {{"keys", 1}}}});
@@ -87,6 +87,9 @@ namespace {
   }
 
   const geoinfo::tracker_info& tracker() { return context().instance<geoinfo>().tracker(); }
+  const sand::tracker::tracker_calibration& calibration() {
+    return context().instance<sand::tracker::tracker_calibration>();
+  }
   const kf::engine& engine() { return context().instance<kf::engine>(); }
   const sd::seed_builder& builder() { return context().instance<sd::seed_builder>(); }
 
@@ -129,7 +132,7 @@ namespace {
         auto const wg   = kf::to_wire_geometry(*nearest);
         auto const on_w = kfs.propagate_in_field(truth, wg.z(), sd::s_seed_time_hypothesis);
         BOOST_TEST_REQUIRE(on_w.has_value());
-        auto const tdc = kf::wire_time(on_w->out, wg, kf::wire_side(on_w->out, wg), engine().calibration()).value;
+        auto const tdc = kf::wire_time(on_w->out, wg, kf::wire_side(on_w->out, wg), calibration().at(*nearest)).value;
         out.push_back({nearest, tdc});
       }
     }
@@ -140,7 +143,8 @@ namespace {
   sand::tracker::tracker_hits store_of(const std::vector<true_hit>& in) {
     sand::tracker::tracker_hits hits;
     for (auto const& h : in) {
-      auto const t = kf::crossing_time(h.tdc, h.wire->max_radius, h.wire->length(), engine().calibration());
+      auto const t =
+          sand::test::crossing_interval(h.tdc, h.wire->max_radius, h.wire->length(), calibration().at(*h.wire));
       hits.push_back(sand::tracker::wire_hit(hits.size(), h.wire->daq_channel, h.tdc, t));
     }
     return hits;

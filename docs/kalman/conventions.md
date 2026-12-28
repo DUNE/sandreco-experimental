@@ -85,14 +85,14 @@ the others are defined where they appear.
 | d | signed distance of closest approach between track and wire | mm | | output `d` of `detail::wire_distance()` |
 | L | distance from W0 of the point of the wire closest to the track | mm | | output `L` of `detail::wire_distance()` |
 | side | left-right hypothesis, +1 or -1 | | | argument `side` of `wire_time()`; `wire_side()` for the side of a state |
-| v_d, v_w | drift velocity; signal speed along the wire | mm/ns | | `reco_calibration::drift` (`drift_model::velocity`), `reco_calibration::wire_velocity` |
-| t0_offset | fixed electronics offset | ns | | `reco_calibration::t0_offset` |
+| v_d, v_w | drift velocity; signal speed along the wire | mm/ns | | `wire_calibration::drift_velocity`, `wire_calibration::wire_velocity` |
+| t0 | fixed electronics offset | ns | | `wire_calibration::t0` |
 | t_{TDC} | TDC time | ns | | `prediction::value` of `wire_time()`; argument `measured` of `update()` |
-| sigma_t, sigma_{TDC}, sigma_x | total time resolution (`time_resolution`); TDC resolution; intrinsic spatial resolution | ns, ns, mm | | `reco_calibration::time_resolution`; `sigma_tdc` of the fast digitizations; — |
+| sigma_t, sigma_{TDC}, sigma_x | total time resolution (`time_resolution`); TDC resolution; intrinsic spatial resolution | ns, ns, mm | | `wire_calibration::time_resolution`; `sigma_tdc` of the fast digitizations; — |
 | h_k | measurement prediction on plane k: the predicted value as a function of the state | | 6 -> 1 | `wire_time()`, `wire_position()` |
 | measured, predicted | measured value; value predicted by a measurement model, h_k(x) | | | argument `measured` of `update()`; `prediction::value` |
 | H, H_k | projection matrix: derivative row d(predicted)/dx of a measurement model; on plane k | | 1 x 6 | `prediction::H` (a 1 x 6 row stored as a `vector_t`) |
-| V, w, w_i | measurement variance (`reco_calibration::time_variance()` for `wire_time`); weight of the measurement; in the deterministic annealing filter, weight of candidate i of a site | | 1 x 1; scalar | arguments `variance` and `weight` of `update()`; `daf_result::weights` |
+| V, w, w_i | measurement variance (`wire_calibration::time_resolution` squared for `wire_time`); weight of the measurement; in the deterministic annealing filter, weight of candidate i of a site | | 1 x 1; scalar | arguments `variance` and `weight` of `update()`; `daf_result::weights` |
 | r, S, K | residual; its variance; Kalman gain | | scalar; scalar; 6 | `update_result::residual`; `S` (`update()`); `K` (`update()`) |
 | chi2 | chi2 increment of a measurement | | | `update_result::chi2` |
 | I | identity matrix | | 6 x 6 | `ROOT::Math::SMatrixIdentity` |

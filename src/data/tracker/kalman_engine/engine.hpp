@@ -24,7 +24,7 @@ namespace sand::tracker::kalman {
   /**
    * \class sand::tracker::kalman::engine
    *
-   * \brief Configuration of the tracker Kalman filter for a job: reconstruction calibration, propagation settings,
+   * \brief Configuration of the tracker Kalman filter for a job: propagation settings,
    * settings of the deterministic annealing filter, the material description and a reference to the magnetic field of
    * sand::geoinfo. It makes the sessions that do the work.
    *
@@ -54,6 +54,9 @@ namespace sand::tracker::kalman {
    * keeps a pointer to it. The constructor gets sand::geoinfo from the context, so the job needs both in "globals".
    * Without a field in sand::geoinfo the construction fails, with a message that says to configure it.
    *
+   * \par Calibration
+   * The sessions get the constants of one wire of sand::tracker::tracker_calibration, which are those of every wire.
+   *
    * \par Material
    * The engine owns the material description chosen by the "material_model" key, built once at construction and
    * immutable afterwards, and make_session() binds a material probe of it in every session:
@@ -69,10 +72,6 @@ namespace sand::tracker::kalman {
    *
    * | Parameter Name                | Type       | Unit  | Description                                                    |
    * |-------------------------------|------------|-------|----------------------------------------------------------------|
-   * | `calibration.drift_velocity`  | `double`   | mm/ns | Drift velocity assumed by the reconstruction.                  |
-   * | `calibration.wire_velocity`   | `double`   | mm/ns | Signal propagation speed along the wire.                       |
-   * | `calibration.time_resolution` | `double`   | ns    | Total resolution on the measured time (*).                     |
-   * | `calibration.t0_offset`       | `double`   | ns    | Fixed electronics offset.                                      |
    * | `propagator.max_step`         | `double`   | mm    | Maximum Runge-Kutta step.                                      |
    * | `propagator.max_slope`        | `double`   |       | Propagation fails if \|tx\| or \|ty\| exceed it.               |
    * | `daf.temperatures`            | `double[]` |       | Annealing schedule of the DAF, one pass per temperature.       |
@@ -85,15 +84,11 @@ namespace sand::tracker::kalman {
    * | `daf.final_prior_scale`       | `double`   |       | Seed covariance factor of the final pass (1: no final pass).   |
    * | `material_model.type`         | `string`   |       | Material of the sessions: `"stations"` or `"none"`.            |
    *
-   * (*) TDC resolution plus the intrinsic spatial resolution divided by the drift velocity, in quadrature; its square
-   * is the measurement variance of the time update. With the current fast digitizations, which smear only the TDC, it
-   * equals their `sigma_tdc`. See reco_calibration::time_resolution.
-   *
    * Every key is required: every tunable parameter comes from the configuration, and neither the engine nor the
-   * structs reco_calibration, propagator_config and daf_config have default values (their members start not set).
-   * Velocities, resolution, step, slope, temperatures, cutoff, convergence threshold must be positive,
+   * structs propagator_config and daf_config have default values (their members start not set).
+   * Step, slope, temperatures, cutoff, convergence threshold must be positive,
    * max_iterations a non-negative integer, min_weight in [0, 1), final_prior_scale at least 1 and anneal_variance a
-   * boolean (check(const reco_calibration&), check(const propagator_config&), check(const daf_config&));
+   * boolean (check(const propagator_config&), check(const daf_config&));
    * material_model.type must be one of the types above. Unknown keys are rejected, so that a misspelt key is not
    * silently ignored. A `"field"` key is unknown too: the field is configured by the `"field_model"` key of
    * sand::geoinfo. A missing key, a value of the wrong type or out of its range, and an unknown key
@@ -107,8 +102,10 @@ namespace sand::tracker::kalman {
    *   "sand::geoinfo" : { "field_model" : { "type" : "uniform", "value" : [0.6, 0.0, 0.0] } },
    *   "sand::material_table" : {},
    *   "sand::particle_table" : { "extra_table" : "particle_table/light_nuclei.json" },
+   *   "sand::tracker::tracker_calibration" : {
+   *     "drift_velocity" : 0.05, "wire_velocity" : 200.0, "time_resolution" : 3.5, "t0" : 0.0
+   *   },
    *   "sand::tracker::kalman::engine" : {
-   *     "calibration" : { "drift_velocity" : 0.05, "wire_velocity" : 200.0, "time_resolution" : 3.5, "t0_offset" : 0.0 },
    *     "propagator" : { "max_step" : 50.0, "max_slope" : 1000.0 },
    *     "daf" : { "temperatures" : [81, 81, 9, 4, 1, 1], "chi2_cut" : 9.0, "max_iterations" : 10,
    *               "convergence_threshold" : 0.001, "min_weight" : 0.001, "anneal_variance" : true,
@@ -138,8 +135,6 @@ namespace sand::tracker::kalman {
     engine(const engine&)             = delete;
     engine& operator= (const engine&) = delete;
 
-    /// What the reconstruction assumes about the detector response
-    const reco_calibration& calibration() const { return m_calibration; }
     /// Runge-Kutta settings of the sessions
     const propagator_config& propagator_settings() const { return m_propagator; }
     /// Settings of the deterministic annealing filter of the sessions
@@ -147,7 +142,7 @@ namespace sand::tracker::kalman {
 
     /**
      * @brief A new session, with the field of sand::geoinfo, a probe of the material of the engine (none
-     * with the "none" material model) and copies of the settings of the engine (calibration, propagator and DAF).
+     * with the "none" material model) and copies of the calibration and of the settings of the engine.
      *
      * The session must not outlive the engine and sand::geoinfo (both global data of the job).
      */
@@ -156,7 +151,7 @@ namespace sand::tracker::kalman {
    private:
     const sand::magnetic_field* m_field;                     ///< Field of sand::geoinfo, not owned
     std::unique_ptr<const sand::material_budget> m_material; ///< Material of the sessions; null for "none"
-    reco_calibration m_calibration;                          ///< Reconstruction calibration
+    wire_calibration m_calibration; ///< Constants of the sessions, of sand::tracker::tracker_calibration
     propagator_config m_propagator;                          ///< Runge-Kutta settings
     daf_config m_daf;                                        ///< Settings of the deterministic annealing filter
   };

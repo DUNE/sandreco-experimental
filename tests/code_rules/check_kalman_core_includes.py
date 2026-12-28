@@ -34,9 +34,9 @@ CORE = "src/data/tracker/kalman_engine/kalman"
 ALLOWED = [
     (CORE, "the core itself"),
     ("include/common/sand.h", "the vector types pos_3d, dir_3d"),
-    ("include/common/timerange.h", "the crossing interval of a hit, sand::reco::timerange"),
     ("include/common/utils/settings_checks.h", "the checks of the settings structs"),
     ("src/data/common/magnetic_field", "the field, as a sand::magnetic_field"),
+    ("src/data/tracker/tracker_calibration/wire_calibration.hpp", "the calibration constants of a wire"),
     ("src/data/common/material", "the material types, sand::material_probe and the material budget"),
 ]
 

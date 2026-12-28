@@ -31,7 +31,7 @@ static_assert(std::is_nothrow_move_assignable_v<session>, "a session must be mov
 
 namespace {
   /// Calibration and Runge-Kutta settings of the tests: the library has no defaults, the tests set them.
-  reco_calibration const cal{{0.04}, 180., 2.5, 12.};
+  sand::tracker::wire_calibration const cal{0.04, 180., 2.5, 12.};
   propagator_config const prop{20., 50.};
 
   /// A general field (three components) [T]
@@ -95,19 +95,19 @@ BOOST_AUTO_TEST_CASE(unbound) {
 
 // A bound session keeps copies of the settings it was given.
 BOOST_AUTO_TEST_CASE(bound) {
-  reco_calibration c  = cal;
+  sand::tracker::wire_calibration c = cal;
   propagator_config p = prop;
   daf_config d        = standard_daf();
   session const s(field, p, c, d);
   BOOST_CHECK(static_cast<bool>(s));
-  c.t0_offset = 0.; // the session holds a copy
+  c.t0        = 0.; // the session holds a copy
   p.max_step  = 1.;
   d.chi2_cut  = 1.;
   d.temperatures.clear();
-  BOOST_CHECK_EQUAL(s.calibration().drift.velocity, 0.04);
+  BOOST_CHECK_EQUAL(s.calibration().drift_velocity, 0.04);
   BOOST_CHECK_EQUAL(s.calibration().wire_velocity, 180.);
   BOOST_CHECK_EQUAL(s.calibration().time_resolution, 2.5);
-  BOOST_CHECK_EQUAL(s.calibration().t0_offset, 12.);
+  BOOST_CHECK_EQUAL(s.calibration().t0, 12.);
   BOOST_CHECK_EQUAL(s.propagator_settings().max_step, 20.);
   BOOST_CHECK_EQUAL(s.propagator_settings().max_slope, 50.);
   BOOST_CHECK_EQUAL(s.daf_settings().chi2_cut, 9.);
@@ -194,7 +194,7 @@ BOOST_AUTO_TEST_CASE(move) {
   c = std::move(b);
   BOOST_CHECK(!b);
   BOOST_CHECK(static_cast<bool>(c));
-  BOOST_CHECK_EQUAL(c.calibration().t0_offset, 12.);
+  BOOST_CHECK_EQUAL(c.calibration().t0, 12.);
   check_identical(c.propagate(in, 1500., mu), ref);
 }
 

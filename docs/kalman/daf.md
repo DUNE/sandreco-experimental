@@ -119,7 +119,7 @@ values of chi2/ndf in the toy are in the [toy results](validation.md#determinist
 pass and the site. Failures do not throw. The result is valid only if the outcome is `ok()`; after a failure
 `track::fit` is empty.
 
-The settings are not checked here: they must pass `check()` of each struct (`daf_config`, `reco_calibration`,
+The settings are not checked here: they must pass `check()` of each struct (`daf_config`,
 `propagator_config`), which their owner, the engine, runs on its configuration (precondition of `daf_fit()`). There
 is therefore no status for invalid settings; the value `invalid_config` of `sand::tracker::track::fit_status` stays in
 the file format and is not produced.

@@ -35,8 +35,8 @@ namespace sand::test {
    *
    * The session is a member, made at the first event and kept across the events of the job, as a reconstruction
    * module keeps it. The checks are those of the standalone tests of the core with the same numbers and tolerances:
-   * the session against the free functions with the same field, the analytic helix, the settings and the
-   * calibration of the engine, and hypothesis_from_pdg(). The DAF settings of the engine reach the session, and a
+   * the session against the free functions with the same field, the analytic helix, the settings of the
+   * engine, the calibration, and hypothesis_from_pdg(). The DAF settings of the engine reach the session, and a
    * simple fit with session::fit() succeeds. The engine has the "none" material model: no material in the engine nor
    * in the session, and session::fit() without a material probe gives the same result, bit for bit, as with an empty
    * sand::fixed_material_budget passed by hand.
@@ -131,18 +131,13 @@ namespace sand::test {
 
   // The configured values, in the engine and in the copies held by the session
   void kalman_engine::check_engine_settings(const engine& kf) const {
-    auto const& c = kf.calibration();
+    auto const& c = m_kf.calibration();
     auto const& p = kf.propagator_settings();
-    UFW_ASSERT(c.drift.velocity == 0.04 && c.wire_velocity == 180. && c.time_resolution == 2.5 && c.t0_offset == 12.,
-               "calibration of the engine: {} {} {} {}", c.drift.velocity, c.wire_velocity, c.time_resolution,
-               c.t0_offset);
+    UFW_ASSERT(c.drift_velocity == 0.04 && c.wire_velocity == 180. && c.time_resolution == 2.5 && c.t0 == 12.,
+               "calibration of the session: {} {} {} {}", c.drift_velocity, c.wire_velocity, c.time_resolution, c.t0);
     UFW_ASSERT(p.max_step == 10. && p.max_slope == 50., "propagator settings of the engine: {} {}", p.max_step,
                p.max_slope);
-    auto const& sc = m_kf.calibration();
     auto const& sp = m_kf.propagator_settings();
-    UFW_ASSERT(sc.drift.velocity == c.drift.velocity && sc.wire_velocity == c.wire_velocity
-                   && sc.time_resolution == c.time_resolution && sc.t0_offset == c.t0_offset,
-               "the calibration of the session differs from the one of the engine");
     UFW_ASSERT(sp.max_step == p.max_step && sp.max_slope == p.max_slope,
                "the propagator settings of the session differ from the ones of the engine");
 
@@ -226,15 +221,15 @@ namespace sand::test {
     UFW_ASSERT(propagate(steep, 10., mu, bf, {10., 1e3}).has_value(), "a straight steep track fails with 1000");
   }
 
-  // The session holds the calibration of the engine: its configured t0 offset enters the free wire_time()
+  // The session holds the calibration of the wires: its t0 enters the free wire_time()
   void kalman_engine::check_calibration() {
     auto s = make_state();
     s.z    = 500.;
     wire_geometry const w{{-2000., -15., 500.}, {2000., -15., 500.}};
-    reco_calibration no_offset = m_kf.calibration();
-    no_offset.t0_offset        = 0.;
+    sand::tracker::wire_calibration no_offset = m_kf.calibration();
+    no_offset.t0                              = 0.;
     double const d             = wire_time(s, w, +1, m_kf.calibration()).value - wire_time(s, w, +1, no_offset).value;
-    UFW_ASSERT(close(d, 12., 1e-9), "the t0 offset of the engine is not used: {}", d);
+    UFW_ASSERT(close(d, 12., 1e-9), "the t0 of the calibration is not used: {}", d);
   }
 
   // A simple fit through the session: a 1 GeV/c muon crossing 12 planes of wires along x, 100 mm apart, without

@@ -20,7 +20,7 @@ derivative row `H` = d(value)/d(state) ([Projection matrix H](#projection-matrix
 | | `wire_time` | `wire_position` |
 |-|-------------|-----------------|
 | Measured value | the TDC time of the digit | 0: the track passes on the wire |
-| Prediction | t_{TDC} = t + L / v_w + side * d / v_d + t0_offset | n . Delta |
+| Prediction | t_{TDC} = t + L / v_w + side * d / v_d + t0 | n . Delta |
 | Units of the residual | ns | mm |
 | Variance V ([Measurement noise V](#measurement-noise-v)) | sigma_t^2, with sigma_t = `time_resolution` | flat over the cell |
 | Needs the track time | yes: t enters the prediction | no |
@@ -109,23 +109,12 @@ the form used for the derivatives ([Projection matrix H](#projection-matrix-h)).
 **TDC time model (`wire_time`).** The TDC time is predicted as
 
 ```
-t_{TDC} = t + L / v_w + side * d / v_d + t0_offset
+t_{TDC} = t + L / v_w + side * d / v_d + t0
 ```
 
-with t the track time on the wire plane, v_w the signal speed along the wire, v_d the drift velocity and t0_offset a
-fixed electronics offset (all from `reco_calibration`).
-
-**Drift relation (`drift_model`).** The drift term is written with the relation between drift distance and drift time of
-the cell (x-t relation), `reco_calibration::drift`. Today it is linear, with the constant drift velocity v_d:
-
-| Function | Gives | Formula |
-|---|---|---|
-| `drift_model::time()` | the drift time for a radius r | r / v_d |
-| `drift_model::radius()` | the radius for a drift time, the inverse | v_d * time |
-| `drift_model::dtime_dradius()` | the slope, used by [H](#projection-matrix-h) | 1 / v_d |
-
-The relation is continued to negative values as an odd function, time(-r) = -time(r), so the drift term is side * time(d)
-with the signed distance d.
+with t the track time on the wire plane, v_w the signal speed along the wire, v_d the drift velocity and t0 a
+fixed electronics offset: the constants of the wire (`wire_calibration`), from the global
+`sand::tracker::tracker_calibration`.
 
 **Why side * d.** The drift time is |d| / v_d whichever side the track passes, but |d| is not differentiable at d = 0,
 and the Kalman update needs the derivative. The model therefore uses side * d, with the left-right hypothesis `side`
@@ -147,8 +136,8 @@ value = n . Delta,    H = (nx, ny, 0, 0, 0, 0)
 
 Used in track finding, with the wire position as measurement (value 0) and a flat error ([Measurement noise V](#measurement-noise-v)).
 
-**Implementation.** `drift_model.hpp`: `drift_model`. `measurement.hpp`, `measurement.cpp`: `wire_geometry`,
-`reco_calibration`, `prediction`, `wire_time()`, `wire_position()`; `detail::wire_distance()` computes d and L.
+**Implementation.** `measurement.hpp`, `measurement.cpp`: `wire_geometry`,
+`prediction`, `wire_time()`, `wire_position()`; `detail::wire_distance()` computes d and L.
 A session gives its calibration to `wire_time()` with `session::calibration()`. The normal n is
 `wire_geometry::normal()`.
 
@@ -158,14 +147,16 @@ and the modules call these functions and do not write the formulas again.
 | Function | Gives | Formula |
 |---|---|---|
 | `wire_side()` | the side on which a state passes | +1 if d >= 0, otherwise -1 |
-| `drift_radius()` | the drift distance for a state and a TDC | v_d (t_{TDC} - t - L / v_w - t0_offset) |
-| `crossing_time()` | the interval of the track time t for a TDC alone | from t_{TDC} - (r_{max} / v_d + length / v_w + t0_offset) to t_{TDC} - t0_offset |
+| `drift_radius()` | the drift distance for a state and a TDC | v_d (t_{TDC} - t - L / v_w - t0) |
 
-`drift_radius()` gives side * d when the TDC is the predicted one. In `crossing_time()`, r_{max} is the maximum drift
-radius of the cell and length the length of the wire.
+`drift_radius()` gives side * d when the TDC is the predicted one.
+
+The crossing interval of a hit is this model solved for the time t of the track, for a TDC alone: from
+t_{TDC} - (r_{max} / v_d + length / v_w + t0) to t_{TDC} - t0, with r_{max} the maximum drift radius of the cell and
+length the length of the wire. The module `sand::tracker::hit_builder` calculates it: the two must change together.
 
 **Approximations.** The track is a straight line near the wire plane (the curvature over a drift cell is negligible);
-the drift is linear in the distance (constant drift velocity, `drift_model`); the time of flight from the plane to the
+the drift is linear in the distance (constant drift velocity); the time of flight from the plane to the
 closest approach point is neglected.
 
 ## Projection matrix H
@@ -212,7 +203,7 @@ not a differentiable parameter and stays fixed.
 library. It is an argument of `update()`: the caller supplies it.
 
 **TDC time.** The variance of the measured time in the update is sigma_t^2, where sigma_t is
-`reco_calibration::time_resolution` (key `calibration.time_resolution`): the total resolution on the measured time,
+`wire_calibration::time_resolution`: the total resolution on the measured time,
 the TDC resolution plus the intrinsic spatial resolution of the cell divided by the drift velocity,
 
 ```
@@ -226,9 +217,10 @@ so with them sigma_t = sigma_{TDC}. A separate spatial term sigma_x will be adde
 cell, is chosen by the caller: pitch^2 / 12 is the variance of a flat distribution over a cell of width pitch, and
 max_radius^2 / 3 that of a flat distribution over a cell of radius max_radius.
 
-**Implementation.** `reco_calibration::time_resolution`, configured in the engine ([Configuration](usage.md#configuration)); the caller passes
-`cal.time_variance()` (its square) as the `variance` argument of `update()` ([How a module uses it](usage.md#how-a-module-uses-it)). The pulls of the
-[toy fits](validation.md#toy-fits), which smear the TDC time with sigma_t and fit with V = sigma_t^2, check it.
+**Implementation.** `wire_calibration::time_resolution`, configured in `sand::tracker::tracker_calibration`; the caller
+passes its square as the `variance` argument of `update()` ([How a module uses it](usage.md#how-a-module-uses-it)). The
+pulls of the [toy fits](validation.md#toy-fits), which smear the TDC time with sigma_t and fit with V = sigma_t^2, check
+it.
 
 **Approximations.** sigma_t is the same for every wire and does not depend on the distance from the wire.
 

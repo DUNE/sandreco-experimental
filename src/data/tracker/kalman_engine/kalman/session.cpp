@@ -26,12 +26,12 @@ namespace sand::tracker::kalman {
   // daf_fit() would reject anyway.
   session::session() : m_propagator{}, m_calibration{}, m_daf{} {}
 
-  session::session(const sand::magnetic_field& field, const propagator_config& prop, const reco_calibration& cal,
+  session::session(const sand::magnetic_field& field, const propagator_config& prop, const wire_calibration& cal,
                    const daf_config& daf)
     : m_field(&field), m_propagator(prop), m_calibration(cal), m_daf(daf) {}
 
   session::session(const sand::magnetic_field& field, sand::material_probe material, const propagator_config& prop,
-                   const reco_calibration& cal, const daf_config& daf)
+                   const wire_calibration& cal, const daf_config& daf)
     : session(field, prop, cal, daf) {
     if (!material) {
       UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::session: the material probe is unbound (for a session "
@@ -97,7 +97,7 @@ namespace sand::tracker::kalman {
     return daf_fit(trk, seed, *m_field, material, m_calibration, m_propagator, m_daf, dir);
   }
 
-  const reco_calibration& session::calibration() const {
+  const wire_calibration& session::calibration() const {
     check_bound();
     return m_calibration;
   }

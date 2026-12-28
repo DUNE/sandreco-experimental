@@ -16,7 +16,7 @@
 # step (kalman/filter.hpp), used by the deterministic annealing filter only, and the material of the stations
 # (station_material.hpp), a file of the engine, are not installed; the tests reach them in the build tree.
 
-set(CORE_HDRS kalman/state.hpp kalman/particle.hpp kalman/propagator.hpp kalman/material.hpp kalman/drift_model.hpp
+set(CORE_HDRS kalman/state.hpp kalman/particle.hpp kalman/propagator.hpp kalman/material.hpp
               kalman/measurement.hpp kalman/track.hpp kalman/daf.hpp kalman/session.hpp)
 set(BRIDGE_HDRS kalman_bridge/track_conversion.hpp kalman_bridge/hypothesis_summary.hpp kalman_bridge/hypothesis.hpp
                 kalman_bridge/kalman_wire.hpp)
@@ -39,4 +39,5 @@ target_include_directories(sand_tracker_kalman_engine SYSTEM PUBLIC ${Geant4_INC
 find_package(Boost REQUIRED)
 
 target_link_libraries(sand_tracker_kalman_engine PUBLIC ROOT::MathCore Boost::headers sand_magnetic_field sand_material
-                                                        sand_geoinfo sand_particle_table sand_material_table)
+                                                        sand_geoinfo sand_particle_table sand_material_table
+                                                        sand_tracker_tracker_calibration)

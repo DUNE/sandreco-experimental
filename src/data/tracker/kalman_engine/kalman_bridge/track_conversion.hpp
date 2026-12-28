@@ -69,7 +69,7 @@ namespace sand::tracker::kalman {
    *
    * For each candidate, on the smoothed state s of its site and with the calibration cal:
    * - drift radius: drift_radius() of s and the TDC, v_d (TDC - t - L / v_w - t0);
-   * - pull: residual / sqrt(V - H C H^T), V = reco_calibration::time_variance(), C the covariance of s and H the
+   * - pull: residual / sqrt(V - H C H^T), V = wire_calibration::time_resolution^2, C the covariance of s and H the
    *   derivative of wire_time() on s; NaN if V - H C H^T is not positive.
    *
    * @param trk         The track after the fit: trk.fit is used only if the outcome is ok
@@ -79,7 +79,7 @@ namespace sand::tracker::kalman {
    * @param z_direction Sign of p_z along the motion (the direction of the seed): +1 or -1
    * @param dir         Direction of the fit, the one given to daf_fit() or session::fit()
    * @param hits        The `tracker_hits` store: the id of each candidate is the position of its hit in it
-   * @param cal         Reconstruction calibration of the fit (engine::calibration() or session::calibration())
+   * @param cal         Calibration of the fit (session::calibration())
    * @throws std::invalid_argument if fit_hypothesis is zero, z_direction is not +1 or -1 or a side is not +1 or -1,
    *         or, with an ok outcome,
    *         if dir or z_direction is not the one of the fit result, or the result does not have one state per site
@@ -88,7 +88,7 @@ namespace sand::tracker::kalman {
    */
   sand::tracker::track to_tracker_track(const track& trk, const daf_outcome& outcome, int fit_hypothesis,
                                         int z_direction, fit_direction dir, const sand::tracker::tracker_hits& hits,
-                                        const reco_calibration& cal);
+                                        const wire_calibration& cal);
 
   /**
    * @brief Write the parameters and the covariance of a Kalman state into the arrays of a stored state, those of

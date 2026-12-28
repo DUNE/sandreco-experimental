@@ -8,6 +8,7 @@
 #include <kalman_engine/station_material.hpp>
 #include <kalman_engine/kalman/track.hpp>
 #include <test_helpers.hpp>
+#include <tracker_test_context.hpp>
 
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
@@ -57,6 +58,7 @@ namespace {
           {"globals",
            {{"sand::root_tgeomanager", {{"geometry", edep}}},
             {"sand::geoinfo", {{"field_model", {{"type", "uniform"}, {"value", ufw::json::array({bx, by, bz})}}}}},
+            {"sand::tracker::tracker_calibration", sand::test::tracker_calibration_config()},
             {"sand::material_table", ufw::json::object()}}},
           {"contexts", {{"keys", 1}}}});
       ctx.before_run();
@@ -87,7 +89,6 @@ namespace {
   ufw::config full_config() {
     context();
     return ufw::json::parse(R"({
-      "calibration" : { "drift_velocity" : 0.04, "wire_velocity" : 180.0, "time_resolution" : 2.5, "t0_offset" : 12.0 },
       "propagator" : { "max_step" : 20.0, "max_slope" : 50.0 },
       "daf" : { "temperatures" : [50, 5, 1], "chi2_cut" : 12.0, "max_iterations" : 4, "convergence_threshold" : 0.01,
                 "min_weight" : 0.0001, "anneal_variance" : false, "initial_weights" : "prediction",
@@ -119,7 +120,7 @@ namespace {
 
 BOOST_AUTO_TEST_SUITE(engine_tests)
 
-// Every calibration, propagator and DAF key is required: removing any one of them, or a whole section, is a
+// Every propagator and DAF key is required: removing any one of them, or a whole section, is a
 // std::invalid_argument that names the engine and the missing key.
 BOOST_AUTO_TEST_CASE(missing_keys) {
   struct missing {
@@ -128,10 +129,6 @@ BOOST_AUTO_TEST_CASE(missing_keys) {
     const char* name;
   };
   missing const cases[] = {
-      {"calibration", "drift_velocity", "calibration.drift_velocity"},
-      {"calibration", "wire_velocity", "calibration.wire_velocity"},
-      {"calibration", "time_resolution", "calibration.time_resolution"},
-      {"calibration", "t0_offset", "calibration.t0_offset"},
       {"propagator", "max_step", "propagator.max_step"},
       {"propagator", "max_slope", "propagator.max_slope"},
       {"daf", "temperatures", "daf.temperatures"},
@@ -142,7 +139,6 @@ BOOST_AUTO_TEST_CASE(missing_keys) {
       {"daf", "anneal_variance", "daf.anneal_variance"},
       {"daf", "initial_weights", "daf.initial_weights"},
       {"daf", "final_prior_scale", "daf.final_prior_scale"},
-      {"calibration", nullptr, "calibration"},
       {"propagator", nullptr, "propagator"},
       {"daf", nullptr, "daf"},
       {"material_model", "type", "material_model.type"},
@@ -168,10 +164,6 @@ BOOST_AUTO_TEST_CASE(missing_keys) {
 // free propagate() with a probe of the same field (all three components) and the settings of the engine.
 BOOST_AUTO_TEST_CASE(configured_values) {
   engine const kf(full_config());
-  BOOST_CHECK_EQUAL(kf.calibration().drift.velocity, 0.04);
-  BOOST_CHECK_EQUAL(kf.calibration().wire_velocity, 180.);
-  BOOST_CHECK_EQUAL(kf.calibration().time_resolution, 2.5);
-  BOOST_CHECK_EQUAL(kf.calibration().t0_offset, 12.);
   BOOST_CHECK_EQUAL(kf.propagator_settings().max_step, 20.);
   BOOST_CHECK_EQUAL(kf.propagator_settings().max_slope, 50.);
   auto const& ds = kf.daf_settings();
@@ -195,6 +187,7 @@ BOOST_AUTO_TEST_CASE(configured_values) {
   BOOST_CHECK_EQUAL(s.daf_settings().anneal_variance, ds.anneal_variance);
   BOOST_CHECK(s.daf_settings().initial_weights == ds.initial_weights);
   BOOST_CHECK_EQUAL(s.daf_settings().final_prior_scale, ds.final_prior_scale);
+  BOOST_CHECK_EQUAL(s.calibration().t0, 12.);
   sand::uniform_field const field(sand::dir_3d(bx, by, bz));
   auto const in = make_state();
   auto const a  = s.propagate(in, 1500., mu);
@@ -232,12 +225,6 @@ BOOST_AUTO_TEST_CASE(invalid_configurations) {
     return cfg;
   };
   BOOST_CHECK_THROW(engine(with("fields", nullptr, 1)), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("calibration", "drift_vel", 1)), std::invalid_argument);
-  // The old name of the time resolution is an unknown key, so a configuration that still uses it fails
-  BOOST_CHECK_THROW(engine(with("calibration", "tdc_resolution", 3.5)), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("calibration", "drift_velocity", 0)), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("calibration", "wire_velocity", "fast")), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("calibration", "t0_offset", nullptr)), std::invalid_argument);
   BOOST_CHECK_THROW(engine(with("propagator", "max_step", -1)), std::invalid_argument);
   BOOST_CHECK_THROW(engine(with("propagator", nullptr, 3)), std::invalid_argument);
   // DAF settings: the section must be an object, with valid values
@@ -269,10 +256,6 @@ BOOST_AUTO_TEST_CASE(wrong_type_and_out_of_range) {
     ufw::json invalid; ///< A value of the right type out of the range (null for none)
   };
   bad const cases[] = {
-      {"calibration", "drift_velocity", "0.05", 0.},
-      {"calibration", "wire_velocity", true, -1.},
-      {"calibration", "time_resolution", nullptr, 0.},
-      {"calibration", "t0_offset", "0", nullptr},
       {"propagator", "max_step", "50", 0.},
       {"propagator", "max_slope", ufw::json::array(), -1.},
       {"daf", "temperatures", 9., ufw::json::parse("[9, 0]")},

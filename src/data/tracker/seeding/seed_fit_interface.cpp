@@ -76,7 +76,7 @@ namespace sand::tracker::seeding {
       UFW_EXCEPT(std::invalid_argument, fmt::format("{}: the state of the seed is not finite", name));
     }
     auto const& cal       = kf.calibration();
-    double const variance = cal.time_variance();
+    double const variance = cal.time_resolution * cal.time_resolution;
     seed_quality_result q;
     // A failure that depends on the data: the reason, chi2 NaN and ndf 0
     auto const failure = [](std::string reason) {
