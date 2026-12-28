@@ -132,7 +132,7 @@ the file format and is not produced.
 | `not_positive_definite` | the seed, a filtered or a smoothed covariance is not positive definite, or the smoother could not invert a predicted covariance |
 | `no_measurements` | in a pass every candidate of every site was below `min_weight` |
 
-An unbound field probe throws, as in `propagate()`.
+An unbound material probe throws, as in `propagate()`.
 
 ## Settings
 

@@ -16,6 +16,8 @@
 #include <kalman_engine/kalman_bridge/hypothesis_summary.hpp>
 #include <kalman_engine/kalman_bridge/track_conversion.hpp>
 
+#include <magnetic_field/uniform_field.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -42,7 +44,7 @@ namespace {
 
   /// The hits of a toy track in a store, and the sites with candidates whose id is the position of their hit.
   struct toy_event {
-    uniform_probe bf{B, 0., 0.};
+    sand::uniform_field bf{sand::dir_3d(B, 0., 0.)};
     fixed_material mb{toy_layers()};
     std::vector<toy_hit> truth;
     std::vector<site> sites; ///< Along the motion
@@ -52,7 +54,7 @@ namespace {
 
     explicit toy_event(unsigned int seed_value, int direction = +1, double noise = 0.3) {
       std::mt19937 rng(seed_value);
-      truth          = make_track(random_start(direction, rng), bf.probe, mb.probe, rng);
+      truth          = make_track(random_start(direction, rng), bf, mb.probe, rng);
       auto toy_sites = ambiguous_sites(truth, noise, rng);
       seed           = make_prior(truth.front().truth, rng);
       end_seed       = make_prior(truth.back().truth, rng);
@@ -126,7 +128,7 @@ namespace {
     auto const& seed     = along ? ev.seed : ev.end_seed;
 
     track first{mu, fit_sites, {}};
-    auto const of = daf_fit(first, seed, ev.bf.probe, ev.mb.probe, cal, prop, standard_daf(), dir);
+    auto const of = daf_fit(first, seed, ev.bf, ev.mb.probe, cal, prop, standard_daf(), dir);
     BOOST_REQUIRE_MESSAGE(of.ok(), of.reason);
 
     // kalman::track -> tracker::track
@@ -195,11 +197,10 @@ namespace {
     auto seed_for = [&ev](fit_direction d) { return d == fit_direction::along_motion ? ev.seed : ev.end_seed; };
 
     track muon{mu, in_order(dir), {}};
-    auto const om = daf_fit(muon, seed_for(dir), ev.bf.probe, ev.mb.probe, cal, prop, standard_daf(), dir);
+    auto const om = daf_fit(muon, seed_for(dir), ev.bf, ev.mb.probe, cal, prop, standard_daf(), dir);
     BOOST_REQUIRE_MESSAGE(om.ok(), om.reason);
     track prot{proton, in_order(proton_dir), {}};
-    auto const op =
-        daf_fit(prot, seed_for(proton_dir), ev.bf.probe, ev.mb.probe, cal, prop, standard_daf(), proton_dir);
+    auto const op = daf_fit(prot, seed_for(proton_dir), ev.bf, ev.mb.probe, cal, prop, standard_daf(), proton_dir);
     BOOST_REQUIRE_MESSAGE(op.ok(), op.reason);
     // Different hypotheses, different fits
     BOOST_CHECK_NE(muon.fit.chi2, prot.fit.chi2);
@@ -281,7 +282,7 @@ BOOST_AUTO_TEST_CASE(failed_fit) {
   track trk{mu, ev.sites, {}};
   auto bad_seed      = ev.seed;
   bad_seed.direction = -1; // sites in increasing z: not along the motion of a seed going towards smaller z
-  auto const out     = daf_fit(trk, bad_seed, ev.bf.probe, ev.mb.probe, cal, prop, standard_daf());
+  auto const out     = daf_fit(trk, bad_seed, ev.bf, ev.mb.probe, cal, prop, standard_daf());
   BOOST_REQUIRE(out.status == daf_status::invalid_input);
   auto const t = to_tracker_track(trk, out, 13, +1, fit_direction::along_motion, ev.hits, cal);
   BOOST_CHECK(t.status == tracker_track::fit_status::invalid_input);
@@ -309,7 +310,7 @@ BOOST_AUTO_TEST_CASE(failed_fit) {
 BOOST_AUTO_TEST_CASE(drift_radius_and_pull) {
   toy_event ev(17607, +1, 0.);
   track trk{mu, ev.sites, {}};
-  auto const out = daf_fit(trk, ev.seed, ev.bf.probe, ev.mb.probe, cal, prop, standard_daf());
+  auto const out = daf_fit(trk, ev.seed, ev.bf, ev.mb.probe, cal, prop, standard_daf());
   BOOST_REQUIRE_MESSAGE(out.ok(), out.reason);
   auto const t = to_tracker_track(trk, out, 13, +1, fit_direction::along_motion, ev.hits, cal);
   moments radius_error;
@@ -346,7 +347,7 @@ BOOST_AUTO_TEST_CASE(fit_hypothesis_without_sign) {
   BOOST_CHECK_EQUAL(to_tracker_track(trk, 2212, +1, fit_direction::along_motion, ev.hits).fit_hypothesis, 2212);
   BOOST_CHECK_THROW(to_tracker_track(trk, 0, +1, fit_direction::along_motion, ev.hits), std::invalid_argument);
 
-  auto const out = daf_fit(trk, ev.seed, ev.bf.probe, ev.mb.probe, cal, prop, standard_daf());
+  auto const out = daf_fit(trk, ev.seed, ev.bf, ev.mb.probe, cal, prop, standard_daf());
   BOOST_REQUIRE_MESSAGE(out.ok(), out.reason);
   auto const t = to_tracker_track(trk, out, -13, +1, fit_direction::along_motion, ev.hits, cal);
   BOOST_CHECK_EQUAL(t.fit_hypothesis, 13);
@@ -367,7 +368,7 @@ BOOST_AUTO_TEST_CASE(hypothesis_summaries) {
 BOOST_AUTO_TEST_CASE(hypothesis_summary_of_other_sites_or_failed_fit) {
   toy_event ev(17614);
   track muon{mu, ev.sites, {}};
-  auto const om = daf_fit(muon, ev.seed, ev.bf.probe, ev.mb.probe, cal, prop, standard_daf());
+  auto const om = daf_fit(muon, ev.seed, ev.bf, ev.mb.probe, cal, prop, standard_daf());
   BOOST_REQUIRE_MESSAGE(om.ok(), om.reason);
   auto t = to_tracker_track(muon, om, 13, +1, fit_direction::along_motion, ev.hits, cal);
 
@@ -385,7 +386,7 @@ BOOST_AUTO_TEST_CASE(hypothesis_summary_of_other_sites_or_failed_fit) {
                     std::invalid_argument);
   // A fit in the order opposite to the one it declares cannot be told from another track: rejected
   track prot{proton, ev.sites, {}};
-  auto const op = daf_fit(prot, ev.seed, ev.bf.probe, ev.mb.probe, cal, prop, standard_daf());
+  auto const op = daf_fit(prot, ev.seed, ev.bf, ev.mb.probe, cal, prop, standard_daf());
   BOOST_REQUIRE_MESSAGE(op.ok(), op.reason);
   auto wrong          = prot;
   wrong.fit.direction = fit_direction::against_motion;
@@ -396,7 +397,7 @@ BOOST_AUTO_TEST_CASE(hypothesis_summary_of_other_sites_or_failed_fit) {
   track failed{proton, ev.sites, {}};
   auto bad_seed      = ev.seed;
   bad_seed.direction = -1;
-  auto const of      = daf_fit(failed, bad_seed, ev.bf.probe, ev.mb.probe, cal, prop, standard_daf());
+  auto const of      = daf_fit(failed, bad_seed, ev.bf, ev.mb.probe, cal, prop, standard_daf());
   BOOST_REQUIRE(of.status == daf_status::invalid_input);
   add_hypothesis_fit(t, failed, of, -2212); // stored without sign
   auto const* h = t.find_hypothesis(2212);
@@ -411,10 +412,10 @@ BOOST_AUTO_TEST_CASE(hypothesis_summary_of_other_sites_or_failed_fit) {
 BOOST_AUTO_TEST_CASE(hypothesis_summary_code_without_sign) {
   toy_event ev(17615);
   track muon{mu, ev.sites, {}};
-  auto const om = daf_fit(muon, ev.seed, ev.bf.probe, ev.mb.probe, cal, prop, standard_daf());
+  auto const om = daf_fit(muon, ev.seed, ev.bf, ev.mb.probe, cal, prop, standard_daf());
   BOOST_REQUIRE_MESSAGE(om.ok(), om.reason);
   track prot{proton, ev.sites, {}};
-  auto const op = daf_fit(prot, ev.seed, ev.bf.probe, ev.mb.probe, cal, prop, standard_daf());
+  auto const op = daf_fit(prot, ev.seed, ev.bf, ev.mb.probe, cal, prop, standard_daf());
   BOOST_REQUIRE_MESSAGE(op.ok(), op.reason);
 
   auto const base  = to_tracker_track(muon, om, 13, +1, fit_direction::along_motion, ev.hits, cal);

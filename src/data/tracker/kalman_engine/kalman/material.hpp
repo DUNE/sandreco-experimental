@@ -24,7 +24,7 @@
  * Material is described as a sequence of thin slabs perpendicular to z, sand::material_layer, with the properties of
  * their material, sand::material_properties (src/data/common/material). The core does not know where the material
  * comes from: the caller provides a sand::material_probe bound to an implementation of sand::material_budget, as it
- * provides the field through a sand::field_probe. The particle enters through its particle_hypothesis: the momentum is
+ * provides the field as a sand::magnetic_field. The particle enters through its particle_hypothesis: the momentum is
  * p = |q| / |q/p|, and the charge factors of the formulas (|q| in Highland, q^2 in Bethe-Bloch) use its abs_charge.
  *
  * Units are those of the library (state.hpp), with two exceptions in sand::material_properties: the density in g/cm3

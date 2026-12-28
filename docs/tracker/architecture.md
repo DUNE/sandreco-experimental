@@ -328,7 +328,7 @@ update and the smoother, used by `daf.cpp`) is not installed.
 
 It owns the only measurement model: the wire time model and its inverses (earliest crossing time, drift radius from
 a time, the side), the wire normal and the measurement variance. Every current copy (inventory D1, D2, D3) calls
-these. Its interfaces use `pos_3d` and `dir_3d`. The RK4 inner loop takes the field as the `dir_3d` of the probe: the
+these. Its interfaces use `pos_3d` and `dir_3d`. The RK4 inner loop takes the field as a `dir_3d`: the
 timing measurement of step 4 found no cost (the numbers are in the commit), so it keeps no components of its own.
 `daf_fit` and `propagate` no longer re-check their configurations on every call: their
 preconditions are stated in their headers, and the owner (the fit service) checks the settings at configuration.
@@ -345,7 +345,7 @@ The DAF states "the candidates of a site lie on the plane of the site" as a prec
 | `filter.hpp/.cpp` | Kalman update (Joseph form) and RTS smoother |
 | `track.hpp` | The input and result of a fit: sites, candidates, `daf_result` |
 | `daf.hpp/.cpp` | The deterministic annealing filter; the positive-definite check uses ROOT (`ROOT::Math::CholeskyDecomp`) |
-| `session.hpp/.cpp` | A bound bundle of field probe, material probe, calibration and settings, with the calls a user needs |
+| `session.hpp/.cpp` | A bound bundle of field, material probe, calibration and settings, with the calls a user needs |
 
 **Boost.** The hand-written `fixed_capacity_vector` is replaced by `boost::container::static_vector` (rule 5). The
 development image has the Boost headers (1.75), which the tests already need. `material.hpp` is a public header, so the

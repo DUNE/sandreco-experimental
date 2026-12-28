@@ -61,13 +61,6 @@ namespace sand::tracker::seeding {
   seed_builder::seed_builder(const ufw::config& cfg)
     : m_settings(std::make_unique<const triplets::triplet_settings>(read_settings(cfg))),
       m_geo(&ufw::context::current()->instance<sand::geoinfo>()) {
-    // The bending plane of each triplet is orthogonal to the field
-    if (!m_geo->has_field()) {
-      UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: sand::geoinfo has no magnetic field. Configure the \"field_model\" key of "
-                             "sand::geoinfo, e.g. \"field_model\" : {}.",
-                             s_name, R"({ "type" : "uniform", "value" : [0.6, 0.0, 0.0] })"));
-    }
     UFW_INFO("{}: {} stations; field of sand::geoinfo: {}.", s_name, m_geo->tracker().stations().size(),
              m_geo->field().description());
   }
@@ -78,10 +71,8 @@ namespace sand::tracker::seeding {
                                    std::size_t window, const reco::timerange& range,
                                    sand::tracker::kalman::session& kfs) const {
     build_result r;
-    // A probe for this call only: the builder keeps no lookup state
-    auto probe = m_geo->make_field_probe();
-    r.seeds    = triplets::build_triplet_seeds(hits, keys, window, range, m_geo->tracker(), probe, kfs, *m_settings,
-                                               r.quality_failed);
+    r.seeds = triplets::build_triplet_seeds(hits, keys, window, range, m_geo->tracker(), m_geo->field(), kfs,
+                                            *m_settings, r.quality_failed);
     return r;
   }
 

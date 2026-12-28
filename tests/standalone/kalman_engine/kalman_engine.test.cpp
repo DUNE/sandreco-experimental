@@ -11,7 +11,7 @@
 
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
-#include <magnetic_field/magnetic_field.hpp>
+#include <magnetic_field/uniform_field.hpp>
 #include <material/material_budget.hpp>
 #include <material/material_table.hpp>
 
@@ -196,10 +196,9 @@ BOOST_AUTO_TEST_CASE(configured_values) {
   BOOST_CHECK(s.daf_settings().initial_weights == ds.initial_weights);
   BOOST_CHECK_EQUAL(s.daf_settings().final_prior_scale, ds.final_prior_scale);
   sand::uniform_field const field(sand::dir_3d(bx, by, bz));
-  sand::field_probe probe(field);
   auto const in = make_state();
   auto const a  = s.propagate(in, 1500., mu);
-  auto const b  = propagate(in, 1500., mu, probe, kf.propagator_settings());
+  auto const b  = propagate(in, 1500., mu, field, kf.propagator_settings());
   BOOST_REQUIRE(a && b);
   for (unsigned int i = 0; i < s_dim; ++i) {
     BOOST_CHECK_EQUAL(a->out.par[i], b->out.par[i]);
@@ -209,8 +208,7 @@ BOOST_AUTO_TEST_CASE(configured_values) {
     double c[3] = {bx, by, bz};
     c[k]        = 0.;
     sand::uniform_field const f(sand::dir_3d(c[0], c[1], c[2]));
-    sand::field_probe pk(f);
-    auto const r = propagate(in, 1500., mu, pk, kf.propagator_settings());
+    auto const r = propagate(in, 1500., mu, f, kf.propagator_settings());
     BOOST_REQUIRE(r);
     BOOST_CHECK_MESSAGE(r->out.par[X] != a->out.par[X] || r->out.par[Y] != a->out.par[Y],
                         "component " << k << " of the field of sand::geoinfo is not used");
@@ -563,7 +561,6 @@ BOOST_AUTO_TEST_CASE(material_model_stations) {
   station_material_budget const budget(tracker(), table());
   auto const L = all_layers(budget);
   sand::uniform_field const field(sand::dir_3d(bx, by, bz));
-  sand::field_probe probe(field);
   sand::material_probe material(budget);
   state in              = make_state();
   in.z                  = L.front().z - 10.;
@@ -573,8 +570,8 @@ BOOST_AUTO_TEST_CASE(material_model_stations) {
   // The traversed radiation lengths of this propagation: the material along the straight line of in, to z_end
   double const t =
       material.radiation_lengths(sand::pos_3d(in.par[X], in.par[Y], in.z), in.par[TX], in.par[TY], in.direction, z_end);
-  auto const b          = propagate(in, z_end, mu, probe, material, t, kf.propagator_settings());
-  auto const field_only = propagate(in, z_end, mu, probe, kf.propagator_settings());
+  auto const b          = propagate(in, z_end, mu, field, material, t, kf.propagator_settings());
+  auto const field_only = propagate(in, z_end, mu, field, kf.propagator_settings());
   BOOST_REQUIRE(a && b && field_only);
   for (unsigned int i = 0; i < s_dim; ++i) {
     BOOST_CHECK_EQUAL(a->out.par[i], b->out.par[i]);
@@ -594,13 +591,12 @@ BOOST_AUTO_TEST_CASE(material_model_none) {
   BOOST_REQUIRE(static_cast<bool>(s));
   auto const L = all_layers(station_material_budget(tracker(), table()));
   sand::uniform_field const field(sand::dir_3d(bx, by, bz));
-  sand::field_probe probe(field);
   state in           = make_state();
   in.z               = L.front().z - 10.;
   in.par[Y]          = -2384.73;
   double const z_end = L.front().z + 1000.;
   auto const a       = s.propagate(in, z_end, mu);
-  auto const b       = propagate(in, z_end, mu, probe, kf.propagator_settings());
+  auto const b       = propagate(in, z_end, mu, field, kf.propagator_settings());
   BOOST_REQUIRE(a && b);
   for (unsigned int i = 0; i < s_dim; ++i) {
     BOOST_CHECK_EQUAL(a->out.par[i], b->out.par[i]);

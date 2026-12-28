@@ -3,7 +3,6 @@
 #include <kalman_engine/kalman/daf.hpp>
 #include <kalman_engine/kalman/particle.hpp>
 
-#include <magnetic_field/magnetic_field.hpp>
 #include <material/material_budget.hpp>
 #include <material/material_properties.hpp>
 
@@ -14,10 +13,10 @@
 #include <utility>
 #include <vector>
 
-// Helpers of the standalone tests of the core of the Kalman library. The core takes the field as a sand::field_probe,
-// the material as a sand::material_probe and the particle hypothesis as a value, and depends neither on the geometry
-// nor on the particle table: the tests build all of them by hand. hypothesis_from_pdg() of the bridge is tested in
-// tests/framework/042_kalman_engine.json.
+// Helpers of the standalone tests of the core of the Kalman library. The core takes the field as a
+// sand::magnetic_field, the material as a sand::material_probe and the particle hypothesis as a value, and depends
+// neither on the geometry nor on the particle table: the tests build all of them by hand. hypothesis_from_pdg() of the
+// bridge is tested in tests/framework/042_kalman_engine.json.
 
 namespace sand::tracker::kalman::test {
 
@@ -75,18 +74,8 @@ namespace sand::tracker::kalman::test {
     return d;
   }
 
-  /// A uniform field (Bx, By, Bz) [T] and a probe bound to it. The probe refers to the field, so the two are kept
-  /// together; not copyable or movable, since the probe would refer to the field of the source.
-  struct uniform_probe {
-    sand::uniform_field field;
-    sand::field_probe probe;
-    uniform_probe(double bx, double by, double bz) : field(sand::dir_3d(bx, by, bz)), probe(field) {}
-    uniform_probe(const uniform_probe&)             = delete;
-    uniform_probe& operator= (const uniform_probe&) = delete;
-  };
-
   /// A fixed list of layers (sand::fixed_material_budget) and a probe bound to it, as a caller keeps them. The probe
-  /// refers to the budget, so the two are kept together; not copyable or movable, as uniform_probe.
+  /// refers to the budget, so the two are kept together; not copyable or movable.
   struct fixed_material {
     sand::fixed_material_budget budget;
     sand::material_probe probe;

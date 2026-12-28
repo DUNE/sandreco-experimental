@@ -22,21 +22,17 @@ namespace sand::tracker::kalman {
     }
   } // namespace
 
-  // Unbound: the probe is unbound and the settings are zero (no temperatures for the DAF), which propagate() and
+  // Unbound: there is no field and the settings are zero (no temperatures for the DAF), which propagate() and
   // daf_fit() would reject anyway.
   session::session() : m_propagator{}, m_calibration{}, m_daf{} {}
 
-  session::session(sand::field_probe probe, const propagator_config& prop, const reco_calibration& cal,
+  session::session(const sand::magnetic_field& field, const propagator_config& prop, const reco_calibration& cal,
                    const daf_config& daf)
-    : m_probe(std::move(probe)), m_propagator(prop), m_calibration(cal), m_daf(daf) {
-    if (!m_probe) {
-      UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::session: the field probe is unbound");
-    }
-  }
+    : m_field(&field), m_propagator(prop), m_calibration(cal), m_daf(daf) {}
 
-  session::session(sand::field_probe probe, sand::material_probe material, const propagator_config& prop,
+  session::session(const sand::magnetic_field& field, sand::material_probe material, const propagator_config& prop,
                    const reco_calibration& cal, const daf_config& daf)
-    : session(std::move(probe), prop, cal, daf) {
+    : session(field, prop, cal, daf) {
     if (!material) {
       UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::session: the material probe is unbound (for a session "
                                         "without material use the constructor without it)");
@@ -46,12 +42,19 @@ namespace sand::tracker::kalman {
 
   session::~session() = default;
 
-  // The moved-from probes are unbound, so the source session is unbound and has no material.
-  session::session(session&&) noexcept             = default;
-  session& session::operator= (session&&) noexcept = default;
+  session::session(session&& other) noexcept : session() { *this = std::move(other); }
+
+  session& session::operator= (session&& other) noexcept {
+    m_field       = std::exchange(other.m_field, nullptr);
+    m_material    = std::move(other.m_material);
+    m_propagator  = other.m_propagator;
+    m_calibration = other.m_calibration;
+    m_daf         = std::move(other.m_daf);
+    return *this;
+  }
 
   void session::check_bound() const {
-    if (!m_probe) {
+    if (!m_field) {
       UFW_EXCEPT(std::logic_error, "sand::tracker::kalman::session: the session is unbound (make it with "
                                    "sand::tracker::kalman::engine::make_session())");
     }
@@ -62,36 +65,36 @@ namespace sand::tracker::kalman {
     check_bound();
     if (m_material) {
       double const t = propagation_radiation_lengths(m_material, in, z_target);
-      return kalman::propagate(in, z_target, hyp, m_probe, m_material, t, m_propagator);
+      return kalman::propagate(in, z_target, hyp, *m_field, m_material, t, m_propagator);
     }
-    return kalman::propagate(in, z_target, hyp, m_probe, m_propagator);
+    return kalman::propagate(in, z_target, hyp, *m_field, m_propagator);
   }
 
   std::optional<propagation_result> session::propagate(const state& in, double z_target, const particle_hypothesis& hyp,
                                                        sand::material_probe& material) {
     check_bound();
     double const t = propagation_radiation_lengths(material, in, z_target);
-    return kalman::propagate(in, z_target, hyp, m_probe, material, t, m_propagator);
+    return kalman::propagate(in, z_target, hyp, *m_field, material, t, m_propagator);
   }
 
   std::optional<propagation_result> session::propagate_in_field(const state& in, double z_target,
                                                                 const particle_hypothesis& hyp) {
     check_bound();
-    return kalman::propagate(in, z_target, hyp, m_probe, m_propagator);
+    return kalman::propagate(in, z_target, hyp, *m_field, m_propagator);
   }
 
   daf_outcome session::fit(track& trk, const state& seed, fit_direction dir) {
     check_bound();
     if (m_material) {
-      return daf_fit(trk, seed, m_probe, m_material, m_calibration, m_propagator, m_daf, dir);
+      return daf_fit(trk, seed, *m_field, m_material, m_calibration, m_propagator, m_daf, dir);
     }
     sand::material_probe none(no_material());
-    return daf_fit(trk, seed, m_probe, none, m_calibration, m_propagator, m_daf, dir);
+    return daf_fit(trk, seed, *m_field, none, m_calibration, m_propagator, m_daf, dir);
   }
 
   daf_outcome session::fit(track& trk, const state& seed, sand::material_probe& material, fit_direction dir) {
     check_bound();
-    return daf_fit(trk, seed, m_probe, material, m_calibration, m_propagator, m_daf, dir);
+    return daf_fit(trk, seed, *m_field, material, m_calibration, m_propagator, m_daf, dir);
   }
 
   const reco_calibration& session::calibration() const {

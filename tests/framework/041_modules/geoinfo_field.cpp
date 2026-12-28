@@ -1,8 +1,6 @@
 #include <geoinfo/geoinfo.hpp>
 #include <magnetic_field/magnetic_field.hpp>
 
-#include <root_tgeomanager/root_tgeomanager.hpp>
-
 #include <ufw/config.hpp>
 #include <ufw/factory.hpp>
 #include <ufw/process.hpp>
@@ -15,8 +13,7 @@
 namespace sand::test {
 
   /**
-   * Check the magnetic field of sand::geoinfo at configured points, with geoinfo::field_at and with a probe kept
-   * across the events of the job, moving the shared navigator between the lookups.
+   * Check the magnetic field of sand::geoinfo at configured points, with geoinfo::field().
    *
    * Configuration: "points", a list of { "where" : <label>, "position" : [x, y, z] (mm), "field" : [Bx, By, Bz] (T) }.
    */
@@ -33,7 +30,6 @@ namespace sand::test {
       dir_3d field;
     };
     std::vector<point> m_points;
-    sand::field_probe m_probe; ///< Bound at the first event, kept across events
   };
 
   void geoinfo_field::configure(const ufw::config& cfg) {
@@ -46,22 +42,14 @@ namespace sand::test {
   }
 
   void geoinfo_field::run() {
-    auto const& gi = instance<sand::geoinfo>();
-    UFW_ASSERT(gi.has_field(), "sand::geoinfo has no field");
-    if (!m_probe) {
-      m_probe = gi.make_field_probe();
-    }
-    auto nav = instance<sand::root_tgeomanager>().navigator();
+    auto const& field = instance<sand::geoinfo>().field();
     for (auto const& p : m_points) {
-      auto const a = gi.field_at(p.position);
-      nav->FindNode(0., 0., 0.); // other code moves the shared navigator
-      auto const b = m_probe.field_at(p.position);
+      auto const b = field.at(p.position);
       UFW_INFO("Field in {} at ({}, {}, {}) mm: ({}, {}, {}) T", p.where, p.position.X(), p.position.Y(),
-               p.position.Z(), a.X(), a.Y(), a.Z());
-      UFW_ASSERT(a == b, "Field in {}: field_at and the probe differ", p.where);
-      UFW_ASSERT(std::abs(a.X() - p.field.X()) < 1e-9 && std::abs(a.Y() - p.field.Y()) < 1e-9
-                     && std::abs(a.Z() - p.field.Z()) < 1e-9,
-                 "Field in {}: ({}, {}, {}) T, expected ({}, {}, {}) T", p.where, a.X(), a.Y(), a.Z(), p.field.X(),
+               p.position.Z(), b.X(), b.Y(), b.Z());
+      UFW_ASSERT(std::abs(b.X() - p.field.X()) < 1e-9 && std::abs(b.Y() - p.field.Y()) < 1e-9
+                     && std::abs(b.Z() - p.field.Z()) < 1e-9,
+                 "Field in {}: ({}, {}, {}) T, expected ({}, {}, {}) T", p.where, b.X(), b.Y(), b.Z(), p.field.X(),
                  p.field.Y(), p.field.Z());
     }
   }

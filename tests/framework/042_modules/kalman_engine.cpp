@@ -8,7 +8,7 @@
 #include <kalman_engine/kalman/state.hpp>
 #include <kalman_engine/kalman/track.hpp>
 
-#include <magnetic_field/magnetic_field.hpp>
+#include <magnetic_field/uniform_field.hpp>
 #include <material/material_budget.hpp>
 #include <particle_table/particle_table.hpp>
 
@@ -35,7 +35,7 @@ namespace sand::test {
    *
    * The session is a member, made at the first event and kept across the events of the job, as a reconstruction
    * module keeps it. The checks are those of the standalone tests of the core with the same numbers and tolerances:
-   * the session against the free functions with a probe of the same field, the analytic helix, the settings and the
+   * the session against the free functions with the same field, the analytic helix, the settings and the
    * calibration of the engine, and hypothesis_from_pdg(). The DAF settings of the engine reach the session, and a
    * simple fit with session::fit() succeeds. The engine has the "none" material model: no material in the engine nor
    * in the session, and session::fit() without a material probe gives the same result, bit for bit, as with an empty
@@ -165,15 +165,14 @@ namespace sand::test {
   }
 
   void kalman_engine::check_propagation(const particle_hypothesis& mu) {
-    // The session must be the free propagate() with a probe of the same field and the settings of the engine: same
+    // The session must be the free propagate() with the same field and the settings of the engine: same
     // code, so identical results. The field of geoinfo is the only field of the session.
     sand::uniform_field const bf(dir_3d(B, 0., 0.));
-    sand::field_probe probe(bf);
     propagator_config const pc{10., 50.};
     auto const in = make_state();
     for (double z : {1500., -800.}) {
       auto const a = m_kf.propagate(in, z, mu);
-      auto const b = propagate(in, z, mu, probe, pc);
+      auto const b = propagate(in, z, mu, bf, pc);
       UFW_ASSERT(a && b, "propagation to z = {} failed", z);
       UFW_ASSERT(a->out.z == b->out.z && a->out.direction == b->out.direction,
                  "session and free propagate() differ at z = {}", z);
@@ -212,10 +211,9 @@ namespace sand::test {
   // The settings of the engine are used by the session
   void kalman_engine::check_settings_used(const particle_hypothesis& mu) {
     sand::uniform_field const bf(dir_3d(B, 0., 0.));
-    sand::field_probe probe(bf);
     auto const in = make_state();
     // With a coarser step the result differs (Runge-Kutta truncation)
-    auto const coarse = propagate(in, 1500., mu, probe, {200., 50.});
+    auto const coarse = propagate(in, 1500., mu, bf, {200., 50.});
     auto const fine   = m_kf.propagate(in, 1500., mu);
     UFW_ASSERT(coarse && fine, "propagation failed");
     UFW_ASSERT(coarse->out.par[Y] != fine->out.par[Y], "the step of the engine is not used");
@@ -225,7 +223,7 @@ namespace sand::test {
     steep.par[TY]  = 60.;
     steep.par[QOP] = 0.;
     UFW_ASSERT(!m_kf.propagate(steep, 10., mu), "the max_slope of the engine is not used");
-    UFW_ASSERT(propagate(steep, 10., mu, probe, {10., 1e3}).has_value(), "a straight steep track fails with 1000");
+    UFW_ASSERT(propagate(steep, 10., mu, bf, {10., 1e3}).has_value(), "a straight steep track fails with 1000");
   }
 
   // The session holds the calibration of the engine: its configured t0 offset enters the free wire_time()

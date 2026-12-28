@@ -212,7 +212,7 @@ namespace sand::tracker::seeding::triplets {
 
   std::vector<seed> build_triplet_seeds(const tracker_hits& hits, const std::vector<tracker_hits_index>& keys,
                                         std::size_t window, const reco::timerange& range,
-                                        const sand::geoinfo::tracker_info& tracker, sand::field_probe& probe,
+                                        const sand::geoinfo::tracker_info& tracker, const sand::magnetic_field& field,
                                         kf::session& kfs, const triplet_settings& s, std::size_t& quality_failed) {
     std::vector<seed> output;
     // The hits, with their wires
@@ -287,7 +287,7 @@ namespace sand::tracker::seeding::triplets {
           continue;
         }
         auto const& p3   = points[last];
-        auto const frame = make_bending_frame(probe.field_at(p3.position), s.bending_min_sin);
+        auto const frame = make_bending_frame(field.at(p3.position), s.bending_min_sin);
         // The starts of the fit are moved along the bending coordinate, across the wires
         double const vn = std::hypot(frame.v.x(), frame.v.y());
         sand::dir_3d const shift(frame.v.x() / vn, frame.v.y() / vn, 0.);

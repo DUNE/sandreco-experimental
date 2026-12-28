@@ -6,6 +6,8 @@
 #include <kalman_engine/kalman/particle.hpp>
 #include <kalman_engine/kalman/propagator.hpp>
 
+#include <magnetic_field/uniform_field.hpp>
+
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
@@ -21,7 +23,6 @@ using sand::tracker::kalman::test::alpha;
 using sand::tracker::kalman::test::mu;
 using sand::tracker::kalman::test::momentum_of;
 using sand::tracker::kalman::test::proton;
-using sand::tracker::kalman::test::uniform_probe;
 
 namespace {
   /// p [MeV] = kappa * B [T] * R [mm], as in the propagator
@@ -69,8 +70,7 @@ BOOST_AUTO_TEST_CASE(state_accessors) {
 // perpendicular to the field, so p_{perp} = p, and |q| = 1. For a negative charge the force q v x B points towards -y.
 BOOST_AUTO_TEST_CASE(helix_in_uniform_field) {
   double const p = 1000., B = 0.6, z1 = 2000.;
-  uniform_probe ub(B, 0., 0.);
-  auto& bf = ub.probe;
+  sand::uniform_field const bf(sand::dir_3d(B, 0., 0.));
   for (int q : {-1, +1}) {
     auto const in  = make_state(0., 0., 0., 0., q / p, 0.);
     auto const res = propagate(in, z1, mu, bf, {10., 1e3});
@@ -96,8 +96,7 @@ BOOST_AUTO_TEST_CASE(alpha_time_of_flight_and_momentum) {
   BOOST_CHECK_EQUAL(he.abs_charge, 2.);
   BOOST_CHECK_CLOSE(he.mass, 3727.3794118, 1e-12);
   double const p = 1000., B = 0.6, z1 = 2000., q = +2.;
-  uniform_probe ub(B, 0., 0.);
-  auto& bf      = ub.probe;
+  sand::uniform_field const bf(sand::dir_3d(B, 0., 0.));
   auto const in = make_state(0., 0., 0., 0., q / p, 0.);
   BOOST_CHECK_CLOSE(momentum_of(in, he), p, 1e-12);
   BOOST_CHECK_CLOSE(momentum_of(in, mu), p / 2., 1e-12); // the same q/p read as a unit charge
@@ -170,8 +169,7 @@ BOOST_AUTO_TEST_CASE(derivatives_vs_finite_differences) {
 
 // Propagating forward and back must return to the start, and the two Jacobians must be inverse to each other.
 BOOST_AUTO_TEST_CASE(round_trip) {
-  uniform_probe ub(0.6, 0.05, -0.02);
-  auto& bf      = ub.probe;
+  sand::uniform_field const bf(sand::dir_3d(0.6, 0.05, -0.02));
   auto const in = make_state(10., -20., 0.3, -0.2, -1. / 700., 5.);
   auto const fw = propagate(in, 1500., mu, bf, {20., 1e3});
   BOOST_REQUIRE(fw);
@@ -191,8 +189,7 @@ BOOST_AUTO_TEST_CASE(round_trip) {
 
 // The integrated Jacobian must agree with finite differences of the propagation.
 BOOST_AUTO_TEST_CASE(jacobian_vs_finite_differences) {
-  uniform_probe ub(0.6, 0.05, -0.02);
-  auto& bf = ub.probe;
+  sand::uniform_field const bf(sand::dir_3d(0.6, 0.05, -0.02));
   for (int dir : {+1, -1}) {
     auto const in  = make_state(10., -20., 0.3, -0.2, -1. / 400., 5., dir);
     double const z = dir > 0 ? 1200. : -1200.;
@@ -220,8 +217,7 @@ BOOST_AUTO_TEST_CASE(jacobian_vs_finite_differences) {
 // +y. After the same path length the two are mirror images: y changes sign, dy/dz does not, and both are later in time.
 BOOST_AUTO_TEST_CASE(backward_moving_particle) {
   double const p = 1000., B = 0.6;
-  uniform_probe ub(B, 0., 0.);
-  auto& bf       = ub.probe;
+  sand::uniform_field const bf(sand::dir_3d(B, 0., 0.));
   auto const fwd = propagate(make_state(0., 0., 0., 0., -1. / p, 0., +1), 1000., mu, bf, cfg);
   auto const bwd = propagate(make_state(0., 0., 0., 0., -1. / p, 0., -1), -1000., mu, bf, cfg);
   BOOST_REQUIRE(fwd && bwd);
@@ -243,14 +239,13 @@ BOOST_AUTO_TEST_CASE(fourth_order_in_non_uniform_field) {
     sand::dir_3d at(const sand::pos_3d& p) const override { return sand::dir_3d(0.6 * (1. + p.Y() / 500.), 0., 0.); }
     std::string description() const override { return "test field 0.6 (1 + y / 500 mm) T along x"; }
   } const gf;
-  sand::field_probe bf(gf);
   auto const in  = make_state(0., 0., 0.2, 0.1, -1. / 300., 0.);
-  auto const ref = propagate(in, 1000., mu, bf, {0.25, 1e3});
+  auto const ref = propagate(in, 1000., mu, gf, {0.25, 1e3});
   BOOST_REQUIRE(ref);
   double err[3];
   double const steps[3] = {100., 50., 25.};
   for (int i = 0; i < 3; ++i) {
-    auto const r = propagate(in, 1000., mu, bf, {steps[i], 1e3});
+    auto const r = propagate(in, 1000., mu, gf, {steps[i], 1e3});
     BOOST_REQUIRE(r);
     err[i] = std::abs(r->out.par[Y] - ref->out.par[Y]);
   }
@@ -263,8 +258,7 @@ BOOST_AUTO_TEST_CASE(fourth_order_in_non_uniform_field) {
 // A straight track (q/p = 0) has 1/beta = sqrt(1 + m^2 (q/p)^2) = 1: the time of flight is the path length over c and
 // does not depend on the mass hypothesis.
 BOOST_AUTO_TEST_CASE(straight_track_time_independent_of_mass) {
-  uniform_probe ub(0.6, 0., 0.);
-  auto& bf       = ub.probe;
+  sand::uniform_field const bf(sand::dir_3d(0.6, 0., 0.));
   auto const in  = make_state(0., 0., 0.3, -0.4, 0., 2.);
   auto const rmu = propagate(in, 1000., mu, bf, cfg);
   auto const rpr = propagate(in, 1000., proton, bf, cfg);
@@ -283,8 +277,7 @@ BOOST_AUTO_TEST_CASE(straight_track_time_independent_of_mass) {
 // momentum are checked too. The same q/p gives the same trajectory for a unit charge and for an alpha.
 BOOST_AUTO_TEST_CASE(helix_parametrisation) {
   double const B = 0.6, R = 2000., x0 = 100., zc = 300., yc = -50., dphi = 0.3;
-  uniform_probe ub(B, 0., 0.);
-  auto& bf = ub.probe;
+  sand::uniform_field const bf(sand::dir_3d(B, 0., 0.));
   for (auto const& hyp : {mu, alpha}) {
     for (int sq : {+1, -1}) {
       for (double tl : {0.4, -0.7, 0.}) {
@@ -336,8 +329,7 @@ BOOST_AUTO_TEST_CASE(helix_parametrisation) {
 // A massless hypothesis is valid (time of flight at beta = 1). abs_charge > 0 and mass >= 0 are a precondition, not
 // checked by propagate(): hypothesis_from_pdg() guarantees them (framework test 042).
 BOOST_AUTO_TEST_CASE(massless_hypothesis) {
-  uniform_probe ub(0.6, 0., 0.);
-  auto& bf      = ub.probe;
+  sand::uniform_field const bf(sand::dir_3d(0.6, 0., 0.));
   auto const in = make_state(0., 0., 0.1, 0.1, -1. / 1000., 0.);
   BOOST_CHECK(propagate(in, 100., particle_hypothesis{0., 1.}, bf, cfg));
 }

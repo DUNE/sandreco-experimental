@@ -90,13 +90,7 @@ namespace sand::tracker::kalman {
     // The field of the job is the one of sand::geoinfo (field in tesla, see state.hpp)
     auto& ctx      = *ufw::context::current();
     auto const& gi = ctx.instance<sand::geoinfo>();
-    if (!gi.has_field()) {
-      UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: sand::geoinfo has no magnetic field. Configure the \"field_model\" key of "
-                             "sand::geoinfo, e.g. \"field_model\" : {}.",
-                             s_name, R"({ "type" : "uniform", "value" : [0.6, 0.0, 0.0] })"));
-    }
-    m_field = &gi.field();
+    m_field        = &gi.field();
 
     // After the field: the material of the stations needs sand::geoinfo too. nullptr: no material
     if (material == material_kind::stations) {
@@ -120,10 +114,9 @@ namespace sand::tracker::kalman {
 
   session engine::make_session() const {
     if (m_material) {
-      return session(sand::field_probe(*m_field), sand::material_probe(*m_material), m_propagator, m_calibration,
-                     m_daf);
+      return session(*m_field, sand::material_probe(*m_material), m_propagator, m_calibration, m_daf);
     }
-    return session(sand::field_probe(*m_field), m_propagator, m_calibration, m_daf);
+    return session(*m_field, m_propagator, m_calibration, m_daf);
   }
 
 } // namespace sand::tracker::kalman

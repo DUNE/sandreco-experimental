@@ -17,13 +17,6 @@ namespace sand::tracker::kalman {
                       su::number("propagator.max_slope", cfg.max_slope, 0., false)});
   }
 
-  namespace {
-    /// Field [T] at the global position (x, y, z) [mm], read through the probe
-    sand::dir_3d field_at(sand::field_probe& probe, double x, double y, double z) {
-      return probe.field_at(sand::pos_3d(x, y, z));
-    }
-  } // namespace
-
   namespace detail {
 
     void derivatives(const vector_t& s, int sigma, const particle_hypothesis& hyp, const sand::dir_3d& b, vector_t& f,
@@ -65,7 +58,7 @@ namespace sand::tracker::kalman {
   } // namespace detail
 
   std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
-                                              sand::field_probe& probe, const propagator_config& cfg) {
+                                              const sand::magnetic_field& field, const propagator_config& cfg) {
     propagation_result res;
     res.F           = ROOT::Math::SMatrixIdentity();
     vector_t s      = in.par;
@@ -82,22 +75,22 @@ namespace sand::tracker::kalman {
     vector_t f1, f2, f3, f4;
     matrix_t A1, A2, A3, A4;
     for (int i = 0; i < nst; ++i) {
-      auto const b1 = field_at(probe, s[X], s[Y], z);
+      auto const b1 = field.at(sand::pos_3d(s[X], s[Y], z));
       detail::derivatives(s, sigma, hyp, b1, f1, A1);
       matrix_t const J1 = A1 * res.F;
 
       vector_t const s2 = s + 0.5 * h * f1;
-      auto const b2     = field_at(probe, s2[X], s2[Y], z + 0.5 * h);
+      auto const b2     = field.at(sand::pos_3d(s2[X], s2[Y], z + 0.5 * h));
       detail::derivatives(s2, sigma, hyp, b2, f2, A2);
       matrix_t const J2 = A2 * (res.F + 0.5 * h * J1);
 
       vector_t const s3 = s + 0.5 * h * f2;
-      auto const b3     = field_at(probe, s3[X], s3[Y], z + 0.5 * h);
+      auto const b3     = field.at(sand::pos_3d(s3[X], s3[Y], z + 0.5 * h));
       detail::derivatives(s3, sigma, hyp, b3, f3, A3);
       matrix_t const J3 = A3 * (res.F + 0.5 * h * J2);
 
       vector_t const s4 = s + h * f3;
-      auto const b4     = field_at(probe, s4[X], s4[Y], z + h);
+      auto const b4     = field.at(sand::pos_3d(s4[X], s4[Y], z + h));
       detail::derivatives(s4, sigma, hyp, b4, f4, A4);
       matrix_t const J4 = A4 * (res.F + h * J3);
 
@@ -118,14 +111,14 @@ namespace sand::tracker::kalman {
   }
 
   std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
-                                              sand::field_probe& probe, sand::material_probe& material,
+                                              const sand::magnetic_field& field, sand::material_probe& material,
                                               double traversed_radiation_lengths, const propagator_config& cfg) {
     // Before any computation, whether layers are crossed or not: the result must not depend on the material found
     check_energy_loss_hypothesis(hyp, "sand::tracker::kalman::propagate");
     check_traversed_radiation_lengths(traversed_radiation_lengths, "sand::tracker::kalman::propagate");
     auto const layers = material.crossed_layers(in.position(), in.tx(), in.ty(), in.direction, z_target);
     if (layers.empty()) {
-      return propagate(in, z_target, hyp, probe, cfg);
+      return propagate(in, z_target, hyp, field, cfg);
     }
     int const loss_sign = energy_loss_sign(in.direction, in.z, z_target);
 
@@ -133,7 +126,7 @@ namespace sand::tracker::kalman {
     res.F     = ROOT::Math::SMatrixIdentity();
     state cur = in;
     for (auto const& l : layers) {
-      auto const seg = propagate(cur, l.z, hyp, probe, cfg);
+      auto const seg = propagate(cur, l.z, hyp, field, cfg);
       if (!seg) {
         return std::nullopt;
       }
@@ -146,7 +139,7 @@ namespace sand::tracker::kalman {
       cur.cov = ROOT::Math::Similarity(mat->F, seg->out.cov) + mat->noise;
       res.F   = mat->F * seg->F * res.F;
     }
-    auto const last = propagate(cur, z_target, hyp, probe, cfg);
+    auto const last = propagate(cur, z_target, hyp, field, cfg);
     if (!last) {
       return std::nullopt;
     }

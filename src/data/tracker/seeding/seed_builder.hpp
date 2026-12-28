@@ -58,9 +58,9 @@ namespace sand::tracker::seeding {
    *
    * \par Immutable
    * The builder is not modified after construction, so several modules and threads can use it at the same time, as
-   * sand::tracker::kalman::engine. It holds no lookup state and no counter: build() binds its own field probe for
-   * the call, takes the Kalman session of its caller (one per caller and per thread) and returns the number of
-   * seeds of the call dropped by seed_quality(), which the caller sums.
+   * sand::tracker::kalman::engine. It holds no lookup state and no counter: build() takes the Kalman session of its
+   * caller (one per caller and per thread) and returns the number of seeds of the call dropped by seed_quality(), which
+   * the caller sums.
    *
    * \par Construction
    * The constructor reads the settings (triplet_seeding.hpp, triplets::triplet_settings), then gets sand::geoinfo from
@@ -198,7 +198,8 @@ namespace sand::tracker::seeding {
    public:
     /**
      * @brief Build the seed builder from its configuration, with the tracker and the field of sand::geoinfo.
-     * @throws std::invalid_argument on an invalid configuration, and if sand::geoinfo has no field
+     * @throws std::invalid_argument on an invalid configuration
+     * @throws sand::geoinfo::field_not_configured if sand::geoinfo has no field
      */
     explicit seed_builder(const ufw::config& cfg);
 
@@ -210,7 +211,7 @@ namespace sand::tracker::seeding {
 
     /**
      * @brief The seeds of a set of hits of one time window: triplets::build_triplet_seeds() with the settings of
-     *        the builder, the tracker of sand::geoinfo, a field probe of sand::geoinfo bound for this call, and the
+     *        the builder, the tracker of sand::geoinfo, the field of sand::geoinfo, and the
      *        session of the caller.
      *
      * @param hits   The `tracker_hits` store

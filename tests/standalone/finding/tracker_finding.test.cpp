@@ -11,7 +11,7 @@
 #include <kalman_engine/kalman/propagator.hpp>
 #include <kalman_engine/kalman/session.hpp>
 #include <kalman_engine/kalman/state.hpp>
-#include <magnetic_field/magnetic_field.hpp>
+#include <magnetic_field/uniform_field.hpp>
 #include <seeding/seed_fit_interface.hpp>
 
 #include <algorithm>
@@ -123,8 +123,8 @@ namespace {
    * offsets s_offsets in turn (a fraction of the time resolution, so that every hit has a large weight and the fit a
    * chi2 above 0, deterministically). Planes whose station is in skip have no hit. Store positions from first_store.
    */
-  std::vector<kf::located_hit> particle_hits(const kf::state& truth, const plane_set& planes, sand::field_probe& probe,
-                                             std::size_t first_store, bool smear,
+  std::vector<kf::located_hit> particle_hits(const kf::state& truth, const plane_set& planes,
+                                             const sand::magnetic_field& field, std::size_t first_store, bool smear,
                                              const std::set<std::size_t>& skip = {}) {
     constexpr double s_offsets[4] = {1., -1., 0.5, -0.5}; // [ns], below 1/3 of the 3.5 ns resolution
     std::vector<kf::located_hit> out;
@@ -132,7 +132,7 @@ namespace {
       if (skip.count(planes[p].station_index) != 0) {
         continue;
       }
-      auto const at = kf::propagate(truth, planes[p].z, s_pion, probe, s_prop);
+      auto const at = kf::propagate(truth, planes[p].z, s_pion, field, s_prop);
       if (!at) {
         continue;
       }
@@ -169,10 +169,10 @@ namespace {
    * one times qop_scale, with the standard deviation qop_sigma times the true |q/p| (by default a good seed: exact,
    * known to 10%).
    */
-  sand::tracker::seed make_seed(const kf::state& truth, double z, sand::field_probe& probe,
+  sand::tracker::seed make_seed(const kf::state& truth, double z, const sand::magnetic_field& field,
                                 const std::vector<kf::located_hit>& hits, double qop_scale = 1.,
                                 double qop_sigma = 0.1) {
-    auto const at = kf::propagate(truth, z, s_pion, probe, s_prop);
+    auto const at = kf::propagate(truth, z, s_pion, field, s_prop);
     BOOST_TEST_REQUIRE(at.has_value());
     kf::state st                  = at->out;
     double const true_qop         = st.par[kf::QOP];
@@ -321,20 +321,19 @@ BOOST_AUTO_TEST_CASE(road_settings_check) {
 // such a wire at |c| <= rho max_radius + 3 sigma_y is a candidate of the site of the seed plane, beyond it is not.
 BOOST_AUTO_TEST_CASE(distance_gate_just_inside_and_outside) {
   sand::uniform_field const field(sand::dir_3d(0., 0., 0.));
-  sand::field_probe probe(field);
-  kf::session kfs(sand::field_probe(field), s_prop, s_cal, kf::test::standard_daf());
+  kf::session kfs(field, s_prop, s_cal, kf::test::standard_daf());
   auto const planes   = make_planes(4); // 12 planes; plane 3, the first of station 1, is of view 0
   double const z_seed = planes[3].z;
   // Whether the hit of a wire of view 0 at y = c on the seed plane is in the road of a track with slopes tx, ty that
   // crosses the seed plane at y = 0, at the time 50 ns (the crossing interval of the hit, [-70, 150] ns, contains it)
   auto const gated = [&](double tx, double ty, double c) {
     auto const truth = true_state(z_seed, 5., 0., tx, ty, 1. / 1000., 50.);
-    auto const track = particle_hits(truth, planes, probe, 0, false);
+    auto const track = particle_hits(truth, planes, field, 0, false);
     BOOST_TEST_REQUIRE(track.size() == planes.size());
     auto const probe_hit = make_hit(500, make_wire(0., c, z_seed), 150., 3, 999999);
     auto const hits      = make_window({track, {probe_hit}});
     std::vector<bool> const all(hits.hits.size(), true);
-    auto const sites = road_sites(make_seed(truth, z_seed, probe, track), planes, hits, all, kfs);
+    auto const sites = road_sites(make_seed(truth, z_seed, field, track), planes, hits, all, kfs);
     BOOST_TEST_REQUIRE(sites.size() == planes.size());
     return hit_ids(sites, z_seed).count(500) == 1;
   };
@@ -356,11 +355,10 @@ BOOST_AUTO_TEST_CASE(distance_gate_just_inside_and_outside) {
 BOOST_AUTO_TEST_CASE(gates_on_a_track) {
   // A hit of another time, or of a wire two cells away, is not in the road
   sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
-  sand::field_probe probe(field);
-  kf::session kfs(sand::field_probe(field), s_prop, s_cal, kf::test::standard_daf());
+  kf::session kfs(field, s_prop, s_cal, kf::test::standard_daf());
   auto const planes = make_planes(6);
   auto const truth  = true_state(0., 10., 3., 0.05, 0.1, 1. / 1000., 50.);
-  auto track        = particle_hits(truth, planes, probe, 0, false);
+  auto track        = particle_hits(truth, planes, field, 0, false);
   BOOST_TEST_REQUIRE(track.size() == planes.size());
   // Plane 4: a hit 300 ns later on the same wire; plane 7: a hit on the wire two cells further
   auto late = track[4];
@@ -376,7 +374,7 @@ BOOST_AUTO_TEST_CASE(gates_on_a_track) {
   far.place.wire_index += 2;
   auto const hits = make_window({track, {late, far}});
   std::vector<bool> const all(hits.hits.size(), true);
-  auto const seed  = make_seed(truth, planes.back().z, probe, track);
+  auto const seed  = make_seed(truth, planes.back().z, field, track);
   auto const sites = road_sites(seed, planes, hits, all, kfs);
   BOOST_TEST_REQUIRE(sites.size() == track.size());
   for (auto const& s : sites) {
@@ -394,15 +392,14 @@ BOOST_AUTO_TEST_CASE(gates_on_a_track) {
 
 BOOST_AUTO_TEST_CASE(road_stops_at_the_end_of_the_tracker) {
   sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
-  sand::field_probe probe(field);
-  kf::session kfs(sand::field_probe(field), s_prop, s_cal, kf::test::standard_daf());
+  kf::session kfs(field, s_prop, s_cal, kf::test::standard_daf());
   auto const planes = make_planes(10);
   auto const truth  = true_state(0., 0., 0., 0.02, -0.05, 1. / 1000., 20.);
-  auto const track  = particle_hits(truth, planes, probe, 0, false);
+  auto const track  = particle_hits(truth, planes, field, 0, false);
   auto const hits   = make_window({track});
   std::vector<bool> const all(hits.hits.size(), true);
   // The seed in the middle, on the last plane of station 4: the road goes both ways, to both ends
-  auto const sites = road_sites(make_seed(truth, planes[14].z, probe, track), planes, hits, all, kfs);
+  auto const sites = road_sites(make_seed(truth, planes[14].z, field, track), planes, hits, all, kfs);
   BOOST_TEST(sites.size() == planes.size());
   BOOST_TEST(
       std::is_sorted(sites.begin(), sites.end(), [](const kf::site& a, const kf::site& b) { return a.z < b.z; }));
@@ -410,15 +407,14 @@ BOOST_AUTO_TEST_CASE(road_stops_at_the_end_of_the_tracker) {
 
 BOOST_AUTO_TEST_CASE(road_stops_after_missing_stations) {
   sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
-  sand::field_probe probe(field);
-  kf::session kfs(sand::field_probe(field), s_prop, s_cal, kf::test::standard_daf());
+  kf::session kfs(field, s_prop, s_cal, kf::test::standard_daf());
   auto const planes = make_planes(14);
   auto const truth  = true_state(0., 0., 0., 0.02, -0.05, 1. / 1000., 20.);
   // Stations 7, 8 and 9 without hits downstream of the seed (station 4), station 1 alone without hits upstream
-  auto const track = particle_hits(truth, planes, probe, 0, false, {1, 7, 8, 9});
+  auto const track = particle_hits(truth, planes, field, 0, false, {1, 7, 8, 9});
   auto const hits  = make_window({track});
   std::vector<bool> const all(hits.hits.size(), true);
-  auto const seed      = make_seed(truth, planes[14].z, probe, track);
+  auto const seed      = make_seed(truth, planes[14].z, field, track);
   double const z_after = planes[30].z; // the first plane of station 10
   // Two missing stations allowed: the walk stops when it leaves station 9, the third; station 1 does not stop it
   auto const two = road_sites(seed, planes, hits, all, kfs, road_settings(1, 2));
@@ -430,7 +426,7 @@ BOOST_AUTO_TEST_CASE(road_stops_after_missing_stations) {
   BOOST_TEST(sites_between(three, z_after, 1e9) == 4u * 3u);
   BOOST_TEST(three.size() == track.size());
   // The count is of consecutive stations: none allowed, and stations 1 and 2 without hits upstream, 3 with hits
-  auto const gaps = particle_hits(truth, planes, probe, 0, false, {2});
+  auto const gaps = particle_hits(truth, planes, field, 0, false, {2});
   auto const wg   = make_window({gaps});
   std::vector<bool> const all_g(wg.hits.size(), true);
   auto const zero = road_sites(seed, planes, wg, all_g, kfs, road_settings(1, 0));
@@ -442,17 +438,16 @@ BOOST_AUTO_TEST_CASE(road_stops_when_the_propagation_fails) {
   // A 50 MeV particle curls in the field: with propagator slopes limited to 1 the road stops where |ty| exceeds it,
   // before the end of the tracker, with a site on every plane up to there and upstream to the first plane
   sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
-  sand::field_probe probe(field);
   kf::propagator_config const steep{50., 1.};
-  kf::session kfs(sand::field_probe(field), steep, s_cal, kf::test::standard_daf());
+  kf::session kfs(field, steep, s_cal, kf::test::standard_daf());
   auto const planes = make_planes(7); // up to z = 230 mm, below the radius of the circle (278 mm)
   for (double qop : {1. / 50., -1. / 50.}) {
     auto const truth = true_state(0., 0., 0., 0., 0., qop, 20.);
-    auto const track = particle_hits(truth, planes, probe, 0, false);
+    auto const track = particle_hits(truth, planes, field, 0, false);
     BOOST_TEST_REQUIRE(track.size() == planes.size()); // the hits exist (propagator slopes up to 1000)
     auto const hits = make_window({track});
     std::vector<bool> const all(hits.hits.size(), true);
-    auto const sites = road_sites(make_seed(truth, planes[2].z, probe, track), planes, hits, all, kfs);
+    auto const sites = road_sites(make_seed(truth, planes[2].z, field, track), planes, hits, all, kfs);
     BOOST_TEST_REQUIRE(sites.size() >= 7u);
     BOOST_TEST(sites.size() < planes.size());
     for (std::size_t k = 0; k < sites.size(); ++k) {
@@ -463,14 +458,13 @@ BOOST_AUTO_TEST_CASE(road_stops_when_the_propagation_fails) {
 
 BOOST_AUTO_TEST_CASE(road_daf_fits_a_track) {
   sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
-  sand::field_probe probe(field);
-  kf::session kfs(sand::field_probe(field), s_prop, s_cal, kf::test::standard_daf());
+  kf::session kfs(field, s_prop, s_cal, kf::test::standard_daf());
   auto const planes = make_planes(10);
   auto const truth  = true_state(0., 0., 0., 0.02, -0.05, 1. / 800., 20.);
-  auto const track  = particle_hits(truth, planes, probe, 0, true);
+  auto const track  = particle_hits(truth, planes, field, 0, true);
   auto const hits   = make_window({track});
   std::vector<bool> const all(hits.hits.size(), true);
-  auto const sd = make_seed(truth, planes[8].z, probe, {track.begin(), track.begin() + 9});
+  auto const sd = make_seed(truth, planes[8].z, field, {track.begin(), track.begin() + 9});
   for (int passes : {1, 2}) {
     for (auto dir : {kf::fit_direction::along_motion, kf::fit_direction::against_motion}) {
       auto const c = fd::road_daf(sd, planes, hits, all, kfs, s_pion, dir, road_settings(passes));
@@ -498,15 +492,14 @@ BOOST_AUTO_TEST_CASE(road_daf_with_a_short_first_road) {
   // a triplet. The first road covers 4 stations on each side of the seed, the second the whole tracker from the fit:
   // every hit is assigned, and the q/p of the fit is within 3 standard deviations of the truth
   sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
-  sand::field_probe probe(field);
-  kf::session kfs(sand::field_probe(field), s_prop, s_cal, kf::test::standard_daf());
+  kf::session kfs(field, s_prop, s_cal, kf::test::standard_daf());
   auto const planes = make_planes(52);
   auto const truth  = true_state(0., 0., 0., 0.02, -0.05, 1. / 1000., 20.);
-  auto const track  = particle_hits(truth, planes, probe, 0, true);
+  auto const track  = particle_hits(truth, planes, field, 0, true);
   BOOST_TEST_REQUIRE(track.size() == planes.size());
   auto const hits = make_window({track});
   std::vector<bool> const all(hits.hits.size(), true);
-  auto const sd = make_seed(truth, planes[122].z, probe, {track.begin() + 114, track.begin() + 123}, 0.25, 1.);
+  auto const sd = make_seed(truth, planes[122].z, field, {track.begin() + 114, track.begin() + 123}, 0.25, 1.);
   auto const c =
       fd::road_daf(sd, planes, hits, all, kfs, s_pion, kf::fit_direction::along_motion, road_settings(2, 2, 4));
   BOOST_TEST_REQUIRE(c.has_value());
@@ -514,7 +507,7 @@ BOOST_AUTO_TEST_CASE(road_daf_with_a_short_first_road) {
   BOOST_TEST(c->track.sites.size() == planes.size());
   BOOST_TEST(hits_above(c->track, 0.5) == track.size());
   auto const& first = c->track.fit.states.front();
-  auto const at     = kf::propagate(truth, first.z, s_pion, probe, s_prop);
+  auto const at     = kf::propagate(truth, first.z, s_pion, field, s_prop);
   BOOST_TEST_REQUIRE(at.has_value());
   double const pull = (first.par[kf::QOP] - at->out.par[kf::QOP]) / std::sqrt(first.cov(kf::QOP, kf::QOP));
   BOOST_TEST(std::abs(pull) < 3.);
@@ -549,7 +542,7 @@ BOOST_AUTO_TEST_CASE(seed_order) {
     hits.add(make_hit(k, make_wire(0., 0., 0.), 100., 0, k));
   }
   sand::uniform_field const field(sand::dir_3d(0., 0., 0.));
-  kf::session kfs(sand::field_probe(field), s_prop, s_cal, kf::test::standard_daf());
+  kf::session kfs(field, s_prop, s_cal, kf::test::standard_daf());
   fd::reseeder const none = [](const std::vector<std::size_t>&) { return std::vector<sand::tracker::seed>{}; };
   auto tried_order        = [&](const std::vector<sand::tracker::seed>& input) {
     std::vector<std::size_t> tried;
@@ -585,16 +578,15 @@ namespace {
   /// Two tracks and their hits in one window, for the tests of acceptance and iteration
   struct two_tracks {
     sand::uniform_field field{sand::dir_3d(0.6, 0., 0.)};
-    sand::field_probe probe{field};
-    kf::session kfs{sand::field_probe(field), s_prop, s_cal, kf::test::standard_daf()};
+    kf::session kfs{field, s_prop, s_cal, kf::test::standard_daf()};
     plane_set planes               = make_planes(10);
     kf::state truth_a              = true_state(0., 0., 0., 0.02, -0.05, 1. / 800., 20.);
     kf::state truth_b              = true_state(0., -300., 400., -0.03, 0.08, -1. / 600., 25.);
-    std::vector<kf::located_hit> a = particle_hits(truth_a, planes, probe, 0, true);
-    std::vector<kf::located_hit> b = particle_hits(truth_b, planes, probe, 100, true);
+    std::vector<kf::located_hit> a = particle_hits(truth_a, planes, field, 0, true);
+    std::vector<kf::located_hit> b = particle_hits(truth_b, planes, field, 100, true);
     fd::window_hits hits           = make_window({a, b});
-    sand::tracker::seed seed_a     = make_seed(truth_a, planes[8].z, probe, {a.begin(), a.begin() + 9});
-    sand::tracker::seed seed_b     = make_seed(truth_b, planes[8].z, probe, {b.begin(), b.begin() + 9});
+    sand::tracker::seed seed_a     = make_seed(truth_a, planes[8].z, field, {a.begin(), a.begin() + 9});
+    sand::tracker::seed seed_b     = make_seed(truth_b, planes[8].z, field, {b.begin(), b.begin() + 9});
 
     fd::algorithm_step step() {
       return [this](const sand::tracker::seed& s, const fd::window_hits& wh, const std::vector<bool>& available,
@@ -675,7 +667,7 @@ BOOST_AUTO_TEST_CASE(assigned_hits_and_distinct_wires) {
   std::vector<sand::tracker::seed> const input{t.seed_a};
   // Plane 12 (not a hit of the seed): the hit of a replaced by one on a wire through the crossing point of the track
   auto a        = t.a;
-  auto const at = kf::propagate(t.truth_a, t.planes[12].z, s_pion, t.probe, s_prop);
+  auto const at = kf::propagate(t.truth_a, t.planes[12].z, s_pion, t.field, s_prop);
   BOOST_TEST_REQUIRE(at.has_value());
   double const al = s_angles[12 % 3];
   double const c  = -std::sin(al) * at->out.x() + std::cos(al) * at->out.y();
@@ -816,7 +808,7 @@ BOOST_AUTO_TEST_CASE(shared_hits) {
   // second does not get it; with sharing it does
   two_tracks t;
   auto const& planes = t.planes;
-  auto const at      = kf::propagate(t.truth_a, planes[15].z, s_pion, t.probe, s_prop);
+  auto const at      = kf::propagate(t.truth_a, planes[15].z, s_pion, t.field, s_prop);
   BOOST_TEST_REQUIRE(at.has_value());
   auto const& sa     = at->out;
   auto const& wa     = t.a[15].wire;
@@ -827,7 +819,7 @@ BOOST_AUTO_TEST_CASE(shared_hits) {
   double const rho_a = std::sqrt(1. + sa.par[kf::TY] * sa.par[kf::TY]);
   double const rho_b = std::sqrt(1. + cross.par[kf::TY] * cross.par[kf::TY]);
   cross.par[kf::Y]   = wa.head().y() - c_a * rho_b / rho_a; // the same distance of closest approach, other side
-  auto const b_all   = particle_hits(cross, planes, t.probe, 100, true);
+  auto const b_all   = particle_hits(cross, planes, t.field, 100, true);
   BOOST_TEST_REQUIRE(b_all.size() == planes.size());
   // The hit of a on plane 15 fits b: the same drift distance and time; the closest point along the wire moves by
   // tx (Delta . v) / |v|^2 < 0.02 x 25 mm < 1 mm (tx of a and b 0.02, |Delta . v| below the cell size times the slope
@@ -854,7 +846,7 @@ BOOST_AUTO_TEST_CASE(shared_hits) {
     }
   }
   BOOST_TEST_REQUIRE(b.size() >= 20u);
-  auto const seed_b = make_seed(cross, planes[8].z, t.probe, {b.begin(), b.begin() + 9});
+  auto const seed_b = make_seed(cross, planes[8].z, t.field, {b.begin(), b.begin() + 9});
   std::vector<sand::tracker::seed> const input{t.seed_a, seed_b};
   fd::reseeder const none = [](const std::vector<std::size_t>&) { return std::vector<sand::tracker::seed>{}; };
   for (bool shared : {false, true}) {

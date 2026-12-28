@@ -9,6 +9,8 @@
 #include <kalman_engine/kalman/particle.hpp>
 #include <kalman_engine/kalman/propagator.hpp>
 
+#include <magnetic_field/uniform_field.hpp>
+
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
 #include <algorithm>
@@ -20,7 +22,6 @@
 
 using namespace sand::tracker::kalman;
 using sand::tracker::kalman::test::mu;
-using sand::tracker::kalman::test::uniform_probe;
 
 namespace {
   double constexpr pi = CLHEP::pi;
@@ -55,8 +56,8 @@ namespace {
   };
 
   /// Truth track, generated with the same propagator (no material): the test checks the filter, not the physics.
-  std::vector<toy_hit> make_hits(const state& truth, sand::field_probe& bf, const reco_calibration& cal, double pitch,
-                                 std::mt19937& rng) {
+  std::vector<toy_hit> make_hits(const state& truth, const sand::magnetic_field& bf, const reco_calibration& cal,
+                                 double pitch, std::mt19937& rng) {
     std::normal_distribution<double> gauss(0., cal.time_resolution);
     std::vector<toy_hit> hits;
     auto const zs = plane_z();
@@ -78,7 +79,7 @@ namespace {
   }
 
   /// Forward filter over the hits with the time model and the true side; returns the steps for the smoother.
-  std::vector<filter_step> forward(const state& seed, const std::vector<toy_hit>& hits, sand::field_probe& bf,
+  std::vector<filter_step> forward(const state& seed, const std::vector<toy_hit>& hits, const sand::magnetic_field& bf,
                                    const reco_calibration& cal) {
     std::vector<filter_step> steps;
     state cur = seed;
@@ -534,8 +535,7 @@ BOOST_AUTO_TEST_CASE(symmetrize_takes_symmetric_part) {
 // Fit toy tracks with the TDC model: the fitted parameters on the last plane must have pulls with zero mean and unit
 // width, and the smoothed parameters on the first plane as well.
 BOOST_AUTO_TEST_CASE(pulls_on_toy_tracks) {
-  uniform_probe ub(0.6, 0., 0.);
-  auto& bf                    = ub.probe;
+  sand::uniform_field const bf(sand::dir_3d(0.6, 0., 0.));
   reco_calibration const& cal = toy_cal;
   std::mt19937 rng(12345);
   std::normal_distribution<double> g(0., 1.);

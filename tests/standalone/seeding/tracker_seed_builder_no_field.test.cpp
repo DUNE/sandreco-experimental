@@ -6,14 +6,15 @@
 
 #include <seeding/seed_builder.hpp>
 
+#include <geoinfo/geoinfo.hpp>
+
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>
 
-#include <stdexcept>
 #include <string>
 
 // sand::tracker::seeding::seed_builder takes the field from sand::geoinfo: with a sand::geoinfo that has no field, the
-// construction fails with std::invalid_argument (a configuration error) and a message that says how to configure it.
+// construction fails with the error of sand::geoinfo::field(), whose message says how to configure it.
 // sand::geoinfo is a global of the context, built once per program, so this case has its own test program.
 #ifndef SAND_IMAGE_DATA_DIR
 #  error "SAND_IMAGE_DATA_DIR must be defined"
@@ -45,12 +46,12 @@ BOOST_AUTO_TEST_CASE(geoinfo_without_field) {
   std::string what;
   try {
     sand::tracker::seeding::seed_builder const b{ufw::config(sand::test::tracker_seed_builder_config())};
-  } catch (const std::invalid_argument& e) {
+  } catch (const sand::geoinfo::field_not_configured& e) {
     what = e.what();
   }
-  BOOST_CHECK_MESSAGE(contains(what, "sand::tracker::seeding::seed_builder: sand::geoinfo has no magnetic field"),
+  BOOST_CHECK_MESSAGE(contains(what, "sand::geoinfo: no magnetic field configured"),
                       "unexpected error: '" << what << "'");
-  BOOST_CHECK_MESSAGE(contains(what, R"(Configure the "field_model" key of sand::geoinfo)"),
+  BOOST_CHECK_MESSAGE(contains(what, R"(Add "field_model" : {)"),
                       "the error does not say how to configure the field: " << what);
 }
 

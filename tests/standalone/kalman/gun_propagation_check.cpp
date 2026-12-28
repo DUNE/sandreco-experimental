@@ -14,7 +14,7 @@
 //   gun_propagation_check <edep-sim file> [B_x in T, default 0.6] [max events, default all]
 //
 // The magnetic field is uniform inside the region used, as in the GDML of nd_hall_with_lar_tms_sand_drift1
-// (MagIntVol_volume, 0.6 T along global x): a sand::uniform_field along x, read through a sand::field_probe.
+// (MagIntVol_volume, 0.6 T along global x): a sand::uniform_field along x.
 //
 // Build against sand_tracker_kalman_engine, sand_particle_table (and ufw), ROOT and the edep-sim I/O library; see
 // docs/kalman/validation.md, section "Tests".
@@ -22,7 +22,7 @@
 #include <kalman_engine/kalman/particle.hpp>
 #include <kalman_engine/kalman/propagator.hpp>
 
-#include <magnetic_field/magnetic_field.hpp>
+#include <magnetic_field/uniform_field.hpp>
 #include <particle_table/particle_table.hpp>
 
 #include <ufw/config.hpp>
@@ -80,7 +80,6 @@ int main(int argc, char** argv) {
   TG4Event* ev      = nullptr;
   t->SetBranchAddress("Event", &ev);
   sand::uniform_field const field(sand::dir_3d(bx, 0., 0.));
-  sand::field_probe bf(field);
   // ROOT's particles; no extra table: the samples are muons, pions and protons
   sand::particle_table const table(ufw::config(ufw::json::object()));
   // Runge-Kutta settings of the check (the library has no defaults)
@@ -120,7 +119,7 @@ int main(int argc, char** argv) {
           s.par[TY]    = a.Momentum.Y() / a.Momentum.Z();
           s.par[QOP]   = q / p;
           s.par[T]     = a.Position.T();
-          auto const r = propagate(s, b.Position.Z(), hyp, bf, cfg);
+          auto const r = propagate(s, b.Position.Z(), hyp, field, cfg);
           if (!r) {
             continue;
           }

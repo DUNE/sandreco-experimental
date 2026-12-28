@@ -31,7 +31,7 @@ tracker types in `kalman_bridge/` (`<kalman_engine/kalman_bridge/...>`) and the 
 
 - the core: `state.hpp`, `particle.hpp`, `propagator.hpp`, `material.hpp`, `drift_model.hpp`, `measurement.hpp`,
   `filter.hpp`, `track.hpp`, `daf.hpp` and `session.hpp`. It takes the field as a
-  `sand::field_probe`, the material as a `sand::material_probe`, the wire as a `wire_geometry`, the particle as a
+  `sand::magnetic_field`, the material as a `sand::material_probe`, the wire as a `wire_geometry`, the particle as a
   `particle_hypothesis`, and the calibration and settings as values. It depends on ROOT `SMatrix` (`ROOT::MathCore`), on
   the CLHEP units and constants of the Geant4 installation (header only), on `sand_magnetic_field` and on the types of
   the material component, `sand_material` ([src/data/common/material](../../src/data/common/material/README.md)); not on
@@ -64,19 +64,19 @@ track, is what the session fits.
 unique complex data object: configured once per job, and every module sees the same instance. It owns the
 configuration (`calibration()`, `propagator_settings()`, `daf_settings()`) and a pointer to the field of
 `sand::geoinfo`, which it gets from the context in its constructor. It has no field of its own. If `sand::geoinfo` has
-no field, the construction fails with a message that says to configure its `"field_model"` key.
+no field, the construction fails with `sand::geoinfo::field_not_configured`.
 
 The engine also owns the material description chosen by its `"material_model"` key ([Configuration](#configuration)), built at
 construction: a `station_material_budget` for `"stations"`, nothing for `"none"`. It is reached only through the
 material probes of the sessions.
 
 The engine is immutable after construction, so many modules and threads can read it at once. For this reason it holds
-no lookup state: no field probe and no material probe. It neither propagates nor fits. It makes sessions with
-`make_session()`, which binds a field probe and, if the engine has a material, a material probe in each of them, and
-copies its settings into them.
+no lookup state, that is no material probe. It neither propagates nor fits. It makes sessions with
+`make_session()`, which gives them the field and its settings and, if the engine has a material, binds a material
+probe in each of them.
 
 **Session.** Header `kalman/session.hpp`, the core. `sand::tracker::kalman::session` is the
-working instance of the fit for one caller. It holds its own `sand::field_probe`, its own `sand::material_probe` when
+working instance of the fit for one caller. It refers to the field, and holds its own `sand::material_probe` when
 the engine has a material, and copies of the calibration, of the propagation settings and of the settings of the
 deterministic annealing filter. It does the operations that use the field and the material: `propagate(state,
 z_target, hyp)` and `fit(track, seed)`, which call the free functions `propagate()` and `daf_fit()` with these
@@ -97,14 +97,14 @@ studies use them with a `sand::fixed_material_budget`. The caller keeps that pro
 
 - one per module and per thread, kept as a member of the module, made at the first event; it does not pass between
   modules;
-- movable, not copyable, as `sand::field_probe` and `sand::material_probe`; a move moves both probes;
+- movable, not copyable, as `sand::material_probe`;
 - it must not outlive the engine (which owns the material) and `sand::geoinfo`, both global data of the job;
-- a default-constructed or moved-from session is unbound and has no material: `operator bool` is false, and
+- a default-constructed or moved-from session is unbound, without field nor material: `operator bool` is false, and
   `propagate()`, `fit()`, `calibration()`, `propagator_settings()` and `daf_settings()` throw `std::logic_error`.
 
-A session can also be built directly, `session(probe, propagator_config, reco_calibration, daf_config)` without
-material or `session(probe, material, propagator_config, reco_calibration, daf_config)` with a material probe, both
-bound: this is what the standalone tests do, without geometry.
+A session can also be built directly, `session(field, propagator_config, reco_calibration, daf_config)` without
+material or `session(field, material, propagator_config, reco_calibration, daf_config)` with a bound material probe:
+this is what the standalone tests do, without geometry.
 
 **Track.** Header `kalman/track.hpp`, the core. `sand::tracker::kalman::track` is the track
 that the core fits. It is internal to the Kalman library: it is not ufw data and does not pass between modules. The
@@ -119,11 +119,11 @@ module that fits converts it to `sand::tracker::track` ([Conversion to tracker::
 
 The particle hypothesis is in the track, not in the session: one session fits tracks with different hypotheses.
 
-`session::fit(track, seed)` runs the [deterministic annealing filter](daf.md) on the track, with the probes,
-the calibration, the propagation settings and the DAF settings of the session. It is not `const`, because the probes
-keep lookup state. The seed is the starting state with its covariance. `fit(track, seed, material)` does the same with
-the material given by the caller. It returns a `daf_outcome`. `track.fit` is valid only if the outcome is `ok()`, and
-each fit overwrites it.
+`session::fit(track, seed)` runs the [deterministic annealing filter](daf.md) on the track, with the field, the
+material, the calibration, the propagation settings and the DAF settings of the session. It is not `const`, because the
+material probe keeps lookup state. The seed is the starting state with its covariance. `fit(track, seed, material)` does
+the same with the material given by the caller. It returns a `daf_outcome`. `track.fit` is valid only if the outcome is
+`ok()`, and each fit overwrites it.
 
 **Fit direction.** Both overloads take the direction of the fit as their last argument, `fit_direction::along_motion`
 by default: `fit(track, seed, fit_direction::against_motion)` fits the sites given from the last one the particle

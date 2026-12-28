@@ -61,8 +61,7 @@ plane along the motion, so a propagation and its reverse cross the same layers, 
 ## Budget and probe
 
 The budget is shared by all its callers and immutable after construction. A caller keeps a `material_probe` bound to
-it and reuses it for its queries, as it keeps a `sand::field_probe` for the field
-([magnetic_field](../magnetic_field/README.md)).
+it and reuses it for its queries.
 
 **Why a probe.** An implementation that walks the geometry has a navigator, whose state changes at every query, so it
 cannot live in the shared budget. The budget makes one state per caller with `make_lookup_state()` when a probe is
@@ -85,7 +84,7 @@ sand::material_probe probe(budget);               // one per caller, kept across
 auto const crossed = probe.crossed_layers(sand::pos_3d(x, y, z), tx, ty, direction, z_target);
 ```
 
-The Kalman library takes the probe: `propagate(state, z_target, hyp, field_probe, material_probe,
+The Kalman library takes the probe: `propagate(state, z_target, hyp, field, material_probe,
 traversed_radiation_lengths, config)`, `daf_fit(...)` and `session::propagate()`, `session::fit()`.
 
 The radiation lengths (x / X0) crossed along a straight line from the plane of the position to `z_target`, the sum of

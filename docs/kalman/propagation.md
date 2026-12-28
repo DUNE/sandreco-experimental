@@ -7,7 +7,7 @@ of the engine. The symbols are those of [Notation](conventions.md#notation).
 ## Propagator f
 
 **Definition.** The propagator f_k gives the state on plane k from the state on plane k - 1 by integrating the
-equations of motion of a charged particle in the magnetic field. `propagate(state, z_target, hyp, probe, config)`
+equations of motion of a charged particle in the magnetic field. `propagate(state, z_target, hyp, field, config)`
 moves a state to another plane with a fourth-order Runge-Kutta in z and transports its covariance ([Propagation matrix F](#propagation-matrix-f)).
 
 **Equations of motion.** For a particle of charge q (in units of e) and momentum p in a static magnetic field, with s
@@ -76,7 +76,7 @@ phi_4 = phi(x(z) + step phi_3,   z + step)
 x(z + step) = x(z) + step/6 (phi_1 + 2 phi_2 + 2 phi_3 + phi_4)
 ```
 
-The field B_i of each stage is read through the `sand::field_probe` at the position (x, y) of the stage state and its
+The field B_i of each stage is read from the `sand::magnetic_field` at the position (x, y) of the stage state and its
 z, so there are four field queries per step. The two middle stages are at different positions (they differ by order step^2), so reading the
 field at both is what makes the scheme a true fourth-order Runge-Kutta also in a non-uniform field: with the field of
 stage 2 reused for stage 3 the error would decrease only as step^2 (the test `fourth_order_in_non_uniform_field`
@@ -232,7 +232,7 @@ an error of 10% on T is about 0.4% on theta0. Where T comes from:
 - in a propagation outside a fit, `session::propagate()`, T is the radiation lengths of that propagation: the material
   from the plane of the input state to the target plane, along the straight line of the input state. This is the
   material that the propagation crosses, which is what the formula asks for;
-- the free `propagate(state, z_target, hyp, probe, material, traversed_radiation_lengths, config)` and the material
+- the free `propagate(state, z_target, hyp, field, material, traversed_radiation_lengths, config)` and the material
   steps take T as a plain argument, `traversed_radiation_lengths`; nothing in the library holds it.
 
 There is no configuration key for T. With `"none"` there is no material and no scattering.
@@ -271,11 +271,11 @@ backward step through a layer add the same noise. A negative or not finite T is 
 ## Material effects
 
 **Definition.** The material is a sequence of thin layers perpendicular to z. The overload
-`propagate(state, z_target, hyp, probe, material, traversed_radiation_lengths, config)` crosses the layers between the
+`propagate(state, z_target, hyp, field, material, traversed_radiation_lengths, config)` crosses the layers between the
 two planes. At the centre of each layer the mean energy loss changes q/p, and multiple scattering and the fluctuations
 of the energy loss add the noise Q of [Process noise matrix Q](#process-noise-matrix-q), with the radiation lengths T
 traversed by the track, `traversed_radiation_lengths`. `session::propagate(state, z_target, hyp, material)` calls it
-with the field probe and the settings of the session and the radiation lengths of this propagation in that material;
+with the field and the settings of the session and the radiation lengths of this propagation in that material;
 `session::propagate(state, z_target, hyp)` with the material of the session.
 
 **Layers.** The types of the material are in the material component, `src/data/common/material`
@@ -308,15 +308,15 @@ Geant4 used in the simulation, computed from the composition of each material; s
 core does not use it.
 
 **Material budget and probe.** `sand::material_budget` is the source of the layers, shared by its callers and
-immutable; each caller keeps a `sand::material_probe` bound to it, as it keeps a `sand::field_probe` for the field. The
+immutable; each caller keeps a `sand::material_probe` bound to it. The
 probe holds the lookup state of the caller (made by `material_budget::make_lookup_state()`): an implementation that
 walks the geometry will keep its navigator there, while for a fixed list of layers the probe simply forwards the
 query. `material_probe::crossed_layers(position, tx, ty, direction, z_target)` returns the layers crossed, ordered
 from `position.z()` towards z_target. The material does not know the state of the fit: the propagator passes the
 position (x, y, z), the slopes and the direction sigma of the state, which an implementation that steps through the
 geometry needs. `sand::fixed_material_budget` is a fixed list of layers, independent of x, y and of the slopes, with
-no lookup state, used by the tests. The rules on threads and lifetime of the probe are those of `sand::field_probe`:
-one per caller and per thread, not outliving the budget; an unbound probe throws.
+no lookup state, used by the tests. There is one probe
+per caller and per thread, not outliving the budget; an unbound probe throws.
 
 **Interval of the layers.** With lo and hi the smaller and the larger of the two planes, a layer is crossed if its
 centre is in
@@ -663,7 +663,7 @@ navigator in the lookup state of the probe, which would also describe the gaps b
   than `s_min_heavy_particle_mass` = 10 MeV, at the entry of `daf_fit()` and of `propagate()` with material and in
   `energy_loss_model()` and the material steps ([Supported particle hypotheses](usage.md#supported-particle-hypotheses)).
 - Field map: the field comes from `sand::geoinfo` ([Units, frame and field](conventions.md#units-frame-and-field)). A
-  non-uniform map will be another type of `sand::magnetic_field`, read through the same `sand::field_probe`. The
+  non-uniform map will be another type of `sand::magnetic_field`. The
   bias of dy in the comparison with the edep-sim truth ([Open: the dy bias](validation.md#open-the-dy-bias)) will be
   revisited with it.
 - Material between the stations: not described by `"stations"` ([Material models](#material-models)). Along z it is

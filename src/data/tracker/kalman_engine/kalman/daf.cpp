@@ -28,7 +28,7 @@ namespace sand::tracker::kalman {
       const state& initial;
       const std::vector<site>& sites;
       const particle_hypothesis& hyp;
-      sand::field_probe& probe;
+      const sand::magnetic_field& field;
       sand::material_probe& material;
       /// Radiation lengths traversed by the track, for the logarithm of the Highland formula: the same in every
       /// propagation; set only in daf_fit(), from sand::material_probe::radiation_lengths() along the seed line
@@ -71,7 +71,7 @@ namespace sand::tracker::kalman {
         if (in.initial.z == sites.front().z) {
           current_ref = reference->front().par;
         } else {
-          auto const back = propagate(reference->front(), in.initial.z, in.hyp, in.probe, in.material,
+          auto const back = propagate(reference->front(), in.initial.z, in.hyp, in.field, in.material,
                                       in.traversed_radiation_lengths, in.prop_cfg);
           if (!back) {
             return pass_failure(daf_status::propagation_failed,
@@ -90,7 +90,7 @@ namespace sand::tracker::kalman {
           base.par = current_ref;
         }
         auto const prop =
-            propagate(base, sites[k].z, in.hyp, in.probe, in.material, in.traversed_radiation_lengths, in.prop_cfg);
+            propagate(base, sites[k].z, in.hyp, in.field, in.material, in.traversed_radiation_lengths, in.prop_cfg);
         if (!prop) {
           return pass_failure(daf_status::propagation_failed, "propagation to site " + std::to_string(k) + " failed");
         }
@@ -199,7 +199,7 @@ namespace sand::tracker::kalman {
       double const variance = in.cal.time_variance();
       state current         = in.initial;
       for (std::size_t k = 0; k < in.sites.size(); ++k) {
-        auto const prop = propagate(current, in.sites[k].z, in.hyp, in.probe, in.material,
+        auto const prop = propagate(current, in.sites[k].z, in.hyp, in.field, in.material,
                                     in.traversed_radiation_lengths, in.prop_cfg);
         if (!prop) {
           return pass_failure(daf_status::propagation_failed,
@@ -343,7 +343,7 @@ namespace sand::tracker::kalman {
     return w;
   }
 
-  daf_outcome daf_fit(track& trk, const state& seed, sand::field_probe& probe, sand::material_probe& material,
+  daf_outcome daf_fit(track& trk, const state& seed, const sand::magnetic_field& field, sand::material_probe& material,
                       const reco_calibration& cal, const propagator_config& prop_cfg, const daf_config& cfg,
                       fit_direction dir) {
     // The result is rebuilt at each call; on failure it is left empty.
@@ -374,7 +374,7 @@ namespace sand::tracker::kalman {
         material.radiation_lengths(first, seed.tx(), seed.ty(), seed.direction, sites.back().z);
     res.traversed_radiation_lengths = traversed_radiation_lengths;
     auto const make_inputs          = [&](const state& initial) {
-      return fit_inputs{initial,  sites, trk.hypothesis, probe, material, traversed_radiation_lengths, cal,
+      return fit_inputs{initial,  sites, trk.hypothesis, field, material, traversed_radiation_lengths, cal,
                         prop_cfg, cfg};
     };
     fit_inputs const in   = make_inputs(seed);

@@ -18,8 +18,9 @@
  * Units used throughout sand::tracker::kalman:
  *  - lengths in mm, times in ns, momenta and masses in MeV: the CLHEP internal units, so values from CLHEP (for
  *    example CLHEP::c_light in mm/ns) can be used directly;
- *  - magnetic field in T, as a plain number: as given by sand::field_probe, in the "field_model" key of sand::geoinfo
- *    and in the values of the GDML. It is not converted to CLHEP internal units (where 1 T = CLHEP::tesla = 0.001).
+ *  - magnetic field in T, as a plain number: as given by sand::magnetic_field, in the "field_model" key of
+ *    sand::geoinfo and in the values of the GDML. It is not converted to CLHEP internal units (where 1 T = CLHEP::tesla
+ *    = 0.001).
  *
  * Physical constants come from CLHEP (Geant4/CLHEP/Units/PhysicalConstants.h and SystemOfUnits.h), with qualified
  * names; masses and charges come from the particle hypothesis (particle.hpp), which the bridge gets from
@@ -55,7 +56,7 @@
  * models, update and smoother. The measurement model applies to drift chambers and straw tubes alike.
  *
  * One library, sand_tracker_kalman_engine, in three parts. The core (kalman/) is independent of the digit format and
- * of the geometry service: it takes the field as a sand::field_probe, the particle as a particle_hypothesis, and the
+ * of the geometry service: it takes the field as a sand::magnetic_field, the particle as a particle_hypothesis, and the
  * calibration and settings as values; sand::tracker::kalman::session holds them for one caller. The global
  * sand::tracker::kalman::engine (engine.hpp) holds the configuration of the job and makes the sessions with the field
  * of sand::geoinfo. The bridge (kalman_bridge/) converts PDG codes to hypotheses with sand::particle_table and the

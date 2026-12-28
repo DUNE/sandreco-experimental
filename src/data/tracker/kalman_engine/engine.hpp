@@ -32,12 +32,12 @@ namespace sand::tracker::kalman {
    * calibration and propagation settings. The engine is a global, unique complex data object, so it is built once
    * per job from the "globals" section of the configuration and every module sees the same instance.
    *
-   * \par Immutable, no probes
+   * \par Immutable, no probe
    * The engine is not modified after construction, so many modules and threads can read it at the same time. For
-   * this reason it holds no lookup state: no field probe and no material probe. The operations that need the field,
+   * this reason it holds no lookup state, that is no material probe. The operations that need the field,
    * the material or the calibration, propagate() and fit() among them, are done by a sand::tracker::kalman::session,
-   * which holds its own probes and copies of the settings: the engine neither propagates nor fits. make_session() makes one;
-   * each module keeps its own session, one per thread, as a member:
+   * which holds its own material probe and copies of the settings: the engine neither propagates nor fits.
+   * make_session() makes one; each module keeps its own session, one per thread, as a member:
    *
    * \code{.cpp}
    * sand::tracker::kalman::session m_kf; // a member of the process, unbound
@@ -96,8 +96,9 @@ namespace sand::tracker::kalman {
    * boolean (check(const reco_calibration&), check(const propagator_config&), check(const daf_config&));
    * material_model.type must be one of the types above. Unknown keys are rejected, so that a misspelt key is not
    * silently ignored. A `"field"` key is unknown too: the field is configured by the `"field_model"` key of
-   * sand::geoinfo. A missing key, a value of the wrong type or out of its range, an unknown key and a sand::geoinfo
-   * without field throw std::invalid_argument, with a message that names the engine and the key.
+   * sand::geoinfo. A missing key, a value of the wrong type or out of its range, and an unknown key
+   * throw std::invalid_argument, with a message that names the engine and the key. A sand::geoinfo without field
+   * throws sand::geoinfo::field_not_configured.
    *
    * Example:
    * \code{.json}
@@ -126,7 +127,8 @@ namespace sand::tracker::kalman {
    public:
     /**
      * @brief Build the engine from its configuration (see the table above), with the field of sand::geoinfo.
-     * @throws std::invalid_argument on an invalid configuration, or if sand::geoinfo has no field
+     * @throws std::invalid_argument on an invalid configuration
+     * @throws sand::geoinfo::field_not_configured if sand::geoinfo has no field
      * @throws ufw::exception if the material cannot be built (for "stations", a material of the stations that is not
      *         in sand::material_table)
      */
@@ -144,7 +146,7 @@ namespace sand::tracker::kalman {
     const daf_config& daf_settings() const { return m_daf; }
 
     /**
-     * @brief A new session, with a probe of the field of sand::geoinfo, a probe of the material of the engine (none
+     * @brief A new session, with the field of sand::geoinfo, a probe of the material of the engine (none
      * with the "none" material model) and copies of the settings of the engine (calibration, propagator and DAF).
      *
      * The session must not outlive the engine and sand::geoinfo (both global data of the job).

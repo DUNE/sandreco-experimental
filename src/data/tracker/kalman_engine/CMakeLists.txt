@@ -3,8 +3,8 @@
 # target:
 #  - kalman/, the core, headers reachable as <kalman_engine/kalman/...>, namespace sand::tracker::kalman: state,
 #    propagator, material, measurement models, update, smoother, deterministic annealing filter on a kalman::track,
-#    and session. It takes the field as a sand::field_probe, the particle as a particle_hypothesis and the material as
-#    a sand::material_probe, and includes neither the geometry nor the tracker types;
+#    and session. It takes the field as a sand::magnetic_field, the particle as a particle_hypothesis and the material
+#    as a sand::material_probe, and includes neither the geometry nor the tracker types;
 #  - kalman_bridge/, the bridge between the tracker types and the core, headers reachable as
 #    <kalman_engine/kalman_bridge/...>: the conversion of a Kalman track to a sand::tracker::track and the one copy of
 #    a stored state (track_conversion.hpp), the summary of a fit for one hypothesis (hypothesis_summary.hpp), the

@@ -13,7 +13,7 @@
 #include <kalman_engine/kalman/propagator.hpp>
 #include <kalman_engine/kalman/track.hpp>
 
-#include <magnetic_field/magnetic_field.hpp>
+#include <magnetic_field/uniform_field.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -106,8 +106,9 @@ namespace sand::tracker::kalman::test {
    * line of the start (sand::material_probe::radiation_lengths(), as daf_fit() with a seed on the first plane), so
    * that the toy has the noise that the fit assumes.
    */
-  inline std::vector<toy_hit> make_track(const state& start, sand::field_probe& probe, sand::material_probe& mb,
-                                         std::mt19937& rng, const particle_hypothesis& hyp = mu) {
+  inline std::vector<toy_hit> make_track(const state& start, const sand::magnetic_field& field,
+                                         sand::material_probe& mb, std::mt19937& rng,
+                                         const particle_hypothesis& hyp = mu) {
     std::normal_distribution<double> g(0., 1.);
     std::vector<toy_hit> hits;
     state truth = start;
@@ -120,7 +121,7 @@ namespace sand::tracker::kalman::test {
       if (j > 0) {
         sand::pos_3d const position(truth.par[X], truth.par[Y], truth.z);
         for (auto const& l : mb.crossed_layers(position, truth.par[TX], truth.par[TY], truth.direction, z)) {
-          auto const r = propagate(truth, l.z, hyp, probe, prop);
+          auto const r = propagate(truth, l.z, hyp, field, prop);
           BOOST_REQUIRE(r);
           auto const m = material_step(r->out.par, l, hyp, +1, t_line);
           BOOST_REQUIRE(m);
@@ -132,7 +133,7 @@ namespace sand::tracker::kalman::test {
           truth.par[TX] += l11 * g1;
           truth.par[TY] += l21 * g1 + l22 * g2;
         }
-        auto const r = propagate(truth, z, hyp, probe, prop);
+        auto const r = propagate(truth, z, hyp, field, prop);
         BOOST_REQUIRE(r);
         truth = r->out;
       }
@@ -228,11 +229,11 @@ namespace sand::tracker::kalman::test {
   };
 
   /// Fit the sites with daf_fit() on a track with hypothesis hyp, with the settings of the toy unless given.
-  inline fitted fit_sites(const state& seed, const std::vector<site>& sites, sand::field_probe& probe,
+  inline fitted fit_sites(const state& seed, const std::vector<site>& sites, const sand::magnetic_field& field,
                           sand::material_probe& mb, const daf_config& cfg, const propagator_config& pc = prop,
                           const particle_hypothesis& hyp = mu) {
     track trk{hyp, sites, {}};
-    auto outcome = daf_fit(trk, seed, probe, mb, cal, pc, cfg);
+    auto outcome = daf_fit(trk, seed, field, mb, cal, pc, cfg);
     return {std::move(outcome), std::move(trk.fit)};
   }
 
@@ -331,15 +332,15 @@ namespace sand::tracker::kalman::test {
   template <typename MakeSeed>
   daf_stats run_sample_with(int direction, double noise_fraction, int n, unsigned int seed, const daf_config& cfg,
                             MakeSeed make_seed, bool true_side_only = false) {
-    uniform_probe bf(B, 0., 0.);
+    sand::uniform_field const bf(sand::dir_3d(B, 0., 0.));
     fixed_material mb(toy_layers());
     std::mt19937 rng(seed);
     daf_stats st;
     for (int k = 0; k < n; ++k) {
-      auto const hits    = make_track(random_start(direction, rng), bf.probe, mb.probe, rng);
+      auto const hits    = make_track(random_start(direction, rng), bf, mb.probe, rng);
       auto const sites   = true_side_only ? known_side_sites(hits) : ambiguous_sites(hits, noise_fraction, rng);
       auto const prior   = make_seed(hits.front().truth, rng);
-      auto const fitted_ = fit_sites(prior, sites, bf.probe, mb.probe, cfg);
+      auto const fitted_ = fit_sites(prior, sites, bf, mb.probe, cfg);
       auto const& res    = fitted_.fit;
       ++st.fits;
       if (!fitted_.ok()) {

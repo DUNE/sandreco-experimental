@@ -33,7 +33,7 @@
  * For a straight track (q/p = 0) the time of flight uses beta = 1 and the particle hypothesis has no effect.
  *
  * The equations are integrated with the classical fourth-order Runge-Kutta scheme; the field is read through a
- * sand::field_probe at the position of each of the four stages, so the scheme is a true RK4 in a non-uniform field
+ * sand::magnetic_field at the position of each of the four stages, so the scheme is a true RK4 in a non-uniform field
  * too. The Jacobian
  * F = d(state at z1)/d(state at z0) is integrated together with the state with the same stages, using dF/dz = A F
  * with A = dphi/dx. The derivatives of the field with respect to the position are neglected in A, which is exact for
@@ -103,15 +103,13 @@ namespace sand::tracker::kalman {
    * @param z_target Target plane [mm]. May be upstream or downstream of in.z.
    * @param hyp     Particle hypothesis (mass and |q|, see particle_hypothesis), used only for the time of flight
    *                (no effect for q/p = 0, where beta = 1).
-   * @param probe   Field probe, read at each Runge-Kutta stage (field in T at a global position in mm). Not const:
-   *                a probe may keep lookup state (see sand::field_probe).
+   * @param field   Magnetic field, read at each Runge-Kutta stage (field in T at a global position in mm)
    * @param cfg     Runge-Kutta settings (no default: from the configuration).
    * @return The propagated state and Jacobian, or nothing if the track becomes too steep.
    * @pre cfg passes check(const propagator_config&), max_step and max_slope finite and positive: not checked here, its
    *      owner (the engine) checks it on its configuration
    * @pre hyp.abs_charge > 0 and hyp.mass >= 0 (particle_hypothesis), not checked: hypothesis_from_pdg() of the bridge
    *      guarantees it
-   * @throws ufw::exception if the probe is unbound (sand::field_probe::field_at()).
    *
    * The direction of motion is a property of the particle (in.direction) and is not changed by propagating to a
    * plane on the other side: propagating a forward-going track to smaller z simply runs the equations backwards.
@@ -119,7 +117,7 @@ namespace sand::tracker::kalman {
    * See docs/kalman/propagation.md, section "Propagator f".
    */
   std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
-                                              sand::field_probe& probe, const propagator_config& cfg);
+                                              const sand::magnetic_field& field, const propagator_config& cfg);
 
   /**
    * @brief Propagate a state to the plane z_target through the magnetic field and the material.
@@ -127,7 +125,7 @@ namespace sand::tracker::kalman {
    * @param z_target Target plane [mm]. May be upstream or downstream of in.z.
    * @param hyp      Particle hypothesis (mass and |q|): time of flight, momentum p = |q| / |q/p|, energy loss and
    *                 scattering angle.
-   * @param probe    Field probe, as in the field-only propagate().
+   * @param field    Magnetic field, as in the field-only propagate().
    * @param material Material probe, queried once for the layers between in.z and z_target, with the position
    *                 (x, y, z), the slopes and the direction of in. Not const: a probe may keep lookup state (see
    *                 sand::material_probe).
@@ -156,7 +154,7 @@ namespace sand::tracker::kalman {
    * See docs/kalman/propagation.md, section "Material effects".
    */
   std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
-                                              sand::field_probe& probe, sand::material_probe& material,
+                                              const sand::magnetic_field& field, sand::material_probe& material,
                                               double traversed_radiation_lengths, const propagator_config& cfg);
 
 } // namespace sand::tracker::kalman

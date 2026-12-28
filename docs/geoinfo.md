@@ -25,9 +25,8 @@ Units: lengths in mm in the global frame of the loaded geometry, as written by e
 ## Magnetic field
 
 `geoinfo` owns the magnetic field of the job, built from its `"field_model"` key. The field types
-(`sand::magnetic_field`, `sand::uniform_field`, `sand::field_probe`) are in their own library, `sand_magnetic_field`,
-which does not depend on the geometry: they, the probes and their thread and lifetime rules are described in
-[its README](../src/data/common/magnetic_field/README.md).
+(`sand::magnetic_field`, `sand::uniform_field`) are in their own library, `sand_magnetic_field`, which does not depend
+on the geometry: they are described in [its README](../src/data/common/magnetic_field/README.md).
 
 ### Interface
 
@@ -35,23 +34,17 @@ Declared in `geoinfo/geoinfo.hpp`, which includes `magnetic_field/magnetic_field
 
 | Member                                   | Description                                                                  |
 |------------------------------------------|------------------------------------------------------------------------------|
-| `dir_3d field_at(const pos_3d&) const`   | B in tesla at a global position in mm                                        |
-| `field_probe make_field_probe() const`   | a new probe, the lookup object to be kept by the caller                      |
-| `bool has_field() const`                 | whether a field is configured                                                |
 | `const magnetic_field& field() const`    | the field description, today always a `uniform_field`                        |
 
-`field_at`, `make_field_probe` and `field` throw `geoinfo::field_not_configured` when the configuration has no
+`field()` throws `geoinfo::field_not_configured` when the configuration has no
 `"field_model"` key; the message says how to add one.
 
 ```cpp
 #include <geoinfo/geoinfo.hpp>
 
 auto const& gi = instance<sand::geoinfo>();
-sand::dir_3d b = gi.field_at(sand::pos_3d(0., -2384.73, 23910.)); // (0.6, 0, 0) T in the tracker
+sand::dir_3d b = gi.field().at(sand::pos_3d(0., -2384.73, 23910.)); // (0.6, 0, 0) T in the tracker
 ```
-
-A caller doing repeated lookups keeps a `sand::field_probe` from `make_field_probe()`, one per caller and per thread
-(see the README of `magnetic_field`).
 
 ### Configuration
 
@@ -82,13 +75,13 @@ as an alias nor ignored. This applies to `"field"` only: `geoinfo` does not chec
 ### Tests
 
 - `tests/standalone/geoinfo/geoinfo_field`: the `"field_model"` key reaches the field (value, description, the same
-  value at points in SAND, outside it and outside the world, from `field_at` and a probe); missing `"field_model"`
+  value at points in SAND, outside it and outside the world); missing `"field_model"`
   key; an invalid `"field_model"` stops the construction; the former key `"field"` is rejected, alone and next to a
-  valid `"field_model"`; probe against `field_at` on random points and lines.
+  valid `"field_model"`.
 - `tests/standalone/magnetic_field/magnetic_field`: the field types without the geometry (see the README of
   `magnetic_field`).
 - `tests/framework/041_geoinfo_field.json`: a job with a uniform field, checking points in the tracker, in the
-  calorimeter and outside the world with `field_at` and with a probe kept across events.
+  calorimeter and outside the world.
 
 The `geoinfo` standalone test loads the geometry from the sandreco data of the image, given by the CMake cache
 variable `SANDRECO_IMAGE_DATA_DIR` (default `/usr/local/share/sandreco/data`) and passed to every standalone test as

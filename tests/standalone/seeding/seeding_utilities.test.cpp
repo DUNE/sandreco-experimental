@@ -13,7 +13,7 @@
 #include <kalman_engine/kalman/propagator.hpp>
 #include <kalman_engine/kalman/session.hpp>
 #include <kalman_engine/kalman/state.hpp>
-#include <magnetic_field/magnetic_field.hpp>
+#include <magnetic_field/uniform_field.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -243,14 +243,14 @@ namespace {
 
   /// The wires of three stations (z = 0, 35, 70, views 10 mm apart) crossed by a state on the seed plane, the wire of
   /// each view nearest to the track, with the TDC of the measurement model, exact (no smearing) or smeared
-  std::vector<kf::located_hit> constructed_track(const kf::state& seed, sand::field_probe& probe, std::mt19937_64* rng,
-                                                 std::vector<int>* sides) {
+  std::vector<kf::located_hit> constructed_track(const kf::state& seed, const sand::magnetic_field& field,
+                                                 std::mt19937_64* rng, std::vector<int>* sides) {
     std::vector<kf::located_hit> hits;
     std::normal_distribution<double> gauss(0., s_cal.time_resolution);
     for (std::size_t st = 0; st < 3; ++st) {
       for (std::size_t v = 0; v < 3; ++v) {
         double const z = 35. * static_cast<double>(st) + s_view_step * static_cast<double>(v);
-        auto const at  = kf::propagate(seed, z, s_massless, probe, s_prop);
+        auto const at  = kf::propagate(seed, z, s_massless, field, s_prop);
         BOOST_TEST_REQUIRE(at.has_value());
         auto const& s  = at->out;
         auto h         = grid_hit(hits.size(), st, v, coordinate(s_angles[v], s.par[kf::X], s.par[kf::Y]), z);
@@ -271,8 +271,7 @@ namespace {
 
 BOOST_AUTO_TEST_CASE(time_of_a_constructed_track) {
   sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
-  sand::field_probe probe(field);
-  kf::session kfs(sand::field_probe(field), s_prop, s_cal, kf::test::standard_daf());
+  kf::session kfs(field, s_prop, s_cal, kf::test::standard_daf());
   kf::state truth;
   truth.z            = 70. + 2. * s_view_step; // the last view of the last station
   truth.direction    = +1;
@@ -283,7 +282,7 @@ BOOST_AUTO_TEST_CASE(time_of_a_constructed_track) {
   truth.par[kf::QOP] = -1. / 800.;
   truth.par[kf::T]   = 1234.5;
   std::vector<int> sides;
-  auto const hits = constructed_track(truth, probe, nullptr, &sides);
+  auto const hits = constructed_track(truth, field, nullptr, &sides);
   // The state of the station points is off by millimetres: hundreds of ns of drift time
   kf::state initial = truth;
   initial.par[kf::X] += 30.;
@@ -311,7 +310,7 @@ BOOST_AUTO_TEST_CASE(time_of_a_constructed_track) {
   sk::fit_config const usual{10, 0.01, 20., 0.5, 0.01, {0., -4., 4.}, 4.};
   std::vector<double> pulls;
   for (int i = 0; i < 500; ++i) {
-    auto const smeared = constructed_track(truth, probe, &rng, nullptr);
+    auto const smeared = constructed_track(truth, field, &rng, nullptr);
     auto const f       = sk::fit_seed(initial, smeared, kfs, usual, sand::dir_3d(0., 1., 0.));
     if (f.ok) {
       double const var = f.state.cov(kf::T, kf::T) + f.ambiguity * f.ambiguity;

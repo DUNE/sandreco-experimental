@@ -131,7 +131,7 @@ namespace sand::tracker::seeding::triplets {
    * @param window   Index of the window, stored in the seeds
    * @param range    The window, for the time cut of the seeds
    * @param tracker  The tracker of sand::geoinfo
-   * @param probe    Field probe, for the bending frame of each triplet
+   * @param field    Magnetic field, for the bending frame of each triplet
    * @param kfs      Session of the Kalman engine: propagation and calibration of the time fit and of seed_quality()
    * @param settings Settings
    * @param quality_failed Incremented for each fitted triplet dropped because seeding::seed_quality() failed, a
@@ -143,7 +143,7 @@ namespace sand::tracker::seeding::triplets {
    */
   std::vector<seed> build_triplet_seeds(const tracker_hits& hits, const std::vector<tracker_hits_index>& keys,
                                         std::size_t window, const reco::timerange& range,
-                                        const sand::geoinfo::tracker_info& tracker, sand::field_probe& probe,
+                                        const sand::geoinfo::tracker_info& tracker, const sand::magnetic_field& field,
                                         sand::tracker::kalman::session& kfs, const triplet_settings& settings,
                                         std::size_t& quality_failed);
 
