@@ -99,7 +99,7 @@ namespace sand {
   template <typename Camera>
   std::enable_if_t<std::is_base_of_v<geoinfo::grain_info::camera, Camera>, const Camera&>
   geoinfo::grain_info::at(channel_id::link_t id) {
-    auto comp = [id](auto cam) { return cam.id == id; };
+    auto comp = [id](const auto& cam) { return cam.id == id; };
     if constexpr (std::is_same_v<Camera, lens_camera>) {
       auto it = std::find_if(m_lens_cameras.begin(), m_lens_cameras.end(), comp);
       if (it != m_lens_cameras.end()) {
@@ -117,7 +117,7 @@ namespace sand {
   template <typename Camera>
   std::enable_if_t<std::is_base_of_v<geoinfo::grain_info::camera, Camera>, const Camera&>
   geoinfo::grain_info::at(const std::string& name) {
-    auto comp = [name](auto cam) { return cam.name == name; };
+    auto comp = [&name](const auto& cam) { return cam.name == name; };
     if constexpr (std::is_same_v<Camera, lens_camera>) {
       auto it = std::find_if(m_lens_cameras.begin(), m_lens_cameras.end(), comp);
       if (it != m_lens_cameras.end()) {

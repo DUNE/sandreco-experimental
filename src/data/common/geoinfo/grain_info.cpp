@@ -194,7 +194,7 @@ namespace sand {
   }
 
   const geoinfo::grain_info::camera& geoinfo::grain_info::at(channel_id::link_t id) const {
-    auto comp = [id](auto cam) { return cam.id == id; };
+    auto comp = [id](const auto& cam) { return cam.id == id; };
     auto it   = std::find_if(m_lens_cameras.begin(), m_lens_cameras.end(), comp);
     if (it != m_lens_cameras.end()) {
       return *it;
@@ -207,7 +207,7 @@ namespace sand {
   }
 
   const geoinfo::grain_info::camera& geoinfo::grain_info::at(const std::string& name) const {
-    auto comp = [name](auto cam) { return cam.name == name; };
+    auto comp = [&name](const auto& cam) { return cam.name == name; };
     auto it   = std::find_if(m_lens_cameras.begin(), m_lens_cameras.end(), comp);
     if (it != m_lens_cameras.end()) {
       return *it;
