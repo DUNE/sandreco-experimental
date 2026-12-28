@@ -340,20 +340,12 @@ The DAF states "the candidates of a site lie on the plane of the site" as a prec
 | `wire_axes.hpp/.cpp` | The unit vectors along and across a wire (issue 210) |
 | `propagation.hpp/.cpp` | RK4 propagation of the state and its Jacobian in the field, with the material steps |
 | `multiple_scattering.hpp/.cpp` | The Highland formula and its covariance |
-| `energy_loss.hpp/.cpp` | The energy loss: mean, fluctuations, and the mixture of components, in a `boost::container::static_vector` |
+| `energy_loss.hpp/.cpp` | The energy loss: mean and fluctuations |
 | `material_step.hpp/.cpp` | The crossing of one layer: energy loss and scattering applied to the state |
 | `update.hpp/.cpp` | Kalman update (Joseph form) |
 | `smoother.hpp/.cpp` | RTS smoother |
 | `track.hpp` | The input and result of a fit: sites, candidates, `daf_result` |
 | `daf.hpp/.cpp` | The deterministic annealing filter; the positive-definite check uses ROOT (`ROOT::Math::CholeskyDecomp`) |
-
-**Boost.** The hand-written `fixed_capacity_vector` is replaced by `boost::container::static_vector` (rule 5). The
-development image has the Boost headers (1.75), which the tests already need. `energy_loss.hpp` is a public header, so
-the CMake of `sand_tracker_tracker_kalman` declares Boost (`Boost::headers`) as a public dependency of the core, visible
-to its users; before step 4 Boost was declared only for the tests (`tools/cmake/standalone_test.cmake`). The package
-configuration of sandreco (`Config.cmake.in`) finds none of the dependencies of its targets, ROOT included, and step 4
-leaves it so. `sand_geoinfo` already uses Boost (`boost::combine` in `ecal_info.cpp`) without declaring it: to be
-reported to the geoinfo maintainers.
 
 Where step 4 departs from this page as it was, and why:
 
@@ -363,9 +355,6 @@ Where step 4 departs from this page as it was, and why:
   turns an infinite dz into a NaN. "No hand-written dot or cross" holds for the 3-vectors.
 - The unit vectors (the direction of a wire, the bending frame, the direction of a triplet) are divided component by
   component: `dir_3d / a` and `Unit()` multiply by 1 / a, which rounds differently, and the outputs must stay the same.
-- A mixture is filled with `add_component()`, which throws `std::length_error` through `UFW_EXCEPT` past the
-  capacity. The construction from a list and `push_back()` past it throw the `std::bad_alloc` of Boost: a container
-  of Boost cannot report through ufw, and both cases are tested.
 - The positive-definite check of the DAF checks first that every element is finite: `CholeskyDecomp` rejects a pivot
   only when it is <= 0, so a matrix with a NaN would pass it. On the 30 Release samples the old and the new check
   agree on all 3.0 · 10^8 calls.
@@ -848,6 +837,8 @@ Kalman filter. The first piece of the new design gives each of them its own plac
   variance, and returns the state.
 - **Wire**: the formulas take the wire of geoinfo; `wire_geometry` and `to_wire_geometry()` are removed. A candidate of
   the fit has the constants of its own wire, so the t0 and the time error can differ from wire to wire.
+- **Energy loss**: one mean and one variance for each layer. The mixture of components, written for the bremsstrahlung
+  of electrons (issue 174), is removed: every particle had one component. Electrons are still rejected.
 - **Session**: removed. The modules take field, material and settings from the globals and pass them to the functions,
   in a `propagation_setup` or a `fit_setup`. The engine has only `max_step` and the block `daf`; the largest slope is
   the constant `s_max_slope`.

@@ -388,10 +388,6 @@ The new q/p is sign(q) |q| / p1. theta0 ([Process noise matrix Q](#process-noise
 ([Energy-loss fluctuations](#energy-loss-fluctuations)) use the momentum at Em. The time is not changed by the step. A
 straight track (q/p = 0) is unchanged and gets no noise.
 
-The step is computed for each component of the energy-loss model and the results are reduced to one Gaussian
-([Mixture of energy-loss components](#mixture-of-energy-loss-components)). Every particle supported today has one
-component, so `material_step()` returns the step described here, unchanged.
-
 Accuracy: on the layers crossed by the simulated protons of 100 and 200 MeV
 ([With the material of the stations](validation.md#with-the-material-of-the-stations)), the energy loss of one step is compared with a reference
 that integrates the same dE/dx along the path with 10^4 Runge-Kutta steps. The relative error of the loss, by the
@@ -435,12 +431,10 @@ The noise is not differentiated.
 `layer_path_length()`, `highland_theta0()`, `scattering_noise()`, `density_effect_delta()`, `bethe_bloch()`,
 `max_energy_transfer()`, `landau_xi()`, `bohr_energy_variance()`,
 `energy_loss_sign()` and `material_step()`, which take a `sand::material_layer`, and the
-constants `s_bethe_k` and `s_highland_*`; the output of `material_step()` is `material_effects` (`par`, `F`, `noise`,
-`energy_change`, `energy_variance`). The mixture and its reduction are described in
-[Mixture of energy-loss components](#mixture-of-energy-loss-components). `propagate()` is in
-`propagation.cpp`. `material_step()` throws `std::invalid_argument`
-for an electron or a positron, as `propagate()`, and for traversed radiation lengths that are negative or
-not finite (`check_traversed_radiation_lengths()`).
+constants `s_bethe_k` and `s_highland_*`; the output of `material_step()` is `material_effects` (`par`, `F`, `noise`).
+`propagate()` is in `propagation.cpp`. `material_step()` throws `std::invalid_argument` for an electron or a positron,
+as `propagate()`, and for traversed radiation lengths that are negative or not finite
+(`check_traversed_radiation_lengths()`).
 
 **Approximations.**
 
@@ -504,100 +498,10 @@ beyond 3 sigma, and brings the q/p pulls of the stopping protons fitted against 
 1.45; the momentum bias and resolution of every sample change by at most 0.04 percentage points. It is the model of the
 library.
 
-**Implementation.** The ionisation term of the energy-loss model is the mean dE/dx, `bethe_bloch(p, particle, layer)`,
-and var(E), `bohr_energy_variance(p, particle, layer, length)` (from `landau_xi()` and `max_energy_transfer()`); every
-caller needs one of the two, and calls it. `material_step()` integrates the rate and puts the variance in the noise;
-`material_effects::energy_variance` is the var(E) used. The other energy-loss processes, such as the bremsstrahlung of
-electrons (issue [174](https://baltig.infn.it/dune/sandreco/-/issues/174)), enter as components of a mixture
-([Mixture of energy-loss components](#mixture-of-energy-loss-components)).
-
-### Mixture of energy-loss components
-
-The energy-loss model of a layer is a weighted mixture of components; the material step computes the effect of each
-component on the state, and the propagator uses their reduction to one Gaussian. Every particle supported today
-(muons, pions, kaons, protons, nuclei) has one component of weight 1, the ionisation of
-[Energy-loss fluctuations](#energy-loss-fluctuations): the mixture is the step of
-[Material effects](#material-effects), and the results of the library are the same, bit for bit, as without it. The
-mixture is there so that the bremsstrahlung of electrons (issue [174](https://baltig.infn.it/dune/sandreco/-/issues/174))
-and a Gaussian-sum filter can be added without changing the material step, the propagator or the filter. Until then
-`energy_loss_model()` rejects electrons and positrons
-([Supported particle hypotheses](usage.md#supported-particle-hypotheses)).
-
-**Components.** A component (`energy_loss_component`) has a weight and a kept fraction; the ionisation is the same
-for all components and the material step applies it to each:
-
-- the ionisation (`bethe_bloch()` for the rate, `bohr_energy_variance()` for the variance) is integrated through the
-  layer with the implicit midpoint, and its variance gives the noise of q/p at the midpoint energy Em, as in
-  [Material effects](#material-effects);
-- the kept fraction z (`kept_fraction`, mean of z, and `kept_fraction_variance`, var(z); 1 and 0 by default) is a
-  discrete loss, E_out = z E_in: along the motion it multiplies the energy Ec left after the ionisation,
-
-```
-eta = +1:   Ec = E0 - Delta s dE/dx(Em),    Em = (E0 + Ec) / 2,    E1 = z Ec
-eta = -1:   Ec = E0 / z,                    E1 = Ec + Delta s dE/dx(Em),    Em = (Ec + E1) / 2
-```
-
-  Against the motion the energy is first divided by z and the ionisation loss is then given back, so that a forward
-  and a backward step through the layer are inverse to each other, as for the ionisation alone. The noise of z is
-  var(E) = Ec^2 var(z) on the energy that z multiplies: along the motion it is added on E1, Q(q/p, q/p) +=
-  (d(q/p)/dE (E1))^2 Ec^2 var(z); against the motion it is var(E0 / z) = E0^2 var(z) / z^4 on Ec, carried to E1 by
-  dE1/dEc. In the Jacobian, dE1/dE0 and dE1/d(Delta s) of the continuous part are multiplied by z along the motion,
-  and dE1/dE0 is divided by z against it.
-
-The components of a Bethe-Heitler mixture differ only in the weight and in z, which is why a component carries no
-continuous loss of its own. Multiple scattering is the same for all components: theta0 at the mean of the midpoint
-energies Em of the components that do not stop, weighted by their weights (for one component, its own Em).
-
-**Processes.** The model of the layer is `energy_loss_model(particle, layer, length)`. The ionisation is not a
-component: it is applied to every component. Today the model is one component of weight 1 and z = 1, the ionisation
-alone; for electrons and positrons issue 174 returns the components of the bremsstrahlung, each with the ionisation.
-There is no other discrete process, so there is no combination of mixtures.
-
-**Capacity.** The mixtures (`energy_loss_mixture`, `material_mixture`) are `boost::container::static_vector` of
-capacity `max_energy_loss_components` = 6, with the storage inside the object: a layer crossed allocates nothing on
-the heap. 6 is the largest Bethe-Heitler mixture issue 174 needs (the Gaussian-mixture approximations of the
-Bethe-Heitler distribution used by Gaussian-sum filters have up to 6 components). A component is added with
-`add_component()`: a seventh throws `std::length_error`. Past the capacity, `push_back()` and the construction from a
-list throw the `std::bad_alloc` of Boost.
-
-**Reduction.** `reduce_material_mixture()` collapses the effects of the components to one, by moment matching. The
-components that stop in the layer are dropped and the weights w_k of the others renormalised to sum to 1; if all stop,
-there is no result, and the propagation fails as for a particle that stops today. Then
-
-```
-q/p             = sum_k w_k (q/p)_k
-Q               = sum_k w_k Q_k,    Q(q/p, q/p) += sum_k w_k ((q/p)_k - q/p)^2
-F               = sum_k w_k F_k
-energy_change   = sum_k w_k dE_k
-energy_variance = sum_k w_k var_k + sum_k w_k (dE_k - energy_change)^2
-```
-
-The other parameters are the same for all components. The mean and the variance of q/p are those of the mixture. The
-mean Jacobian is exact for one component and the standard approximation of the Gaussian-sum filters otherwise (it is
-not the derivative of the mean when the weights depend on the state). With one component left, the reduction returns
-it unchanged, without arithmetic, so the results of today do not change.
-
-**Bremsstrahlung and Gaussian-sum filter.** Issue [174](https://baltig.infn.it/dune/sandreco/-/issues/174) adds a
-bremsstrahlung process for electrons and positrons in `energy_loss_model()`, with the ionisation applied to each of
-its components:
-
-- as one Gaussian, a component with a kept fraction of mean and variance those of the Bethe-Heitler distribution of z
-  for t = Delta s / X0; the reduction is then the single-Gaussian electron model;
-- as a mixture, the Bethe-Heitler distribution approximated by at most 6 Gaussians in z (weights, means and
-  variances, as functions of t), each one a component.
-
-In both cases the material step, its output and the propagator are unchanged: the propagator, and therefore the
-filter, the smoother and the DAF, use the reduced effects. A Gaussian-sum filter (step 33 of the plan) will instead
-call `material_step_mixture()` and keep one Kalman filter per component, with the weights of the components.
-
-**Implementation.** `energy_loss.hpp`, `material_step.hpp` and their `.cpp`: `energy_loss_component`,
-`energy_loss_mixture`, `max_energy_loss_components`, `add_component()`, `energy_loss_model()`,
-`material_step_mixture(par, layer, particle, eta, model, traversed_radiation_lengths)`, whose output is a
-`material_mixture` of `material_component` (`weight`, and `effects`, empty if the component stops), and
-`reduce_material_mixture()`. `material_step(par, layer, particle, eta, traversed_radiation_lengths)` is the reduction of
-`material_step_mixture()` with `energy_loss_model()`. Electrons and positrons have, like the other particles, the
-ionisation component only: nothing rejects them, and their results are not physical (no bremsstrahlung, and the
-Bethe-Bloch formula of heavy particles).
+**Implementation.** The mean dE/dx is `bethe_bloch(p, particle, layer)`, and var(E),
+`bohr_energy_variance(p, particle, layer, length)` (from `landau_xi()` and `max_energy_transfer()`); every caller needs
+one of the two, and calls it.
+`material_step()` integrates the rate and puts the variance in the noise.
 
 ## Material models
 
@@ -644,10 +548,9 @@ station. The construction stops the job for a material that is not in the table 
   100 MeV (pull width 0.48) and slightly small at 200 MeV (1.45), with tails beyond 3 sigma in 10-12% of the fits; the
   Landau tail is not modelled (a Gaussian-sum filter would).
 - Electrons and positrons: outside the model (Moller and Bhabha ionisation, bremsstrahlung, issue
-  [174](https://baltig.infn.it/dune/sandreco/-/issues/174)), which is ready for them as a mixture of components
-  ([Mixture of energy-loss components](#mixture-of-energy-loss-components)). Until then they are rejected with
-  `std::invalid_argument`, by PDG code (11, -11), at the entry of `daf_fit()` and of `propagate()` with material and in
-  `energy_loss_model()` and the material steps ([Supported particle hypotheses](usage.md#supported-particle-hypotheses)).
+  [174](https://baltig.infn.it/dune/sandreco/-/issues/174)). Until then they are rejected with
+  `std::invalid_argument`, by PDG code (11, -11), at the entry of `daf_fit()` and of `propagate()` and in
+  `material_step()` ([Supported particle hypotheses](usage.md#supported-particle-hypotheses)).
 - Field map: the field comes from `sand::geoinfo` ([Units, frame and field](conventions.md#units-frame-and-field)). A
   non-uniform map will be another type of `sand::magnetic_field`. The
   bias of dy in the comparison with the edep-sim truth ([Open: the dy bias](validation.md#open-the-dy-bias)) will be

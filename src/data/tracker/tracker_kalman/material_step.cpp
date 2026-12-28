@@ -1,7 +1,6 @@
 #include "material_step.hpp"
 
 #include <cmath>
-#include <stdexcept>
 
 #include <ufw/utils.hpp>
 
@@ -11,312 +10,165 @@ namespace sand::tracker::kalman {
     return l.thickness * std::sqrt(1. + tx * tx + ty * ty);
   }
 
-  void mixture_capacity_exceeded(std::size_t capacity) {
-    UFW_EXCEPT(std::length_error,
-               fmt::format("sand::tracker::kalman::add_component: the mixture has already {} components", capacity));
-  }
-
   namespace {
 
-    // Implicit midpoint by fixed-point iteration, E_b = E_a - s L f((E_a + E_b) / 2), f = dE/dx: the contraction
-    // factor L |f'| / 2 is tiny for thin layers, and the iteration converges in a few steps (see the test
-    // implicit_midpoint_iterations). Near the end of the range the explicit start overshoots and the iteration then
-    // converges slowly, with a contraction factor of about 0.56: at most 126 iterations in the 1.5e8 material steps of
-    // the fits of all the 20 gun samples (stopping protons of 100 and 200 MeV), and 126 also for a proton that stops
-    // just beyond a graphite layer, the worst case found. The cap is safely above them; if it is ever reached the step
-    // fails as for a particle that stops (a non-converged energy is never used), and a Newton step with the derivative
-    // of dE/dx already computed for the Jacobian is the remedy.
+    // Near the end of the range the explicit start overshoots and the iteration converges slowly, with a contraction
+    // factor of about 0.56: at most 126 iterations in the 1.5e8 material steps of the fits of all the 20 gun samples
+    // (stopping protons of 100 and 200 MeV), and 126 also for a proton that stops just beyond a graphite layer, the
+    // worst case found. The maximum is safely above them; if it is ever reached the step fails as for a particle that
+    // stops, and a Newton step with the derivative of dE/dx already computed for the Jacobian is the remedy.
     constexpr int s_max_midpoint_iterations = 200;   // maximum number of iterations
-    constexpr double s_midpoint_tolerance   = 1e-14; // relative tolerance on the energy, |E_b(n+1) - E_b(n)| / E_a
+    constexpr double s_midpoint_tolerance   = 1e-14; // largest change of the energy at convergence, relative
 
-  } // namespace
+    double momentum(double energy, double mass) { return std::sqrt(energy * energy - mass * mass); }
 
-  namespace detail {
-
-    std::optional<double> midpoint_iteration(double ea, const sand::particle& particle, const sand::material_layer& l,
-                                             double len, double s, int max_iterations) {
-      double const mass = particle.mass;
-      auto dedx_at      = [&](double e) -> double {
-        if (e <= mass) {
-          return -1.;
-        }
-        return bethe_bloch(std::sqrt(e * e - mass * mass), particle, l);
-      };
-      double f0 = dedx_at(ea);
-      if (!(f0 > 0.) || !std::isfinite(f0)) {
-        return std::nullopt;
+    // dE/dx at an energy [MeV/mm]; not positive for a particle that has stopped
+    double energy_loss_rate(double energy, const sand::particle& particle, const sand::material_layer& layer) {
+      if (energy <= particle.mass) {
+        return -1.;
       }
-      double eb      = ea - s * len * f0;
-      bool converged = false;
-      for (int it = 0; it < max_iterations; ++it) {
-        double const em = 0.5 * (ea + eb);
-        double const f  = dedx_at(em);
-        if (!(f > 0.) || !std::isfinite(f) || eb <= mass) {
-          return std::nullopt;
-        }
-        double const next = ea - s * len * f;
-        converged         = std::abs(next - eb) < s_midpoint_tolerance * ea;
-        eb                = next;
-        if (converged) {
-          break;
-        }
-      }
-      if (!converged) {
-        UFW_DEBUG("sand::tracker::kalman: the implicit-midpoint iteration of the energy loss did not converge in {} "
-                  "iterations (E = {} MeV, path {} mm in {}, loss sign {}): no result, as for a particle that stops",
-                  max_iterations, ea, len, l.material.name, s);
-        return std::nullopt;
-      }
-      if (eb <= mass) {
-        return std::nullopt;
-      }
-      return eb;
+      return bethe_bloch(momentum(energy, particle.mass), particle, layer);
     }
 
-  } // namespace detail
+    // Below its range of validity the Bethe-Bloch formula is not positive: the particle stops
+    bool is_moving(double rate) { return rate > 0. && std::isfinite(rate); }
 
-  namespace {
-
-    // Midpoint energy returned by energy_loss_step() for a particle that stops: energies are positive
-    constexpr double s_stopped = -1.;
-
-    // The energy-loss part of material_step_mixture() for one component (see its documentation), written in res: par,
-    // F, the q/p element of the noise, energy_change and energy_variance. Returns the midpoint energy of the continuous
-    // part [MeV], or s_stopped if the particle stops in the layer (res is then unspecified). The effects are written
-    // in place, so that the 6 x 6 matrices are not copied.
-    double energy_loss_step(const state::vector_t& par, const sand::material_layer& l, const sand::particle& particle,
-                            double s, double len, const energy_loss_component& c, material_effects& res) {
-      res.par           = par;
-      res.F             = ROOT::Math::SMatrixIdentity();
-      double const qop0 = par[state::QOP];
-      double const tx   = par[state::TX];
-      double const ty   = par[state::TY];
-      double const mass = particle.mass;
-      double const z    = c.kept_fraction;
-      double const vz   = c.kept_fraction_variance;
-      double const q    = qop0 > 0 ? std::abs(particle.charge) : -std::abs(particle.charge); // signed charge [e]
-      double const p0   = std::abs(particle.charge) / std::abs(qop0);                        // p = |q| / |q/p|
-      double const e0   = std::sqrt(p0 * p0 + mass * mass);
-      // Energy at the start of the continuous part: along the motion the fraction z applies after it, against the
-      // motion it is inverted first
-      double const ea = s > 0 ? e0 : e0 / z;
-      if (ea <= mass) {
-        return s_stopped;
-      }
-
-      auto dedx_at = [&](double e) -> double {
-        if (e <= mass) {
-          return -1.;
-        }
-        return bethe_bloch(std::sqrt(e * e - mass * mass), particle, l);
-      };
-
-      std::optional<double> const mid = detail::midpoint_iteration(ea, particle, l, len, s, s_max_midpoint_iterations);
-      if (!mid) {
-        return s_stopped;
-      }
-      double const eb = *mid;
-      double const em = 0.5 * (ea + eb);
-      double const f  = dedx_at(em);
-      if (!(f > 0.) || !std::isfinite(f)) {
-        return s_stopped;
-      }
-      // Energy after the step: along the motion the fraction z applies at the end
-      double const e1 = s > 0 ? z * eb : eb;
-      if (e1 <= mass) {
-        return s_stopped;
-      }
-      double const p1 = std::sqrt(e1 * e1 - mass * mass);
-
-      // df/dE by central differences, step relative to the kinetic energy at the midpoint
-      double const h  = 1e-4 * (em - mass);
-      double const fp = (dedx_at(em + h) - dedx_at(em - h)) / (2. * h);
-
-      double const den     = 1. + 0.5 * s * len * fp;
-      double const db_da   = (1. - 0.5 * s * len * fp) / den; // d(eb)/d(ea) of the continuous part
-      double const db_dl   = -s * f / den;                    // d(eb)/dL of the continuous part
-      double const de1_de0 = s > 0 ? z * db_da : db_da / z;
-      double const de1_dl  = s > 0 ? z * db_dl : db_dl;
-      double const dq1_de1 = -q * e1 / (p1 * p1 * p1);
-      double const n       = std::sqrt(1. + tx * tx + ty * ty);
-
-      res.par[state::QOP]           = q / p1;
-      res.F(state::QOP, state::QOP) = (e1 * p0 * p0 * p0) / (e0 * p1 * p1 * p1) * de1_de0;
-      res.F(state::QOP, state::TX)  = dq1_de1 * de1_dl * l.thickness * tx / n;
-      res.F(state::QOP, state::TY)  = dq1_de1 * de1_dl * l.thickness * ty / n;
-      res.energy_change = e1 - e0;
-
-      // Fluctuations of the continuous loss at the midpoint, the same in both directions:
-      // var(q/p) = (d(q/p)/dE)^2 var(E)
-      double const pm     = std::sqrt(em * em - mass * mass);
-      double const dq_de  = -q * em / (pm * pm * pm);
-      res.energy_variance = bohr_energy_variance(pm, particle, l, len);
-      res.noise(state::QOP, state::QOP) = dq_de * dq_de * res.energy_variance;
-      if (vz > 0.) {
-        // Fluctuations of z, var(E) = Ec^2 var(z) on the energy Ec that z multiplies along the motion. Along the
-        // motion they are on e1; against it on ea = e0 / z, var(ea) = e0^2 var(z) / z^4, carried to e1 by db/da.
-        double const ec     = s > 0 ? eb : ea;
-        double const var_e1 = s > 0 ? ec * ec * vz : db_da * db_da * e0 * e0 * vz / (z * z * z * z);
-        res.noise(state::QOP, state::QOP) += dq1_de1 * dq1_de1 * var_e1;
-        res.energy_variance += ec * ec * vz;
-      }
-      return em;
-    }
-
-    bool positive_finite(double x) { return x > 0. && std::isfinite(x); }
-
-    // material_step_mixture() for a hypothesis, a model and traversed radiation lengths already checked
-    material_mixture checked_step_mixture(const state::vector_t& par, const sand::material_layer& l,
-                                          const sand::particle& particle, int loss_sign,
-                                          const energy_loss_mixture& model, double traversed_radiation_lengths) {
-      material_mixture res;
-      double const tx  = par[state::TX];
-      double const ty  = par[state::TY];
-      double const len = layer_path_length(l, tx, ty);
-      if (par[state::QOP] == 0. || len <= 0.) {
-        material_effects unchanged;
-        unchanged.par = par;
-        unchanged.F   = ROOT::Math::SMatrixIdentity();
-        for (auto const& c : model) {
-          res.push_back({c.weight, unchanged});
-        }
-        return res;
-      }
-
-      // Energy loss of each component, in place in res. Multiple scattering is the same for all components: at the
-      // midpoint energy of the only component that does not stop, or at the mean of the midpoint energies weighted by
-      // the weights.
-      std::size_t alive = 0;
-      double w_sum      = 0.;
-      double w_em       = 0.;
-      double em         = 0.;
-      for (auto const& m : model) {
-        auto& c          = res.emplace_back();
-        c.weight         = m.weight;
-        double const emk = energy_loss_step(par, l, particle, loss_sign, len, m, c.effects.emplace());
-        if (emk != s_stopped) {
-          ++alive;
-          em = emk;
-          w_sum += m.weight;
-          w_em += m.weight * emk;
-        } else {
-          c.effects.reset();
-        }
-      }
-      if (alive == 0) {
-        return res;
-      }
-      if (alive > 1) {
-        em = w_em / w_sum;
-      }
-      double const pm    = std::sqrt(em * em - particle.mass * particle.mass);
-      double const theta = highland_theta0(pm, particle, len, l.material.radiation_length, traversed_radiation_lengths);
-      for (auto& c : res) {
-        if (c.effects) {
-          double const qq                          = c.effects->noise(state::QOP, state::QOP);
-          c.effects->noise           = scattering_noise(theta, tx, ty);
-          c.effects->noise(state::QOP, state::QOP) = qq;
-        }
-      }
-      return res;
+    // d(q/p)/dE, with the signed charge
+    double qop_energy_derivative(double charge, double energy, double momentum) {
+      return -charge * energy / (momentum * momentum * momentum);
     }
 
   } // namespace
 
-  material_mixture material_step_mixture(const state::vector_t& par, const sand::material_layer& l,
-                                         const sand::particle& particle, int loss_sign,
-                                         const energy_loss_mixture& model, double traversed_radiation_lengths) {
-    reject_electron(particle, "sand::tracker::kalman::material_step");
-    check_traversed_radiation_lengths(traversed_radiation_lengths, "sand::tracker::kalman::material_step_mixture");
-    if (model.empty()) {
-      UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::material_step_mixture: the energy-loss model is empty");
-    }
-    for (auto const& c : model) {
-      if (!positive_finite(c.weight) || !positive_finite(c.kept_fraction) || !(c.kept_fraction_variance >= 0.)
-          || !std::isfinite(c.kept_fraction_variance)) {
-        UFW_EXCEPT(std::invalid_argument,
-                   "sand::tracker::kalman::material_step_mixture: an energy-loss component needs a positive weight, "
-                   "a positive kept fraction and a variance >= 0, all finite");
-      }
-    }
-    return checked_step_mixture(par, l, particle, loss_sign, model, traversed_radiation_lengths);
-  }
-
-  std::optional<material_effects> reduce_material_mixture(const material_mixture& mixture) {
-    if (mixture.empty()) {
-      UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::reduce_material_mixture: the mixture is empty");
-    }
-    const material_effects* first = nullptr;
-    std::size_t alive             = 0;
-    double w_sum                  = 0.;
-    for (auto const& c : mixture) {
-      if (!positive_finite(c.weight)) {
-        UFW_EXCEPT(std::invalid_argument,
-                   "sand::tracker::kalman::reduce_material_mixture: the weights must be positive and finite");
-      }
-      if (c.effects) {
-        if (!first) {
-          first = &*c.effects;
-        }
-        ++alive;
-        w_sum += c.weight;
-      }
-    }
-    if (alive == 0) {
+  std::optional<double> detail::midpoint_iteration(double energy_before, const sand::particle& particle,
+                                                   const sand::material_layer& layer, double length, int loss_sign,
+                                                   int max_iterations) {
+    double const first_rate = energy_loss_rate(energy_before, particle, layer);
+    if (!is_moving(first_rate)) {
       return std::nullopt;
     }
-    if (alive == 1) {
-      return *first;
-    }
-    for (auto const& c : mixture) {
-      if (!c.effects) {
-        continue;
+    double energy_after = energy_before - loss_sign * length * first_rate;
+    for (int iteration = 0; iteration < max_iterations; ++iteration) {
+      double const rate = energy_loss_rate(0.5 * (energy_before + energy_after), particle, layer);
+      if (!is_moving(rate) || energy_after <= particle.mass) {
+        return std::nullopt;
       }
-      for (unsigned i = 0; i < first->par.kSize; ++i) {
-        if (i != state::QOP && !(c.effects->par[i] == first->par[i])) {
-          UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::reduce_material_mixture: the components differ in "
-                                            "a parameter other than q/p");
-        }
-      }
-    }
-
-    material_effects res;
-    res.par       = first->par;
-    double qop    = 0.;
-    double change = 0.;
-    for (auto const& c : mixture) {
-      if (c.effects) {
-        double const w = c.weight / w_sum;
-        qop += w * c.effects->par[state::QOP];
-        change += w * c.effects->energy_change;
-        res.F += w * c.effects->F;
-        res.noise += w * c.effects->noise;
-        res.energy_variance += w * c.effects->energy_variance;
+      double const next    = energy_before - loss_sign * length * rate;
+      bool const converged = std::abs(next - energy_after) < s_midpoint_tolerance * energy_before;
+      energy_after         = next;
+      if (converged) {
+        return energy_after > particle.mass ? std::optional<double>(energy_after) : std::nullopt;
       }
     }
-    for (auto const& c : mixture) {
-      if (c.effects) {
-        double const w  = c.weight / w_sum;
-        double const dq = c.effects->par[state::QOP] - qop;
-        double const de = c.effects->energy_change - change;
-        res.noise(state::QOP, state::QOP) += w * dq * dq;
-        res.energy_variance += w * de * de;
-      }
-    }
-    res.par[state::QOP] = qop;
-    res.energy_change = change;
-    return res;
+    UFW_DEBUG("sand::tracker::kalman: the implicit-midpoint iteration of the energy loss did not converge in {} "
+              "iterations (E = {} MeV, path {} mm in {}, loss sign {}): no result, as for a particle that stops",
+              max_iterations, energy_before, length, layer.material.name, loss_sign);
+    return std::nullopt;
   }
 
-  std::optional<material_effects> material_step(const state::vector_t& par, const sand::material_layer& l,
+  namespace {
+
+    // A particle in a layer. The loss, its fluctuations and the scattering are taken at the middle energy, the same in
+    // the two directions, so that a forward and a backward step are inverse to each other.
+    struct layer_crossing {
+      double charge;        // signed as q/p [e]
+      double length;        // path in the material [mm]
+      int loss_sign;        // +1 to lose energy, -1 to gain it
+      double energy_before; // [MeV]
+      double energy_middle;
+      double energy_after;
+      double rate; // dE/dx at the middle energy [MeV/mm]
+    };
+
+    // The crossing of a layer, or nothing if the particle stops in it
+    std::optional<layer_crossing> cross_layer(double qop, const sand::particle& particle,
+                                              const sand::material_layer& layer, double length, int loss_sign) {
+      double const absolute_charge = std::abs(particle.charge);
+      double const momentum_before = absolute_charge / std::abs(qop);
+      double const energy_before   = std::sqrt(momentum_before * momentum_before + particle.mass * particle.mass);
+      auto const energy_after =
+          detail::midpoint_iteration(energy_before, particle, layer, length, loss_sign, s_max_midpoint_iterations);
+      if (!energy_after) {
+        return std::nullopt;
+      }
+      double const energy_middle = 0.5 * (energy_before + *energy_after);
+      double const rate          = energy_loss_rate(energy_middle, particle, layer);
+      if (!is_moving(rate)) {
+        return std::nullopt;
+      }
+      return layer_crossing{qop > 0 ? absolute_charge : -absolute_charge,
+                            length,
+                            loss_sign,
+                            energy_before,
+                            energy_middle,
+                            *energy_after,
+                            rate};
+    }
+
+    // The Jacobian is the identity but for the q/p row: the energy after the layer depends on the energy before it and,
+    // through the path in the material, on the slopes
+    state::matrix_t step_jacobian(const state::vector_t& par, const layer_crossing& crossing,
+                                  const sand::particle& particle, const sand::material_layer& layer) {
+      double const middle = crossing.energy_middle;
+      // d(dE/dx)/dE by central differences, with a step relative to the kinetic energy
+      double const step = 1e-4 * (middle - particle.mass);
+      double const rate_derivative =
+          (energy_loss_rate(middle + step, particle, layer) - energy_loss_rate(middle - step, particle, layer))
+          / (2. * step);
+      double const change          = 0.5 * crossing.loss_sign * crossing.length * rate_derivative;
+      double const after_to_before = (1. - change) / (1. + change);                       // dE1/dE0
+      double const after_to_length = -crossing.loss_sign * crossing.rate / (1. + change); // dE1/dL
+
+      double const before = std::abs(crossing.charge) / std::abs(par[state::QOP]); // momentum
+      double const after  = momentum(crossing.energy_after, particle.mass);
+      double const qop_to_length =
+          qop_energy_derivative(crossing.charge, crossing.energy_after, after) * after_to_length;
+      double const tx = par[state::TX], ty = par[state::TY];
+      double const slope_norm = std::sqrt(1. + tx * tx + ty * ty);
+
+      state::matrix_t jacobian         = ROOT::Math::SMatrixIdentity();
+      jacobian(state::QOP, state::QOP) = (crossing.energy_after * before * before * before)
+                                       / (crossing.energy_before * after * after * after) * after_to_before;
+      jacobian(state::QOP, state::TX)  = qop_to_length * layer.thickness * tx / slope_norm;
+      jacobian(state::QOP, state::TY)  = qop_to_length * layer.thickness * ty / slope_norm;
+      return jacobian;
+    }
+
+    // Multiple scattering on the slopes, and the fluctuations of the energy loss on q/p:
+    // var(q/p) = (d(q/p)/dE)^2 var(E)
+    state::sym_matrix_t step_noise(const state::vector_t& par, const layer_crossing& crossing,
+                                   const sand::particle& particle, const sand::material_layer& layer,
+                                   double traversed_radiation_lengths) {
+      double const middle_momentum = momentum(crossing.energy_middle, particle.mass);
+      double const theta = highland_theta0(middle_momentum, particle, crossing.length, layer.material.radiation_length,
+                                           traversed_radiation_lengths);
+      state::sym_matrix_t noise = scattering_noise(theta, par[state::TX], par[state::TY]);
+      double const derivative   = qop_energy_derivative(crossing.charge, crossing.energy_middle, middle_momentum);
+      noise(state::QOP, state::QOP) =
+          derivative * derivative * bohr_energy_variance(middle_momentum, particle, layer, crossing.length);
+      return noise;
+    }
+
+  } // namespace
+
+  std::optional<material_effects> material_step(const state::vector_t& par, const sand::material_layer& layer,
                                                 const sand::particle& particle, int loss_sign,
                                                 double traversed_radiation_lengths) {
     reject_electron(particle, "sand::tracker::kalman::material_step");
     check_traversed_radiation_lengths(traversed_radiation_lengths, "sand::tracker::kalman::material_step");
-    // The model of energy_loss_model() is valid by construction: it is not checked again
-    double const len = layer_path_length(l, par[state::TX], par[state::TY]);
-    return reduce_material_mixture(checked_step_mixture(
-        par, l, particle, loss_sign, energy_loss_model(particle, l, len), traversed_radiation_lengths));
+    double const length = layer_path_length(layer, par[state::TX], par[state::TY]);
+    // With infinite momentum there is neither energy loss nor scattering
+    if (par[state::QOP] == 0. || length <= 0.) {
+      return material_effects{par, ROOT::Math::SMatrixIdentity(), {}};
+    }
+    auto const crossing = cross_layer(par[state::QOP], particle, layer, length, loss_sign);
+    if (!crossing) {
+      return std::nullopt;
+    }
+    material_effects effects{par, step_jacobian(par, *crossing, particle, layer),
+                             step_noise(par, *crossing, particle, layer, traversed_radiation_lengths)};
+    effects.par[state::QOP] = crossing->charge / momentum(crossing->energy_after, particle.mass);
+    return effects;
   }
 
 } // namespace sand::tracker::kalman

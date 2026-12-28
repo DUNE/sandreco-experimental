@@ -75,12 +75,6 @@ namespace sand::tracker::kalman {
     }
   }
 
-  energy_loss_mixture energy_loss_model(const sand::particle& particle, const sand::material_layer&, double) {
-    reject_electron(particle, "sand::tracker::kalman::energy_loss_model");
-    // Ionisation, the only process today: one component. Issue 174 returns the Bethe-Heitler mixture for e+-.
-    return {energy_loss_component{1.}};
-  }
-
   int energy_loss_sign(z_direction motion, double z_from, double z_to) {
     int const dz = z_to >= z_from ? +1 : -1;
     return dz == sign(motion) ? +1 : -1;

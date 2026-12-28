@@ -8,14 +8,10 @@
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
-#include <boost/container/static_vector.hpp>
-
-#include <cstddef>
-
 /**
  * @file energy_loss.hpp
- * @brief Energy loss in a thin layer: mean loss (Bethe-Bloch with the Sternheimer density effect), its fluctuations
- * (Bohr variance), and the model of a layer as a mixture of components.
+ * @brief Energy loss in a thin layer: mean loss (Bethe-Bloch with the Sternheimer density effect) and its
+ * fluctuations (Bohr variance).
  *
  * Units are those of the library (propagation.hpp), with two exceptions in sand::material_properties: the density in
  * g/cm3 and <Z/A> in mol/g, the units of the PDG tables of atomic and nuclear properties.
@@ -105,69 +101,17 @@ namespace sand::tracker::kalman {
   double bohr_energy_variance(double p, const sand::particle& particle, const sand::material_layer& l, double length);
 
   /**
-   * @brief Largest number of components of an energy-loss model, and so of the mixture of material effects of a layer.
-   *
-   * Every particle supported today has one component. The bremsstrahlung of e+- (issue 174) replaces it with a
-   * Bethe-Heitler mixture of at most 6 components (the Gaussian-mixture approximations of the Bethe-Heitler
-   * distribution used by Gaussian-sum filters have up to 6 components), each with the ionisation: 6 is enough. The
-   * mixtures are boost::container::static_vector of this capacity, so that a layer crossed needs no heap allocation.
-   * Add a component with add_component(), which checks the capacity; past it, push_back() and the construction from a
-   * list throw the std::bad_alloc of Boost.
-   */
-  inline constexpr std::size_t max_energy_loss_components = 6;
-
-  /**
-   * @brief One component of the energy-loss model of a layer: the ionisation and a discrete fraction of the energy.
-   *
-   * Along the motion the component first loses energy by ionisation, bethe_bloch() integrated through the layer (with
-   * the variance bohr_energy_variance()), then keeps the fraction z of the energy left, E_out = z E_in, with mean
-   * `kept_fraction` and variance `kept_fraction_variance` (the form of a Bethe-Heitler component of the bremsstrahlung,
-   * issue 174). Against the motion the step is inverted: the energy is divided by the mean of z, then the ionisation
-   * loss is given back. With kept_fraction = 1 and kept_fraction_variance = 0 (the default) the component is the
-   * ionisation only, as for every particle today. The ionisation is the same for all components: they differ only in
-   * the weight and in z.
-   *
-   * See docs/kalman/propagation.md, section "Mixture of energy-loss components".
-   */
-  struct energy_loss_component {
-    double weight;                     ///< Weight in the mixture: positive and finite; the weights of a model sum to 1
-    double kept_fraction{1.};          ///< Mean of z = E_out / E_in of the discrete loss along the motion; positive
-    double kept_fraction_variance{0.}; ///< Variance of z; zero or positive
-  };
-
-  /// Energy-loss model of a layer: a mixture of at most max_energy_loss_components components.
-  using energy_loss_mixture = boost::container::static_vector<energy_loss_component, max_energy_loss_components>;
-
-  /**
    * @brief Reject electrons and positrons, for which the energy loss of the library does not hold.
    *
    * The model is that of heavy charged particles: Bethe-Bloch with the maximum energy transfer to a free electron of a
-   * distinguishable particle, the Bohr variance, and no bremsstrahlung. Called where the model is chosen
-   * (energy_loss_model(), the material steps) and, so that the error comes before any computation, at the entry of
-   * propagate() with material and of daf_fit().
+   * distinguishable particle, the Bohr variance, and no bremsstrahlung. Called by material_step() and, so that the
+   * error comes before any computation, at the entry of propagate() and of daf_fit().
    *
    * @param particle The particle
    * @param caller   Name of the calling function, for the message
    * @throws std::invalid_argument if is_electron(particle.pdg), until their energy-loss model exists (issue 174)
    */
   void reject_electron(const sand::particle& particle, const char* caller);
-
-  /**
-   * @brief Energy-loss model of a path through a layer, as a mixture of components.
-   * @param particle Particle
-   * @param l      Layer
-   * @param length Path length in the material [mm]
-   * @return Today one component of weight 1, the ionisation with no discrete fraction, whatever the arguments: every
-   *         particle supported today has one component.
-   * @throws std::invalid_argument for an electron or a positron (reject_electron()), until issue 174.
-   *
-   * The bremsstrahlung of e+- (issue 174) is the next process: its Bethe-Heitler mixture, a function of length / X0,
-   * will be returned here for electrons and positrons, each component with the ionisation, and the rejection of light
-   * hypotheses will be lifted for them. The arguments are those that such a process needs.
-   *
-   * See docs/kalman/propagation.md, section "Mixture of energy-loss components".
-   */
-  energy_loss_mixture energy_loss_model(const sand::particle& particle, const sand::material_layer& l, double length);
 
   /**
    * @brief Whether a propagation from z_from to z_to goes along the motion of the particle.

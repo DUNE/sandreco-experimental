@@ -15,9 +15,6 @@ target_sources(
 find_package(Geant4 REQUIRED)
 target_include_directories(sand_tracker_tracker_kalman SYSTEM PUBLIC ${Geant4_INCLUDE_DIRS})
 
-# The mixtures of energy_loss.hpp are boost::container::static_vector (header only)
-find_package(Boost REQUIRED)
-
 target_link_libraries(
-  sand_tracker_tracker_kalman PUBLIC ROOT::MathCore Boost::headers sand_geoinfo sand_magnetic_field sand_material
+  sand_tracker_tracker_kalman PUBLIC ROOT::MathCore sand_geoinfo sand_magnetic_field sand_material
                                      sand_particle_table sand_tracker_tracker_calibration)

@@ -133,8 +133,7 @@ The energy loss of the library is that of heavy charged particles: Bethe-Bloch, 
 Electrons and positrons are rejected until their energy-loss model exists (issue
 [174](https://baltig.infn.it/dune/sandreco/-/issues/174)), with `std::invalid_argument`, a usage error and not an
 outcome of the fit. The core rejects them by their PDG code (`reject_electron()`, `energy_loss.hpp`) at the entry of
-`daf_fit()` and of `propagate()`, with or without layers, before any computation, and where the energy-loss model is
-chosen (`energy_loss_model()`, `material_step()`, `material_step_mixture()`).
+`daf_fit()` and of `propagate()`, with or without layers, before any computation, and in `material_step()`.
 
 `propagate_in_field()` uses the particle only for the time of flight and accepts any charged particle. Issue 174 lifts
 the rejection. The limit is listed in

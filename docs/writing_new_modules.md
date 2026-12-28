@@ -92,8 +92,8 @@ When callers or tests rely on the exception type (a documented `@throws std::inv
 use `UFW_EXCEPT(type, constructor arguments...)`: it logs `what()` and throws that type.
 
 ```cpp
-if (model.empty()) {
-  UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::material_step_mixture: the energy-loss model is empty");
+if (fit_hypothesis == 0) {
+  UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman: the PDG code of the fit hypothesis must not be zero");
 }
 ```
 
