@@ -77,14 +77,14 @@ namespace sand::tracker::kalman::test {
    * (about 0.1 mm, 1 mrad, 2% and 0.8 ns), as a seed from the track finder would be. The left-right resolution of the
    * DAF depends strongly on it, mostly through the time: see docs/kalman/daf.md, section "Seed requirements".
    */
-  inline sym_matrix_t prior_cov() {
-    sym_matrix_t c;
-    c(X, X)     = 1. * 1.;
-    c(Y, Y)     = 1. * 1.;
-    c(TX, TX)   = 0.01 * 0.01;
-    c(TY, TY)   = 0.01 * 0.01;
-    c(QOP, QOP) = std::pow(0.1 / 1000., 2);
-    c(T, T)     = 2. * 2.;
+  inline state::sym_matrix_t prior_cov() {
+    state::sym_matrix_t c;
+    c(state::X, state::X)     = 1. * 1.;
+    c(state::Y, state::Y)     = 1. * 1.;
+    c(state::TX, state::TX)   = 0.01 * 0.01;
+    c(state::TY, state::TY)   = 0.01 * 0.01;
+    c(state::QOP, state::QOP) = std::pow(0.1 / 1000., 2);
+    c(state::T, state::T)     = 2. * 2.;
     return c;
   }
 
@@ -124,18 +124,19 @@ namespace sand::tracker::kalman::test {
           BOOST_REQUIRE(m);
           truth          = r->out;
           truth.par      = m->par;
-          double const a = m->noise(TX, TX), b = m->noise(TX, TY), c = m->noise(TY, TY);
+          double const a = m->noise(state::TX, state::TX), b = m->noise(state::TX, state::TY),
+                       c   = m->noise(state::TY, state::TY);
           double const l11 = std::sqrt(a), l21 = b / l11, l22 = std::sqrt(c - l21 * l21);
           double const g1 = g(rng), g2 = g(rng);
-          truth.par[TX] += l11 * g1;
-          truth.par[TY] += l21 * g1 + l22 * g2;
+          truth.par[state::TX] += l11 * g1;
+          truth.par[state::TY] += l21 * g1 + l22 * g2;
         }
         auto const r = propagate(truth, z, particle, field, prop);
         BOOST_REQUIRE(r);
         truth = r->out;
       }
       double const a  = plane_angle(i);
-      double const wc = wire_pitch * std::round(across(a, truth.par[X], truth.par[Y]) / wire_pitch);
+      double const wc = wire_pitch * std::round(across(a, truth.par[state::X], truth.par[state::Y]) / wire_pitch);
       toy_hit h{truth, make_wire(z, a, wc), i};
       double d, L;
       detail::wire_distance(truth.par, h.wire, d, L);
@@ -153,12 +154,12 @@ namespace sand::tracker::kalman::test {
     state s;
     s.direction = direction;
     s.z         = plane_z(direction > 0 ? 0 : n_planes - 1);
-    s.par[X]    = 100. * g(rng);
-    s.par[Y]    = 100. * g(rng);
-    s.par[TX]   = 0.1 * g(rng);
-    s.par[TY]   = 0.1 * g(rng);
-    s.par[QOP]  = (rng() % 2 ? 1. : -1.) / 1000.;
-    s.par[T]    = 50. * g(rng);
+    s.par[state::X]   = 100. * g(rng);
+    s.par[state::Y]   = 100. * g(rng);
+    s.par[state::TX]  = 0.1 * g(rng);
+    s.par[state::TY]  = 0.1 * g(rng);
+    s.par[state::QOP] = (rng() % 2 ? 1. : -1.) / 1000.;
+    s.par[state::T]   = 50. * g(rng);
     return s;
   }
 
@@ -170,7 +171,7 @@ namespace sand::tracker::kalman::test {
     std::normal_distribution<double> g(0., 1.);
     state s = truth;
     s.cov   = prior_cov();
-    for (unsigned int i = 0; i < s_dim; ++i) {
+    for (unsigned int i = 0; i < state::s_dim; ++i) {
       s.par[i] += std::sqrt(s.cov(i, i)) * g(rng);
     }
     s.cov *= inflate;
@@ -202,12 +203,12 @@ namespace sand::tracker::kalman::test {
         // Another wire, one or two cells away, with a random TDC in the drift window of a cell.
         static int const offsets[4] = {-2, -1, 1, 2};
         double const a              = plane_angle(h.plane);
-        double const wc             = wire_pitch * std::round(across(a, h.truth.par[X], h.truth.par[Y]) / wire_pitch);
+        double const wc = wire_pitch * std::round(across(a, h.truth.par[state::X], h.truth.par[state::Y]) / wire_pitch);
         auto const wire             = make_wire(h.wire.z(), a, wc + wire_pitch * offsets[rng() % 4]);
         double d, L;
         detail::wire_distance(h.truth.par, wire, d, L);
         double const tdc =
-            h.truth.par[T] + L / cal.wire_velocity + cal.t0 + u(rng) * (0.5 * wire_pitch / cal.drift_velocity);
+            h.truth.par[state::T] + L / cal.wire_velocity + cal.t0 + u(rng) * (0.5 * wire_pitch / cal.drift_velocity);
         for (int side : {+1, -1}) {
           s.candidates.push_back({wire, tdc, side, candidate_id(no_noise + h.plane, side)});
         }
@@ -270,7 +271,7 @@ namespace sand::tracker::kalman::test {
     }
   };
 
-  inline char const* const par_names[s_dim] = {"x", "y", "tx", "ty", "q/p", "t"};
+  inline char const* const par_names[state::s_dim] = {"x", "y", "tx", "ty", "q/p", "t"};
 
   /// Statistics of a sample of DAF fits.
   struct daf_stats {
@@ -279,7 +280,7 @@ namespace sand::tracker::kalman::test {
     int site_total[n_bins]                    = {};
     int site_right[n_bins]                    = {};
     moments true_weight[n_bins];
-    pull_sample pulls[s_dim];
+    pull_sample pulls[state::s_dim];
     moments chi2_ndf, smoothed_chi2_ndf, iterations, noise_weight, converged, time_bias;
     int fits{0}, failures{0};
 
@@ -295,7 +296,7 @@ namespace sand::tracker::kalman::test {
                                       << " sites, mean true weight " << true_weight[b].mean());
       }
       BOOST_TEST_MESSAGE("  overall: true side w > 0.5 in " << 100. * right / std::max(1, tot) << "% of sites");
-      for (unsigned int i = 0; i < s_dim; ++i) {
+      for (unsigned int i = 0; i < state::s_dim; ++i) {
         BOOST_TEST_MESSAGE("  pull " << par_names[i] << " at the first site: mean " << pulls[i].m.mean()
                                      << ", core width " << pulls[i].core_width() << ", RMS " << pulls[i].m.width()
                                      << ", beyond 5: " << 100. * pulls[i].tail() << "%");
@@ -367,8 +368,8 @@ namespace sand::tracker::kalman::test {
       }
       auto const& fit   = res.states.front();
       auto const& truth = hits.front().truth;
-      st.time_bias.add(fit.par[T] - truth.par[T]);
-      for (unsigned int i = 0; i < s_dim; ++i) {
+      st.time_bias.add(fit.par[state::T] - truth.par[state::T]);
+      for (unsigned int i = 0; i < state::s_dim; ++i) {
         st.pulls[i].add((fit.par[i] - truth.par[i]) / std::sqrt(fit.cov(i, i)));
       }
     }
@@ -390,9 +391,9 @@ namespace sand::tracker::kalman::test {
   inline state make_seed(const state& truth, const seed_sigma& sg, std::mt19937& rng) {
     std::normal_distribution<double> g(0., 1.);
     state s                 = truth;
-    s.cov                   = sym_matrix_t();
-    double const sig[s_dim] = {sg.xy, sg.xy, sg.slope, sg.slope, sg.qop_fraction / 1000., sg.t};
-    for (unsigned int i = 0; i < s_dim; ++i) {
+    s.cov                          = state::sym_matrix_t();
+    double const sig[state::s_dim] = {sg.xy, sg.xy, sg.slope, sg.slope, sg.qop_fraction / 1000., sg.t};
+    for (unsigned int i = 0; i < state::s_dim; ++i) {
       s.cov(i, i) = sig[i] * sig[i];
       s.par[i] += sig[i] * g(rng);
     }

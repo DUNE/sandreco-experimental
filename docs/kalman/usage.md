@@ -29,9 +29,10 @@ three parts, each with its include prefix: the core in `kalman/` (`<kalman_engin
 tracker types in `kalman_bridge/` (`<kalman_engine/kalman_bridge/...>`) and the global itself
 (`<kalman_engine/engine.hpp>`):
 
-- the core: `state.hpp`, `propagator.hpp`, `material.hpp`, `measurement.hpp`,
-  `filter.hpp`, `track.hpp`, `daf.hpp` and `session.hpp`. It takes the field as a
-  `sand::magnetic_field`, the material as a `sand::material_model`, the wire as a `wire_geometry`, the particle as a
+- the core: `propagator.hpp`, `material.hpp`, `measurement.hpp`,
+  `filter.hpp`, `track.hpp`, `daf.hpp` and `session.hpp`. It works on `sand::tracker::state`
+  (`include/tracker/state.h`), and takes the field as a `sand::magnetic_field`, the material as a
+  `sand::material_model`, the wire as a `wire_geometry`, the particle as a
   `sand::particle`, and the calibration and settings as values. It depends on ROOT `SMatrix` (`ROOT::MathCore`), on
   the CLHEP units and constants of the Geant4 installation (header only), on `sand_magnetic_field` and on the types of
   the material component, `sand_material` ([src/data/common/material](../../src/data/common/material/README.md)); not on
@@ -371,7 +372,7 @@ keys of its hits, and a chi2 and ndf. The seed library (`sand_tracker_seeding`, 
 converts it and computes its quality, in `seeding/seed_fit_interface.hpp`, with the state copy of the bridge
 (`write_stored_state()` and `read_stored_state()` of `track_conversion.hpp`):
 
-- `to_kalman_state(seed)` gives the `kalman::state` that starts the fit (the same layout table as the tracks);
+- `to_kalman_state(seed)` gives the `sand::tracker::state` that starts the fit (the same layout table as the tracks);
   `set_seed_state(seed, state)` writes a state into a seed;
 - `seed_quality(seed, located_hits, session)` (the hits as `located_hit`, one per key of the seed and in its order; an
   overload takes the store and `sand::geoinfo::tracker_info` and builds them) returns `{reason, chi2, ndf}`, the only

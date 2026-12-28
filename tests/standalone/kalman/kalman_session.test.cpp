@@ -17,6 +17,7 @@
 #include <vector>
 
 using namespace sand::tracker::kalman;
+using sand::tracker::state;
 using sand::tracker::kalman::test::electron;
 using sand::tracker::kalman::test::mu;
 using sand::tracker::kalman::test::segment_radiation_lengths;
@@ -39,16 +40,16 @@ namespace {
   state make_state() {
     state s;
     s.z        = 0.;
-    s.par[X]   = 10.;
-    s.par[Y]   = -20.;
-    s.par[TX]  = 0.3;
-    s.par[TY]  = -0.2;
-    s.par[QOP] = -1. / 700.;
-    s.par[T]   = 5.;
-    for (unsigned int i = 0; i < s_dim; ++i) {
+    s.par[state::X]   = 10.;
+    s.par[state::Y]   = -20.;
+    s.par[state::TX]  = 0.3;
+    s.par[state::TY]  = -0.2;
+    s.par[state::QOP] = -1. / 700.;
+    s.par[state::T]   = 5.;
+    for (unsigned int i = 0; i < state::s_dim; ++i) {
       s.cov(i, i) = 1e-2 * (i + 1);
     }
-    s.cov(X, TX) = 1e-4;
+    s.cov(state::X, state::TX) = 1e-4;
     return s;
   }
 
@@ -68,9 +69,9 @@ namespace {
     BOOST_REQUIRE(a && b);
     BOOST_CHECK_EQUAL(a->out.z, b->out.z);
     BOOST_CHECK_EQUAL(a->out.direction, b->out.direction);
-    for (unsigned int i = 0; i < s_dim; ++i) {
+    for (unsigned int i = 0; i < state::s_dim; ++i) {
       BOOST_CHECK_EQUAL(a->out.par[i], b->out.par[i]);
-      for (unsigned int j = 0; j < s_dim; ++j) {
+      for (unsigned int j = 0; j < state::s_dim; ++j) {
         BOOST_CHECK_EQUAL(a->F(i, j), b->F(i, j));
         BOOST_CHECK_EQUAL(a->out.cov(i, j), b->out.cov(i, j));
       }
@@ -124,7 +125,7 @@ BOOST_AUTO_TEST_CASE(propagate_matches_free_function) {
   auto const a = s.propagate(in, 1500., mu);
   auto const b = propagate(in, 1500., mu, other, prop);
   BOOST_REQUIRE(a && b);
-  BOOST_CHECK_NE(a->out.par[X], b->out.par[X]);
+  BOOST_CHECK_NE(a->out.par[state::X], b->out.par[state::X]);
 }
 
 // With a material of its own, session.propagate(in, z, particle) is the free propagate with the same material and
@@ -149,7 +150,7 @@ BOOST_AUTO_TEST_CASE(propagate_with_own_material) {
   auto const with    = s.propagate(in, 1100., mu);
   auto const without = propagate(in, 1100., mu, field, prop);
   BOOST_REQUIRE(with && without);
-  BOOST_CHECK_GT(std::abs(with->out.par[QOP]), std::abs(without->out.par[QOP]));
+  BOOST_CHECK_GT(std::abs(with->out.par[state::QOP]), std::abs(without->out.par[state::QOP]));
   // An explicit material replaces that of the session: without layers, the field-only result
   sand::material_map const none({});
   check_identical(s.propagate(in, 1100., mu, none), without);

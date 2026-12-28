@@ -338,7 +338,7 @@ The DAF states "the candidates of a site lie on the plane of the site" as a prec
 
 | File | Purpose |
 |---|---|
-| `state.hpp` | The 6-parameter state (x, y, tx, ty, t, q/p at z) and its covariance |
+| `include/tracker/state.h` | The 6-parameter state (x, y, tx, ty, t, q/p at z) and its covariance, `sand::tracker::state` (issue 210) |
 | `measurement.hpp/.cpp` | The measurement model: the geometry of a wire (`wire_geometry`, ends as `pos_3d`, the normal), the predictions (`wire_position`, `wire_distance`, `wire_time`) and their inverses (the drift radius from a time, the side) |
 | `propagator.hpp/.cpp` | RK4 propagation of the state and its Jacobian in the field, with the material steps |
 | `material.hpp/.cpp` | Material effects: multiple scattering, energy loss and its models, mixtures; the mixtures in a `boost::container::static_vector` |
@@ -839,6 +839,8 @@ Kalman filter. The first piece of the new design gives each of them its own plac
   without layers.
 - **Particle**: `sand::particle`, with its PDG code, instead of `particle_hypothesis`; `hypothesis_from_pdg()` is
   removed, and `sand::particle_table::at()` rejects an unknown code. The Kalman filter rejects electrons by their code.
+- **State**: `sand::tracker::state`, in `include/tracker/state.h`, is the former `kalman::state`; the names of its
+  components are inside the type (`state::X`). ROOT can store it (ctest `tracker_state_storage`).
 
 ## Open items
 

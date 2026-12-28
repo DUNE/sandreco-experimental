@@ -172,7 +172,7 @@ namespace sand::test {
       UFW_ASSERT(std::abs(s.state[tt::QOP]) * m_min_momentum <= 1., "Context {}: seed {} has q/p {}.", ctx, i,
                  s.state[tt::QOP]);
       // The contract of the quality: ndf >= 1 and the values of seed_quality(), bit for bit
-      UFW_ASSERT(s.ndf >= 1 && s.hits.size() == static_cast<std::size_t>(s.ndf) + sand::tracker::kalman::s_dim,
+      UFW_ASSERT(s.ndf >= 1 && s.hits.size() == static_cast<std::size_t>(s.ndf) + sand::tracker::state::s_dim,
                  "Context {}: seed {} has ndf {} with {} hits.", ctx, i, s.ndf, s.hits.size());
       auto const q = sand::tracker::seeding::seed_quality(s, hits, tracker, m_session);
       UFW_ASSERT(q.ok(), "Context {}: seed_quality fails on stored seed {}: {}", ctx, i, q.reason);

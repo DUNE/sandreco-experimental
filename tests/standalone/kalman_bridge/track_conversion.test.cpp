@@ -38,6 +38,7 @@
 // in the store, which is also the id of its candidates, as in a job (one hit per digit, in digit order).
 
 using namespace sand::tracker::kalman;
+using sand::tracker::state;
 using namespace sand::tracker::kalman::test;
 using tracker_track = sand::tracker::track;
 
@@ -87,9 +88,9 @@ namespace {
     unsigned int kalman;
     char const* name;
   };
-  named_parameter const parameters[] = {{tracker_track::X, X, "x"},       {tracker_track::Y, Y, "y"},
-                                        {tracker_track::TX, TX, "tx"},    {tracker_track::TY, TY, "ty"},
-                                        {tracker_track::QOP, QOP, "q/p"}, {tracker_track::T, T, "t"}};
+  named_parameter const parameters[] = {{tracker_track::X, state::X, "x"},       {tracker_track::Y, state::Y, "y"},
+                                        {tracker_track::TX, state::TX, "tx"},    {tracker_track::TY, state::TY, "ty"},
+                                        {tracker_track::QOP, state::QOP, "q/p"}, {tracker_track::T, state::T, "t"}};
 
   /// The Kalman sites are those of the tracker track: z, the hit key, the side, the wire and the TDC of the hit.
   void check_sites(const std::vector<site>& sites, const tracker_track& t, const toy_event& ev, fit_direction order) {
@@ -180,8 +181,8 @@ namespace {
     BOOST_CHECK_EQUAL(h.ndf, fitted.fit.ndf);
     auto const& st =
         fitted.fit.direction == fit_direction::along_motion ? fitted.fit.states.front() : fitted.fit.states.back();
-    BOOST_CHECK_EQUAL(h.qop, st.par[QOP]);
-    BOOST_CHECK_EQUAL(h.qop_sigma, std::sqrt(st.cov(QOP, QOP)));
+    BOOST_CHECK_EQUAL(h.qop, st.par[state::QOP]);
+    BOOST_CHECK_EQUAL(h.qop_sigma, std::sqrt(st.cov(state::QOP, state::QOP)));
   }
 
   /// Fit the same toy track as a muon and as a proton, the muon in direction dir and the proton in direction
@@ -322,7 +323,8 @@ BOOST_AUTO_TEST_CASE(drift_radius_and_pull) {
       auto const& h = t.sites[k].hits[i];
       double d, L;
       detail::wire_distance(st.par, c.wire, d, L);
-      BOOST_CHECK_EQUAL(h.drift_radius, (c.tdc - st.par[T] - L / cal.wire_velocity - cal.t0) * cal.drift_velocity);
+      BOOST_CHECK_EQUAL(h.drift_radius,
+                        (c.tdc - st.par[state::T] - L / cal.wire_velocity - cal.t0) * cal.drift_velocity);
       auto const p   = wire_time(st, c.wire, c.side, cal);
       double const v = cal.time_resolution * cal.time_resolution - ROOT::Math::Dot(p.H, st.cov * p.H);
       BOOST_REQUIRE_GT(v, 0.);
@@ -481,7 +483,7 @@ BOOST_AUTO_TEST_CASE(stored_state_layout_and_round_trip) {
   state st;
   st.z         = 1234.5;
   st.direction = -1;
-  for (unsigned int i = 0; i < s_dim; ++i) {
+  for (unsigned int i = 0; i < state::s_dim; ++i) {
     st.par[i] = (i + 1.) / 3.;
     for (unsigned int j = 0; j <= i; ++j) {
       st.cov(i, j) = (10. * i + j + 1.) / 7.;
@@ -491,21 +493,21 @@ BOOST_AUTO_TEST_CASE(stored_state_layout_and_round_trip) {
   std::array<double, tracker_track::covariance_size> covariance{};
   write_stored_state(st, values, covariance);
   // The layout, element by element by hand
-  BOOST_CHECK_EQUAL(values[tracker_track::X], st.par[X]);
-  BOOST_CHECK_EQUAL(values[tracker_track::Y], st.par[Y]);
-  BOOST_CHECK_EQUAL(values[tracker_track::TX], st.par[TX]);
-  BOOST_CHECK_EQUAL(values[tracker_track::TY], st.par[TY]);
-  BOOST_CHECK_EQUAL(values[tracker_track::QOP], st.par[QOP]);
-  BOOST_CHECK_EQUAL(values[tracker_track::T], st.par[T]);
-  BOOST_CHECK_EQUAL(covariance[0], st.cov(X, X));
-  BOOST_CHECK_EQUAL(covariance[1], st.cov(Y, X));
-  BOOST_CHECK_EQUAL(covariance[2], st.cov(Y, Y));
-  BOOST_CHECK_EQUAL(covariance[9], st.cov(TY, TY));
-  BOOST_CHECK_EQUAL(covariance[12], st.cov(QOP, TX));
-  BOOST_CHECK_EQUAL(covariance[15], st.cov(T, X));
-  BOOST_CHECK_EQUAL(covariance[19], st.cov(T, QOP));
-  BOOST_CHECK_EQUAL(covariance[20], st.cov(T, T));
-  for (unsigned int i = 0; i < s_dim; ++i) {
+  BOOST_CHECK_EQUAL(values[tracker_track::X], st.par[state::X]);
+  BOOST_CHECK_EQUAL(values[tracker_track::Y], st.par[state::Y]);
+  BOOST_CHECK_EQUAL(values[tracker_track::TX], st.par[state::TX]);
+  BOOST_CHECK_EQUAL(values[tracker_track::TY], st.par[state::TY]);
+  BOOST_CHECK_EQUAL(values[tracker_track::QOP], st.par[state::QOP]);
+  BOOST_CHECK_EQUAL(values[tracker_track::T], st.par[state::T]);
+  BOOST_CHECK_EQUAL(covariance[0], st.cov(state::X, state::X));
+  BOOST_CHECK_EQUAL(covariance[1], st.cov(state::Y, state::X));
+  BOOST_CHECK_EQUAL(covariance[2], st.cov(state::Y, state::Y));
+  BOOST_CHECK_EQUAL(covariance[9], st.cov(state::TY, state::TY));
+  BOOST_CHECK_EQUAL(covariance[12], st.cov(state::QOP, state::TX));
+  BOOST_CHECK_EQUAL(covariance[15], st.cov(state::T, state::X));
+  BOOST_CHECK_EQUAL(covariance[19], st.cov(state::T, state::QOP));
+  BOOST_CHECK_EQUAL(covariance[20], st.cov(state::T, state::T));
+  for (unsigned int i = 0; i < state::s_dim; ++i) {
     for (unsigned int j = 0; j <= i; ++j) {
       BOOST_CHECK_EQUAL(covariance[i * (i + 1) / 2 + j], st.cov(i, j));
     }
@@ -517,9 +519,9 @@ BOOST_AUTO_TEST_CASE(stored_state_layout_and_round_trip) {
   read_stored_state(values, covariance, back);
   BOOST_CHECK_EQUAL(back.z, -5.);
   BOOST_CHECK_EQUAL(back.direction, +1);
-  for (unsigned int i = 0; i < s_dim; ++i) {
+  for (unsigned int i = 0; i < state::s_dim; ++i) {
     BOOST_CHECK_EQUAL(back.par[i], st.par[i]);
-    for (unsigned int j = 0; j < s_dim; ++j) {
+    for (unsigned int j = 0; j < state::s_dim; ++j) {
       BOOST_CHECK_EQUAL(back.cov(i, j), st.cov(i, j));
     }
   }

@@ -4,7 +4,7 @@
 #include <kalman_engine/kalman/measurement.hpp>
 #include <kalman_engine/kalman/propagator.hpp>
 #include <kalman_engine/kalman/session.hpp>
-#include <kalman_engine/kalman/state.hpp>
+#include <tracker/state.h>
 #include <kalman_engine/kalman/track.hpp>
 
 #include <magnetic_field/uniform_field.hpp>
@@ -27,6 +27,7 @@
 namespace sand::test {
 
   using namespace sand::tracker::kalman;
+  using sand::tracker::state;
 
   /**
    * Check the Kalman engine in a job: sand::tracker::kalman::engine built from the globals, with the field of
@@ -74,16 +75,16 @@ namespace sand::test {
     state make_state() {
       state s;
       s.z        = 0.;
-      s.par[X]   = 10.;
-      s.par[Y]   = -20.;
-      s.par[TX]  = 0.3;
-      s.par[TY]  = -0.2;
-      s.par[QOP] = -1. / 700.;
-      s.par[T]   = 5.;
-      for (unsigned int i = 0; i < s_dim; ++i) {
+      s.par[state::X]   = 10.;
+      s.par[state::Y]   = -20.;
+      s.par[state::TX]  = 0.3;
+      s.par[state::TY]  = -0.2;
+      s.par[state::QOP] = -1. / 700.;
+      s.par[state::T]   = 5.;
+      for (unsigned int i = 0; i < state::s_dim; ++i) {
         s.cov(i, i) = 1e-2 * (i + 1);
       }
-      s.cov(X, TX) = 1e-4;
+      s.cov(state::X, state::TX) = 1e-4;
       return s;
     }
   } // namespace
@@ -156,9 +157,9 @@ namespace sand::test {
       UFW_ASSERT(a && b, "propagation to z = {} failed", z);
       UFW_ASSERT(a->out.z == b->out.z && a->out.direction == b->out.direction,
                  "session and free propagate() differ at z = {}", z);
-      for (unsigned int i = 0; i < s_dim; ++i) {
+      for (unsigned int i = 0; i < state::s_dim; ++i) {
         UFW_ASSERT(a->out.par[i] == b->out.par[i], "par[{}] differs at z = {}", i, z);
-        for (unsigned int j = 0; j < s_dim; ++j) {
+        for (unsigned int j = 0; j < state::s_dim; ++j) {
           UFW_ASSERT(a->F(i, j) == b->F(i, j), "F({}, {}) differs at z = {}", i, j, z);
           UFW_ASSERT(a->out.cov(i, j) == b->out.cov(i, j), "cov({}, {}) differs at z = {}", i, j, z);
         }
@@ -171,7 +172,7 @@ namespace sand::test {
     double const p = 1000., z1 = 2000.;
     for (int q : {-1, +1}) {
       state s;
-      s.par[QOP]     = q / p;
+      s.par[state::QOP] = q / p;
       auto const res = m_kf.propagate(s, z1, mu);
       UFW_ASSERT(res.has_value(), "helix propagation failed");
       double const R    = p / (kappa * std::abs(q) * B);
@@ -180,11 +181,11 @@ namespace sand::test {
       double const ty   = q * z1 / root;
       double const sl   = R * std::asin(z1 / R);
       double const beta = p / std::sqrt(p * p + mu.mass * mu.mass);
-      UFW_ASSERT(std::abs(res->out.par[X]) <= 1e-9, "helix: x = {}", res->out.par[X]);
-      UFW_ASSERT(close(res->out.par[Y], y, 1e-6), "helix: y = {}, expected {}", res->out.par[Y], y);
-      UFW_ASSERT(close(res->out.par[TY], ty, 1e-6), "helix: ty = {}, expected {}", res->out.par[TY], ty);
-      UFW_ASSERT(close(res->out.par[T], sl / (beta * CLHEP::c_light), 1e-6), "helix: t = {}, expected {}",
-                 res->out.par[T], sl / (beta * CLHEP::c_light));
+      UFW_ASSERT(std::abs(res->out.par[state::X]) <= 1e-9, "helix: x = {}", res->out.par[state::X]);
+      UFW_ASSERT(close(res->out.par[state::Y], y, 1e-6), "helix: y = {}, expected {}", res->out.par[state::Y], y);
+      UFW_ASSERT(close(res->out.par[state::TY], ty, 1e-6), "helix: ty = {}, expected {}", res->out.par[state::TY], ty);
+      UFW_ASSERT(close(res->out.par[state::T], sl / (beta * CLHEP::c_light), 1e-6), "helix: t = {}, expected {}",
+                 res->out.par[state::T], sl / (beta * CLHEP::c_light));
     }
   }
 
@@ -196,12 +197,12 @@ namespace sand::test {
     auto const coarse = propagate(in, 1500., mu, bf, {200., 50.});
     auto const fine   = m_kf.propagate(in, 1500., mu);
     UFW_ASSERT(coarse && fine, "propagation failed");
-    UFW_ASSERT(coarse->out.par[Y] != fine->out.par[Y], "the step of the engine is not used");
+    UFW_ASSERT(coarse->out.par[state::Y] != fine->out.par[state::Y], "the step of the engine is not used");
     // and max_slope too: a straight track (q/p = 0) with ty = 60 keeps its slope, so it propagates with a limit of
     // 1000 but not with the one of the engine (50).
     state steep    = make_state();
-    steep.par[TY]  = 60.;
-    steep.par[QOP] = 0.;
+    steep.par[state::TY]  = 60.;
+    steep.par[state::QOP] = 0.;
     UFW_ASSERT(!m_kf.propagate(steep, 10., mu), "the max_slope of the engine is not used");
     UFW_ASSERT(propagate(steep, 10., mu, bf, {10., 1e3}).has_value(), "a straight steep track fails with 1000");
   }
@@ -225,15 +226,15 @@ namespace sand::test {
   void kalman_engine::check_fit(const sand::particle& mu) {
     state truth;
     truth.z                   = 100.;
-    truth.par[X]              = 30.;
-    truth.par[Y]              = 13.;
-    truth.par[TX]             = 0.05;
-    truth.par[TY]             = -0.1;
-    truth.par[QOP]            = -1. / 1000.;
-    truth.par[T]              = 20.;
+    truth.par[state::X]              = 30.;
+    truth.par[state::Y]              = 13.;
+    truth.par[state::TX]             = 0.05;
+    truth.par[state::TY]             = -0.1;
+    truth.par[state::QOP]            = -1. / 1000.;
+    truth.par[state::T]              = 20.;
     state seed                = truth;
-    double const sigma[s_dim] = {1., 1., 0.01, 0.01, 1e-4, 2.};
-    for (unsigned int i = 0; i < s_dim; ++i) {
+    double const sigma[state::s_dim] = {1., 1., 0.01, 0.01, 1e-4, 2.};
+    for (unsigned int i = 0; i < state::s_dim; ++i) {
       seed.cov(i, i) = sigma[i] * sigma[i];
     }
 
@@ -248,7 +249,7 @@ namespace sand::test {
         UFW_ASSERT(r.has_value(), "propagation of the true track to z = {} failed", z);
         current = r->out;
       }
-      double const yw = 10. * std::round(current.par[Y] / 10.);
+      double const yw = 10. * std::round(current.par[state::Y] / 10.);
       wire_geometry const w{{-2000., yw, z}, {2000., yw, z}};
       double d, L;
       detail::wire_distance(current.par, w, d, L);
@@ -270,10 +271,10 @@ namespace sand::test {
                "fit without material: chi2 {} ndf {}, with an empty map: chi2 {} ndf {}", trk.fit.chi2, trk.fit.ndf,
                by_hand.fit.chi2, by_hand.fit.ndf);
     for (std::size_t k = 0; k < trk.fit.states.size(); ++k) {
-      for (unsigned int i = 0; i < s_dim; ++i) {
+      for (unsigned int i = 0; i < state::s_dim; ++i) {
         UFW_ASSERT(trk.fit.states[k].par[i] == by_hand.fit.states[k].par[i], "site {}, parameter {}: {} and {}", k, i,
                    trk.fit.states[k].par[i], by_hand.fit.states[k].par[i]);
-        for (unsigned int j = 0; j < s_dim; ++j) {
+        for (unsigned int j = 0; j < state::s_dim; ++j) {
           UFW_ASSERT(trk.fit.states[k].cov(i, j) == by_hand.fit.states[k].cov(i, j),
                      "site {}, covariance ({}, {}) differs", k, i, j);
         }
@@ -290,9 +291,9 @@ namespace sand::test {
       }
     }
     auto const& first = trk.fit.states.front();
-    double const pull = (first.par[QOP] - truth.par[QOP]) / std::sqrt(first.cov(QOP, QOP));
-    UFW_ASSERT(std::abs(pull) < 3., "q/p on the first site: {}, true {}, pull {}", first.par[QOP], truth.par[QOP],
-               pull);
+    double const pull = (first.par[state::QOP] - truth.par[state::QOP]) / std::sqrt(first.cov(state::QOP, state::QOP));
+    UFW_ASSERT(std::abs(pull) < 3., "q/p on the first site: {}, true {}, pull {}", first.par[state::QOP],
+               truth.par[state::QOP], pull);
     UFW_ASSERT(trk.fit.ndf > 0., "ndf {}", trk.fit.ndf);
     UFW_INFO("sand::tracker::kalman::engine: DAF fit through the session: {} passes, chi2 {} for ndf {}, q/p pull {}.",
              trk.fit.iterations, trk.fit.chi2, trk.fit.ndf, pull);

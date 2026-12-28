@@ -3,7 +3,7 @@
 #include "material.hpp"
 #include "measurement.hpp"
 #include "propagator.hpp"
-#include "state.hpp"
+#include <tracker/state.h>
 #include "track.hpp"
 
 #include <magnetic_field/magnetic_field.hpp>
@@ -33,7 +33,7 @@ namespace sand::tracker::kalman {
   };
 
   /// Least number of measurements of a fit with one degree of freedom: one more than the parameters of the state
-  inline constexpr unsigned int s_min_measurements = s_dim + 1;
+  inline constexpr unsigned int s_min_measurements = state::s_dim + 1;
 
   /// The value of daf_config::initial_weights that is not set: neither equal nor prediction
   inline constexpr daf_initial_weights s_unset_initial_weights = static_cast<daf_initial_weights>(-1);

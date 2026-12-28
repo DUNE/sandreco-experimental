@@ -77,7 +77,7 @@ namespace sand::tracker::finding {
      * @param max_radius Maximum drift radius of its cell [mm]
      * @param sigmas     Width of the gate in standard deviations
      */
-    bool in_distance_gate(const kf::state& s, const kf::wire_geometry& w, double max_radius, double sigmas) {
+    bool in_distance_gate(const state& s, const kf::wire_geometry& w, double max_radius, double sigmas) {
       auto const p = kf::wire_position(s, w);
       double nx, ny;
       w.normal(nx, ny);
@@ -111,12 +111,12 @@ namespace sand::tracker::finding {
      * One direction of the walk. order: the planes to visit, in order; anchors: those ahead of the start, in the order
      * of the walk (the walk takes each one when it reaches its z). Returns why it stopped and appends the sites.
      */
-    road_stop walk(const kf::state& start, const std::vector<std::size_t>& order, const std::vector<kf::state>& ahead,
+    road_stop walk(const state& start, const std::vector<std::size_t>& order, const std::vector<state>& ahead,
                    int sense, const plane_list& planes, const window_hits& hits,
                    const std::vector<std::vector<std::size_t>>& by_plane, kf::session& kfs,
                    const sand::particle& particle, const road_config& cfg, int max_stations,
                    std::vector<kf::site>& sites) {
-      std::optional<kf::state> current = start;
+      std::optional<state> current     = start;
       std::size_t next_anchor          = 0;
       int missing                      = 0;
       bool station_has_hit             = false;
@@ -208,14 +208,14 @@ namespace sand::tracker::finding {
      * @throws std::invalid_argument if there is no anchor, max_stations is negative, or a hit is on a plane that is not
      *         in planes
      */
-    road build_road(const std::vector<kf::state>& anchors, const plane_list& planes, const window_hits& hits,
+    road build_road(const std::vector<state>& anchors, const plane_list& planes, const window_hits& hits,
                     const std::vector<bool>& available, kf::session& kfs, const sand::particle& particle,
                     const road_config& cfg, int max_stations = 0) {
       if (anchors.empty()) {
         UFW_EXCEPT(std::invalid_argument, "sand::tracker::finding::build_road: no state to start from.");
       }
       auto sorted = anchors;
-      std::stable_sort(sorted.begin(), sorted.end(), [](const kf::state& a, const kf::state& b) { return a.z < b.z; });
+      std::stable_sort(sorted.begin(), sorted.end(), [](const state& a, const state& b) { return a.z < b.z; });
       auto const by_plane = hits_by_plane(hits, available, planes.size());
       auto const first =
           std::lower_bound(planes.begin(), planes.end(), sorted.front().z,
@@ -229,7 +229,7 @@ namespace sand::tracker::finding {
         up.push_back(p - 1);
       }
       road out;
-      std::vector<kf::state> const ahead(sorted.begin() + 1, sorted.end());
+      std::vector<state> const ahead(sorted.begin() + 1, sorted.end());
       if (max_stations < 0) {
         UFW_EXCEPT(
             std::invalid_argument,
@@ -261,7 +261,7 @@ namespace sand::tracker::finding {
                                     const std::vector<bool>& available, kf::session& kfs,
                                     const sand::particle& particle, kf::fit_direction dir, const road_config& cfg) {
     auto const seed_state = seeding::to_kalman_state(sd);
-    std::vector<kf::state> anchors{seed_state};
+    std::vector<state> anchors{seed_state};
     std::optional<candidate> best;
     std::set<std::size_t> previous;
     for (int pass = 0; pass < cfg.passes; ++pass) {
@@ -290,7 +290,7 @@ namespace sand::tracker::finding {
       // site. It is moved to the first site of the fit order, as daf_fit() expects it: far from it, the covariance
       // that the final pass inflates would be transported over that distance in every pass
       double const z_first = c.track.sites.front().z;
-      kf::state from       = seed_state;
+      state from           = seed_state;
       if (pass > 0) {
         auto const& st = best->track.fit.states;
         from           = std::abs(st.back().z - z_first) < std::abs(st.front().z - z_first) ? st.back() : st.front();

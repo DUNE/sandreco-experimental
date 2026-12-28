@@ -12,7 +12,7 @@
 #include <kalman_engine/kalman/measurement.hpp>
 #include <kalman_engine/kalman/propagator.hpp>
 #include <kalman_engine/kalman/session.hpp>
-#include <kalman_engine/kalman/state.hpp>
+#include <tracker/state.h>
 #include <magnetic_field/uniform_field.hpp>
 
 #include <algorithm>
@@ -29,6 +29,7 @@
 
 namespace sk = sand::tracker::seeding;
 namespace kf = sand::tracker::kalman;
+using sand::tracker::state;
 
 namespace {
 
@@ -243,7 +244,7 @@ namespace {
 
   /// The wires of three stations (z = 0, 35, 70, views 10 mm apart) crossed by a state on the seed plane, the wire of
   /// each view nearest to the track, with the TDC of the measurement model, exact (no smearing) or smeared
-  std::vector<kf::located_hit> constructed_track(const kf::state& seed, const sand::magnetic_field& field,
+  std::vector<kf::located_hit> constructed_track(const state& seed, const sand::magnetic_field& field,
                                                  std::mt19937_64* rng, std::vector<int>* sides) {
     std::vector<kf::located_hit> hits;
     std::normal_distribution<double> gauss(0., s_cal.time_resolution);
@@ -253,7 +254,7 @@ namespace {
         auto const at  = kf::propagate(seed, z, s_massless, field, s_prop);
         BOOST_TEST_REQUIRE(at.has_value());
         auto const& s  = at->out;
-        auto h         = grid_hit(hits.size(), st, v, coordinate(s_angles[v], s.par[kf::X], s.par[kf::Y]), z);
+        auto h         = grid_hit(hits.size(), st, v, coordinate(s_angles[v], s.par[state::X], s.par[state::Y]), z);
         auto const pp  = kf::wire_time(s, h.wire, +1, s_cal);
         auto const pm  = kf::wire_time(s, h.wire, -1, s_cal);
         int const side = pp.value >= pm.value ? +1 : -1;
@@ -272,38 +273,38 @@ namespace {
 BOOST_AUTO_TEST_CASE(time_of_a_constructed_track) {
   sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
   kf::session kfs(field, kf::test::no_material, s_prop, s_cal, kf::test::standard_daf());
-  kf::state truth;
+  state truth;
   truth.z            = 70. + 2. * s_view_step; // the last view of the last station
   truth.direction    = +1;
-  truth.par[kf::X]   = 237.;
-  truth.par[kf::Y]   = -153.;
-  truth.par[kf::TX]  = 0.12;
-  truth.par[kf::TY]  = -0.21;
-  truth.par[kf::QOP] = -1. / 800.;
-  truth.par[kf::T]   = 1234.5;
+  truth.par[state::X]   = 237.;
+  truth.par[state::Y]   = -153.;
+  truth.par[state::TX]  = 0.12;
+  truth.par[state::TY]  = -0.21;
+  truth.par[state::QOP] = -1. / 800.;
+  truth.par[state::T]   = 1234.5;
   std::vector<int> sides;
   auto const hits = constructed_track(truth, field, nullptr, &sides);
   // The state of the station points is off by millimetres: hundreds of ns of drift time
-  kf::state initial = truth;
-  initial.par[kf::X] += 30.;
-  initial.par[kf::Y] += 3.;
-  initial.par[kf::TX] += 0.05;
-  initial.par[kf::TY] -= 0.02;
-  initial.par[kf::QOP] *= 1.3;
-  initial.par[kf::T] = 0.;
+  state initial = truth;
+  initial.par[state::X] += 30.;
+  initial.par[state::Y] += 3.;
+  initial.par[state::TX] += 0.05;
+  initial.par[state::TY] -= 0.02;
+  initial.par[state::QOP] *= 1.3;
+  initial.par[state::T] = 0.;
   // A negligible prior and a convergence of 1e-9 ns: with exact TDC the fit gives the true state, to the convergence
   sk::fit_config const cfg{50, 1e-9, 1e6, 1e6, 1e6, {0.}, 4.};
   auto const fit = sk::fit_seed(initial, hits, kfs, cfg, sand::dir_3d(0., 1., 0.));
   BOOST_TEST_REQUIRE(fit.ok, fit.reason);
-  BOOST_TEST(std::abs(fit.state.par[kf::T] - truth.par[kf::T]) < 1e-6);
-  BOOST_TEST(std::abs(fit.state.par[kf::X] - truth.par[kf::X]) < 1e-6);
-  BOOST_TEST(std::abs(fit.state.par[kf::Y] - truth.par[kf::Y]) < 1e-6);
+  BOOST_TEST(std::abs(fit.state.par[state::T] - truth.par[state::T]) < 1e-6);
+  BOOST_TEST(std::abs(fit.state.par[state::X] - truth.par[state::X]) < 1e-6);
+  BOOST_TEST(std::abs(fit.state.par[state::Y] - truth.par[state::Y]) < 1e-6);
   BOOST_TEST(fit.chi2 < 1e-9);
   BOOST_TEST(fit.ndf == 3);
   BOOST_TEST(fit.sides == sides);
   // The time variance of the fit is that of the time resolution spread over the wires: positive, below sigma^2
-  BOOST_TEST(fit.state.cov(kf::T, kf::T) > 0.);
-  BOOST_TEST(fit.state.cov(kf::T, kf::T) < s_cal.time_resolution * s_cal.time_resolution);
+  BOOST_TEST(fit.state.cov(state::T, state::T) > 0.);
+  BOOST_TEST(fit.state.cov(state::T, state::T) < s_cal.time_resolution * s_cal.time_resolution);
 
   // Smeared TDC: the pull of the time; a statistical comparison, as a message only
   std::mt19937_64 rng(189);
@@ -313,8 +314,8 @@ BOOST_AUTO_TEST_CASE(time_of_a_constructed_track) {
     auto const smeared = constructed_track(truth, field, &rng, nullptr);
     auto const f       = sk::fit_seed(initial, smeared, kfs, usual, sand::dir_3d(0., 1., 0.));
     if (f.ok) {
-      double const var = f.state.cov(kf::T, kf::T) + f.ambiguity * f.ambiguity;
-      pulls.push_back((f.state.par[kf::T] - truth.par[kf::T]) / std::sqrt(var));
+      double const var = f.state.cov(state::T, state::T) + f.ambiguity * f.ambiguity;
+      pulls.push_back((f.state.par[state::T] - truth.par[state::T]) / std::sqrt(var));
     }
   }
   double m = 0., q = 0.;

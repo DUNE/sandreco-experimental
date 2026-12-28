@@ -1,7 +1,7 @@
 #pragma once
 
 #include <kalman_engine/kalman/session.hpp>
-#include <kalman_engine/kalman/state.hpp>
+#include <tracker/state.h>
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
 
 #include <common/sand.h>
@@ -54,7 +54,7 @@ namespace sand::tracker::seeding {
   struct fit_result {
     bool ok{false};                     ///< The fit converged; the other members are valid only then
     std::string reason;                 ///< Why the fit failed
-    sand::tracker::kalman::state state; ///< Fitted state on the seed plane, with the covariance of the fit
+    sand::tracker::state state;         ///< Fitted state on the seed plane, with the covariance of the fit
     double chi2{s_nan};                 ///< chi2 of the TDC
     int ndf{0};                         ///< Number of wires minus 6
     std::vector<int> sides;             ///< Per wire, the side of the track (sign of the distance of closest approach)
@@ -100,8 +100,7 @@ namespace sand::tracker::seeding {
    *         convergence in cfg.max_iterations), with the reason of the first
    * @pre cfg passes check(): its owner, the module or the global that reads the configuration, checks it there
    */
-  fit_result fit_seed(const sand::tracker::kalman::state& initial,
-                      const std::vector<sand::tracker::kalman::located_hit>& wires, sand::tracker::kalman::session& kfs,
-                      const fit_config& cfg, const sand::dir_3d& shift);
+  fit_result fit_seed(const sand::tracker::state& initial, const std::vector<sand::tracker::kalman::located_hit>& wires,
+                      sand::tracker::kalman::session& kfs, const fit_config& cfg, const sand::dir_3d& shift);
 
 } // namespace sand::tracker::seeding

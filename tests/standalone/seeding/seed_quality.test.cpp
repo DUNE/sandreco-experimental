@@ -48,6 +48,7 @@
 //   on the hits built with make_located_hit(), bit for bit; a key outside the store and a channel of no wire throw.
 
 namespace kf = sand::tracker::kalman;
+using sand::tracker::state;
 namespace sd = sand::tracker::seeding;
 using kf::test::standard_daf;
 
@@ -70,7 +71,7 @@ namespace {
   struct constructed {
     sand::uniform_field field{sand::dir_3d(0.6, 0., 0.)};
     kf::session kfs{field, kf::test::no_material, s_prop, s_cal, standard_daf()};
-    kf::state truth;
+    state truth;
     std::vector<kf::wire_geometry> wires;
     std::vector<double> tdc;
     std::vector<int> sides;
@@ -78,12 +79,12 @@ namespace {
     constructed() {
       truth.z             = 90.;
       truth.direction     = +1;
-      truth.par[kf::X]    = 237.;
-      truth.par[kf::Y]    = -153.;
-      truth.par[kf::TX]   = 0.12;
-      truth.par[kf::TY]   = -0.21;
-      truth.par[kf::QOP]  = -1. / 800.;
-      truth.par[kf::T]    = 1234.5;
+      truth.par[state::X]   = 237.;
+      truth.par[state::Y]   = -153.;
+      truth.par[state::TX]  = 0.12;
+      truth.par[state::TY]  = -0.21;
+      truth.par[state::QOP] = -1. / 800.;
+      truth.par[state::T]   = 1234.5;
       double const stereo = 5. * M_PI / 180.;
       double const angles[3]{0., -stereo, stereo};
       for (int st = 0; st < 3; ++st) {
@@ -93,7 +94,7 @@ namespace {
           BOOST_TEST_REQUIRE(p.has_value());
           // Alternate sides: the offset along n changes sign from one wire to the next
           double const off = (wires.size() % 2 ? -1. : 1.) * s_offset;
-          wires.push_back(make_wire(angles[v], p->out.par[kf::X], p->out.par[kf::Y], off, z));
+          wires.push_back(make_wire(angles[v], p->out.par[state::X], p->out.par[state::Y], off, z));
           double d, L;
           kf::detail::wire_distance(p->out.par, wires.back(), d, L);
           int const side = d >= 0. ? +1 : -1;
@@ -231,11 +232,11 @@ BOOST_AUTO_TEST_CASE(the_distance_is_unsigned) {
       auto const p   = c.kfs.propagate_in_field(c.truth, z, sd::s_seed_time_particle);
       BOOST_TEST_REQUIRE(p.has_value());
       double const off = sign * (i % 2 ? -1. : 1.) * s_offset;
-      c.wires[i]       = make_wire(angles[i % 3], p->out.par[kf::X], p->out.par[kf::Y], off, z);
+      c.wires[i]       = make_wire(angles[i % 3], p->out.par[state::X], p->out.par[state::Y], off, z);
       double d, L;
       kf::detail::wire_distance(p->out.par, c.wires[i], d, L);
       (d >= 0. ? plus : minus)++;
-      t.push_back(p->out.par[kf::T] + L / s_cal.wire_velocity + (std::abs(d) / s_cal.drift_velocity) + s_cal.t0);
+      t.push_back(p->out.par[state::T] + L / s_cal.wire_velocity + (std::abs(d) / s_cal.drift_velocity) + s_cal.t0);
     }
     BOOST_TEST(plus > 0);
     BOOST_TEST(minus > 0);
@@ -248,10 +249,10 @@ BOOST_AUTO_TEST_CASE(the_distance_is_unsigned) {
 
 BOOST_AUTO_TEST_CASE(seed_state_conversions) {
   using tt = sand::tracker::track;
-  kf::state st;
+  state st;
   st.z         = 123.25;
   st.direction = -1;
-  for (unsigned a = 0; a < kf::s_dim; ++a) {
+  for (unsigned a = 0; a < state::s_dim; ++a) {
     st.par[a] = 0.5 + a;
     for (unsigned b = 0; b <= a; ++b) {
       st.cov(a, b) = (a == b ? 10. : 0.1) * (1 + a + 10 * b);
@@ -262,20 +263,20 @@ BOOST_AUTO_TEST_CASE(seed_state_conversions) {
   BOOST_TEST(s.z == st.z);
   BOOST_TEST(s.z_direction == -1);
   // The named indices of the stored state
-  BOOST_TEST(s.state[tt::X] == st.par[kf::X]);
-  BOOST_TEST(s.state[tt::Y] == st.par[kf::Y]);
-  BOOST_TEST(s.state[tt::TX] == st.par[kf::TX]);
-  BOOST_TEST(s.state[tt::TY] == st.par[kf::TY]);
-  BOOST_TEST(s.state[tt::QOP] == st.par[kf::QOP]);
-  BOOST_TEST(s.state[tt::T] == st.par[kf::T]);
-  BOOST_TEST(s.cov(tt::QOP, tt::T) == st.cov(kf::QOP, kf::T));
-  BOOST_TEST(s.cov(tt::X, tt::TY) == st.cov(kf::TY, kf::X));
+  BOOST_TEST(s.state[tt::X] == st.par[state::X]);
+  BOOST_TEST(s.state[tt::Y] == st.par[state::Y]);
+  BOOST_TEST(s.state[tt::TX] == st.par[state::TX]);
+  BOOST_TEST(s.state[tt::TY] == st.par[state::TY]);
+  BOOST_TEST(s.state[tt::QOP] == st.par[state::QOP]);
+  BOOST_TEST(s.state[tt::T] == st.par[state::T]);
+  BOOST_TEST(s.cov(tt::QOP, tt::T) == st.cov(state::QOP, state::T));
+  BOOST_TEST(s.cov(tt::X, tt::TY) == st.cov(state::TY, state::X));
   auto const back = sd::to_kalman_state(s);
   BOOST_TEST(back.z == st.z);
   BOOST_TEST(back.direction == st.direction);
-  for (unsigned a = 0; a < kf::s_dim; ++a) {
+  for (unsigned a = 0; a < state::s_dim; ++a) {
     BOOST_TEST(back.par[a] == st.par[a]);
-    for (unsigned b = 0; b < kf::s_dim; ++b) {
+    for (unsigned b = 0; b < state::s_dim; ++b) {
       BOOST_TEST(back.cov(a, b) == st.cov(a, b));
     }
   }
@@ -421,10 +422,10 @@ BOOST_AUTO_TEST_CASE(overload_with_the_geometry) {
   };
   auto const hits = store(false, false);
   // A straight state upstream of the first station, the keys in the order of the store
-  kf::state st;
+  state st;
   st.z            = t.get_station_by_z_order(0)->wires.front()->head.z() - 10.;
   st.direction    = +1;
-  st.par[kf::QOP] = 1. / 1000.;
+  st.par[state::QOP] = 1. / 1000.;
   sand::tracker::seed s;
   sd::set_seed_state(s, st);
   std::vector<kf::located_hit> located;

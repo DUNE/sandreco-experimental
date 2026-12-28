@@ -63,11 +63,11 @@ the others are defined where they appear.
 | c, kappa | `CLHEP::c_light`; curvature constant `CLHEP::c_light * CLHEP::tesla` | mm/ns, MeV/(mm T) | | `CLHEP::c_light`; `s_kappa` (`propagator.hpp`) |
 | B = (Bx, By, Bz) | magnetic field | T | 3 | `sand::dir_3d`, from `sand::magnetic_field::at()` to `detail::derivatives()` |
 | sigma | sign of p_z: the `direction` of the state | | | `state::direction` |
-| x(z), x_{k\|j} | state vector (x, y, tx, ty, q/p, t) at z; on plane k, using the measurements up to plane j | | 6 | `state::par` (`vector_t`) |
-| C, C_{k\|j} | covariance of the state vector | | 6 x 6 | `state::cov` (`sym_matrix_t`) |
+| x(z), x_{k\|j} | state vector (x, y, tx, ty, q/p, t) at z; on plane k, using the measurements up to plane j | | 6 | `state::par` (`state::vector_t`) |
+| C, C_{k\|j} | covariance of the state vector | | 6 x 6 | `state::cov` (`state::sym_matrix_t`) |
 | k, N | plane index; index of the last plane | | | index in the vector of `filter_step` given to `smooth()` |
 | f_k | propagator: the state on plane k as a function of the state on plane k - 1 | | 6 -> 6 | `propagate()` |
-| F, F_k | propagation matrix (transport Jacobian) df_k/dx; from plane k - 1 to plane k | | 6 x 6 | `propagation_result::F`, `filter_step::F` (`matrix_t`) |
+| F, F_k | propagation matrix (transport Jacobian) df_k/dx; from plane k - 1 to plane k | | 6 x 6 | `propagation_result::F`, `filter_step::F` (`state::matrix_t`) |
 | Q, Q_k | process noise matrix; added on plane k: multiple scattering in the layers crossed | | 6 x 6 | `material_effects::noise` (`material_step()`) |
 | v, \|v\| | track direction (tx, ty, 1), not normalised; its norm sqrt(1 + tx^2 + ty^2) | | 3 | \|v\|: `nv` (`detail::derivatives()`) |
 | tau | unit tangent to the track, sigma v / \|v\| | | 3 | — |
@@ -91,7 +91,7 @@ the others are defined where they appear.
 | sigma_t, sigma_{TDC}, sigma_x | total time resolution (`time_resolution`); TDC resolution; intrinsic spatial resolution | ns, ns, mm | | `wire_calibration::time_resolution`; `sigma_tdc` of the fast digitizations; — |
 | h_k | measurement prediction on plane k: the predicted value as a function of the state | | 6 -> 1 | `wire_time()`, `wire_position()` |
 | measured, predicted | measured value; value predicted by a measurement model, h_k(x) | | | argument `measured` of `update()`; `prediction::value` |
-| H, H_k | projection matrix: derivative row d(predicted)/dx of a measurement model; on plane k | | 1 x 6 | `prediction::H` (a 1 x 6 row stored as a `vector_t`) |
+| H, H_k | projection matrix: derivative row d(predicted)/dx of a measurement model; on plane k | | 1 x 6 | `prediction::H` (a 1 x 6 row stored as a `state::vector_t`) |
 | V, w, w_i | measurement variance (`wire_calibration::time_resolution` squared for `wire_time`); weight of the measurement; in the deterministic annealing filter, weight of candidate i of a site | | 1 x 1; scalar | arguments `variance` and `weight` of `update()`; `daf_result::weights` |
 | r, S, K | residual; its variance; Kalman gain | | scalar; scalar; 6 | `update_result::residual`; `S` (`update()`); `K` (`update()`) |
 | chi2 | chi2 increment of a measurement | | | `update_result::chi2` |
@@ -103,7 +103,7 @@ the others are defined where they appear.
 
 ## State x and covariance C
 
-**Definition.** The state is defined on a plane of constant `z` (header `state.hpp`, struct `state`):
+**Definition.** The state is defined on a plane of constant `z` (`sand::tracker::state`, header `tracker/state.h`):
 
 | Index | Parameter | Meaning |
 |-------|-----------|---------|
@@ -162,10 +162,11 @@ particle of its own, `seeding::s_seed_time_particle`.
 **Straight tracks.** A straight track has q/p = 0: infinite momentum and no charge sign; its time of flight is
 described in [Propagator f](propagation.md#propagator-f).
 
-**Implementation.** `state.hpp`: struct `state` (`z`, `par`, `cov`, `direction`, and the named accessors `x()`,
+**Implementation.** `include/tracker/state.h`: struct `state` (`z`, `par`, `cov`, `direction`, and the named accessors
+`x()`,
 `y()`, `tx()`, `ty()`, `qop()`, `t()` and `position()`, which read `par` and `z`: `par` is the only way to write the
-parameters, and the matrix algebra uses it with the indices), the index enum `par` and the matrix types `vector_t`,
-`matrix_t`, `sym_matrix_t`. `particle_table/particle.hpp`: `sand::particle`.
+parameters, and the matrix algebra uses it with the indices), the index enum `component` and the matrix types
+`vector_t`, `matrix_t`, `sym_matrix_t`. `particle_table/particle.hpp`: `sand::particle`.
 
 ## Relation to the helix parametrisation
 

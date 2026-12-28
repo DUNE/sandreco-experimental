@@ -36,6 +36,7 @@
 #include <vector>
 
 using namespace sand::tracker::kalman;
+using sand::tracker::state;
 
 namespace {
   // Centre of volSAND in the global frame [mm], and the cylinder (axis along x) used to select tracker points
@@ -112,21 +113,21 @@ int main(int argc, char** argv) {
           state s;
           s.z          = a.Position.Z();
           s.direction  = a.Momentum.Z() > 0 ? +1 : -1;
-          s.par[X]     = a.Position.X();
-          s.par[Y]     = a.Position.Y();
-          s.par[TX]    = a.Momentum.X() / a.Momentum.Z();
-          s.par[TY]    = a.Momentum.Y() / a.Momentum.Z();
-          s.par[QOP]   = q / p;
-          s.par[T]     = a.Position.T();
+          s.par[state::X]   = a.Position.X();
+          s.par[state::Y]   = a.Position.Y();
+          s.par[state::TX]  = a.Momentum.X() / a.Momentum.Z();
+          s.par[state::TY]  = a.Momentum.Y() / a.Momentum.Z();
+          s.par[state::QOP] = q / p;
+          s.par[state::T]   = a.Position.T();
           auto const r = propagate(s, b.Position.Z(), particle, field, cfg);
           if (!r) {
             continue;
           }
-          dx[w].add(r->out.par[X] - b.Position.X());
-          dy[w].add(r->out.par[Y] - b.Position.Y());
-          dt[w].add(r->out.par[T] - b.Position.T());
-          dtx[w].add(r->out.par[TX] - b.Momentum.X() / b.Momentum.Z());
-          dty[w].add(r->out.par[TY] - b.Momentum.Y() / b.Momentum.Z());
+          dx[w].add(r->out.par[state::X] - b.Position.X());
+          dy[w].add(r->out.par[state::Y] - b.Position.Y());
+          dt[w].add(r->out.par[state::T] - b.Position.T());
+          dtx[w].add(r->out.par[state::TX] - b.Momentum.X() / b.Momentum.Z());
+          dty[w].add(r->out.par[state::TY] - b.Momentum.Y() / b.Momentum.Z());
         }
       }
     }

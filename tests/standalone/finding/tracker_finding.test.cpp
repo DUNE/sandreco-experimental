@@ -10,7 +10,7 @@
 #include <kalman_engine/kalman/measurement.hpp>
 #include <kalman_engine/kalman/propagator.hpp>
 #include <kalman_engine/kalman/session.hpp>
-#include <kalman_engine/kalman/state.hpp>
+#include <tracker/state.h>
 #include <magnetic_field/uniform_field.hpp>
 #include <seeding/seed_fit_interface.hpp>
 
@@ -31,6 +31,7 @@
 // tracks, the second of which has a seed only once the first has taken its hits.
 
 namespace kf = sand::tracker::kalman;
+using sand::tracker::state;
 namespace fd = sand::tracker::finding;
 
 namespace {
@@ -123,7 +124,7 @@ namespace {
    * offsets s_offsets in turn (a fraction of the time resolution, so that every hit has a large weight and the fit a
    * chi2 above 0, deterministically). Planes whose station is in skip have no hit. Store positions from first_store.
    */
-  std::vector<kf::located_hit> particle_hits(const kf::state& truth, const plane_set& planes,
+  std::vector<kf::located_hit> particle_hits(const state& truth, const plane_set& planes,
                                              const sand::magnetic_field& field, std::size_t first_store, bool smear,
                                              const std::set<std::size_t>& skip = {}) {
     constexpr double s_offsets[4] = {1., -1., 0.5, -0.5}; // [ns], below 1/3 of the 3.5 ns resolution
@@ -138,7 +139,7 @@ namespace {
       }
       auto const& s             = at->out;
       double const a            = s_angles[p % 3];
-      double const c            = -std::sin(a) * s.par[kf::X] + std::cos(a) * s.par[kf::Y];
+      double const c            = -std::sin(a) * s.par[state::X] + std::cos(a) * s.par[state::Y];
       double const cw           = s_pitch * std::round(c / s_pitch);
       auto const w              = make_wire(a, cw, planes[p].z);
       auto const plus           = kf::wire_time(s, w, +1, s_cal);
@@ -151,16 +152,16 @@ namespace {
   }
 
   /// A true state on the plane z: position, slopes, q/p [1/MeV], time
-  kf::state true_state(double z, double x, double y, double tx, double ty, double qop, double t) {
-    kf::state s;
+  state true_state(double z, double x, double y, double tx, double ty, double qop, double t) {
+    state s;
     s.z            = z;
     s.direction    = +1;
-    s.par[kf::X]   = x;
-    s.par[kf::Y]   = y;
-    s.par[kf::TX]  = tx;
-    s.par[kf::TY]  = ty;
-    s.par[kf::QOP] = qop;
-    s.par[kf::T]   = t;
+    s.par[state::X]   = x;
+    s.par[state::Y]   = y;
+    s.par[state::TX]  = tx;
+    s.par[state::TY]  = ty;
+    s.par[state::QOP] = qop;
+    s.par[state::T]   = t;
     return s;
   }
 
@@ -169,17 +170,17 @@ namespace {
    * one times qop_scale, with the standard deviation qop_sigma times the true |q/p| (by default a good seed: exact,
    * known to 10%).
    */
-  sand::tracker::seed make_seed(const kf::state& truth, double z, const sand::magnetic_field& field,
+  sand::tracker::seed make_seed(const state& truth, double z, const sand::magnetic_field& field,
                                 const std::vector<kf::located_hit>& hits, double qop_scale = 1.,
                                 double qop_sigma = 0.1) {
     auto const at = kf::propagate(truth, z, s_pion, field, s_prop);
     BOOST_TEST_REQUIRE(at.has_value());
-    kf::state st                  = at->out;
-    double const true_qop         = st.par[kf::QOP];
-    st.par[kf::QOP]               = qop_scale * true_qop;
-    double const sigma[kf::s_dim] = {1., 1., 0.01, 0.01, qop_sigma * std::abs(true_qop), 2.};
-    st.cov                        = kf::sym_matrix_t{};
-    for (unsigned k = 0; k < kf::s_dim; ++k) {
+    state st                         = at->out;
+    double const true_qop            = st.par[state::QOP];
+    st.par[state::QOP]               = qop_scale * true_qop;
+    double const sigma[state::s_dim] = {1., 1., 0.01, 0.01, qop_sigma * std::abs(true_qop), 2.};
+    st.cov                           = state::sym_matrix_t{};
+    for (unsigned k = 0; k < state::s_dim; ++k) {
       st.cov(k, k) = sigma[k] * sigma[k];
     }
     sand::tracker::seed sd;
@@ -509,10 +510,10 @@ BOOST_AUTO_TEST_CASE(road_daf_with_a_short_first_road) {
   auto const& first = c->track.fit.states.front();
   auto const at     = kf::propagate(truth, first.z, s_pion, field, s_prop);
   BOOST_TEST_REQUIRE(at.has_value());
-  double const pull = (first.par[kf::QOP] - at->out.par[kf::QOP]) / std::sqrt(first.cov(kf::QOP, kf::QOP));
+  double const pull = (first.par[state::QOP] - at->out.par[state::QOP]) / std::sqrt(first.cov(state::QOP, state::QOP));
   BOOST_TEST(std::abs(pull) < 3.);
   // The prior of the second fit is the first fit, not the seed: its q/p is not the seed's
-  BOOST_TEST(c->prior.par[kf::QOP] != sand::tracker::seeding::to_kalman_state(sd).par[kf::QOP]);
+  BOOST_TEST(c->prior.par[state::QOP] != sand::tracker::seeding::to_kalman_state(sd).par[state::QOP]);
 }
 
 // The order of the seeds, seen through find_tracks(): the algorithm step of the test records the seeds it receives (by
@@ -580,8 +581,8 @@ namespace {
     sand::uniform_field field{sand::dir_3d(0.6, 0., 0.)};
     kf::session kfs{field, kf::test::no_material, s_prop, s_cal, kf::test::standard_daf()};
     plane_set planes               = make_planes(10);
-    kf::state truth_a              = true_state(0., 0., 0., 0.02, -0.05, 1. / 800., 20.);
-    kf::state truth_b              = true_state(0., -300., 400., -0.03, 0.08, -1. / 600., 25.);
+    state truth_a                  = true_state(0., 0., 0., 0.02, -0.05, 1. / 800., 20.);
+    state truth_b                  = true_state(0., -300., 400., -0.03, 0.08, -1. / 600., 25.);
     std::vector<kf::located_hit> a = particle_hits(truth_a, planes, field, 0, true);
     std::vector<kf::located_hit> b = particle_hits(truth_b, planes, field, 100, true);
     fd::window_hits hits           = make_window({a, b});
@@ -812,13 +813,13 @@ BOOST_AUTO_TEST_CASE(shared_hits) {
   BOOST_TEST_REQUIRE(at.has_value());
   auto const& sa     = at->out;
   auto const& wa     = t.a[15].wire;
-  double const c_a   = sa.par[kf::Y] - wa.head().y(); // n = (0, 1): the coordinate across the wire
-  kf::state cross    = sa;
-  cross.par[kf::TY]  = sa.par[kf::TY] + 1.;
-  cross.par[kf::QOP] = -1. / 900.;
-  double const rho_a = std::sqrt(1. + sa.par[kf::TY] * sa.par[kf::TY]);
-  double const rho_b = std::sqrt(1. + cross.par[kf::TY] * cross.par[kf::TY]);
-  cross.par[kf::Y]   = wa.head().y() - c_a * rho_b / rho_a; // the same distance of closest approach, other side
+  double const c_a      = sa.par[state::Y] - wa.head().y(); // n = (0, 1): the coordinate across the wire
+  state cross           = sa;
+  cross.par[state::TY]  = sa.par[state::TY] + 1.;
+  cross.par[state::QOP] = -1. / 900.;
+  double const rho_a    = std::sqrt(1. + sa.par[state::TY] * sa.par[state::TY]);
+  double const rho_b    = std::sqrt(1. + cross.par[state::TY] * cross.par[state::TY]);
+  cross.par[state::Y]   = wa.head().y() - c_a * rho_b / rho_a; // the same distance of closest approach, other side
   auto const b_all   = particle_hits(cross, planes, t.field, 100, true);
   BOOST_TEST_REQUIRE(b_all.size() == planes.size());
   // The hit of a on plane 15 fits b: the same drift distance and time; the closest point along the wire moves by

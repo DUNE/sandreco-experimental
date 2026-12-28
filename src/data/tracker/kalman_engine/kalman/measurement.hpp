@@ -1,6 +1,6 @@
 #pragma once
 
-#include "state.hpp"
+#include <tracker/state.h>
 
 #include <tracker_calibration/wire_calibration.hpp>
 
@@ -89,7 +89,7 @@ namespace sand::tracker::kalman {
   /// Predicted measurement and its derivative with respect to the state.
   struct prediction {
     double value{0}; ///< Predicted measurement
-    vector_t H{};    ///< d(value)/d(state): a 1 x 6 row, stored as a vector
+    state::vector_t H{}; ///< d(value)/d(state): a 1 x 6 row, stored as a vector
   };
 
   /**
@@ -133,7 +133,7 @@ namespace sand::tracker::kalman {
      * @param d   Output: signed distance of closest approach [mm]
      * @param L   Output: distance of the closest point on the wire from the readout end [mm]
      */
-    void wire_distance(const vector_t& par, const wire_geometry& w, double& d, double& L);
+    void wire_distance(const state::vector_t& par, const wire_geometry& w, double& d, double& L);
 
   } // namespace detail
 

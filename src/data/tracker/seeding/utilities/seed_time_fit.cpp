@@ -22,12 +22,11 @@ namespace sand::tracker::seeding {
     /// Predictions of the wires for a state of the seed plane
     struct evaluation {
       std::vector<double> residuals; ///< TDC - prediction [ns]
-      std::vector<kf::vector_t> H;      ///< Derivatives of the predictions with respect to the state of the seed plane
+      std::vector<state::vector_t> H; ///< Derivatives of the predictions with respect to the state of the seed plane
       std::vector<int> sides;        ///< Sign of the distance of closest approach
     };
 
-    std::optional<evaluation> evaluate(const kf::state& s, const std::vector<kf::located_hit>& wires,
-                                       kf::session& kfs) {
+    std::optional<evaluation> evaluate(const state& s, const std::vector<kf::located_hit>& wires, kf::session& kfs) {
       auto const& cal = kfs.calibration();
       evaluation e;
       e.residuals.reserve(wires.size());
@@ -52,7 +51,7 @@ namespace sand::tracker::seeding {
   namespace {
 
     /// One Gauss-Newton fit from the state start, with the prior centred on initial
-    fit_result fit_from(const kf::state& initial, const kf::state& start, const std::vector<kf::located_hit>& wires,
+    fit_result fit_from(const state& initial, const state& start, const std::vector<kf::located_hit>& wires,
                         kf::session& kfs, const fit_config& cfg) {
       fit_result r;
       if (wires.empty()) {
@@ -61,35 +60,35 @@ namespace sand::tracker::seeding {
       }
       double const time_error = kfs.calibration().time_resolution;
       double const var        = time_error * time_error;
-      kf::state p      = start;
-      p.cov            = kf::sym_matrix_t();
-      p.par[kf::T]     = 0.;
+      state p                 = start;
+      p.cov                   = state::sym_matrix_t();
+      p.par[state::T]         = 0.;
       // First time: median of the times of the wires with the initial state
       auto e = evaluate(p, wires, kfs);
       if (!e) {
         r.reason = "propagation failed";
         return r;
       }
-      p.par[kf::T] = TMath::Median(static_cast<Long64_t>(e->residuals.size()), e->residuals.data());
+      p.par[state::T] = TMath::Median(static_cast<Long64_t>(e->residuals.size()), e->residuals.data());
       for (auto& x : e->residuals) {
-        x -= p.par[kf::T];
+        x -= p.par[state::T];
       }
-      kf::vector_t prior_inv;
-      prior_inv[kf::X] = prior_inv[kf::Y] = 1. / (cfg.prior_position * cfg.prior_position);
-      prior_inv[kf::TX] = prior_inv[kf::TY] = 1. / (cfg.prior_slope * cfg.prior_slope);
-      prior_inv[kf::QOP]                    = 1. / (cfg.prior_qop * cfg.prior_qop);
-      prior_inv[kf::T]                      = 0.;
+      state::vector_t prior_inv;
+      prior_inv[state::X] = prior_inv[state::Y] = 1. / (cfg.prior_position * cfg.prior_position);
+      prior_inv[state::TX] = prior_inv[state::TY] = 1. / (cfg.prior_slope * cfg.prior_slope);
+      prior_inv[state::QOP]                       = 1. / (cfg.prior_qop * cfg.prior_qop);
+      prior_inv[state::T]                         = 0.;
       // Normal matrix and gradient of the chi2 (with the prior) at the state p
-      auto const normal = [&](const evaluation& ev, kf::sym_matrix_t& N, kf::vector_t& g) {
-        N = kf::sym_matrix_t();
-        g = kf::vector_t();
-        for (unsigned k = 0; k < kf::s_dim; ++k) {
+      auto const normal = [&](const evaluation& ev, state::sym_matrix_t& N, state::vector_t& g) {
+        N = state::sym_matrix_t();
+        g = state::vector_t();
+        for (unsigned k = 0; k < state::s_dim; ++k) {
           N(k, k) = prior_inv[k];
           g[k]    = prior_inv[k] * (initial.par[k] - p.par[k]);
         }
         for (std::size_t i = 0; i < wires.size(); ++i) {
           auto const& H = ev.H[i];
-          for (unsigned a = 0; a < kf::s_dim; ++a) {
+          for (unsigned a = 0; a < state::s_dim; ++a) {
             g[a] += H[a] * ev.residuals[i] / var;
             for (unsigned b = 0; b <= a; ++b) {
               N(a, b) += H[a] * H[b] / var;
@@ -97,15 +96,15 @@ namespace sand::tracker::seeding {
           }
         }
       };
-      kf::sym_matrix_t cov;
-      kf::vector_t g;
+      state::sym_matrix_t cov;
+      state::vector_t g;
       for (int it = 1; it <= cfg.max_iterations; ++it) {
         normal(*e, cov, g);
         if (!cov.Invert()) {
           r.reason = "singular normal matrix";
           return r;
         }
-        kf::vector_t const delta = cov * g;
+        state::vector_t const delta = cov * g;
         p.par += delta;
         e = evaluate(p, wires, kfs);
         if (!e) {
@@ -113,7 +112,7 @@ namespace sand::tracker::seeding {
           return r;
         }
         r.iterations = it;
-        if (std::abs(delta[kf::T]) < cfg.convergence) {
+        if (std::abs(delta[state::T]) < cfg.convergence) {
           r.ok = true;
           break;
         }
@@ -135,20 +134,20 @@ namespace sand::tracker::seeding {
       for (auto x : e->residuals) {
         r.chi2 += x * x / var;
       }
-      r.ndf = static_cast<int>(wires.size()) - static_cast<int>(kf::s_dim);
+      r.ndf = static_cast<int>(wires.size()) - static_cast<int>(state::s_dim);
       return r;
     }
 
   } // namespace
 
-  fit_result fit_seed(const kf::state& initial, const std::vector<kf::located_hit>& wires, kf::session& kfs,
+  fit_result fit_seed(const state& initial, const std::vector<kf::located_hit>& wires, kf::session& kfs,
                       const fit_config& cfg, const sand::dir_3d& shift) {
     std::vector<fit_result> fits;
     std::string reason;
     for (double off : cfg.start_offsets) {
-      kf::state start = initial;
-      start.par[kf::X] += off * shift.x();
-      start.par[kf::Y] += off * shift.y();
+      state start = initial;
+      start.par[state::X] += off * shift.x();
+      start.par[state::Y] += off * shift.y();
       auto f = fit_from(initial, start, wires, kfs, cfg);
       if (f.ok) {
         fits.push_back(std::move(f));

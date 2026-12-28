@@ -18,9 +18,10 @@
 #include <string>
 
 using namespace sand::tracker::kalman;
+using sand::tracker::state;
 using sand::tracker::kalman::test::alpha;
-using sand::tracker::kalman::test::mu;
 using sand::tracker::kalman::test::momentum_of;
+using sand::tracker::kalman::test::mu;
 using sand::tracker::kalman::test::proton;
 
 namespace {
@@ -33,12 +34,12 @@ namespace {
   state make_state(double x, double y, double tx, double ty, double qop, double t, int dir = +1) {
     state s;
     s.z         = 0.;
-    s.par[X]    = x;
-    s.par[Y]    = y;
-    s.par[TX]   = tx;
-    s.par[TY]   = ty;
-    s.par[QOP]  = qop;
-    s.par[T]    = t;
+    s.par[state::X]   = x;
+    s.par[state::Y]   = y;
+    s.par[state::TX]  = tx;
+    s.par[state::TY]  = ty;
+    s.par[state::QOP] = qop;
+    s.par[state::T]   = t;
     s.direction = dir;
     return s;
   }
@@ -50,12 +51,12 @@ BOOST_AUTO_TEST_SUITE(propagator)
 BOOST_AUTO_TEST_CASE(state_accessors) {
   auto in = make_state(10.5, -20.25, 0.3, -0.2, -1. / 700., 5.125, -1);
   in.z    = 123.5;
-  BOOST_CHECK_EQUAL(in.x(), in.par[X]);
-  BOOST_CHECK_EQUAL(in.y(), in.par[Y]);
-  BOOST_CHECK_EQUAL(in.tx(), in.par[TX]);
-  BOOST_CHECK_EQUAL(in.ty(), in.par[TY]);
-  BOOST_CHECK_EQUAL(in.qop(), in.par[QOP]);
-  BOOST_CHECK_EQUAL(in.t(), in.par[T]);
+  BOOST_CHECK_EQUAL(in.x(), in.par[state::X]);
+  BOOST_CHECK_EQUAL(in.y(), in.par[state::Y]);
+  BOOST_CHECK_EQUAL(in.tx(), in.par[state::TX]);
+  BOOST_CHECK_EQUAL(in.ty(), in.par[state::TY]);
+  BOOST_CHECK_EQUAL(in.qop(), in.par[state::QOP]);
+  BOOST_CHECK_EQUAL(in.t(), in.par[state::T]);
   BOOST_CHECK_EQUAL(in.position().x(), 10.5);
   BOOST_CHECK_EQUAL(in.position().y(), -20.25);
   BOOST_CHECK_EQUAL(in.position().z(), 123.5);
@@ -80,10 +81,10 @@ BOOST_AUTO_TEST_CASE(helix_in_uniform_field) {
     double const ty   = q * z1 / root;
     double const s    = R * std::asin(z1 / R);
     double const beta = p / std::sqrt(p * p + mu.mass * mu.mass);
-    BOOST_CHECK_SMALL(res->out.par[X], 1e-9);
-    BOOST_CHECK_CLOSE(res->out.par[Y], y, 1e-6);
-    BOOST_CHECK_CLOSE(res->out.par[TY], ty, 1e-6);
-    BOOST_CHECK_CLOSE(res->out.par[T], s / (beta * CLHEP::c_light), 1e-6);
+    BOOST_CHECK_SMALL(res->out.par[state::X], 1e-9);
+    BOOST_CHECK_CLOSE(res->out.par[state::Y], y, 1e-6);
+    BOOST_CHECK_CLOSE(res->out.par[state::TY], ty, 1e-6);
+    BOOST_CHECK_CLOSE(res->out.par[state::T], s / (beta * CLHEP::c_light), 1e-6);
   }
 }
 
@@ -105,18 +106,18 @@ BOOST_AUTO_TEST_CASE(alpha_time_of_flight_and_momentum) {
   double const root = std::sqrt(R * R - z1 * z1);
   double const s    = R * std::asin(z1 / R);
   double const beta = p / std::sqrt(p * p + he.mass * he.mass);
-  BOOST_CHECK_CLOSE(res->out.par[Y], R - root, 1e-6);
-  BOOST_CHECK_CLOSE(res->out.par[TY], z1 / root, 1e-6);
-  BOOST_CHECK_CLOSE(res->out.par[T], s / (beta * CLHEP::c_light), 1e-6);
+  BOOST_CHECK_CLOSE(res->out.par[state::Y], R - root, 1e-6);
+  BOOST_CHECK_CLOSE(res->out.par[state::TY], z1 / root, 1e-6);
+  BOOST_CHECK_CLOSE(res->out.par[state::T], s / (beta * CLHEP::c_light), 1e-6);
   BOOST_CHECK_CLOSE(momentum_of(res->out, he), p, 1e-12);
   // The unit-charge formula sqrt(1 + m^2 (q/p)^2) would give a time about twice as long for this alpha
   double const beta_unit = 1. / std::sqrt(1. + he.mass * he.mass * (q / p) * (q / p));
-  BOOST_CHECK_GT(s / (beta_unit * CLHEP::c_light) / res->out.par[T], 1.9);
+  BOOST_CHECK_GT(s / (beta_unit * CLHEP::c_light) / res->out.par[state::T], 1.9);
   // The mass and |q| enter only as m/|q|: an alpha and a unit charge of mass m/2 have the same time of flight
   auto const half = propagate(in, z1, sand::particle{0, "", he.mass / 2., 1., ""}, bf, {10., 1e3});
   BOOST_REQUIRE(half);
-  BOOST_CHECK_CLOSE(half->out.par[T], res->out.par[T], 1e-12);
-  BOOST_CHECK_CLOSE(half->out.par[Y], res->out.par[Y], 1e-12);
+  BOOST_CHECK_CLOSE(half->out.par[state::T], res->out.par[state::T], 1e-12);
+  BOOST_CHECK_CLOSE(half->out.par[state::Y], res->out.par[state::Y], 1e-12);
 }
 
 // The analytic A = dphi/dx of detail::derivatives(), element by element, against central differences of phi, for a
@@ -127,31 +128,31 @@ BOOST_AUTO_TEST_CASE(derivatives_vs_finite_differences) {
   std::uniform_real_distribution<double> u(-1., 1.);
   sand::particle const hyps[] = {mu, alpha, proton};
   for (int n = 0; n < 200; ++n) {
-    vector_t s;
-    s[X]   = 1000. * u(rng);
-    s[Y]   = 1000. * u(rng);
-    s[TX]  = u(rng);
-    s[TY]  = u(rng);
-    s[QOP] = u(rng) / 200.; // |p| down to 200 MeV for |q| = 1
-    s[T]   = 10. * u(rng);
+    state::vector_t s;
+    s[state::X]   = 1000. * u(rng);
+    s[state::Y]   = 1000. * u(rng);
+    s[state::TX]  = u(rng);
+    s[state::TY]  = u(rng);
+    s[state::QOP] = u(rng) / 200.; // |p| down to 200 MeV for |q| = 1
+    s[state::T]   = 10. * u(rng);
     // Braces: the three draws in this order
     sand::dir_3d const b{0.6 + 0.2 * u(rng), 0.2 * u(rng), 0.2 * u(rng)};
     int const sigma = n % 2 ? +1 : -1;
     auto const& particle = hyps[n % 3];
-    vector_t f;
-    matrix_t A;
+    state::vector_t f;
+    state::matrix_t A;
     detail::derivatives(s, sigma, particle, b, f, A);
-    double const eps[s_dim] = {1e-2, 1e-2, 1e-6, 1e-6, 1e-9, 1e-3};
-    for (unsigned int j = 0; j < s_dim; ++j) {
-      vector_t up = s, dn = s, fu, fd;
-      matrix_t Au, Ad;
+    double const eps[state::s_dim] = {1e-2, 1e-2, 1e-6, 1e-6, 1e-9, 1e-3};
+    for (unsigned int j = 0; j < state::s_dim; ++j) {
+      state::vector_t up = s, dn = s, fu, fd;
+      state::matrix_t Au, Ad;
       up[j] += eps[j];
       dn[j] -= eps[j];
       detail::derivatives(up, sigma, particle, b, fu, Au);
       detail::derivatives(dn, sigma, particle, b, fd, Ad);
-      for (unsigned int i = 0; i < s_dim; ++i) {
+      for (unsigned int i = 0; i < state::s_dim; ++i) {
         double const num = (fu[i] - fd[i]) / (2. * eps[j]);
-        if (j == X || j == Y || j == T || i == QOP) {
+        if (j == state::X || j == state::Y || j == state::T || i == state::QOP) {
           BOOST_CHECK_EQUAL(A(i, j), 0.);
           BOOST_CHECK_EQUAL(num, 0.);
           continue;
@@ -174,13 +175,13 @@ BOOST_AUTO_TEST_CASE(round_trip) {
   BOOST_REQUIRE(fw);
   auto const bw = propagate(fw->out, 0., mu, bf, {20., 1e3});
   BOOST_REQUIRE(bw);
-  for (unsigned int i = 0; i < s_dim; ++i) {
+  for (unsigned int i = 0; i < state::s_dim; ++i) {
     BOOST_CHECK_SMALL(bw->out.par[i] - in.par[i], 1e-7);
   }
   // The Jacobian carries the Runge-Kutta truncation error, of order 1e-5 with 20 mm steps over 1.5 m
-  matrix_t const prod = bw->F * fw->F;
-  for (unsigned int i = 0; i < s_dim; ++i) {
-    for (unsigned int j = 0; j < s_dim; ++j) {
+  state::matrix_t const prod = bw->F * fw->F;
+  for (unsigned int i = 0; i < state::s_dim; ++i) {
+    for (unsigned int j = 0; j < state::s_dim; ++j) {
       BOOST_CHECK_SMALL(prod(i, j) - (i == j ? 1. : 0.), 1e-4);
     }
   }
@@ -194,15 +195,15 @@ BOOST_AUTO_TEST_CASE(jacobian_vs_finite_differences) {
     double const z = dir > 0 ? 1200. : -1200.;
     auto const ref = propagate(in, z, mu, bf, {10., 1e3});
     BOOST_REQUIRE(ref);
-    double const eps[s_dim] = {1e-3, 1e-3, 1e-6, 1e-6, 1e-9, 1e-3};
-    for (unsigned int j = 0; j < s_dim; ++j) {
+    double const eps[state::s_dim] = {1e-3, 1e-3, 1e-6, 1e-6, 1e-9, 1e-3};
+    for (unsigned int j = 0; j < state::s_dim; ++j) {
       auto up = in, dn = in;
       up.par[j] += eps[j];
       dn.par[j] -= eps[j];
       auto const ru = propagate(up, z, mu, bf, {10., 1e3});
       auto const rd = propagate(dn, z, mu, bf, {10., 1e3});
       BOOST_REQUIRE(ru && rd);
-      for (unsigned int i = 0; i < s_dim; ++i) {
+      for (unsigned int i = 0; i < state::s_dim; ++i) {
         double const fd    = (ru->out.par[i] - rd->out.par[i]) / (2. * eps[j]);
         double const scale = std::max(1., std::abs(fd));
         BOOST_CHECK_MESSAGE(std::abs(ref->F(i, j) - fd) < 1e-4 * scale,
@@ -220,11 +221,11 @@ BOOST_AUTO_TEST_CASE(backward_moving_particle) {
   auto const fwd = propagate(make_state(0., 0., 0., 0., -1. / p, 0., +1), 1000., mu, bf, cfg);
   auto const bwd = propagate(make_state(0., 0., 0., 0., -1. / p, 0., -1), -1000., mu, bf, cfg);
   BOOST_REQUIRE(fwd && bwd);
-  BOOST_CHECK_LT(fwd->out.par[Y], 0.);
-  BOOST_CHECK_CLOSE(fwd->out.par[Y], -bwd->out.par[Y], 1e-6);
-  BOOST_CHECK_CLOSE(fwd->out.par[TY], bwd->out.par[TY], 1e-6);
-  BOOST_CHECK_GT(bwd->out.par[T], 0.);
-  BOOST_CHECK_CLOSE(fwd->out.par[T], bwd->out.par[T], 1e-9);
+  BOOST_CHECK_LT(fwd->out.par[state::Y], 0.);
+  BOOST_CHECK_CLOSE(fwd->out.par[state::Y], -bwd->out.par[state::Y], 1e-6);
+  BOOST_CHECK_CLOSE(fwd->out.par[state::TY], bwd->out.par[state::TY], 1e-6);
+  BOOST_CHECK_GT(bwd->out.par[state::T], 0.);
+  BOOST_CHECK_CLOSE(fwd->out.par[state::T], bwd->out.par[state::T], 1e-9);
 }
 
 // In a non-uniform field the propagator must still be a fourth-order Runge-Kutta: halving the step divides the error by
@@ -246,7 +247,7 @@ BOOST_AUTO_TEST_CASE(fourth_order_in_non_uniform_field) {
   for (int i = 0; i < 3; ++i) {
     auto const r = propagate(in, 1000., mu, gf, {steps[i], 1e3});
     BOOST_REQUIRE(r);
-    err[i] = std::abs(r->out.par[Y] - ref->out.par[Y]);
+    err[i] = std::abs(r->out.par[state::Y] - ref->out.par[state::Y]);
   }
   BOOST_TEST_MESSAGE("error on y for steps 100, 50, 25 mm: " << err[0] << ", " << err[1] << ", " << err[2] << " mm");
   BOOST_CHECK_GT(err[0] / err[1], 12.);
@@ -263,9 +264,9 @@ BOOST_AUTO_TEST_CASE(straight_track_time_independent_of_mass) {
   auto const rpr = propagate(in, 1000., proton, bf, cfg);
   BOOST_REQUIRE(rmu && rpr);
   double const length = 1000. * std::sqrt(1. + 0.3 * 0.3 + 0.4 * 0.4);
-  BOOST_CHECK_CLOSE(rmu->out.par[T], 2. + length / CLHEP::c_light, 1e-9);
-  BOOST_CHECK_EQUAL(rmu->out.par[T], rpr->out.par[T]);
-  BOOST_CHECK_EQUAL(rmu->F(T, QOP), rpr->F(T, QOP));
+  BOOST_CHECK_CLOSE(rmu->out.par[state::T], 2. + length / CLHEP::c_light, 1e-9);
+  BOOST_CHECK_EQUAL(rmu->out.par[state::T], rpr->out.par[state::T]);
+  BOOST_CHECK_EQUAL(rmu->F(state::T, state::QOP), rpr->F(state::T, state::QOP));
 }
 
 // Relations of docs/kalman/conventions.md, section "Relation to the helix parametrisation", between the state and
@@ -286,17 +287,18 @@ BOOST_AUTO_TEST_CASE(helix_parametrisation) {
           // State from the helix parameters
           state in;
           in.z         = zc + R * std::cos(phi0);
-          in.par[X]    = x0;
-          in.par[Y]    = yc + R * std::sin(phi0);
-          in.par[TX]   = -sq * tl / std::sin(phi0);
-          in.par[TY]   = -std::cos(phi0) / std::sin(phi0);
-          in.par[QOP]  = cl * inv_Rt / (kappa * B);
-          in.par[T]    = 0.;
+          in.par[state::X]   = x0;
+          in.par[state::Y]   = yc + R * std::sin(phi0);
+          in.par[state::TX]  = -sq * tl / std::sin(phi0);
+          in.par[state::TY]  = -std::cos(phi0) / std::sin(phi0);
+          in.par[state::QOP] = cl * inv_Rt / (kappa * B);
+          in.par[state::T]   = 0.;
           in.direction = -sq * std::sin(phi0) > 0 ? +1 : -1;
           // p_perp = kappa |q| B R and p = p_perp / cos lambda_dip
           BOOST_CHECK_CLOSE(momentum_of(in, particle), kappa * std::abs(particle.charge) * B * R / cl, 1e-10);
           // |v| = 1 / (cos lambda_dip |sin phi_h|)
-          double const nv = std::sqrt(1. + in.par[TX] * in.par[TX] + in.par[TY] * in.par[TY]);
+          double const nv =
+              std::sqrt(1. + in.par[state::TX] * in.par[state::TX] + in.par[state::TY] * in.par[state::TY]);
           BOOST_CHECK_CLOSE(nv, 1. / (cl * std::abs(std::sin(phi0))), 1e-10);
           // Propagate to the point of the helix at phi_h1
           double const phi1 = phi0 + sq * dphi;
@@ -304,21 +306,21 @@ BOOST_AUTO_TEST_CASE(helix_parametrisation) {
           auto const res    = propagate(in, z1, particle, bf, {5., 1e3});
           BOOST_REQUIRE(res);
           auto const& o = res->out.par;
-          BOOST_CHECK_SMALL(o[X] - (x0 + R * tl * dphi), 1e-5); // 10 nm: Runge-Kutta truncation with 5 mm steps
-          BOOST_CHECK_SMALL(o[Y] - (yc + R * std::sin(phi1)), 1e-5);
-          BOOST_CHECK_SMALL(o[TX] - (-sq * tl / std::sin(phi1)), 1e-8);
-          BOOST_CHECK_SMALL(o[TY] - (-std::cos(phi1) / std::sin(phi1)), 1e-8);
+          BOOST_CHECK_SMALL(o[state::X] - (x0 + R * tl * dphi), 1e-5); // 10 nm: Runge-Kutta truncation with 5 mm steps
+          BOOST_CHECK_SMALL(o[state::Y] - (yc + R * std::sin(phi1)), 1e-5);
+          BOOST_CHECK_SMALL(o[state::TX] - (-sq * tl / std::sin(phi1)), 1e-8);
+          BOOST_CHECK_SMALL(o[state::TY] - (-std::cos(phi1) / std::sin(phi1)), 1e-8);
           // Inverse relations on the propagated state: sigma, tan lambda_dip, phi_h, 1/R~
           int const sg = res->out.direction;
           BOOST_CHECK_EQUAL(sg, in.direction);
-          int const s_rot = o[QOP] * B > 0 ? +1 : -1;
+          int const s_rot = o[state::QOP] * B > 0 ? +1 : -1;
           BOOST_CHECK_EQUAL(s_rot, sq);
-          double const tl_back  = sg * o[TX] / std::sqrt(1. + o[TY] * o[TY]);
-          double const phi_back = std::atan2(-s_rot * sg, s_rot * sg * o[TY]);
+          double const tl_back  = sg * o[state::TX] / std::sqrt(1. + o[state::TY] * o[state::TY]);
+          double const phi_back = std::atan2(-s_rot * sg, s_rot * sg * o[state::TY]);
           double const cl_back  = 1. / std::sqrt(1. + tl_back * tl_back);
           BOOST_CHECK_SMALL(tl_back - tl, 1e-8);
           BOOST_CHECK_SMALL(std::remainder(phi_back - phi1, CLHEP::twopi), 1e-8);
-          BOOST_CHECK_CLOSE(o[QOP] * kappa * B / cl_back, inv_Rt, 1e-6);
+          BOOST_CHECK_CLOSE(o[state::QOP] * kappa * B / cl_back, inv_Rt, 1e-6);
         }
       }
     }

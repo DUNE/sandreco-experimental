@@ -51,6 +51,7 @@
 // The context is made here: the one of tracker_test_context.hpp has no engine.
 
 namespace kf = sand::tracker::kalman;
+using sand::tracker::state;
 namespace sd = sand::tracker::seeding;
 using sand::geoinfo;
 
@@ -108,7 +109,7 @@ namespace {
    * the plane, if the track passes within its drift radius, with the TDC that wire_time() predicts. planes_per_station
    * limits the planes used in each station (the first ones).
    */
-  std::vector<true_hit> hits_of(const kf::state& truth, const std::vector<std::size_t>& stations,
+  std::vector<true_hit> hits_of(const state& truth, const std::vector<std::size_t>& stations,
                                 std::size_t planes_per_station = static_cast<std::size_t>(-1)) {
     auto kfs = engine().make_session();
     std::vector<true_hit> out;
@@ -187,18 +188,18 @@ namespace {
    * A track that starts 10 mm upstream of the first plane of the tracker, at the position (dx, dy) from the middle of
    * the middle wire of that plane, with slopes tx, ty and momentum p of charge q (MeV), at time s_t0.
    */
-  kf::state track(double dx, double dy, double tx, double ty, double p, int q) {
+  state track(double dx, double dy, double tx, double ty, double p, int q) {
     auto const& wires = tracker().get_plane_by_z_order(0)->wires;
     auto const* w     = wires[wires.size() / 2];
-    kf::state s;
+    state s;
     s.z            = tracker().get_plane_by_z_order(0)->z - 10.;
     s.direction    = +1;
-    s.par[kf::X]   = 0.5 * (w->head.x() + w->tail.x()) + dx;
-    s.par[kf::Y]   = 0.5 * (w->head.y() + w->tail.y()) + dy;
-    s.par[kf::TX]  = tx;
-    s.par[kf::TY]  = ty;
-    s.par[kf::QOP] = q / p;
-    s.par[kf::T]   = s_t0;
+    s.par[state::X]   = 0.5 * (w->head.x() + w->tail.x()) + dx;
+    s.par[state::Y]   = 0.5 * (w->head.y() + w->tail.y()) + dy;
+    s.par[state::TX]  = tx;
+    s.par[state::TY]  = ty;
+    s.par[state::QOP] = q / p;
+    s.par[state::T]   = s_t0;
     return s;
   }
 

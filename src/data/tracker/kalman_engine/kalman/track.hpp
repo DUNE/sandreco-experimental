@@ -1,7 +1,7 @@
 #pragma once
 
 #include "measurement.hpp"
-#include "state.hpp"
+#include <tracker/state.h>
 
 #include <particle_table/particle.hpp>
 #include <cstddef>

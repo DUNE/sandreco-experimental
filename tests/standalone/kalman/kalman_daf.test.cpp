@@ -24,6 +24,7 @@
 #include <vector>
 
 using namespace sand::tracker::kalman;
+using sand::tracker::state;
 using namespace sand::tracker::kalman::test; // the toy (kalman_daf_toy.hpp) and the helpers
 
 namespace {
@@ -43,7 +44,8 @@ namespace {
     std::vector<filter_step> steps;
     state cur      = prior;
     double const dz = sites.front().z - prior.z;
-    sand::pos_3d const first(prior.par[X] + prior.par[TX] * dz, prior.par[Y] + prior.par[TY] * dz, sites.front().z);
+    sand::pos_3d const first(prior.par[state::X] + prior.par[state::TX] * dz,
+                             prior.par[state::Y] + prior.par[state::TY] * dz, sites.front().z);
     double const t = mb.radiation_lengths(first, direction_of_motion(prior), sites.back().z);
     for (auto const& s : sites) {
       auto const pr = propagate(cur, s.z, mu, bf, mb, t, prop);
@@ -78,11 +80,11 @@ namespace {
     double const near = double(st.site_right[0]) / std::max(1, st.site_total[0]);
     BOOST_CHECK_GT(near, 0.3);
     BOOST_CHECK_LT(near, 0.7);
-    for (unsigned int i = 0; i < s_dim; ++i) {
+    for (unsigned int i = 0; i < state::s_dim; ++i) {
       // The statistical error of the mean is width / sqrt(N), 0.065-0.07 with 200-250 tracks: a limit of 0.1 would
       // be only 1.5 standard deviations, so the limit is at least 3 of them.
       double const stat     = 3. * st.pulls[i].core_width() / std::sqrt(st.pulls[i].m.n);
-      double const max_mean = std::max(stat, i == T ? lim.max_mean_t : lim.max_mean);
+      double const max_mean = std::max(stat, i == state::T ? lim.max_mean_t : lim.max_mean);
       BOOST_CHECK_MESSAGE(std::abs(st.pulls[i].m.mean()) < max_mean,
                           "pull mean of " << par_names[i] << " " << st.pulls[i].m.mean());
       BOOST_CHECK_MESSAGE(st.pulls[i].core_width() > lim.min_width && st.pulls[i].core_width() < lim.max_width,
@@ -134,9 +136,9 @@ namespace {
     BOOST_CHECK_EQUAL(a.ndf, b.ndf);
     BOOST_REQUIRE_EQUAL(a.states.size(), b.states.size());
     for (std::size_t k = 0; k < a.states.size(); ++k) {
-      for (unsigned int i = 0; i < s_dim; ++i) {
+      for (unsigned int i = 0; i < state::s_dim; ++i) {
         BOOST_CHECK_EQUAL(a.states[k].par[i], b.states[k].par[i]);
-        for (unsigned int j = 0; j < s_dim; ++j) {
+        for (unsigned int j = 0; j < state::s_dim; ++j) {
           BOOST_CHECK_EQUAL(a.states[k].cov(i, j), b.states[k].cov(i, j));
         }
       }
@@ -177,12 +179,12 @@ namespace {
       state truth;
       truth.direction = +1;
       truth.z         = plane_z(last_plane);
-      truth.par[X]    = 100. * g(rng);
-      truth.par[Y]    = 100. * g(rng);
-      truth.par[TX]   = 0.1 * g(rng);
-      truth.par[TY]   = 0.1 * g(rng);
-      truth.par[QOP]  = 1. / p_end;
-      truth.par[T]    = 50. * g(rng);
+      truth.par[state::X]   = 100. * g(rng);
+      truth.par[state::Y]   = 100. * g(rng);
+      truth.par[state::TX]  = 0.1 * g(rng);
+      truth.par[state::TY]  = 0.1 * g(rng);
+      truth.par[state::QOP] = 1. / p_end;
+      truth.par[state::T]   = 50. * g(rng);
       std::vector<state> states{truth};
       for (int i = last_plane - 1; i >= 0; --i) {
         auto const r = propagate(states.back(), plane_z(i), proton, bf, mb, t_tracker, prop);
@@ -193,7 +195,7 @@ namespace {
       for (std::size_t i = 0; i < states.size(); ++i) {
         auto const& s   = states[i];
         double const a  = plane_angle(int(i));
-        double const wc = wire_pitch * std::round(across(a, s.par[X], s.par[Y]) / wire_pitch);
+        double const wc = wire_pitch * std::round(across(a, s.par[state::X], s.par[state::Y]) / wire_pitch);
         toy_hit h{s, make_wire(s.z, a, wc), int(i)};
         double d, L;
         detail::wire_distance(s.par, h.wire, d, L);
@@ -206,9 +208,9 @@ namespace {
   };
 
   /// Seed for a proton of momentum p: the covariance of prior_cov() with sigma(q/p) = qop_fraction |q/p|.
-  sym_matrix_t proton_seed_cov(const state& truth, double qop_fraction) {
-    sym_matrix_t c = prior_cov();
-    c(QOP, QOP)    = std::pow(qop_fraction * truth.par[QOP], 2);
+  state::sym_matrix_t proton_seed_cov(const state& truth, double qop_fraction) {
+    state::sym_matrix_t c     = prior_cov();
+    c(state::QOP, state::QOP) = std::pow(qop_fraction * truth.par[state::QOP], 2);
     return c;
   }
 
@@ -292,10 +294,10 @@ BOOST_AUTO_TEST_CASE(known_sides_equal_plain_fit) {
         BOOST_REQUIRE_EQUAL(res.states.size(), ref.size());
         for (std::size_t s = 0; s < ref.size(); ++s) {
           BOOST_CHECK_EQUAL(res.states[s].z, ref[s].z);
-          for (unsigned int i = 0; i < s_dim; ++i) {
+          for (unsigned int i = 0; i < state::s_dim; ++i) {
             double const tol = 1e-12 * std::max(1., std::abs(ref[s].par[i]));
             BOOST_CHECK_SMALL(res.states[s].par[i] - ref[s].par[i], tol);
-            for (unsigned int j = 0; j < s_dim; ++j) {
+            for (unsigned int j = 0; j < state::s_dim; ++j) {
               BOOST_CHECK_SMALL(res.states[s].cov(i, j) - ref[s].cov(i, j), 1e-12 * std::abs(ref[s].cov(i, i)));
             }
           }
@@ -509,12 +511,12 @@ BOOST_AUTO_TEST_CASE(failures) {
 
   // Covariance not positive definite
   state singular  = c.prior;
-  singular.cov    = sym_matrix_t();
+  singular.cov    = state::sym_matrix_t();
   auto const sing = fit(singular, c.sites);
   BOOST_CHECK(!sing.ok());
   BOOST_CHECK(sing.outcome.status == daf_status::not_positive_definite);
   state indefinite     = c.prior;
-  indefinite.cov(X, Y) = 2. * indefinite.cov(X, X);
+  indefinite.cov(state::X, state::Y) = 2. * indefinite.cov(state::X, state::X);
   auto const indef     = fit(indefinite, c.sites);
   BOOST_CHECK(indef.outcome.status == daf_status::not_positive_definite);
   BOOST_TEST_MESSAGE("not positive definite: " << indef.outcome.reason);
@@ -566,7 +568,7 @@ BOOST_AUTO_TEST_CASE(candidate_order) {
   BOOST_CHECK_EQUAL(a.iterations, b.iterations);
   for (std::size_t k = 0; k < a.states.size(); ++k) {
     BOOST_CHECK_CLOSE(a.weights[k][0], b.weights[k][1], 1e-6);
-    for (unsigned int i = 0; i < s_dim; ++i) {
+    for (unsigned int i = 0; i < state::s_dim; ++i) {
       BOOST_CHECK_SMALL(a.states[k].par[i] - b.states[k].par[i], 1e-9 * std::sqrt(a.states[k].cov(i, i)));
     }
   }
@@ -584,7 +586,7 @@ BOOST_AUTO_TEST_CASE(prior_off_the_first_site) {
   auto const& before  = fbefore.fit;
   for (std::size_t k = 0; k < c.sites.size(); ++k) {
     BOOST_CHECK_SMALL(at_site.weights[k][0] - before.weights[k][0], 1e-4);
-    BOOST_CHECK_SMALL(at_site.states[k].par[X] - before.states[k].par[X], 1e-3);
+    BOOST_CHECK_SMALL(at_site.states[k].par[state::X] - before.states[k].par[state::X], 1e-3);
   }
 }
 
@@ -715,12 +717,12 @@ BOOST_AUTO_TEST_CASE(particle_from_track) {
   auto const& m0 = as_muon.fit.states.front();
   auto const& p1 = as_proton.fit.states.back();
   auto const& m1 = as_muon.fit.states.back();
-  BOOST_CHECK_NE(p0.par[T], m0.par[T]);
-  BOOST_CHECK_NE(p0.par[QOP], m0.par[QOP]);
+  BOOST_CHECK_NE(p0.par[state::T], m0.par[state::T]);
+  BOOST_CHECK_NE(p0.par[state::QOP], m0.par[state::QOP]);
   BOOST_CHECK_NE(as_proton.fit.chi2, as_muon.fit.chi2);
   // The proton is slower: earlier on the first site, later on the last
-  BOOST_CHECK_LT(p0.par[T], m0.par[T]);
-  BOOST_CHECK_GT(p1.par[T], m1.par[T]);
+  BOOST_CHECK_LT(p0.par[state::T], m0.par[state::T]);
+  BOOST_CHECK_GT(p1.par[state::T], m1.par[state::T]);
 
   // Time of flight from the first to the last site expected for a fit, from its own smoothed states and its
   // hypothesis: on each gap between two sites, dz |v| (1/beta) / c with |v| and 1/beta = sqrt(1 + m^2 / p^2) averaged
@@ -732,7 +734,7 @@ BOOST_AUTO_TEST_CASE(particle_from_track) {
     for (std::size_t k = 1; k < st.size(); ++k) {
       double sum = 0.;
       for (auto const* x : {&st[k - 1], &st[k]}) {
-        double const v = std::sqrt(1. + x->par[TX] * x->par[TX] + x->par[TY] * x->par[TY]);
+        double const v = std::sqrt(1. + x->par[state::TX] * x->par[state::TX] + x->par[state::TY] * x->par[state::TY]);
         double const p = momentum_of(*x, t.particle);
         sum += 0.5 * v * std::sqrt(1. + t.particle.mass * t.particle.mass / (p * p));
       }
@@ -741,17 +743,17 @@ BOOST_AUTO_TEST_CASE(particle_from_track) {
     return tof;
   };
   double const expected = time_of_flight(as_proton) - time_of_flight(as_muon);
-  double const elapsed  = (p1.par[T] - p0.par[T]) - (m1.par[T] - m0.par[T]);
+  double const elapsed  = (p1.par[state::T] - p0.par[state::T]) - (m1.par[state::T] - m0.par[state::T]);
   // Order of magnitude without the fit: the 1.47 m of the toy at 1 GeV/c, (1/beta_p - 1/beta_mu) L / c = 1.79 ns
   double const p_start  = momentum_of(hits.front().truth, proton);
   double const estimate = 1470. * CLHEP::mm / CLHEP::c_light
                         * (std::sqrt(1. + proton.mass * proton.mass / (p_start * p_start))
                            - std::sqrt(1. + mu.mass * mu.mass / (p_start * p_start)));
-  BOOST_TEST_MESSAGE("first site: t(proton) - t(muon) = " << p0.par[T] - m0.par[T] << " ns; last site: "
-                                                          << p1.par[T] - m1.par[T] << " ns; elapsed time, proton "
-                                                          << "minus muon: " << elapsed << " ns, expected " << expected
-                                                          << " ns from the fitted momenta, " << estimate
-                                                          << " ns at the true momentum of the start");
+  BOOST_TEST_MESSAGE("first site: t(proton) - t(muon) = "
+                     << p0.par[state::T] - m0.par[state::T] << " ns; last site: " << p1.par[state::T] - m1.par[state::T]
+                     << " ns; elapsed time, proton "
+                     << "minus muon: " << elapsed << " ns, expected " << expected << " ns from the fitted momenta, "
+                     << estimate << " ns at the true momentum of the start");
   // Order of magnitude: 1/beta_p - 1/beta_mu = 0.366 at 1 GeV/c, so 1.79 ns over 1.47 m. The fitted momentum differs
   // from the true one by the resolution (about 2%) and the proton loses 3% of its momentum in the layers; each 1% on
   // p changes 1/beta_p by 0.0064, 1.7% of the difference. 5% covers both.
@@ -797,7 +799,7 @@ BOOST_AUTO_TEST_CASE(stopping_proton_against_the_motion) {
 
     // Along the motion, the seed on the first site: the true state with the momentum 2% low
     state low = c.hits.front().truth;
-    low.par[QOP] /= 0.98;
+    low.par[state::QOP] /= 0.98;
     low.cov       = proton_seed_cov(low, 0.1);
     auto const fw = fit_in_direction(low, sites, c.bf, c.mb, fit_direction::along_motion, proton);
     // It fails on 18 of these 20 tracks; on the other two the updates of the first pass raise the momentum in time.
@@ -817,7 +819,7 @@ BOOST_AUTO_TEST_CASE(stopping_proton_against_the_motion) {
     auto const& end = c.hits.back().truth;
     state seed      = end;
     seed.cov        = proton_seed_cov(end, 0.1);
-    for (unsigned int i = 0; i < s_dim; ++i) {
+    for (unsigned int i = 0; i < state::s_dim; ++i) {
       seed.par[i] += std::sqrt(seed.cov(i, i)) * g(rng);
     }
     auto const bw = fit_in_direction(seed, reversed(sites), c.bf, c.mb, fit_direction::against_motion, proton);
@@ -836,7 +838,7 @@ BOOST_AUTO_TEST_CASE(stopping_proton_against_the_motion) {
     // limit).
     std::vector<double> rel;
     for (auto const& st : res.states) {
-      rel.push_back(std::sqrt(st.cov(QOP, QOP)) / std::abs(st.par[QOP]));
+      rel.push_back(std::sqrt(st.cov(state::QOP, state::QOP)) / std::abs(st.par[state::QOP]));
     }
     auto const layers = toy_layers();
     for (std::size_t s = 1; s < rel.size(); ++s) {
@@ -859,7 +861,7 @@ BOOST_AUTO_TEST_CASE(stopping_proton_against_the_motion) {
     // The true track has no multiple scattering and no straggling, so the q/p pulls are narrower than 1.
     auto const& first = res.states.back();
     auto const& truth = c.hits.front().truth;
-    double const pull = (first.par[QOP] - truth.par[QOP]) / std::sqrt(first.cov(QOP, QOP));
+    double const pull = (first.par[state::QOP] - truth.par[state::QOP]) / std::sqrt(first.cov(state::QOP, state::QOP));
     BOOST_CHECK_MESSAGE(std::abs(pull) < 3., "track " << k << ": q/p pull on the first site " << pull);
     dp.add(momentum_of(first, proton) / momentum_of(truth, proton) - 1.);
     if (k == 0) {
@@ -882,8 +884,8 @@ BOOST_AUTO_TEST_CASE(stopping_proton_against_the_motion) {
 BOOST_AUTO_TEST_CASE(both_directions_agree) {
   daf_config fixed = standard_daf();
   fixed.chi2_cut   = std::numeric_limits<double>::infinity();
-  moments known[s_dim], amb[s_dim];
-  double known_max[s_dim] = {}, amb_max[s_dim] = {};
+  moments known[state::s_dim], amb[state::s_dim];
+  double known_max[state::s_dim] = {}, amb_max[state::s_dim] = {};
   int n_amb = 0;
   for (int k = 0; k < N_DIRECTION; ++k) {
     small_case c(9100 + k);
@@ -906,7 +908,7 @@ BOOST_AUTO_TEST_CASE(both_directions_agree) {
       auto const& b = tb.fit.states.back();
       BOOST_CHECK_EQUAL(a.z, b.z);
       std::string diffs;
-      for (unsigned int i = 0; i < s_dim; ++i) {
+      for (unsigned int i = 0; i < state::s_dim; ++i) {
         double const d = (b.par[i] - a.par[i]) / std::sqrt(a.cov(i, i));
         diffs += " " + std::to_string(d);
         if (!ambiguous) {
@@ -922,7 +924,7 @@ BOOST_AUTO_TEST_CASE(both_directions_agree) {
                                   << wmax << "; (against - along) / sigma:" << diffs);
     }
   }
-  for (unsigned int i = 0; i < s_dim; ++i) {
+  for (unsigned int i = 0; i < state::s_dim; ++i) {
     BOOST_TEST_MESSAGE(par_names[i] << ": true sides, largest difference " << known_max[i] << " sigma (mean "
                                     << known[i].mean() << ", width " << known[i].width() << "); sides competing, "
                                     << n_amb << " tracks with the same weights, largest " << amb_max[i]
@@ -976,7 +978,7 @@ BOOST_AUTO_TEST_CASE(traversed_radiation_lengths_of_the_fit) {
           truth = r->out;
         }
         double const a  = plane_angle(i);
-        double const wc = wire_pitch * std::round(across(a, truth.par[X], truth.par[Y]) / wire_pitch);
+        double const wc = wire_pitch * std::round(across(a, truth.par[state::X], truth.par[state::Y]) / wire_pitch);
         toy_hit h{truth, make_wire(truth.z, a, wc), i};
         double d, L;
         detail::wire_distance(truth.par, h.wire, d, L);
@@ -996,7 +998,8 @@ BOOST_AUTO_TEST_CASE(traversed_radiation_lengths_of_the_fit) {
 
       // By hand: the layers in (first plane, last plane], at the slopes of each seed
       auto const by_hand = [&](const state& seed) {
-        double const f = std::sqrt(1. + seed.par[TX] * seed.par[TX] + seed.par[TY] * seed.par[TY]);
+        double const f =
+            std::sqrt(1. + seed.par[state::TX] * seed.par[state::TX] + seed.par[state::TY] * seed.par[state::TY]);
         double t       = 0.;
         std::size_t n  = 0;
         for (auto const& l : layers) {
@@ -1022,7 +1025,7 @@ BOOST_AUTO_TEST_CASE(traversed_radiation_lengths_of_the_fit) {
       if (field == 0.) {
         BOOST_CHECK_CLOSE(along.fit.traversed_radiation_lengths, against.fit.traversed_radiation_lengths, 1e-12);
       }
-      BOOST_TEST_MESSAGE("field " << field << " T, track " << k << ": along the motion "
+      BOOST_TEST_MESSAGE("field " << field << " state::T, track " << k << ": along the motion "
                                   << along.fit.traversed_radiation_lengths << " X0, against it "
                                   << against.fit.traversed_radiation_lengths);
     }

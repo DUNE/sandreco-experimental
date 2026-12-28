@@ -266,7 +266,7 @@ namespace sand::tracker {
       if (p.digits.size() < m_min_hits) {
         continue;
       }
-      std::array<double, kf::s_dim> dev{};
+      std::array<double, state::s_dim> dev{};
       for (auto& d : dev) {
         d = gauss(random_engine());
       }
@@ -346,22 +346,22 @@ namespace sand::tracker {
         ++m_no_seed;
         continue;
       }
-      double const sigma[kf::s_dim] = {m_sigma_position,
-                                       m_sigma_position,
-                                       m_sigma_slope,
-                                       m_sigma_slope,
-                                       m_sigma_qop_relative * std::abs(crossing->qop),
-                                       m_sigma_time};
-      kf::state seed;
+      double const sigma[state::s_dim] = {m_sigma_position,
+                                          m_sigma_position,
+                                          m_sigma_slope,
+                                          m_sigma_slope,
+                                          m_sigma_qop_relative * std::abs(crossing->qop),
+                                          m_sigma_time};
+      state seed;
       seed.z            = first.z;
       seed.direction    = z_direction;
-      seed.par[kf::X]   = crossing->x;
-      seed.par[kf::Y]   = crossing->y;
-      seed.par[kf::TX]  = crossing->tx;
-      seed.par[kf::TY]  = crossing->ty;
-      seed.par[kf::QOP] = crossing->qop;
-      seed.par[kf::T]   = crossing->t;
-      for (unsigned int k = 0; k < kf::s_dim; ++k) {
+      seed.par[state::X]   = crossing->x;
+      seed.par[state::Y]   = crossing->y;
+      seed.par[state::TX]  = crossing->tx;
+      seed.par[state::TY]  = crossing->ty;
+      seed.par[state::QOP] = crossing->qop;
+      seed.par[state::T]   = crossing->t;
+      for (unsigned int k = 0; k < state::s_dim; ++k) {
         seed.par[k] += sigma[k] * dev[k];
         seed.cov(k, k) = sigma[k] * sigma[k];
       }

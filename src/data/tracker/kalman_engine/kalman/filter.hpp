@@ -1,7 +1,7 @@
 #pragma once
 
 #include "measurement.hpp"
-#include "state.hpp"
+#include <tracker/state.h>
 
 #include <optional>
 #include <vector>
@@ -62,7 +62,7 @@ namespace sand::tracker::kalman {
   struct filter_step {
     state predicted; ///< Before the update at this plane
     state filtered;  ///< After the update at this plane
-    matrix_t F;      ///< Transport from the previous filtered state to this plane
+    state::matrix_t F; ///< Transport from the previous filtered state to this plane
   };
 
   /**
@@ -92,7 +92,7 @@ namespace sand::tracker::kalman {
      * @param C General matrix, symmetric up to rounding
      * @return Symmetric matrix with elements (C(i, j) + C(j, i)) / 2
      */
-    sym_matrix_t symmetrize(const matrix_t& C);
+    state::sym_matrix_t symmetrize(const state::matrix_t& C);
 
   } // namespace detail
 

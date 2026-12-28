@@ -1,6 +1,6 @@
 #pragma once
 
-#include "state.hpp"
+#include <tracker/state.h>
 
 #include <particle_table/particle.hpp>
 #include <material/material_model.hpp>
@@ -27,8 +27,8 @@
  * momentum is p = |q| / |q/p|, and the charge factors of the formulas (|q| in Highland, q^2 in Bethe-Bloch) use the
  * absolute value of its charge.
  *
- * Units are those of the library (state.hpp), with two exceptions in sand::material_properties: the density in g/cm3
- * and <Z/A> in mol/g, the units of the PDG tables of atomic and nuclear properties.
+ * Units are those of the library (propagator.hpp), with two exceptions in sand::material_properties: the density in
+ * g/cm3 and <Z/A> in mol/g, the units of the PDG tables of atomic and nuclear properties.
  *
  * See docs/kalman/propagation.md, sections "Process noise matrix Q" and "Material effects".
  */
@@ -103,7 +103,7 @@ namespace sand::tracker::kalman {
    *
    * See docs/kalman/propagation.md, section "Process noise matrix Q".
    */
-  sym_matrix_t scattering_noise(double theta0, double tx, double ty);
+  state::sym_matrix_t scattering_noise(double theta0, double tx, double ty);
 
   /**
    * @brief Density effect correction delta of the Bethe-Bloch formula, Sternheimer parametrisation.
@@ -283,9 +283,9 @@ namespace sand::tracker::kalman {
 
   /// Effect of a layer on the state: output of material_step(), and of each component of material_step_mixture().
   struct material_effects {
-    vector_t par;            ///< State parameters after the layer (only q/p changes)
-    matrix_t F;              ///< Jacobian d(par out)/d(par in): identity except the q/p row
-    sym_matrix_t noise;      ///< Process noise Q: multiple scattering on the slopes, energy-loss fluctuations on q/p
+    state::vector_t par;       ///< State parameters after the layer (only q/p changes)
+    state::matrix_t F;         ///< Jacobian d(par out)/d(par in): identity except the q/p row
+    state::sym_matrix_t noise; ///< Process noise Q: multiple scattering on the slopes, energy-loss fluctuations on q/p
     double energy_change{0}; ///< E_out - E_in [MeV], negative for a loss
     /// Variance of the energy loss in the layer [MeV^2]: bohr_energy_variance() at Em, plus Ec^2 var(z) for a component
     /// with a kept fraction; the variance of the mixture after reduce_material_mixture()
@@ -371,7 +371,7 @@ namespace sand::tracker::kalman {
    *
    * See docs/kalman/propagation.md, sections "Material effects" and "Mixture of energy-loss components".
    */
-  material_mixture material_step_mixture(const vector_t& par, const sand::material_layer& l,
+  material_mixture material_step_mixture(const state::vector_t& par, const sand::material_layer& l,
                                          const sand::particle& particle, int loss_sign,
                                          const energy_loss_mixture& model, double traversed_radiation_lengths);
 
@@ -415,7 +415,7 @@ namespace sand::tracker::kalman {
    *
    * See material_step_mixture() for the step and docs/kalman/propagation.md, section "Material effects".
    */
-  std::optional<material_effects> material_step(const vector_t& par, const sand::material_layer& l,
+  std::optional<material_effects> material_step(const state::vector_t& par, const sand::material_layer& l,
                                                 const sand::particle& particle, int loss_sign,
                                                 double traversed_radiation_lengths);
 

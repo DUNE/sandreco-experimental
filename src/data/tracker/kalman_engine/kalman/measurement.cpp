@@ -17,27 +17,27 @@ namespace sand::tracker::kalman {
     w.normal(nx, ny);
     prediction p;
     p.value = nx * (s.x() - w.head().x()) + ny * (s.y() - w.head().y());
-    p.H[X]  = nx;
-    p.H[Y]  = ny;
+    p.H[state::X] = nx;
+    p.H[state::Y] = ny;
     return p;
   }
 
   namespace detail {
 
-    void wire_distance(const vector_t& par, const wire_geometry& w, double& d, double& L) {
+    void wire_distance(const state::vector_t& par, const wire_geometry& w, double& d, double& L) {
       // Notation of the header and of docs/kalman/measurement_update.md: Delta = P0 - W0, v = (tx, ty, 1),
       // u = (ux, uy, 0)
       double ux, uy, nx, ny;
       w.along(ux, uy);
       w.normal(nx, ny);
-      double const dx = par[X] - w.head().x(), dy = par[Y] - w.head().y();
-      double const tn = nx * par[TX] + ny * par[TY]; // t_n = n . (tx, ty), slope across the wire
+      double const dx = par[state::X] - w.head().x(), dy = par[state::Y] - w.head().y();
+      double const tn = nx * par[state::TX] + ny * par[state::TY]; // t_n = n . (tx, ty), slope across the wire
       d               = (nx * dx + ny * dy) / std::sqrt(1. + tn * tn);
 
-      double const vv = 1. + par[TX] * par[TX] + par[TY] * par[TY]; // v . v
-      double const uv = ux * par[TX] + uy * par[TY];                // u . v
+      double const vv = 1. + par[state::TX] * par[state::TX] + par[state::TY] * par[state::TY]; // v . v
+      double const uv = ux * par[state::TX] + uy * par[state::TY];                              // u . v
       double const du = dx * ux + dy * uy;                          // Delta . u
-      double const dv = dx * par[TX] + dy * par[TY];                // Delta . v
+      double const dv = dx * par[state::TX] + dy * par[state::TY];  // Delta . v
       L               = (du - dv * uv / vv) / (1. - uv * uv / vv);
     }
 
@@ -79,12 +79,12 @@ namespace sand::tracker::kalman {
     double const dtu = iw * dL_dtu;
     double const dtn = iw * dL_dtn + sv * dd_dtn;
 
-    p.H[X]   = ux * dta + nx * dtb;
-    p.H[Y]   = uy * dta + ny * dtb;
-    p.H[TX]  = ux * dtu + nx * dtn;
-    p.H[TY]  = uy * dtu + ny * dtn;
-    p.H[QOP] = 0.;
-    p.H[T]   = 1.;
+    p.H[state::X]   = ux * dta + nx * dtb;
+    p.H[state::Y]   = uy * dta + ny * dtb;
+    p.H[state::TX]  = ux * dtu + nx * dtn;
+    p.H[state::TY]  = uy * dtu + ny * dtn;
+    p.H[state::QOP] = 0.;
+    p.H[state::T]   = 1.;
     return p;
   }
 

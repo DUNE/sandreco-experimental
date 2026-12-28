@@ -55,7 +55,7 @@ namespace sand::tracker::kalman {
     if (!fit.states.empty()) {
       auto const& first = fit.direction == fit_direction::along_motion ? fit.states.front() : fit.states.back();
       h.qop             = first.qop();
-      h.qop_sigma       = std::sqrt(first.cov(QOP, QOP));
+      h.qop_sigma       = std::sqrt(first.cov(state::QOP, state::QOP));
     }
     return h;
   }

@@ -56,7 +56,7 @@ namespace sand::tracker::kalman::test {
    * "State x and covariance C"). The state must not be straight (q/p != 0).
    */
   inline double momentum_of(const state& s, const sand::particle& particle) {
-    return std::abs(particle.charge) / std::abs(s.par[QOP]);
+    return std::abs(particle.charge) / std::abs(s.par[state::QOP]);
   }
 
   /**

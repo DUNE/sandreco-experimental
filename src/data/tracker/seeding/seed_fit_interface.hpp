@@ -8,7 +8,7 @@
 #include <kalman_engine/kalman/measurement.hpp>
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
 #include <kalman_engine/kalman/session.hpp>
-#include <kalman_engine/kalman/state.hpp>
+#include <tracker/state.h>
 
 #include <string>
 #include <vector>
@@ -43,7 +43,7 @@ namespace sand::tracker::seeding {
    * @param s The seed
    * @throws std::invalid_argument if the z_direction of the seed is not +1 or -1
    */
-  kalman::state to_kalman_state(const sand::tracker::seed& s);
+  state to_kalman_state(const sand::tracker::seed& s);
 
   /**
    * @brief Write a Kalman state into a seed: z, z_direction, state and covariance. Nothing else of the seed changes.
@@ -51,7 +51,7 @@ namespace sand::tracker::seeding {
    * @param st The state, on the plane of the seed
    * @throws std::invalid_argument if the direction of the state is not +1 or -1
    */
-  void set_seed_state(sand::tracker::seed& s, const kalman::state& st);
+  void set_seed_state(sand::tracker::seed& s, const state& st);
 
   /// Quality of a seed against its hits: see seed_quality()
   struct seed_quality_result {

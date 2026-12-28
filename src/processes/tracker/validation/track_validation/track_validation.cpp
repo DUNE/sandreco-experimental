@@ -491,12 +491,12 @@ namespace sand::tracker {
             if (ts == nullptr) {
               continue;
             }
-            kf::state true_line; // the true position and slopes on the plane of the site, all that wire_side() uses
+            state true_line; // the true position and slopes on the plane of the site, all that wire_side() uses
             true_line.z           = ts->z;
-            true_line.par[kf::X]  = ts->x;
-            true_line.par[kf::Y]  = ts->y;
-            true_line.par[kf::TX] = ts->tx;
-            true_line.par[kf::TY] = ts->ty;
+            true_line.par[state::X]  = ts->x;
+            true_line.par[state::Y]  = ts->y;
+            true_line.par[state::TX] = ts->tx;
+            true_line.par[state::TY] = ts->ty;
             std::map<std::size_t, std::vector<const tt::hit_on_track*>> by_hit;
             for (auto const& h : s.hits) {
               by_hit[h.hit.get()].push_back(&h);

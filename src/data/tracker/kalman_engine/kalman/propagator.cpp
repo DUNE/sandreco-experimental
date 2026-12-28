@@ -19,9 +19,9 @@ namespace sand::tracker::kalman {
 
   namespace detail {
 
-    void derivatives(const vector_t& s, int sigma, const sand::particle& particle, const sand::dir_3d& b, vector_t& f,
-                     matrix_t& A) {
-      double const tx = s[TX], ty = s[TY], q = s[QOP];
+    void derivatives(const state::vector_t& s, int sigma, const sand::particle& particle, const sand::dir_3d& b,
+                     state::vector_t& f, state::matrix_t& A) {
+      double const tx = s[state::TX], ty = s[state::TY], q = s[state::QOP];
       double const nv = std::sqrt(1. + tx * tx + ty * ty); // |v|, v = (tx, ty, 1)
       double const ax = tx * ty * b.x() - (1. + tx * tx) * b.y() + ty * b.z();
       double const ay = (1. + ty * ty) * b.x() - tx * ty * b.y() - tx * b.z();
@@ -29,30 +29,30 @@ namespace sand::tracker::kalman {
       double const g  = std::sqrt(1. + mq * mq * q * q); // 1/beta
       double const kq = sigma * s_kappa * q;
 
-      f[X]   = tx;
-      f[Y]   = ty;
-      f[TX]  = kq * nv * ax;
-      f[TY]  = kq * nv * ay;
-      f[QOP] = 0.;
-      f[T]   = sigma * nv * g / CLHEP::c_light; // q/p = 0 gives 1/beta = 1: no dependence on the hypothesis
+      f[state::X]   = tx;
+      f[state::Y]   = ty;
+      f[state::TX]  = kq * nv * ax;
+      f[state::TY]  = kq * nv * ay;
+      f[state::QOP] = 0.;
+      f[state::T]   = sigma * nv * g / CLHEP::c_light; // q/p = 0 gives 1/beta = 1: no dependence on the hypothesis
 
       double const dax_dtx = ty * b.x() - 2. * tx * b.y();
       double const dax_dty = tx * b.x() + b.z();
       double const day_dtx = -ty * b.y() - b.z();
       double const day_dty = 2. * ty * b.x() - tx * b.y();
 
-      A          = matrix_t();
-      A(X, TX)   = 1.;
-      A(Y, TY)   = 1.;
-      A(TX, TX)  = kq * (tx / nv * ax + nv * dax_dtx);
-      A(TX, TY)  = kq * (ty / nv * ax + nv * dax_dty);
-      A(TX, QOP) = sigma * s_kappa * nv * ax;
-      A(TY, TX)  = kq * (tx / nv * ay + nv * day_dtx);
-      A(TY, TY)  = kq * (ty / nv * ay + nv * day_dty);
-      A(TY, QOP) = sigma * s_kappa * nv * ay;
-      A(T, TX)   = sigma * tx / nv * g / CLHEP::c_light;
-      A(T, TY)   = sigma * ty / nv * g / CLHEP::c_light;
-      A(T, QOP)  = sigma * nv * (mq * mq * q / g) / CLHEP::c_light;
+      A                        = state::matrix_t();
+      A(state::X, state::TX)   = 1.;
+      A(state::Y, state::TY)   = 1.;
+      A(state::TX, state::TX)  = kq * (tx / nv * ax + nv * dax_dtx);
+      A(state::TX, state::TY)  = kq * (ty / nv * ax + nv * dax_dty);
+      A(state::TX, state::QOP) = sigma * s_kappa * nv * ax;
+      A(state::TY, state::TX)  = kq * (tx / nv * ay + nv * day_dtx);
+      A(state::TY, state::TY)  = kq * (ty / nv * ay + nv * day_dty);
+      A(state::TY, state::QOP) = sigma * s_kappa * nv * ay;
+      A(state::T, state::TX)   = sigma * tx / nv * g / CLHEP::c_light;
+      A(state::T, state::TY)   = sigma * ty / nv * g / CLHEP::c_light;
+      A(state::T, state::QOP)  = sigma * nv * (mq * mq * q / g) / CLHEP::c_light;
     }
 
   } // namespace detail
@@ -61,7 +61,7 @@ namespace sand::tracker::kalman {
                                               const sand::magnetic_field& field, const propagator_config& cfg) {
     propagation_result res;
     res.F           = ROOT::Math::SMatrixIdentity();
-    vector_t s      = in.par;
+    state::vector_t s = in.par;
     double z        = in.z;
     double const L  = z_target - z;
     int const nst   = std::max(1, static_cast<int>(std::ceil(std::abs(L) / cfg.max_step)));
@@ -72,33 +72,33 @@ namespace sand::tracker::kalman {
     // f_i (phi_i in that page) and A_i are evaluated there, and J_i is the matching stage of the Jacobian. Reading the
     // field at every stage makes the scheme a true RK4 in a non-uniform field too; the field gradients are still
     // neglected in A_i.
-    vector_t f1, f2, f3, f4;
-    matrix_t A1, A2, A3, A4;
+    state::vector_t f1, f2, f3, f4;
+    state::matrix_t A1, A2, A3, A4;
     for (int i = 0; i < nst; ++i) {
-      auto const b1 = field.at(sand::pos_3d(s[X], s[Y], z));
+      auto const b1 = field.at(sand::pos_3d(s[state::X], s[state::Y], z));
       detail::derivatives(s, sigma, particle, b1, f1, A1);
-      matrix_t const J1 = A1 * res.F;
+      state::matrix_t const J1 = A1 * res.F;
 
-      vector_t const s2 = s + 0.5 * h * f1;
-      auto const b2     = field.at(sand::pos_3d(s2[X], s2[Y], z + 0.5 * h));
+      state::vector_t const s2 = s + 0.5 * h * f1;
+      auto const b2            = field.at(sand::pos_3d(s2[state::X], s2[state::Y], z + 0.5 * h));
       detail::derivatives(s2, sigma, particle, b2, f2, A2);
-      matrix_t const J2 = A2 * (res.F + 0.5 * h * J1);
+      state::matrix_t const J2 = A2 * (res.F + 0.5 * h * J1);
 
-      vector_t const s3 = s + 0.5 * h * f2;
-      auto const b3     = field.at(sand::pos_3d(s3[X], s3[Y], z + 0.5 * h));
+      state::vector_t const s3 = s + 0.5 * h * f2;
+      auto const b3            = field.at(sand::pos_3d(s3[state::X], s3[state::Y], z + 0.5 * h));
       detail::derivatives(s3, sigma, particle, b3, f3, A3);
-      matrix_t const J3 = A3 * (res.F + 0.5 * h * J2);
+      state::matrix_t const J3 = A3 * (res.F + 0.5 * h * J2);
 
-      vector_t const s4 = s + h * f3;
-      auto const b4     = field.at(sand::pos_3d(s4[X], s4[Y], z + h));
+      state::vector_t const s4 = s + h * f3;
+      auto const b4            = field.at(sand::pos_3d(s4[state::X], s4[state::Y], z + h));
       detail::derivatives(s4, sigma, particle, b4, f4, A4);
-      matrix_t const J4 = A4 * (res.F + h * J3);
+      state::matrix_t const J4 = A4 * (res.F + h * J3);
 
       s += h / 6. * (f1 + 2. * f2 + 2. * f3 + f4);
       res.F += h / 6. * (J1 + 2. * J2 + 2. * J3 + J4);
       z += h;
 
-      if (std::abs(s[TX]) > cfg.max_slope || std::abs(s[TY]) > cfg.max_slope) {
+      if (std::abs(s[state::TX]) > cfg.max_slope || std::abs(s[state::TY]) > cfg.max_slope) {
         return std::nullopt;
       }
     }

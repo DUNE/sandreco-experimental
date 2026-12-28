@@ -2,7 +2,7 @@
 #include "seed_fit_interface.hpp"
 
 #include <kalman_engine/kalman/propagator.hpp>
-#include <kalman_engine/kalman/state.hpp>
+#include <tracker/state.h>
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
 
 #include <ufw/utils.hpp>
@@ -22,8 +22,8 @@ namespace sand::tracker::seeding::triplets {
 
   namespace detail {
 
-    std::optional<kf::state> circle_state(const station_point& p1, const station_point& p2, const station_point& p3,
-                                          const bending_frame& frame, double z_seed, double& line_chi2) {
+    std::optional<state> circle_state(const station_point& p1, const station_point& p2, const station_point& p3,
+                                      const bending_frame& frame, double z_seed, double& line_chi2) {
       line_chi2 = s_nan;
       std::array<const station_point*, 3> p{&p1, &p2, &p3};
       std::array<double, 3> u{}, w{}, v{}, su2{};
@@ -109,22 +109,22 @@ namespace sand::tracker::seeding::triplets {
       }
       double const du       = icept + slope * s[2] - u[2];
       sand::pos_3d const P3 = p3.position + du * frame.b;
-      kf::state st;
+      state st;
       st.z            = z_seed;
       st.direction    = +1;
-      st.par[kf::TX]  = d.x() / d.z();
-      st.par[kf::TY]  = d.y() / d.z();
-      st.par[kf::X]   = P3.x() + st.par[kf::TX] * (z_seed - P3.z());
-      st.par[kf::Y]   = P3.y() + st.par[kf::TY] * (z_seed - P3.z());
-      st.par[kf::T]   = 0.;
-      st.par[kf::QOP] = 0.;
+      st.par[state::TX]  = d.x() / d.z();
+      st.par[state::TY]  = d.y() / d.z();
+      st.par[state::X]   = P3.x() + st.par[state::TX] * (z_seed - P3.z());
+      st.par[state::Y]   = P3.y() + st.par[state::TY] * (z_seed - P3.z());
+      st.par[state::T]   = 0.;
+      st.par[state::QOP] = 0.;
       if (!straight) {
         double const p_t = kf::s_kappa * frame.field * R;
         double const p   = p_t * norm;
         // The centre is on the side of v x B for a positive charge
         sand::dir_3d const toc = (cw - w[2]) * frame.w + (cv - v[2]) * frame.v;
         double const side      = toc.Dot(d.Cross(frame.b));
-        st.par[kf::QOP]        = (side > 0. ? 1. : -1.) / p;
+        st.par[state::QOP]     = (side > 0. ? 1. : -1.) / p;
       }
       return st;
     }
@@ -145,7 +145,7 @@ namespace sand::tracker::seeding::triplets {
     struct triplet {
       std::array<std::size_t, 3> points{}; // The points, by position in their input, upstream to downstream
       double line_chi2{s_nan};             // chi2 of the line in the non-bending plane
-      kf::state state;                     // State on the plane z_seed from the circle and the line; T not set (0)
+      sand::tracker::state state;          // State on the plane z_seed from the circle and the line; T not set (0)
     };
 
     // The triplets ending on the point last: the stations upstream of it within 2 + max_gap, at most max_gap stations
@@ -364,9 +364,10 @@ namespace sand::tracker::seeding::triplets {
         // seed_quality() when above 1, plus a relative term for the scattering
         double const scale = std::max(1., c.quality);
         double const rel   = s.sigma_qop_relative * st.qop();
-        double const vq    = std::max(st.cov(kf::QOP, kf::QOP) * scale + rel * rel, s.sigma_qop_min * s.sigma_qop_min);
+        double const vq =
+            std::max(st.cov(state::QOP, state::QOP) * scale + rel * rel, s.sigma_qop_min * s.sigma_qop_min);
         sd.set_cov(track::QOP, track::QOP, vq);
-        sd.set_cov(track::T, track::T, st.cov(kf::T, kf::T) * scale + c.fit.ambiguity * c.fit.ambiguity);
+        sd.set_cov(track::T, track::T, st.cov(state::T, state::T) * scale + c.fit.ambiguity * c.fit.ambiguity);
         output.push_back(std::move(sd));
       }
       ip = first;
@@ -386,7 +387,7 @@ namespace sand::tracker::seeding::triplets {
          su::number("triplets.max_slope", s.max_slope, 0., false),
          su::number("triplets.max_line_chi2", s.max_line_chi2, 0., false),
          su::number("bending_frame.min_sin", s.bending_min_sin, 0., false, 1.), seeding::check(s.fit),
-         su::integer("min_wires", s.min_wires, static_cast<std::size_t>(kf::s_dim) + 1),
+         su::integer("min_wires", s.min_wires, static_cast<std::size_t>(state::s_dim) + 1),
          su::number("max_chi2_ndf", s.max_chi2_ndf, 0., false), su::number("min_momentum", s.min_momentum, 0., false),
          su::number("window_tolerance", s.window_tolerance, 0., true),
          su::number("covariance.sigma_x", s.sigma_x, 0., false), su::number("covariance.sigma_y", s.sigma_y, 0., false),

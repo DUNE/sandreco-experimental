@@ -4,7 +4,7 @@
 
 #include <geoinfo/tracker_info.hpp>
 #include <kalman_engine/kalman/session.hpp>
-#include <kalman_engine/kalman/state.hpp>
+#include <tracker/state.h>
 #include <kalman_engine/kalman/track.hpp>
 
 #include <cstddef>

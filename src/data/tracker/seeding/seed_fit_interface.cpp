@@ -28,16 +28,16 @@ namespace sand::tracker::seeding {
 
   } // namespace
 
-  kalman::state to_kalman_state(const sand::tracker::seed& s) {
+  state to_kalman_state(const sand::tracker::seed& s) {
     check_z_direction(s.z_direction);
-    kalman::state out;
+    state out;
     out.z         = s.z;
     out.direction = s.z_direction;
     kalman::read_stored_state(s.state, s.covariance, out);
     return out;
   }
 
-  void set_seed_state(sand::tracker::seed& s, const kalman::state& st) {
+  void set_seed_state(sand::tracker::seed& s, const state& st) {
     check_z_direction(st.direction);
     s.z           = st.z;
     s.z_direction = st.direction;
@@ -70,7 +70,7 @@ namespace sand::tracker::seeding {
     if (std::adjacent_find(positions.begin(), positions.end()) != positions.end()) {
       UFW_EXCEPT(std::invalid_argument, fmt::format("{}: the seed has a hit twice", name));
     }
-    kalman::state const st = to_kalman_state(s);
+    state const st = to_kalman_state(s);
     if (!std::isfinite(st.z)
         || std::any_of(s.state.begin(), s.state.end(), [](double x) { return !std::isfinite(x); })) {
       UFW_EXCEPT(std::invalid_argument, fmt::format("{}: the state of the seed is not finite", name));
@@ -100,7 +100,7 @@ namespace sand::tracker::seeding {
       }
       q.chi2 += r * r / variance;
     }
-    q.ndf = static_cast<int>(s.hits.size()) - static_cast<int>(kalman::s_dim);
+    q.ndf = static_cast<int>(s.hits.size()) - static_cast<int>(state::s_dim);
     return q;
   }
 

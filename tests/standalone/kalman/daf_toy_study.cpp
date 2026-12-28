@@ -25,6 +25,7 @@
 // The ctest samples of section 5.4 are printed by kalman_daf with --log_level=message.
 
 using namespace sand::tracker::kalman;
+using sand::tracker::state;
 using namespace sand::tracker::kalman::test;
 
 namespace {

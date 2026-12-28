@@ -38,6 +38,7 @@
 #endif
 
 using namespace sand::tracker::kalman;
+using sand::tracker::state;
 
 namespace {
   std::string const data_dir = SAND_IMAGE_DATA_DIR;
@@ -72,16 +73,16 @@ namespace {
   state make_state() {
     state s;
     s.z        = 0.;
-    s.par[X]   = 10.;
-    s.par[Y]   = -20.;
-    s.par[TX]  = 0.3;
-    s.par[TY]  = -0.2;
-    s.par[QOP] = -1. / 700.;
-    s.par[T]   = 5.;
-    for (unsigned int i = 0; i < s_dim; ++i) {
+    s.par[state::X]   = 10.;
+    s.par[state::Y]   = -20.;
+    s.par[state::TX]  = 0.3;
+    s.par[state::TY]  = -0.2;
+    s.par[state::QOP] = -1. / 700.;
+    s.par[state::T]   = 5.;
+    for (unsigned int i = 0; i < state::s_dim; ++i) {
       s.cov(i, i) = 1e-2 * (i + 1);
     }
-    s.cov(X, TX) = 1e-4;
+    s.cov(state::X, state::TX) = 1e-4;
     return s;
   }
 
@@ -182,7 +183,7 @@ BOOST_AUTO_TEST_CASE(configured_values) {
   auto const a  = s.propagate(in, 1500., mu);
   auto const b  = propagate(in, 1500., mu, field, kf.propagator_settings());
   BOOST_REQUIRE(a && b);
-  for (unsigned int i = 0; i < s_dim; ++i) {
+  for (unsigned int i = 0; i < state::s_dim; ++i) {
     BOOST_CHECK_EQUAL(a->out.par[i], b->out.par[i]);
   }
   // Each component of the field matters: without it the result differs
@@ -192,7 +193,7 @@ BOOST_AUTO_TEST_CASE(configured_values) {
     sand::uniform_field const f(sand::dir_3d(c[0], c[1], c[2]));
     auto const r = propagate(in, 1500., mu, f, kf.propagator_settings());
     BOOST_REQUIRE(r);
-    BOOST_CHECK_MESSAGE(r->out.par[X] != a->out.par[X] || r->out.par[Y] != a->out.par[Y],
+    BOOST_CHECK_MESSAGE(r->out.par[state::X] != a->out.par[state::X] || r->out.par[state::Y] != a->out.par[state::Y],
                         "component " << k << " of the field of sand::geoinfo is not used");
   }
 }
@@ -324,7 +325,7 @@ BOOST_AUTO_TEST_CASE(material_of_the_job) {
   sand::uniform_field const field(sand::dir_3d(bx, by, bz));
   state in              = make_state();
   in.z                  = L.front().z - 10.;
-  in.par[Y]             = -2384.73;
+  in.par[state::Y]      = -2384.73;
   double const z_end    = L.front().z + 1000.;
   auto const a          = s.propagate(in, z_end, mu);
   // The traversed radiation lengths of this propagation: the material along the straight line of in, to z_end
@@ -332,13 +333,13 @@ BOOST_AUTO_TEST_CASE(material_of_the_job) {
   auto const b          = propagate(in, z_end, mu, field, material(), t, kf.propagator_settings());
   auto const field_only = propagate(in, z_end, mu, field, kf.propagator_settings());
   BOOST_REQUIRE(a && b && field_only);
-  for (unsigned int i = 0; i < s_dim; ++i) {
+  for (unsigned int i = 0; i < state::s_dim; ++i) {
     BOOST_CHECK_EQUAL(a->out.par[i], b->out.par[i]);
     BOOST_CHECK_EQUAL(a->out.cov(i, i), b->out.cov(i, i));
   }
   // The material is crossed: energy loss and scattering noise
-  BOOST_CHECK_GT(std::abs(a->out.par[QOP]), std::abs(field_only->out.par[QOP]));
-  BOOST_CHECK_GT(a->out.cov(TX, TX), field_only->out.cov(TX, TX));
+  BOOST_CHECK_GT(std::abs(a->out.par[state::QOP]), std::abs(field_only->out.par[state::QOP]));
+  BOOST_CHECK_GT(a->out.cov(state::TX, state::TX), field_only->out.cov(state::TX, state::TX));
 }
 
 // A fit through the material of the stations: a 1 GeV/c muon simulated with a session of the engine (mean
@@ -353,12 +354,12 @@ BOOST_AUTO_TEST_CASE(fit_with_station_material) {
   state truth;
   truth.z         = L.front().z - 10.;
   truth.direction = +1;
-  truth.par[X]    = 30.;
-  truth.par[Y]    = -2384.73;
-  truth.par[TX]   = 0.05;
-  truth.par[TY]   = -0.1;
-  truth.par[QOP]  = -1. / 1000.;
-  truth.par[T]    = 20.;
+  truth.par[state::X]   = 30.;
+  truth.par[state::Y]   = -2384.73;
+  truth.par[state::TX]  = 0.05;
+  truth.par[state::TY]  = -0.1;
+  truth.par[state::QOP] = -1. / 1000.;
+  truth.par[state::T]   = 20.;
 
   track trk{mu, {}, {}};
   double const pi        = std::acos(-1.);
@@ -382,7 +383,7 @@ BOOST_AUTO_TEST_CASE(fit_with_station_material) {
     }
     double const ang = angles[trk.sites.size() % 3];
     double const ux = std::cos(ang), uy = std::sin(ang);
-    double const across = -uy * current.par[X] + ux * current.par[Y];
+    double const across = -uy * current.par[state::X] + ux * current.par[state::Y];
     double const c      = 10. * std::round(across / 10.);
     double const x0 = -c * uy, y0 = c * ux;
     wire_geometry const w{{x0 - 2000. * ux, y0 - 2000. * uy, z}, {x0 + 2000. * ux, y0 + 2000. * uy, z}};
@@ -395,9 +396,9 @@ BOOST_AUTO_TEST_CASE(fit_with_station_material) {
   BOOST_REQUIRE_GE(trk.sites.size(), 12u);
 
   state seed                = first;
-  double const sigma[s_dim] = {1., 1., 0.01, 0.01, 1e-4, 2.};
-  seed.cov                  = sym_matrix_t();
-  for (unsigned int i = 0; i < s_dim; ++i) {
+  double const sigma[state::s_dim] = {1., 1., 0.01, 0.01, 1e-4, 2.};
+  seed.cov                         = state::sym_matrix_t();
+  for (unsigned int i = 0; i < state::s_dim; ++i) {
     seed.cov(i, i) = sigma[i] * sigma[i];
   }
   auto const outcome = s.fit(trk, seed);

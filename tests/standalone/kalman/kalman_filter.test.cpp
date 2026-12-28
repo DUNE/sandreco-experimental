@@ -19,6 +19,7 @@
 #include <vector>
 
 using namespace sand::tracker::kalman;
+using sand::tracker::state;
 using sand::tracker::kalman::test::mu;
 
 namespace {
@@ -63,7 +64,7 @@ namespace {
       auto const r    = propagate(truth, zs[i], mu, bf, toy_prop);
       double const th = plane_angle(i);
       double const nx = -std::sin(th), ny = std::cos(th);
-      double const w  = nx * r->out.par[X] + ny * r->out.par[Y]; // coordinate across the wire
+      double const w  = nx * r->out.par[state::X] + ny * r->out.par[state::Y]; // coordinate across the wire
       double const wc = pitch * std::round(w / pitch);           // nearest wire
       // Wire centre on the plane: the point with coordinate wc across and 0 along the wire
       auto const wire = make_wire(zs[i], th, nx * wc, ny * wc);
@@ -92,14 +93,14 @@ namespace {
     return steps;
   }
 
-  sym_matrix_t seed_cov() {
-    sym_matrix_t c;
-    c(X, X)     = 100.;
-    c(Y, Y)     = 100.;
-    c(TX, TX)   = 0.01;
-    c(TY, TY)   = 0.01;
-    c(QOP, QOP) = std::pow(0.5 / 1000., 2);
-    c(T, T)     = 2500.;
+  state::sym_matrix_t seed_cov() {
+    state::sym_matrix_t c;
+    c(state::X, state::X)     = 100.;
+    c(state::Y, state::Y)     = 100.;
+    c(state::TX, state::TX)   = 0.01;
+    c(state::TY, state::TY)   = 0.01;
+    c(state::QOP, state::QOP) = std::pow(0.5 / 1000., 2);
+    c(state::T, state::T)     = 2500.;
     return c;
   }
 } // namespace
@@ -110,14 +111,14 @@ BOOST_AUTO_TEST_CASE(distance_to_wire) {
   // Wire along x at y = 10 on plane z = 0; track along z through (0, 12): distance +2 across the wire.
   wire_geometry const w = make_wire(0., 0., 0., 10.);
   state s;
-  s.par[X] = 0.;
-  s.par[Y] = 12.;
+  s.par[state::X] = 0.;
+  s.par[state::Y] = 12.;
   double d, L;
   detail::wire_distance(s.par, w, d, L);
   BOOST_CHECK_CLOSE(d, 2., 1e-9);
   BOOST_CHECK_CLOSE(L, 2000., 1e-9);
   // A slope across the wire shortens the distance by a factor 1/sqrt(1 + t_n^2), here with t_n = ty
-  s.par[TY] = 0.5;
+  s.par[state::TY] = 0.5;
   detail::wire_distance(s.par, w, d, L);
   BOOST_CHECK_CLOSE(d, 2. / std::sqrt(1.25), 1e-9);
 }
@@ -132,8 +133,8 @@ BOOST_AUTO_TEST_CASE(wire_normal) {
     BOOST_CHECK_EQUAL(nx, -uy);
     BOOST_CHECK_EQUAL(ny, ux);
     auto const p = wire_position(state{}, w);
-    BOOST_CHECK_EQUAL(p.H[X], nx);
-    BOOST_CHECK_EQUAL(p.H[Y], ny);
+    BOOST_CHECK_EQUAL(p.H[state::X], nx);
+    BOOST_CHECK_EQUAL(p.H[state::Y], ny);
   }
 }
 
@@ -150,10 +151,10 @@ BOOST_AUTO_TEST_CASE(side_of_the_wire) {
       for (double tx : {-0.5, 0., 0.3}) {
         state s;
         s.z         = w.z();
-        s.par[X]    = 30. + 300. * ux + off * nx;
-        s.par[Y]    = -40. + 300. * uy + off * ny;
-        s.par[TX]   = tx;
-        s.par[TY]   = 0.1;
+        s.par[state::X]  = 30. + 300. * ux + off * nx;
+        s.par[state::Y]  = -40. + 300. * uy + off * ny;
+        s.par[state::TX] = tx;
+        s.par[state::TY] = 0.1;
         int const k = wire_side(s, w);
         BOOST_CHECK_EQUAL(k, off > 0. ? +1 : -1);
         BOOST_CHECK_GT(wire_time(s, w, k, toy_cal).value, wire_time(s, w, -k, toy_cal).value);
@@ -162,7 +163,7 @@ BOOST_AUTO_TEST_CASE(side_of_the_wire) {
   }
   state s;
   wire_geometry const w({0., 0., 0.}, {100., 0., 0.});
-  s.par[X] = 50.;
+  s.par[state::X] = 50.;
   BOOST_CHECK_EQUAL(wire_side(s, w), +1);
 }
 
@@ -181,11 +182,11 @@ BOOST_AUTO_TEST_CASE(drift_radius_inverts_the_time_model) {
     double const a = 1900. * uni(rng), b = 6. * uni(rng);
     state s;
     s.z       = w.z();
-    s.par[X]  = 30. + a * ux + b * nx;
-    s.par[Y]  = -40. + a * uy + b * ny;
-    s.par[TX] = uni(rng);
-    s.par[TY] = uni(rng);
-    s.par[T]  = 100. * uni(rng);
+    s.par[state::X]  = 30. + a * ux + b * nx;
+    s.par[state::Y]  = -40. + a * uy + b * ny;
+    s.par[state::TX] = uni(rng);
+    s.par[state::TY] = uni(rng);
+    s.par[state::T]  = 100. * uni(rng);
     double d, L;
     detail::wire_distance(s.par, w, d, L);
     for (int side : {+1, -1}) {
@@ -198,24 +199,24 @@ BOOST_AUTO_TEST_CASE(time_derivatives) {
   sand::tracker::wire_calibration const& cal = toy_cal;
   wire_geometry const w       = make_wire(0., 5. * pi / 180., 30., -40.);
   state s;
-  s.par[X]   = 400.;
-  s.par[Y]   = -3.;
-  s.par[TX]  = 0.2;
-  s.par[TY]  = -0.4;
-  s.par[QOP] = 1. / 500.;
-  s.par[T]   = 12.;
+  s.par[state::X]   = 400.;
+  s.par[state::Y]   = -3.;
+  s.par[state::TX]  = 0.2;
+  s.par[state::TY]  = -0.4;
+  s.par[state::QOP] = 1. / 500.;
+  s.par[state::T]   = 12.;
   double d, L;
   detail::wire_distance(s.par, w, d, L);
   for (int side : {+1, -1}) {
     auto const p = wire_time(s, w, side, cal);
-    BOOST_CHECK_EQUAL(p.H[T], 1.);
-    BOOST_CHECK_EQUAL(p.H[QOP], 0.);
+    BOOST_CHECK_EQUAL(p.H[state::T], 1.);
+    BOOST_CHECK_EQUAL(p.H[state::QOP], 0.);
     // A shift of the track across the wire changes the time by 1/v_d per mm, with the sign of the side. The
     // distance along the wire also moves slightly with a sloped track, which adds a term of order 1e-5 (1/v_w).
     double const nx = -std::sin(5. * pi / 180.), ny = std::cos(5. * pi / 180.);
-    double const tn = nx * s.par[TX] + ny * s.par[TY];
+    double const tn = nx * s.par[state::TX] + ny * s.par[state::TY];
     double const dd = 1. / std::sqrt(1. + tn * tn);
-    BOOST_CHECK_CLOSE(nx * p.H[X] + ny * p.H[Y], side * dd * (1. / cal.drift_velocity), 1e-2);
+    BOOST_CHECK_CLOSE(nx * p.H[state::X] + ny * p.H[state::Y], side * dd * (1. / cal.drift_velocity), 1e-2);
   }
 }
 
@@ -226,18 +227,18 @@ BOOST_AUTO_TEST_CASE(time_derivatives) {
 // step, which is added to the tolerance. It only matters for derivatives close to zero.
 BOOST_AUTO_TEST_CASE(time_derivatives_vs_finite_differences) {
   sand::tracker::wire_calibration const cal{0.05, 200., 3.5, 7.};
-  double const step[s_dim] = {1e-2, 1e-2, 1e-3, 1e-3, 1e-7, 1e-2};
+  double const step[state::s_dim] = {1e-2, 1e-2, 1e-3, 1e-3, 1e-7, 1e-2};
   double const angles[]    = {0., pi / 2., 5. * pi / 180., -5. * pi / 180., 0.3, 2.};
   std::mt19937 rng(4242);
   std::uniform_real_distribution<double> uni(-1., 1.);
 
-  auto model = [&](const vector_t& par, const wire_geometry& w, int side) {
+  auto model = [&](const state::vector_t& par, const wire_geometry& w, int side) {
     double d, L;
     detail::wire_distance(par, w, d, L);
-    return par[T] + L / cal.wire_velocity + side * (d / cal.drift_velocity) + cal.t0;
+    return par[state::T] + L / cal.wire_velocity + side * (d / cal.drift_velocity) + cal.t0;
   };
   auto central = [&](const state& s, const wire_geometry& w, int side, unsigned int i, double h) {
-    vector_t up = s.par, dn = s.par;
+    state::vector_t up = s.par, dn = s.par;
     up[i] += h;
     dn[i] -= h;
     return (model(up, w, side) - model(dn, w, side)) / (2. * h);
@@ -257,22 +258,22 @@ BOOST_AUTO_TEST_CASE(time_derivatives_vs_finite_differences) {
     double const a = 0.5 * length * (1. + uni(rng)), b = 6. * uni(rng);
     state s;
     s.z        = z;
-    s.par[X]   = head.x() + a * ux + b * nx;
-    s.par[Y]   = head.y() + a * uy + b * ny;
-    s.par[TX]  = uni(rng);
-    s.par[TY]  = uni(rng);
-    s.par[QOP] = uni(rng) / 500.;
-    s.par[T]   = 100. * uni(rng);
+    s.par[state::X]   = head.x() + a * ux + b * nx;
+    s.par[state::Y]   = head.y() + a * uy + b * ny;
+    s.par[state::TX]  = uni(rng);
+    s.par[state::TY]  = uni(rng);
+    s.par[state::QOP] = uni(rng) / 500.;
+    s.par[state::T]   = 100. * uni(rng);
     for (int side : {+1, -1}) {
       auto const p = wire_time(s, w, side, cal);
       BOOST_CHECK_CLOSE(p.value, model(s.par, w, side), 1e-12);
-      for (unsigned int i = 0; i < s_dim; ++i) {
+      for (unsigned int i = 0; i < state::s_dim; ++i) {
         double const h        = step[i];
         double const fd       = (4. * central(s, w, side, i, 0.5 * h) - central(s, w, side, i, h)) / 3.;
         double const rounding = 16. * std::numeric_limits<double>::epsilon() * std::abs(p.value) / h;
         double const relative = 1e-6 * std::max(std::abs(fd), std::abs(p.H[i]));
         double const diff     = std::abs(p.H[i] - fd);
-        if (i == QOP) {
+        if (i == state::QOP) {
           // q/p does not enter the model: both are exactly zero
           BOOST_CHECK_EQUAL(p.H[i], 0.);
           BOOST_CHECK_EQUAL(fd, 0.);
@@ -320,18 +321,18 @@ BOOST_AUTO_TEST_CASE(wire_position_is_linear) {
     auto const wire = make_wire(500., pi * u(rng), 100. * u(rng), 100. * u(rng));
     state a, b;
     a.z = b.z = wire.z();
-    vector_t const scale{500., 500., 2., 2., 1e-3, 100.};
-    for (unsigned int i = 0; i < s_dim; ++i) {
+    state::vector_t const scale{500., 500., 2., 2., 1e-3, 100.};
+    for (unsigned int i = 0; i < state::s_dim; ++i) {
       a.par[i] = scale[i] * u(rng);
       b.par[i] = scale[i] * u(rng);
     }
     auto const pa = wire_position(a, wire);
     auto const pb = wire_position(b, wire);
-    for (unsigned int i = 0; i < s_dim; ++i) {
+    for (unsigned int i = 0; i < state::s_dim; ++i) {
       BOOST_CHECK_EQUAL(pa.H[i], pb.H[i]);
     }
     double const linear = pa.value + ROOT::Math::Dot(pa.H, b.par - a.par);
-    BOOST_CHECK_SMALL(pb.value - linear, 1e-9 * scale[X]);
+    BOOST_CHECK_SMALL(pb.value - linear, 1e-9 * scale[state::X]);
   }
 }
 
@@ -344,29 +345,29 @@ BOOST_AUTO_TEST_SUITE(filter)
 // the state less than weight 1, a weight above 1 is accepted and pulls it more (V / w < V).
 BOOST_AUTO_TEST_CASE(update_rejects_non_positive_weight) {
   state s;
-  for (unsigned int i = 0; i < s_dim; ++i) {
+  for (unsigned int i = 0; i < state::s_dim; ++i) {
     s.cov(i, i) = 1.;
   }
   prediction p;
-  p.H[X] = 1.;
-  p.H[T] = 1.;
+  p.H[state::X] = 1.;
+  p.H[state::T] = 1.;
   for (double w : {0., -0.0, -0.5, std::nan(""), -std::numeric_limits<double>::infinity()}) {
     BOOST_CHECK_THROW(update(s, p, 2., 1., w), std::invalid_argument);
   }
   auto const full  = update(s, p, 2., 1.); // default weight: a normal measurement
   auto const one   = update(s, p, 2., 1., 1.);
   auto const small = update(s, p, 2., 1., 1e-3);
-  BOOST_CHECK_EQUAL(full.out.par[X], one.out.par[X]);
-  BOOST_CHECK_EQUAL(full.out.cov(X, X), one.out.cov(X, X));
-  BOOST_CHECK_GT(small.out.par[X], 0.);
-  BOOST_CHECK_LT(small.out.par[X], one.out.par[X]);
+  BOOST_CHECK_EQUAL(full.out.par[state::X], one.out.par[state::X]);
+  BOOST_CHECK_EQUAL(full.out.cov(state::X, state::X), one.out.cov(state::X, state::X));
+  BOOST_CHECK_GT(small.out.par[state::X], 0.);
+  BOOST_CHECK_LT(small.out.par[state::X], one.out.par[state::X]);
   auto const big = update(s, p, 2., 1., 4.);
-  BOOST_CHECK_GT(big.out.par[X], one.out.par[X]);
-  BOOST_CHECK_LT(big.out.cov(X, X), one.out.cov(X, X));
+  BOOST_CHECK_GT(big.out.par[state::X], one.out.par[state::X]);
+  BOOST_CHECK_LT(big.out.cov(state::X, state::X), one.out.cov(state::X, state::X));
   BOOST_CHECK_EQUAL(big.chi2, one.chi2);
-  for (unsigned int i = 0; i < s_dim; ++i) {
+  for (unsigned int i = 0; i < state::s_dim; ++i) {
     BOOST_CHECK(std::isfinite(small.out.par[i]));
-    for (unsigned int j = 0; j < s_dim; ++j) {
+    for (unsigned int j = 0; j < state::s_dim; ++j) {
       BOOST_CHECK(std::isfinite(small.out.cov(i, j)));
     }
   }
@@ -382,21 +383,21 @@ BOOST_AUTO_TEST_CASE(covariance_forms_agree) {
   std::uniform_real_distribution<double> u(-1., 1.);
   for (int n = 0; n < 100; ++n) {
     // Random positive definite covariance M M^T + diagonal
-    matrix_t M;
-    for (unsigned int i = 0; i < s_dim; ++i) {
-      for (unsigned int j = 0; j < s_dim; ++j) {
+    state::matrix_t M;
+    for (unsigned int i = 0; i < state::s_dim; ++i) {
+      for (unsigned int j = 0; j < state::s_dim; ++j) {
         M(i, j) = u(rng);
       }
     }
-    matrix_t const MMt = M * ROOT::Math::Transpose(M);
+    state::matrix_t const MMt = M * ROOT::Math::Transpose(M);
     state s;
-    for (unsigned int i = 0; i < s_dim; ++i) {
+    for (unsigned int i = 0; i < state::s_dim; ++i) {
       for (unsigned int j = 0; j <= i; ++j) {
         s.cov(i, j) = MMt(i, j) + (i == j ? 0.1 : 0.);
       }
     }
     prediction p;
-    for (unsigned int i = 0; i < s_dim; ++i) {
+    for (unsigned int i = 0; i < state::s_dim; ++i) {
       p.H[i] = u(rng);
     }
     double const V = 0.5 + 0.5 * u(rng);
@@ -404,26 +405,26 @@ BOOST_AUTO_TEST_CASE(covariance_forms_agree) {
       auto const res = update(s, p, 1., V, w);
       double const v = V / w;
       // Short form
-      vector_t const CHt = s.cov * p.H;
+      state::vector_t const CHt = s.cov * p.H;
       double const S     = ROOT::Math::Dot(p.H, CHt) + v;
-      matrix_t IKH(ROOT::Math::SMatrixIdentity{});
-      for (unsigned int i = 0; i < s_dim; ++i) {
-        for (unsigned int j = 0; j < s_dim; ++j) {
+      state::matrix_t IKH(ROOT::Math::SMatrixIdentity{});
+      for (unsigned int i = 0; i < state::s_dim; ++i) {
+        for (unsigned int j = 0; j < state::s_dim; ++j) {
           IKH(i, j) -= CHt[i] / S * p.H[j];
         }
       }
-      matrix_t const C_short = IKH * s.cov;
+      state::matrix_t const C_short = IKH * s.cov;
       // Information form
-      sym_matrix_t info = s.cov;
+      state::sym_matrix_t info = s.cov;
       BOOST_REQUIRE(info.Invert());
-      for (unsigned int i = 0; i < s_dim; ++i) {
+      for (unsigned int i = 0; i < state::s_dim; ++i) {
         for (unsigned int j = 0; j <= i; ++j) {
           info(i, j) += p.H[i] * p.H[j] / v;
         }
       }
       BOOST_REQUIRE(info.Invert());
-      for (unsigned int i = 0; i < s_dim; ++i) {
-        for (unsigned int j = 0; j < s_dim; ++j) {
+      for (unsigned int i = 0; i < state::s_dim; ++i) {
+        for (unsigned int j = 0; j < state::s_dim; ++j) {
           double const scale = std::sqrt(res.out.cov(i, i) * res.out.cov(j, j));
           BOOST_CHECK_SMALL((res.out.cov(i, j) - C_short(i, j)) / scale, 1e-9);
           BOOST_CHECK_SMALL((res.out.cov(i, j) - info(i, j)) / scale, 1e-9);
@@ -439,22 +440,22 @@ BOOST_AUTO_TEST_CASE(symmetrize_takes_symmetric_part) {
   std::mt19937 rng(4242);
   std::uniform_real_distribution<double> u(-1., 1.);
   for (int n = 0; n < 100; ++n) {
-    matrix_t A;
-    for (unsigned int i = 0; i < s_dim; ++i) {
-      for (unsigned int j = 0; j < s_dim; ++j) {
+    state::matrix_t A;
+    for (unsigned int i = 0; i < state::s_dim; ++i) {
+      for (unsigned int j = 0; j < state::s_dim; ++j) {
         A(i, j) = u(rng);
       }
     }
-    sym_matrix_t const S = detail::symmetrize(A);
-    for (unsigned int i = 0; i < s_dim; ++i) {
-      for (unsigned int j = 0; j < s_dim; ++j) {
+    state::sym_matrix_t const S = detail::symmetrize(A);
+    for (unsigned int i = 0; i < state::s_dim; ++i) {
+      for (unsigned int j = 0; j < state::s_dim; ++j) {
         BOOST_CHECK_EQUAL(S(i, j), 0.5 * (A(i, j) + A(j, i)));
       }
     }
-    matrix_t const sym   = A + ROOT::Math::Transpose(A); // exactly symmetric
-    sym_matrix_t const T = detail::symmetrize(sym);
-    for (unsigned int i = 0; i < s_dim; ++i) {
-      for (unsigned int j = 0; j < s_dim; ++j) {
+    state::matrix_t const sym   = A + ROOT::Math::Transpose(A); // exactly symmetric
+    state::sym_matrix_t const T = detail::symmetrize(sym);
+    for (unsigned int i = 0; i < state::s_dim; ++i) {
+      for (unsigned int j = 0; j < state::s_dim; ++j) {
         BOOST_CHECK_EQUAL(T(i, j), sym(i, j));
       }
     }
@@ -470,25 +471,25 @@ BOOST_AUTO_TEST_CASE(pulls_on_toy_tracks) {
   std::normal_distribution<double> g(0., 1.);
 
   int constexpr n_toys = 300;
-  double sum[2][s_dim] = {}, sum2[2][s_dim] = {};
+  double sum[2][state::s_dim] = {}, sum2[2][state::s_dim] = {};
   int n_ok = 0;
   for (int k = 0; k < n_toys; ++k) {
     state truth;
     truth.z         = 0.;
-    truth.par[X]    = 200. * g(rng);
-    truth.par[Y]    = 200. * g(rng);
-    truth.par[TX]   = 0.2 * g(rng);
-    truth.par[TY]   = 0.2 * g(rng);
+    truth.par[state::X]   = 200. * g(rng);
+    truth.par[state::Y]   = 200. * g(rng);
+    truth.par[state::TX]  = 0.2 * g(rng);
+    truth.par[state::TY]  = 0.2 * g(rng);
     double const p  = 600. + 400. * std::abs(g(rng));
-    truth.par[QOP]  = (k % 2 ? 1. : -1.) / p;
-    truth.par[T]    = 100. * g(rng);
+    truth.par[state::QOP] = (k % 2 ? 1. : -1.) / p;
+    truth.par[state::T]   = 100. * g(rng);
     auto const hits = make_hits(truth, bf, cal, 10., rng);
 
     // Seed: truth at the first plane smeared within the seed covariance, iterated three times
     auto const first = propagate(truth, hits.front().wire.z(), mu, bf, toy_prop)->out;
     state seed       = first;
     seed.cov         = seed_cov();
-    for (unsigned int i = 0; i < s_dim; ++i) {
+    for (unsigned int i = 0; i < state::s_dim; ++i) {
       seed.par[i] += 0.3 * std::sqrt(seed.cov(i, i)) * g(rng);
     }
     std::vector<filter_step> steps;
@@ -505,7 +506,7 @@ BOOST_AUTO_TEST_CASE(pulls_on_toy_tracks) {
     state const* fitted[2] = {&steps.back().filtered, &sm->front()};
     state const* truths[2] = {&last_truth, &first};
     for (int w = 0; w < 2; ++w) {
-      for (unsigned int i = 0; i < s_dim; ++i) {
+      for (unsigned int i = 0; i < state::s_dim; ++i) {
         double const pull = (fitted[w]->par[i] - truths[w]->par[i]) / std::sqrt(fitted[w]->cov(i, i));
         sum[w][i] += pull;
         sum2[w][i] += pull * pull;
@@ -514,9 +515,9 @@ BOOST_AUTO_TEST_CASE(pulls_on_toy_tracks) {
     ++n_ok;
   }
   BOOST_REQUIRE_EQUAL(n_ok, n_toys);
-  char const* names[s_dim] = {"x", "y", "tx", "ty", "q/p", "t"};
+  char const* names[state::s_dim] = {"x", "y", "tx", "ty", "q/p", "t"};
   for (int w = 0; w < 2; ++w) {
-    for (unsigned int i = 0; i < s_dim; ++i) {
+    for (unsigned int i = 0; i < state::s_dim; ++i) {
       double const mean = sum[w][i] / n_ok;
       double const rms  = std::sqrt(sum2[w][i] / n_ok - mean * mean);
       BOOST_TEST_MESSAGE((w ? "smoothed first plane " : "filtered last plane ")

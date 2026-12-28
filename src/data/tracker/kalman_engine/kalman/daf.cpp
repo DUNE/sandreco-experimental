@@ -18,9 +18,9 @@ namespace sand::tracker::kalman {
     /// Whether a symmetric matrix is positive definite: all its elements finite, and its Cholesky decomposition by ROOT
     /// succeeds. The finiteness is checked first: CholeskyDecomp rejects a pivot only when it is <= 0, so a NaN would
     /// pass it.
-    bool positive_definite(const sym_matrix_t& c) {
+    bool positive_definite(const state::sym_matrix_t& c) {
       return std::all_of(c.begin(), c.end(), [](double x) { return std::isfinite(x); })
-          && ROOT::Math::CholeskyDecomp<double, s_dim>(c).ok();
+          && ROOT::Math::CholeskyDecomp<double, state::s_dim>(c).ok();
     }
 
     /// Fixed inputs of a fit, shared by all passes.
@@ -66,7 +66,7 @@ namespace sand::tracker::kalman {
       double const variance        = in.cal.time_resolution * in.cal.time_resolution;
       double const update_variance = in.cfg.anneal_variance ? temperature * variance : variance;
       state current                = in.initial; // filtered state on the previous plane
-      vector_t current_ref{};                    // reference parameters on the previous plane
+      state::vector_t current_ref{};             // reference parameters on the previous plane
       if (reference) {
         if (in.initial.z == sites.front().z) {
           current_ref = reference->front().par;
@@ -457,7 +457,7 @@ namespace sand::tracker::kalman {
         sum_w += res.weights[k][i];
       }
     }
-    res.ndf       = sum_w - static_cast<double>(s_dim);
+    res.ndf       = sum_w - static_cast<double>(state::s_dim);
     res.direction = dir;
     return daf_outcome{daf_status::ok, {}};
   }

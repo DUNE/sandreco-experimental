@@ -41,13 +41,13 @@ namespace sand::tracker::kalman {
     }
   }
 
-  sym_matrix_t scattering_noise(double theta0, double tx, double ty) {
+  state::sym_matrix_t scattering_noise(double theta0, double tx, double ty) {
     double const n2 = 1. + tx * tx + ty * ty;
     double const t2 = theta0 * theta0 * n2;
-    sym_matrix_t q;
-    q(TX, TX) = t2 * (1. + tx * tx);
-    q(TY, TY) = t2 * (1. + ty * ty);
-    q(TX, TY) = t2 * tx * ty;
+    state::sym_matrix_t q;
+    q(state::TX, state::TX) = t2 * (1. + tx * tx);
+    q(state::TY, state::TY) = t2 * (1. + ty * ty);
+    q(state::TX, state::TY) = t2 * tx * ty;
     return q;
   }
 
@@ -204,13 +204,13 @@ namespace sand::tracker::kalman {
     // F, the q/p element of the noise, energy_change and energy_variance. Returns the midpoint energy of the continuous
     // part [MeV], or s_stopped if the particle stops in the layer (res is then unspecified). The effects are written
     // in place, so that the 6 x 6 matrices are not copied.
-    double energy_loss_step(const vector_t& par, const sand::material_layer& l, const sand::particle& particle,
+    double energy_loss_step(const state::vector_t& par, const sand::material_layer& l, const sand::particle& particle,
                             double s, double len, const energy_loss_component& c, material_effects& res) {
       res.par           = par;
       res.F             = ROOT::Math::SMatrixIdentity();
-      double const qop0 = par[QOP];
-      double const tx   = par[TX];
-      double const ty   = par[TY];
+      double const qop0 = par[state::QOP];
+      double const tx   = par[state::TX];
+      double const ty   = par[state::TY];
       double const mass = particle.mass;
       double const z    = c.kept_fraction;
       double const vz   = c.kept_fraction_variance;
@@ -260,10 +260,10 @@ namespace sand::tracker::kalman {
       double const dq1_de1 = -q * e1 / (p1 * p1 * p1);
       double const n       = std::sqrt(1. + tx * tx + ty * ty);
 
-      res.par[QOP]      = q / p1;
-      res.F(QOP, QOP)   = (e1 * p0 * p0 * p0) / (e0 * p1 * p1 * p1) * de1_de0;
-      res.F(QOP, TX)    = dq1_de1 * de1_dl * l.thickness * tx / n;
-      res.F(QOP, TY)    = dq1_de1 * de1_dl * l.thickness * ty / n;
+      res.par[state::QOP]           = q / p1;
+      res.F(state::QOP, state::QOP) = (e1 * p0 * p0 * p0) / (e0 * p1 * p1 * p1) * de1_de0;
+      res.F(state::QOP, state::TX)  = dq1_de1 * de1_dl * l.thickness * tx / n;
+      res.F(state::QOP, state::TY)  = dq1_de1 * de1_dl * l.thickness * ty / n;
       res.energy_change = e1 - e0;
 
       // Fluctuations of the continuous loss at the midpoint, the same in both directions:
@@ -271,13 +271,13 @@ namespace sand::tracker::kalman {
       double const pm     = std::sqrt(em * em - mass * mass);
       double const dq_de  = -q * em / (pm * pm * pm);
       res.energy_variance = bohr_energy_variance(pm, particle, l, len);
-      res.noise(QOP, QOP) = dq_de * dq_de * res.energy_variance;
+      res.noise(state::QOP, state::QOP) = dq_de * dq_de * res.energy_variance;
       if (vz > 0.) {
         // Fluctuations of z, var(E) = Ec^2 var(z) on the energy Ec that z multiplies along the motion. Along the
         // motion they are on e1; against it on ea = e0 / z, var(ea) = e0^2 var(z) / z^4, carried to e1 by db/da.
         double const ec     = s > 0 ? eb : ea;
         double const var_e1 = s > 0 ? ec * ec * vz : db_da * db_da * e0 * e0 * vz / (z * z * z * z);
-        res.noise(QOP, QOP) += dq1_de1 * dq1_de1 * var_e1;
+        res.noise(state::QOP, state::QOP) += dq1_de1 * dq1_de1 * var_e1;
         res.energy_variance += ec * ec * vz;
       }
       return em;
@@ -286,14 +286,14 @@ namespace sand::tracker::kalman {
     bool positive_finite(double x) { return x > 0. && std::isfinite(x); }
 
     // material_step_mixture() for a hypothesis, a model and traversed radiation lengths already checked
-    material_mixture checked_step_mixture(const vector_t& par, const sand::material_layer& l,
+    material_mixture checked_step_mixture(const state::vector_t& par, const sand::material_layer& l,
                                           const sand::particle& particle, int loss_sign,
                                           const energy_loss_mixture& model, double traversed_radiation_lengths) {
       material_mixture res;
-      double const tx  = par[TX];
-      double const ty  = par[TY];
+      double const tx  = par[state::TX];
+      double const ty  = par[state::TY];
       double const len = layer_path_length(l, tx, ty);
-      if (par[QOP] == 0. || len <= 0.) {
+      if (par[state::QOP] == 0. || len <= 0.) {
         material_effects unchanged;
         unchanged.par = par;
         unchanged.F   = ROOT::Math::SMatrixIdentity();
@@ -333,9 +333,9 @@ namespace sand::tracker::kalman {
       double const theta = highland_theta0(pm, particle, len, l.material.radiation_length, traversed_radiation_lengths);
       for (auto& c : res) {
         if (c.effects) {
-          double const qq            = c.effects->noise(QOP, QOP);
+          double const qq                          = c.effects->noise(state::QOP, state::QOP);
           c.effects->noise           = scattering_noise(theta, tx, ty);
-          c.effects->noise(QOP, QOP) = qq;
+          c.effects->noise(state::QOP, state::QOP) = qq;
         }
       }
       return res;
@@ -343,7 +343,7 @@ namespace sand::tracker::kalman {
 
   } // namespace
 
-  material_mixture material_step_mixture(const vector_t& par, const sand::material_layer& l,
+  material_mixture material_step_mixture(const state::vector_t& par, const sand::material_layer& l,
                                          const sand::particle& particle, int loss_sign,
                                          const energy_loss_mixture& model, double traversed_radiation_lengths) {
     reject_electron(particle, "sand::tracker::kalman::material_step");
@@ -393,7 +393,7 @@ namespace sand::tracker::kalman {
         continue;
       }
       for (unsigned i = 0; i < first->par.kSize; ++i) {
-        if (i != QOP && !(c.effects->par[i] == first->par[i])) {
+        if (i != state::QOP && !(c.effects->par[i] == first->par[i])) {
           UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::reduce_material_mixture: the components differ in "
                                             "a parameter other than q/p");
         }
@@ -407,7 +407,7 @@ namespace sand::tracker::kalman {
     for (auto const& c : mixture) {
       if (c.effects) {
         double const w = c.weight / w_sum;
-        qop += w * c.effects->par[QOP];
+        qop += w * c.effects->par[state::QOP];
         change += w * c.effects->energy_change;
         res.F += w * c.effects->F;
         res.noise += w * c.effects->noise;
@@ -417,24 +417,24 @@ namespace sand::tracker::kalman {
     for (auto const& c : mixture) {
       if (c.effects) {
         double const w  = c.weight / w_sum;
-        double const dq = c.effects->par[QOP] - qop;
+        double const dq = c.effects->par[state::QOP] - qop;
         double const de = c.effects->energy_change - change;
-        res.noise(QOP, QOP) += w * dq * dq;
+        res.noise(state::QOP, state::QOP) += w * dq * dq;
         res.energy_variance += w * de * de;
       }
     }
-    res.par[QOP]      = qop;
+    res.par[state::QOP] = qop;
     res.energy_change = change;
     return res;
   }
 
-  std::optional<material_effects> material_step(const vector_t& par, const sand::material_layer& l,
+  std::optional<material_effects> material_step(const state::vector_t& par, const sand::material_layer& l,
                                                 const sand::particle& particle, int loss_sign,
                                                 double traversed_radiation_lengths) {
     reject_electron(particle, "sand::tracker::kalman::material_step");
     check_traversed_radiation_lengths(traversed_radiation_lengths, "sand::tracker::kalman::material_step");
     // The model of energy_loss_model() is valid by construction: it is not checked again
-    double const len = layer_path_length(l, par[TX], par[TY]);
+    double const len = layer_path_length(l, par[state::TX], par[state::TY]);
     return reduce_material_mixture(checked_step_mixture(
         par, l, particle, loss_sign, energy_loss_model(particle, l, len), traversed_radiation_lengths));
   }

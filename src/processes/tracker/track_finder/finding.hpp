@@ -3,7 +3,7 @@
 #include <kalman_engine/kalman/daf.hpp>
 #include <kalman_engine/kalman/measurement.hpp>
 #include <kalman_engine/kalman/session.hpp>
-#include <kalman_engine/kalman/state.hpp>
+#include <tracker/state.h>
 #include <kalman_engine/kalman/track.hpp>
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
 
@@ -54,7 +54,7 @@ namespace sand::tracker::finding {
   struct candidate {
     sand::tracker::kalman::track track;             ///< Sites and candidates, and the result of the fit
     sand::tracker::kalman::daf_outcome outcome;     ///< Outcome of the fit
-    sand::tracker::kalman::state prior;             ///< Prior of the fit (the seed), used again by the refit
+    sand::tracker::state prior;                     ///< Prior of the fit (the seed), used again by the refit
     sand::tracker::kalman::fit_direction direction; ///< Direction of the fit, the order of track.sites
   };
 

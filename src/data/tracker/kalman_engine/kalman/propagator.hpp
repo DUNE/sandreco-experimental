@@ -1,13 +1,16 @@
 #pragma once
 
 #include "material.hpp"
-#include "state.hpp"
+#include <tracker/state.h>
 
 #include <particle_table/particle.hpp>
 #include <magnetic_field/magnetic_field.hpp>
 #include <material/material_model.hpp>
 
 #include <common/utils/settings_checks.h>
+
+#include <Geant4/CLHEP/Units/PhysicalConstants.h>
+#include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
 #include <optional>
 #include <string>
@@ -16,8 +19,24 @@
  * @file propagator.hpp
  * @brief Runge-Kutta propagation of the track state in z, with the transport Jacobian.
  *
+ * Units used throughout sand::tracker::kalman:
+ *  - lengths in mm, times in ns, momenta and masses in MeV: the CLHEP internal units, so values from CLHEP (for
+ *    example CLHEP::c_light in mm/ns) can be used directly;
+ *  - magnetic field in T, as a plain number: as given by sand::magnetic_field, in the "field_model" key of
+ *    sand::geoinfo and in the values of the GDML. It is not converted to CLHEP internal units (where 1 T = CLHEP::tesla
+ *    = 0.001).
+ *
+ * Physical constants come from CLHEP (Geant4/CLHEP/Units/PhysicalConstants.h and SystemOfUnits.h), with qualified
+ * names; masses and charges are those of a sand::particle. The curvature constant is not written as a number: it is
+ * derived as
+ *
+ *   kappa = CLHEP::c_light * CLHEP::tesla = 0.299792458 MeV / (mm T)
+ *
+ * so that p [MeV] = kappa * |q| * B [T] * R [mm], q in units of e. See docs/kalman/conventions.md,
+ * section "Units, frame and field".
+ *
  * Equations of motion with z as independent variable, sigma = sign(p_z), v = (tx, ty, 1), |v| = sqrt(1 + tx^2 + ty^2),
- * kappa = CLHEP::c_light * CLHEP::tesla (field B in T, see state.hpp), c = CLHEP::c_light:
+ * kappa = CLHEP::c_light * CLHEP::tesla (field B in T, see above), c = CLHEP::c_light:
  *
  *   dx/dz  = tx
  *   dy/dz  = ty
@@ -47,10 +66,32 @@
  * effects").
  */
 
+/**
+ * @namespace sand::tracker::kalman
+ * @brief Kalman filter library for the SAND tracker: track state, propagation in a magnetic field, wire measurement
+ * models, update and smoother. The measurement model applies to drift chambers and straw tubes alike.
+ *
+ * One library, sand_tracker_kalman_engine, in three parts. The core (kalman/) is independent of the digit format and
+ * of the geometry service: it takes the field as a sand::magnetic_field, the particle as a sand::particle, and the
+ * calibration and settings as values; sand::tracker::kalman::session holds them for one caller. The global
+ * sand::tracker::kalman::engine (engine.hpp) holds the configuration of the job and makes the sessions with the field
+ * of sand::geoinfo. The bridge (kalman_bridge/) converts the Kalman tracks to the tracker types.
+ */
+/**
+ * @namespace sand::tracker::kalman::detail
+ * @brief Helpers that are not part of the public interface of the library.
+ *
+ * The functions in this namespace (detail::derivatives(), detail::wire_distance(), detail::symmetrize()) are building
+ * blocks of the public functions propagate(), wire_time(), wire_side(), drift_radius(), update() and smooth().
+ * Reconstruction modules should not call them. They are declared in the headers, and not hidden in the .cpp files, only
+ * because the standalone tests check them directly against analytic results, finite differences and exact expectations.
+ * See docs/kalman/usage.md, section "Public interface and namespace detail".
+ */
+
 namespace sand::tracker::kalman {
 
   /// Curvature constant kappa = CLHEP::c_light * CLHEP::tesla [MeV / (mm T)]: p = kappa |q| B R, with the field B a
-  /// number in tesla (see state.hpp)
+  /// number in tesla
   inline constexpr double s_kappa = CLHEP::c_light * CLHEP::tesla;
 
   /**
@@ -76,7 +117,7 @@ namespace sand::tracker::kalman {
   /// Output of propagate().
   struct propagation_result {
     state out;  ///< State on the target plane, covariance transported as F C F^T
-    matrix_t F; ///< Transport Jacobian
+    state::matrix_t F; ///< Transport Jacobian
   };
 
   namespace detail {
@@ -92,8 +133,8 @@ namespace sand::tracker::kalman {
      * @param f     Output: phi = d(state)/dz
      * @param A     Output: A = dphi/d(state)
      */
-    void derivatives(const vector_t& s, int sigma, const sand::particle& particle, const sand::dir_3d& b, vector_t& f,
-                     matrix_t& A);
+    void derivatives(const state::vector_t& s, int sigma, const sand::particle& particle, const sand::dir_3d& b,
+                     state::vector_t& f, state::matrix_t& A);
 
   } // namespace detail
 

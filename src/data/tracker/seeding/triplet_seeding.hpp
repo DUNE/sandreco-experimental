@@ -8,7 +8,7 @@
 #include <common/timerange.h>
 #include <geoinfo/tracker_info.hpp>
 #include <kalman_engine/kalman/session.hpp>
-#include <kalman_engine/kalman/state.hpp>
+#include <tracker/state.h>
 #include <magnetic_field/magnetic_field.hpp>
 #include <tracker/wire_hit.h>
 #include <tracker/seed.h>
@@ -69,9 +69,9 @@ namespace sand::tracker::seeding::triplets {
      * @return The state, direction +1, T = 0 and a zero covariance; std::nullopt if two points coincide in the bending
      *         plane, if the motion at the last point is not towards +w and +z, or if a point has no variance along B
      */
-    std::optional<sand::tracker::kalman::state> circle_state(const station_point& p1, const station_point& p2,
-                                                             const station_point& p3, const bending_frame& frame,
-                                                             double z_seed, double& line_chi2);
+    std::optional<sand::tracker::state> circle_state(const station_point& p1, const station_point& p2,
+                                                     const station_point& p3, const bending_frame& frame, double z_seed,
+                                                     double& line_chi2);
   } // namespace detail
 
   /**

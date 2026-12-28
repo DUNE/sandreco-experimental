@@ -16,7 +16,7 @@
 # step (kalman/filter.hpp), used by the deterministic annealing filter only, is not installed; the tests reach it in the
 # build tree.
 
-set(CORE_HDRS kalman/state.hpp kalman/propagator.hpp kalman/material.hpp
+set(CORE_HDRS kalman/propagator.hpp kalman/material.hpp
               kalman/measurement.hpp kalman/track.hpp kalman/daf.hpp kalman/session.hpp)
 set(BRIDGE_HDRS kalman_bridge/track_conversion.hpp kalman_bridge/hypothesis_summary.hpp
                 kalman_bridge/kalman_wire.hpp)
@@ -30,7 +30,7 @@ target_sources(sand_tracker_kalman_engine
                        kalman_bridge/kalman_wire.cpp)
 
 # CLHEP units and constants (header only), from the Geant4 installation, as in genie_reader. The headers are part of
-# the public interface (kalman/state.hpp), so the include path is PUBLIC.
+# the public interface (kalman/propagator.hpp), so the include path is PUBLIC.
 find_package(Geant4 REQUIRED)
 target_include_directories(sand_tracker_kalman_engine SYSTEM PUBLIC ${Geant4_INCLUDE_DIRS})
 

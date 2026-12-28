@@ -74,7 +74,7 @@ namespace sand::tracker::kalman {
     m_daf.final_prior_scale = su::number(cfg, s_name, "daf.final_prior_scale");
     su::check(s_name, su::first({check(m_propagator), check(m_daf)}));
 
-    // The field of the job is the one of sand::geoinfo (field in tesla, see state.hpp)
+    // The field of the job is the one of sand::geoinfo (field in tesla, see kalman/propagator.hpp)
     auto& ctx      = *ufw::context::current();
     auto const& gi = ctx.instance<sand::geoinfo>();
     m_field        = &gi.field();

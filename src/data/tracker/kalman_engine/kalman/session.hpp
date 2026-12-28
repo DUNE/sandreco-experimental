@@ -4,7 +4,7 @@
 #include "material.hpp"
 #include "measurement.hpp"
 #include "propagator.hpp"
-#include "state.hpp"
+#include <tracker/state.h>
 #include "track.hpp"
 
 #include <particle_table/particle.hpp>

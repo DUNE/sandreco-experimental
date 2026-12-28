@@ -34,6 +34,7 @@ CORE = "src/data/tracker/kalman_engine/kalman"
 ALLOWED = [
     (CORE, "the core itself"),
     ("include/common/sand.h", "the vector types pos_3d, dir_3d"),
+    ("include/tracker/state.h", "the state of a track on a plane"),
     ("include/common/utils/settings_checks.h", "the checks of the settings structs"),
     ("src/data/common/magnetic_field", "the field, as a sand::magnetic_field"),
     ("src/data/tracker/tracker_calibration/wire_calibration.hpp", "the calibration constants of a wire"),
@@ -110,7 +111,7 @@ def check_file(rel_file, text, exists):
 
 #: Examples: (including file, code, files of a fake repository, expected number of errors).
 EXAMPLES = [
-    (CORE + "/daf.hpp", '#include "state.hpp"\n#include <vector>\n', [CORE + "/state.hpp"], 0),
+    (CORE + "/daf.hpp", '#include "material.hpp"\n#include <vector>\n', [CORE + "/material.hpp"], 0),
     (CORE + "/daf.hpp", "#include <common/sand.h>\n", ["include/common/sand.h"], 0),
     (CORE + "/daf.hpp", "#include <geoinfo/tracker_info.hpp>\n", ["src/data/common/geoinfo/tracker_info.hpp"], 1),
     (CORE + "/daf.hpp", "#include <tracker/wire_hit.h>\n", ["include/tracker/wire_hit.h"], 1),

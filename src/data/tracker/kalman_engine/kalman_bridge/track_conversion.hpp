@@ -2,7 +2,7 @@
 
 #include <kalman_engine/kalman/daf.hpp>
 #include <kalman_engine/kalman/measurement.hpp>
-#include <kalman_engine/kalman/state.hpp>
+#include <tracker/state.h>
 #include <kalman_engine/kalman/track.hpp>
 
 #include <tracker/wire_hit.h>
