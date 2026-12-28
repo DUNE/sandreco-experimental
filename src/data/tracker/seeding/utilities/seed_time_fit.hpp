@@ -1,8 +1,8 @@
 #pragma once
 
-#include <kalman_engine/kalman/session.hpp>
-#include <tracker/state.h>
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
+#include <magnetic_field/magnetic_field.hpp>
+#include <tracker/state.h>
 
 #include <common/sand.h>
 #include <common/utils/settings_checks.h>
@@ -16,8 +16,8 @@
  * @brief The fit of the TDC of the wires of a seed, with the measurement model of the Kalman fit, that refines its
  *        state and gives its time, and its settings. Nothing here depends on triplets of stations: the fit starts
  *        from any state on the seed plane. One of the seeding utilities (seeding/utilities/). Nothing here
- * reads sand::geoinfo or the Monte Carlo truth: the seeder gives the place of each wire. Checked on constructed wires by
- * the standalone test seeding_utilities. See docs/tracker/pattern_recognition.md, section "Seeds".
+ * reads sand::geoinfo or the Monte Carlo truth: the seeder gives the place of each wire. Checked on constructed wires
+ * by the standalone test seeding_utilities. See docs/tracker/pattern_recognition.md, section "Seeds".
  */
 
 namespace sand::tracker::seeding {
@@ -69,7 +69,7 @@ namespace sand::tracker::seeding {
    * @brief Fit the state of a seed to the TDC of its wires, with the measurement model of the Kalman fit.
    *
    * For a crossing time t on the seed plane, the expected TDC of a wire is the one of
-   * sand::tracker::kalman::wire_time() on the state propagated to the plane of the wire, at beta = 1 (a massless
+   * sand::tracker::kalman::expected_tdc() on the state propagated to the plane of the wire, at beta = 1 (a massless
    * particle: the time of flight along the seed is its length over c):
    *
    *     TDC = t - tof + L / v_w + |d| / v_d + t0
@@ -89,9 +89,8 @@ namespace sand::tracker::seeding {
    * @param initial The initial state on the seed plane, from the seeder (the circle of a triplet,
    *                triplets::detail::circle_state()); its T is not used
    * @param wires   The hits of the seed, one per wire
-   * @param kfs     Session of the Kalman engine: field-only propagation (session::propagate_in_field(), hypothesis
-   *                s_seed_time_particle of seed_fit_interface.hpp) and the calibration (velocities, offset, and the
-   *                time resolution, the error of a TDC)
+   * @param field   Magnetic field: the propagation is in the field only, with s_seed_time_particle
+   * @param max_step Maximum Runge-Kutta step [mm]
    * @param cfg     Settings
    * @param shift   Unit vector of the starting offsets, in the xy plane (its z is not used): the bending coordinate,
    *                across the wires
@@ -101,6 +100,7 @@ namespace sand::tracker::seeding {
    * @pre cfg passes check(): its owner, the module or the global that reads the configuration, checks it there
    */
   fit_result fit_seed(const sand::tracker::state& initial, const std::vector<sand::tracker::kalman::located_hit>& wires,
-                      sand::tracker::kalman::session& kfs, const fit_config& cfg, const sand::dir_3d& shift);
+                      const sand::magnetic_field& field, double max_step, const fit_config& cfg,
+                      const sand::dir_3d& shift);
 
 } // namespace sand::tracker::seeding

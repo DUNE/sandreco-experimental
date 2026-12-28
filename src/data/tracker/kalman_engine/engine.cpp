@@ -1,22 +1,13 @@
 #include <kalman_engine/engine.hpp>
 
-#include <geoinfo/geoinfo.hpp>
-#include <geoinfo/tracker_info.hpp>
-#include <tracker_calibration/tracker_calibration.hpp>
-#include <tracker_material/tracker_material.hpp>
-
+#include <common/utils/settings_checks.h>
 #include <common/utils/settings_reader.h>
 
 #include <ufw/config.hpp>
-#include <ufw/context.hpp>
 
 #include <fmt/format.h>
 
-#include <initializer_list>
-#include <stdexcept>
-#include <string>
 #include <string_view>
-#include <vector>
 
 namespace sand::tracker::kalman {
 
@@ -26,66 +17,35 @@ namespace sand::tracker::kalman {
 
     constexpr std::string_view s_name = "sand::tracker::kalman::engine";
 
-    /// Throw if cfg is not an object or has a key that is not in allowed.
-    void check_keys(const ufw::json& cfg, std::string_view where, std::initializer_list<std::string_view> allowed) {
-      if (!cfg.is_object()) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("The {} configuration of {} must be an object, got {}.", where, s_name, cfg.dump()));
-      }
-      for (auto const& item : cfg.items()) {
-        bool known = false;
-        for (auto const& a : allowed) {
-          known = known || item.key() == a;
-        }
-        if (!known) {
-          // The engine had a "field" key before the field moved to sand::geoinfo: say where it goes now
-          char const* const hint = item.key() == "field" ? " The field is configured by the \"field_model\" key of "
-                                                           "sand::geoinfo."
-                                                         : "";
-          UFW_EXCEPT(std::invalid_argument,
-                     fmt::format("Unknown key '{}' in the {} configuration of {}.{}", item.key(), where, s_name, hint));
-        }
-      }
+    /// The settings of the annealing filter: every key is required
+    daf_config read_daf(const ufw::json& cfg) {
+      su::known_keys(su::required(cfg, s_name, "daf"), "sand::tracker::kalman::engine, block 'daf'",
+                     {"temperatures", "chi2_cut", "max_iterations", "convergence_threshold", "min_weight",
+                      "anneal_variance", "initial_weights", "final_prior_scale"});
+      daf_config daf;
+      daf.temperatures          = su::numbers(cfg, s_name, "daf.temperatures");
+      daf.chi2_cut              = su::number(cfg, s_name, "daf.chi2_cut");
+      daf.max_iterations        = su::integer<int>(cfg, s_name, "daf.max_iterations");
+      daf.convergence_threshold = su::number(cfg, s_name, "daf.convergence_threshold");
+      daf.min_weight            = su::number(cfg, s_name, "daf.min_weight");
+      daf.anneal_variance       = su::boolean(cfg, s_name, "daf.anneal_variance");
+      daf.initial_weights       = su::choice<daf_initial_weights>(
+          cfg, s_name, "daf.initial_weights",
+          {{"equal", daf_initial_weights::equal}, {"prediction", daf_initial_weights::prediction}});
+      daf.final_prior_scale = su::number(cfg, s_name, "daf.final_prior_scale");
+      su::check(s_name, check(daf));
+      return daf;
     }
 
   } // namespace
 
-  engine::engine(const ufw::config& cfg) : m_field(nullptr), m_material(nullptr), m_calibration{} {
-    // Unknown keys are rejected at every level, so that a misspelt key is not silently ignored
-    check_keys(cfg, "top level", {"propagator", "daf"});
-    check_keys(su::required(cfg, s_name, "propagator"), "propagator", {"max_step", "max_slope"});
-    check_keys(su::required(cfg, s_name, "daf"), "daf",
-               {"temperatures", "chi2_cut", "max_iterations", "convergence_threshold", "min_weight", "anneal_variance",
-                "initial_weights", "final_prior_scale"});
+  engine::engine(const ufw::config& cfg) {
+    su::known_keys(cfg, s_name, {"max_step", "daf"});
+    m_max_step = su::number(cfg, s_name, "max_step");
+    su::check(s_name, su::number("max_step", m_max_step, 0., false));
+    m_daf = read_daf(cfg);
 
-    // Every tunable parameter is required: neither the engine nor the structs have default values. The types are
-    // checked as the keys are read (common/utils/settings_reader.h), the ranges by the checks of the structs
-    m_propagator.max_step         = su::number(cfg, s_name, "propagator.max_step");
-    m_propagator.max_slope        = su::number(cfg, s_name, "propagator.max_slope");
-    m_daf.temperatures            = su::numbers(cfg, s_name, "daf.temperatures");
-    m_daf.chi2_cut                = su::number(cfg, s_name, "daf.chi2_cut");
-    m_daf.max_iterations          = su::integer<int>(cfg, s_name, "daf.max_iterations");
-    m_daf.convergence_threshold   = su::number(cfg, s_name, "daf.convergence_threshold");
-    m_daf.min_weight              = su::number(cfg, s_name, "daf.min_weight");
-    m_daf.anneal_variance         = su::boolean(cfg, s_name, "daf.anneal_variance");
-    m_daf.initial_weights         = su::choice<daf_initial_weights>(
-        cfg, s_name, "daf.initial_weights",
-        {{"equal", daf_initial_weights::equal}, {"prediction", daf_initial_weights::prediction}});
-    m_daf.final_prior_scale = su::number(cfg, s_name, "daf.final_prior_scale");
-    su::check(s_name, su::first({check(m_propagator), check(m_daf)}));
-
-    // The field of the job is the one of sand::geoinfo (field in tesla, see tracker_kalman/propagation.hpp)
-    auto& ctx      = *ufw::context::current();
-    auto const& gi = ctx.instance<sand::geoinfo>();
-    m_field        = &gi.field();
-
-    // Every wire has the same constants: those of any wire serve the whole session
-    m_calibration = ctx.instance<tracker_calibration>().at(*gi.tracker().stations().front()->wires.front());
-
-    m_material = &ctx.instance<tracker_material>().model();
-
-    UFW_INFO("{}: field of sand::geoinfo: {}; max step {} mm, max slope {}.", s_name, m_field->description(),
-             m_propagator.max_step, m_propagator.max_slope);
+    UFW_INFO("{}: max step {} mm.", s_name, m_max_step);
     UFW_INFO("{}: DAF with temperatures [{}], chi2 cut {}, at most {} extra passes, convergence threshold {}, minimum "
              "weight {}, variance annealing {}, {} initial weights, final prior scale {}.",
              s_name, fmt::join(m_daf.temperatures, ", "), m_daf.chi2_cut, m_daf.max_iterations,
@@ -93,9 +53,5 @@ namespace sand::tracker::kalman {
              m_daf.initial_weights == daf_initial_weights::prediction ? "prediction" : "equal",
              m_daf.final_prior_scale);
   }
-
-  engine::~engine() = default;
-
-  session engine::make_session() const { return session(*m_field, *m_material, m_propagator, m_calibration, m_daf); }
 
 } // namespace sand::tracker::kalman

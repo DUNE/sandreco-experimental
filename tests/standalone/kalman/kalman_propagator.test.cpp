@@ -29,8 +29,8 @@ namespace {
   /// p [MeV] = kappa * B [T] * R [mm], as in the propagator
   double constexpr kappa = CLHEP::c_light * CLHEP::tesla;
 
-  /// Runge-Kutta settings of the tests that do not study them
-  propagator_config const cfg{10., 1e3};
+  /// Largest Runge-Kutta step of the tests that do not study it [mm]
+  double constexpr max_step = 10.;
 
   state make_state(double x, double y, double tx, double ty, double qop, double t, int dir = +1) {
     state s;
@@ -74,7 +74,7 @@ BOOST_AUTO_TEST_CASE(helix_in_uniform_field) {
   sand::uniform_field const bf(sand::dir_3d(B, 0., 0.));
   for (int q : {-1, +1}) {
     auto const in  = make_state(0., 0., 0., 0., q / p, 0.);
-    auto const res = propagate(in, z1, mu, bf, {10., 1e3});
+    auto const res = propagate_in_field(in, z1, mu, bf, 10.);
     BOOST_REQUIRE(res);
     double const R    = p / (kappa * std::abs(q) * B); // p_{perp} = p
     double const root = std::sqrt(R * R - z1 * z1);
@@ -82,10 +82,10 @@ BOOST_AUTO_TEST_CASE(helix_in_uniform_field) {
     double const ty   = q * z1 / root;
     double const s    = R * std::asin(z1 / R);
     double const beta = p / std::sqrt(p * p + mu.mass * mu.mass);
-    BOOST_CHECK_SMALL(res->out.par[state::X], 1e-9);
-    BOOST_CHECK_CLOSE(res->out.par[state::Y], y, 1e-6);
-    BOOST_CHECK_CLOSE(res->out.par[state::TY], ty, 1e-6);
-    BOOST_CHECK_CLOSE(res->out.par[state::T], s / (beta * CLHEP::c_light), 1e-6);
+    BOOST_CHECK_SMALL(res->state.par[state::X], 1e-9);
+    BOOST_CHECK_CLOSE(res->state.par[state::Y], y, 1e-6);
+    BOOST_CHECK_CLOSE(res->state.par[state::TY], ty, 1e-6);
+    BOOST_CHECK_CLOSE(res->state.par[state::T], s / (beta * CLHEP::c_light), 1e-6);
   }
 }
 
@@ -101,24 +101,24 @@ BOOST_AUTO_TEST_CASE(alpha_time_of_flight_and_momentum) {
   auto const in = make_state(0., 0., 0., 0., q / p, 0.);
   BOOST_CHECK_CLOSE(momentum_of(in, he), p, 1e-12);
   BOOST_CHECK_CLOSE(momentum_of(in, mu), p / 2., 1e-12); // the same q/p read as a unit charge
-  auto const res = propagate(in, z1, he, bf, {10., 1e3});
+  auto const res = propagate_in_field(in, z1, he, bf, 10.);
   BOOST_REQUIRE(res);
   double const R    = p / (kappa * q * B);
   double const root = std::sqrt(R * R - z1 * z1);
   double const s    = R * std::asin(z1 / R);
   double const beta = p / std::sqrt(p * p + he.mass * he.mass);
-  BOOST_CHECK_CLOSE(res->out.par[state::Y], R - root, 1e-6);
-  BOOST_CHECK_CLOSE(res->out.par[state::TY], z1 / root, 1e-6);
-  BOOST_CHECK_CLOSE(res->out.par[state::T], s / (beta * CLHEP::c_light), 1e-6);
-  BOOST_CHECK_CLOSE(momentum_of(res->out, he), p, 1e-12);
+  BOOST_CHECK_CLOSE(res->state.par[state::Y], R - root, 1e-6);
+  BOOST_CHECK_CLOSE(res->state.par[state::TY], z1 / root, 1e-6);
+  BOOST_CHECK_CLOSE(res->state.par[state::T], s / (beta * CLHEP::c_light), 1e-6);
+  BOOST_CHECK_CLOSE(momentum_of(res->state, he), p, 1e-12);
   // The unit-charge formula sqrt(1 + m^2 (q/p)^2) would give a time about twice as long for this alpha
   double const beta_unit = 1. / std::sqrt(1. + he.mass * he.mass * (q / p) * (q / p));
-  BOOST_CHECK_GT(s / (beta_unit * CLHEP::c_light) / res->out.par[state::T], 1.9);
+  BOOST_CHECK_GT(s / (beta_unit * CLHEP::c_light) / res->state.par[state::T], 1.9);
   // The mass and |q| enter only as m/|q|: an alpha and a unit charge of mass m/2 have the same time of flight
-  auto const half = propagate(in, z1, sand::particle{0, "", he.mass / 2., 1., ""}, bf, {10., 1e3});
+  auto const half = propagate_in_field(in, z1, sand::particle{0, "", he.mass / 2., 1., ""}, bf, 10.);
   BOOST_REQUIRE(half);
-  BOOST_CHECK_CLOSE(half->out.par[state::T], res->out.par[state::T], 1e-12);
-  BOOST_CHECK_CLOSE(half->out.par[state::Y], res->out.par[state::Y], 1e-12);
+  BOOST_CHECK_CLOSE(half->state.par[state::T], res->state.par[state::T], 1e-12);
+  BOOST_CHECK_CLOSE(half->state.par[state::Y], res->state.par[state::Y], 1e-12);
 }
 
 // The analytic A = dphi/dx of detail::derivatives(), element by element, against central differences of phi, for a
@@ -172,15 +172,15 @@ BOOST_AUTO_TEST_CASE(derivatives_vs_finite_differences) {
 BOOST_AUTO_TEST_CASE(round_trip) {
   sand::uniform_field const bf(sand::dir_3d(0.6, 0.05, -0.02));
   auto const in = make_state(10., -20., 0.3, -0.2, -1. / 700., 5.);
-  auto const fw = propagate(in, 1500., mu, bf, {20., 1e3});
+  auto const fw = propagate_in_field(in, 1500., mu, bf, 20.);
   BOOST_REQUIRE(fw);
-  auto const bw = propagate(fw->out, 0., mu, bf, {20., 1e3});
+  auto const bw = propagate_in_field(fw->state, 0., mu, bf, 20.);
   BOOST_REQUIRE(bw);
   for (unsigned int i = 0; i < state::s_dim; ++i) {
-    BOOST_CHECK_SMALL(bw->out.par[i] - in.par[i], 1e-7);
+    BOOST_CHECK_SMALL(bw->state.par[i] - in.par[i], 1e-7);
   }
   // The Jacobian carries the Runge-Kutta truncation error, of order 1e-5 with 20 mm steps over 1.5 m
-  state::matrix_t const prod = bw->F * fw->F;
+  state::matrix_t const prod = bw->jacobian * fw->jacobian;
   for (unsigned int i = 0; i < state::s_dim; ++i) {
     for (unsigned int j = 0; j < state::s_dim; ++j) {
       BOOST_CHECK_SMALL(prod(i, j) - (i == j ? 1. : 0.), 1e-4);
@@ -194,21 +194,21 @@ BOOST_AUTO_TEST_CASE(jacobian_vs_finite_differences) {
   for (int dir : {+1, -1}) {
     auto const in  = make_state(10., -20., 0.3, -0.2, -1. / 400., 5., dir);
     double const z = dir > 0 ? 1200. : -1200.;
-    auto const ref = propagate(in, z, mu, bf, {10., 1e3});
+    auto const ref = propagate_in_field(in, z, mu, bf, 10.);
     BOOST_REQUIRE(ref);
     double const eps[state::s_dim] = {1e-3, 1e-3, 1e-6, 1e-6, 1e-9, 1e-3};
     for (unsigned int j = 0; j < state::s_dim; ++j) {
       auto up = in, dn = in;
       up.par[j] += eps[j];
       dn.par[j] -= eps[j];
-      auto const ru = propagate(up, z, mu, bf, {10., 1e3});
-      auto const rd = propagate(dn, z, mu, bf, {10., 1e3});
+      auto const ru = propagate_in_field(up, z, mu, bf, 10.);
+      auto const rd = propagate_in_field(dn, z, mu, bf, 10.);
       BOOST_REQUIRE(ru && rd);
       for (unsigned int i = 0; i < state::s_dim; ++i) {
-        double const fd    = (ru->out.par[i] - rd->out.par[i]) / (2. * eps[j]);
+        double const fd    = (ru->state.par[i] - rd->state.par[i]) / (2. * eps[j]);
         double const scale = std::max(1., std::abs(fd));
-        BOOST_CHECK_MESSAGE(std::abs(ref->F(i, j) - fd) < 1e-4 * scale,
-                            "dir " << dir << " F(" << i << "," << j << ") = " << ref->F(i, j) << " vs " << fd);
+        BOOST_CHECK_MESSAGE(std::abs(ref->jacobian(i, j) - fd) < 1e-4 * scale,
+                            "dir " << dir << " F(" << i << "," << j << ") = " << ref->jacobian(i, j) << " vs " << fd);
       }
     }
   }
@@ -219,14 +219,14 @@ BOOST_AUTO_TEST_CASE(jacobian_vs_finite_differences) {
 BOOST_AUTO_TEST_CASE(backward_moving_particle) {
   double const p = 1000., B = 0.6;
   sand::uniform_field const bf(sand::dir_3d(B, 0., 0.));
-  auto const fwd = propagate(make_state(0., 0., 0., 0., -1. / p, 0., +1), 1000., mu, bf, cfg);
-  auto const bwd = propagate(make_state(0., 0., 0., 0., -1. / p, 0., -1), -1000., mu, bf, cfg);
+  auto const fwd = propagate_in_field(make_state(0., 0., 0., 0., -1. / p, 0., +1), 1000., mu, bf, max_step);
+  auto const bwd = propagate_in_field(make_state(0., 0., 0., 0., -1. / p, 0., -1), -1000., mu, bf, max_step);
   BOOST_REQUIRE(fwd && bwd);
-  BOOST_CHECK_LT(fwd->out.par[state::Y], 0.);
-  BOOST_CHECK_CLOSE(fwd->out.par[state::Y], -bwd->out.par[state::Y], 1e-6);
-  BOOST_CHECK_CLOSE(fwd->out.par[state::TY], bwd->out.par[state::TY], 1e-6);
-  BOOST_CHECK_GT(bwd->out.par[state::T], 0.);
-  BOOST_CHECK_CLOSE(fwd->out.par[state::T], bwd->out.par[state::T], 1e-9);
+  BOOST_CHECK_LT(fwd->state.par[state::Y], 0.);
+  BOOST_CHECK_CLOSE(fwd->state.par[state::Y], -bwd->state.par[state::Y], 1e-6);
+  BOOST_CHECK_CLOSE(fwd->state.par[state::TY], bwd->state.par[state::TY], 1e-6);
+  BOOST_CHECK_GT(bwd->state.par[state::T], 0.);
+  BOOST_CHECK_CLOSE(fwd->state.par[state::T], bwd->state.par[state::T], 1e-9);
 }
 
 // In a non-uniform field the propagator must still be a fourth-order Runge-Kutta: halving the step divides the error by
@@ -241,14 +241,14 @@ BOOST_AUTO_TEST_CASE(fourth_order_in_non_uniform_field) {
     std::string description() const override { return "test field 0.6 (1 + y / 500 mm) T along x"; }
   } const gf;
   auto const in  = make_state(0., 0., 0.2, 0.1, -1. / 300., 0.);
-  auto const ref = propagate(in, 1000., mu, gf, {0.25, 1e3});
+  auto const ref = propagate_in_field(in, 1000., mu, gf, 0.25);
   BOOST_REQUIRE(ref);
   double err[3];
   double const steps[3] = {100., 50., 25.};
   for (int i = 0; i < 3; ++i) {
-    auto const r = propagate(in, 1000., mu, gf, {steps[i], 1e3});
+    auto const r = propagate_in_field(in, 1000., mu, gf, steps[i]);
     BOOST_REQUIRE(r);
-    err[i] = std::abs(r->out.par[state::Y] - ref->out.par[state::Y]);
+    err[i] = std::abs(r->state.par[state::Y] - ref->state.par[state::Y]);
   }
   BOOST_TEST_MESSAGE("error on y for steps 100, 50, 25 mm: " << err[0] << ", " << err[1] << ", " << err[2] << " mm");
   BOOST_CHECK_GT(err[0] / err[1], 12.);
@@ -261,13 +261,13 @@ BOOST_AUTO_TEST_CASE(fourth_order_in_non_uniform_field) {
 BOOST_AUTO_TEST_CASE(straight_track_time_independent_of_mass) {
   sand::uniform_field const bf(sand::dir_3d(0.6, 0., 0.));
   auto const in  = make_state(0., 0., 0.3, -0.4, 0., 2.);
-  auto const rmu = propagate(in, 1000., mu, bf, cfg);
-  auto const rpr = propagate(in, 1000., proton, bf, cfg);
+  auto const rmu = propagate_in_field(in, 1000., mu, bf, max_step);
+  auto const rpr = propagate_in_field(in, 1000., proton, bf, max_step);
   BOOST_REQUIRE(rmu && rpr);
   double const length = 1000. * std::sqrt(1. + 0.3 * 0.3 + 0.4 * 0.4);
-  BOOST_CHECK_CLOSE(rmu->out.par[state::T], 2. + length / CLHEP::c_light, 1e-9);
-  BOOST_CHECK_EQUAL(rmu->out.par[state::T], rpr->out.par[state::T]);
-  BOOST_CHECK_EQUAL(rmu->F(state::T, state::QOP), rpr->F(state::T, state::QOP));
+  BOOST_CHECK_CLOSE(rmu->state.par[state::T], 2. + length / CLHEP::c_light, 1e-9);
+  BOOST_CHECK_EQUAL(rmu->state.par[state::T], rpr->state.par[state::T]);
+  BOOST_CHECK_EQUAL(rmu->jacobian(state::T, state::QOP), rpr->jacobian(state::T, state::QOP));
 }
 
 // Relations of docs/kalman/conventions.md, section "Relation to the helix parametrisation", between the state and
@@ -304,15 +304,15 @@ BOOST_AUTO_TEST_CASE(helix_parametrisation) {
           // Propagate to the point of the helix at phi_h1
           double const phi1 = phi0 + sq * dphi;
           double const z1   = zc + R * std::cos(phi1);
-          auto const res    = propagate(in, z1, particle, bf, {5., 1e3});
+          auto const res    = propagate_in_field(in, z1, particle, bf, 5.);
           BOOST_REQUIRE(res);
-          auto const& o = res->out.par;
+          auto const& o = res->state.par;
           BOOST_CHECK_SMALL(o[state::X] - (x0 + R * tl * dphi), 1e-5); // 10 nm: Runge-Kutta truncation with 5 mm steps
           BOOST_CHECK_SMALL(o[state::Y] - (yc + R * std::sin(phi1)), 1e-5);
           BOOST_CHECK_SMALL(o[state::TX] - (-sq * tl / std::sin(phi1)), 1e-8);
           BOOST_CHECK_SMALL(o[state::TY] - (-std::cos(phi1) / std::sin(phi1)), 1e-8);
           // Inverse relations on the propagated state: sigma, tan lambda_dip, phi_h, 1/R~
-          int const sg = sign(res->out.motion);
+          int const sg = sign(res->state.motion);
           BOOST_CHECK_EQUAL(sg, sign(in.motion));
           int const s_rot = o[state::QOP] * B > 0 ? +1 : -1;
           BOOST_CHECK_EQUAL(s_rot, sq);
@@ -332,19 +332,16 @@ BOOST_AUTO_TEST_CASE(helix_parametrisation) {
 BOOST_AUTO_TEST_CASE(massless_particle) {
   sand::uniform_field const bf(sand::dir_3d(0.6, 0., 0.));
   auto const in = make_state(0., 0., 0.1, 0.1, -1. / 1000., 0.);
-  BOOST_CHECK(propagate(in, 100., sand::particle{0, "", 0., 1., ""}, bf, cfg));
+  BOOST_CHECK(propagate_in_field(in, 100., sand::particle{0, "", 0., 1., ""}, bf, max_step));
 }
 
-// The settings have no defaults: a value-initialised config, or a non-positive value, fails the check of their owner
-// (propagate() does not check them, its precondition).
-BOOST_AUTO_TEST_CASE(settings_are_required) {
-  BOOST_CHECK(check(propagator_config{}));
-  BOOST_CHECK(check(propagator_config{0., 1e3}));
-  BOOST_CHECK(check(propagator_config{10., -1.}));
-  BOOST_CHECK(check(propagator_config{std::nan(""), 1e3}));
-  BOOST_CHECK(check(propagator_config{std::numeric_limits<double>::infinity(), 1e3}));
-  BOOST_CHECK(*check(propagator_config{10., 0.}) == "'propagator.max_slope' must be a finite number > 0, got 0.");
-  BOOST_CHECK(!check(cfg));
+// A slope above s_max_slope is a failure of the propagation: a straight track (q/p = 0) keeps its slope, so the limit
+// is seen on both sides.
+BOOST_AUTO_TEST_CASE(slope_limit) {
+  sand::uniform_field const bf(sand::dir_3d(0.6, 0., 0.));
+  BOOST_CHECK(propagate_in_field(make_state(0., 0., 0., 0.9 * s_max_slope, 0., 0.), 10., mu, bf, max_step));
+  BOOST_CHECK(!propagate_in_field(make_state(0., 0., 0., 1.1 * s_max_slope, 0., 0.), 10., mu, bf, max_step));
+  BOOST_CHECK(!propagate_in_field(make_state(0., 0., -1.1 * s_max_slope, 0., 0., 0.), 10., mu, bf, max_step));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -3,13 +3,11 @@
 
 namespace sand::tracker::kalman {
 
-  wire_geometry to_wire_geometry(const sand::geoinfo::tracker_info::wire& w) { return wire_geometry(w.head, w.tail); }
-
   located_hit make_located_hit(sand::tracker::tracker_hits_index key, const sand::tracker::tracker_hits& hits,
-                               const sand::geoinfo::tracker_info& tracker) {
-    auto const& h = hits[key.get()];
-    auto const& w = tracker.wire_at(h.channel());
-    return {key.get(), to_wire_geometry(w), &w, w.max_radius, h.tdc(), h.crossing_interval(), tracker.place(w)};
+                               const sand::geoinfo::tracker_info& tracker, const tracker_calibration& calibration) {
+    auto const& hit  = hits[key.get()];
+    auto const& wire = tracker.wire_at(hit.channel());
+    return {key.get(), &wire, calibration.at(wire), hit.tdc(), hit.crossing_interval(), tracker.place(wire)};
   }
 
 } // namespace sand::tracker::kalman

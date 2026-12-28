@@ -32,7 +32,7 @@ from doxygen_kalman_filter import MarkdownError, gitlab_ids, gitlab_slug, headin
 SLUG_EXAMPLES = [
     ("Outcome", "outcome"),
     ("`field_model` key", "field_model-key"),
-    ("Engine and session", "engine-and-session"),
+    ("Seed requirements", "seed-requirements"),
     ("Units, frame and field", "units-frame-and-field"),
 ]
 

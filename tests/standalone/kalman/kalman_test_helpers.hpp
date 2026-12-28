@@ -1,5 +1,6 @@
 #pragma once
 
+#include <geoinfo/tracker_info.hpp>
 #include <kalman_engine/kalman/daf.hpp>
 
 #include <material/material_map.hpp>
@@ -8,11 +9,13 @@
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
+#include <array>
 #include <cmath>
+#include <map>
 
-// Helpers of the standalone tests of the core of the Kalman library. The core takes the field as a
-// sand::magnetic_field, the material as a sand::material_model and the particle as a sand::particle, and depends
-// neither on the geometry nor on the particle table: the tests build all of them by hand.
+// Helpers of the standalone tests of the Kalman formulas and of the annealing filter. They take the field, the
+// material, the particle, the wire and its calibration as arguments: the tests build all of them by hand, without a
+// job.
 
 namespace sand::tracker::kalman::test {
 
@@ -27,6 +30,21 @@ namespace sand::tracker::kalman::test {
   /// equivalent (NIST), the value of particle_table/light_nuclei.json. CLHEP has no alpha mass.
   inline sand::particle const alpha{1000020040, "alpha", 3727.3794118 * CLHEP::MeV, 2., "Ion"};
 
+  using wire = sand::geoinfo::tracker_info::wire;
+
+  /**
+   * A wire between two ends, of no geometry (no station, no channel). It lives as long as the test program, so that a
+   * measurement candidate can point to it; the same ends and radius give the same wire.
+   */
+  inline const wire& wire_between(const sand::pos_3d& head, const sand::pos_3d& tail, double max_radius = 10.) {
+    static std::map<std::array<double, 7>, wire> wires;
+    wire& w      = wires[{head.x(), head.y(), head.z(), tail.x(), tail.y(), tail.z(), max_radius}];
+    w.head       = head;
+    w.tail       = tail;
+    w.max_radius = max_radius;
+    return w;
+  }
+
   /// Electron, which the material effects reject until issue 174
   inline sand::particle const electron{11, "e-", CLHEP::electron_mass_c2, -1., "Lepton"};
 
@@ -39,17 +57,9 @@ namespace sand::tracker::kalman::test {
   /**
    * Traversed radiation lengths T [X0] for the logarithm of the Highland formula, in the tests that call a material
    * step or the material propagate() directly and do not depend on its value: 0.62 X0, about those of a particle-gun
-   * track across the tracker. Fits and sessions compute their own (sand::material_model::radiation_lengths()).
+   * track across the tracker. A fit computes its own (sand::material_model::radiation_lengths()).
    */
   inline double const t_tracker = 0.62;
-
-  /**
-   * Radiation lengths traversed in a propagation outside a fit, as session::propagate() takes them: the material along
-   * the straight line of the input state from its plane to z_target.
-   */
-  inline double segment_radiation_lengths(const sand::material_model& material, const state& in, double z_target) {
-    return material.radiation_lengths(in.position(), in.direction(), z_target);
-  }
 
   /**
    * Momentum of the state of a particle, p = |q| / |q/p| [MeV] (docs/kalman/conventions.md, section
@@ -78,7 +88,7 @@ namespace sand::tracker::kalman::test {
     return d;
   }
 
-  /// The material of a job without material
+  /// A map without layers: the material of a job without material
   inline sand::material_map const no_material({});
 
 } // namespace sand::tracker::kalman::test

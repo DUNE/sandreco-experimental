@@ -2,13 +2,12 @@
 
 #include <tracker/state.h>
 
+#include <geoinfo/tracker_info.hpp>
 #include <tracker_calibration/wire_calibration.hpp>
-
-#include <common/sand.h>
 
 /**
  * @file expected_measurement.hpp
- * @brief Measurement models for a single tracker wire.
+ * @brief What the measurements of a wire are expected to give for a track state.
  *
  * The same model describes a drift-chamber wire and a straw tube: it is the model of the fast digitizations
  * drift_fast_digi and stt_fast_digi (drift time to the closest approach plus signal propagation along the wire).
@@ -17,18 +16,16 @@
  * model only uses the wire geometry, so it works for any number of views and any stereo angle.
  *
  * Two models are provided:
- *  - wire_position: the wire is a coordinate measurement across the wire, with a flat error. Used in track finding.
- *  - wire_time: the measurement is the TDC time, predicted as
+ *  - expected_distance(): the wire is a coordinate measurement across the wire, with a flat error. Used in track
+ *    finding.
+ *  - expected_tdc(): the measurement is the TDC time, predicted as
  *      t_{TDC} = t + L / v_w + side * d / v_d + t0
  *    with t the track time on the wire plane, d the signed distance of closest approach between track and wire, L
  *    the distance from the closest approach point to the readout end, v_w and v_d the wire (signal) and drift
  *    velocities and side the left-right hypothesis. Used in the final fit.
  *
- * The inverses of the time model are here too: drift_radius() (the drift distance from a TDC and a state) and
- * wire_side() (the side on which a state passes). So is the normal to a wire (wire_geometry::normal()).
- *
- * The two models return the predicted value and the 1 x 6 derivative row H with respect to the state on the wire plane.
- * The state passed in must already be on the wire plane (state.z == wire z).
+ * wire_side() gives the side on which a state passes. The state passed in must already be on the wire plane
+ * (state.z == wire z).
  *
  * See docs/kalman/measurement_update.md, sections "Measurement prediction h" and "Projection matrix H", for the
  * formulas.
@@ -36,73 +33,23 @@
 
 namespace sand::tracker::kalman {
 
-  /**
-   * @brief Geometry of one wire, as used by the measurement models.
-   *
-   * Filled by the reconstruction modules from the wire description of the geometry service; the library does not
-   * depend on it. The measurement models assume that the wire lies in a plane of constant z and has a direction: the
-   * geometry service guarantees both when it is built (sand::geoinfo::tracker_info::plane), and they are preconditions
-   * here.
-   */
-  class wire_geometry {
-   public:
-    /**
-     * @brief Wire from its two ends.
-     * @param head Readout end [mm]
-     * @param tail Far end [mm]
-     * @pre The two ends are at the same z, up to rounding, and differ in x or y (not checked: a wire along z or of zero
-     *      length has a NaN direction, and the difference in z of the ends of a tilted wire is ignored by the models)
-     */
-    wire_geometry(const sand::pos_3d& head, const sand::pos_3d& tail);
-
-    /// Readout end [mm]
-    const sand::pos_3d& head() const { return m_head; }
-    /// Far end [mm]
-    const sand::pos_3d& tail() const { return m_tail; }
-    /// Plane of the wire [mm]
-    double z() const { return 0.5 * (m_head.z() + m_tail.z()); }
-    /// Length of the wire [mm]
-    double length() const { return m_length; }
-    /// Unit vector along the wire, from head to tail (in the xy plane)
-    void along(double& ux, double& uy) const {
-      ux = m_ux;
-      uy = m_uy;
-    }
-    /**
-     * @brief Unit vector n = z x u = (-uy, ux) normal to the wire in the xy plane, u the vector of along().
-     *
-     * It gives the sign of the distance across the wire: positive on the side of n. See wire_side().
-     */
-    void normal(double& nx, double& ny) const {
-      nx = -m_uy;
-      ny = m_ux;
-    }
-
-   private:
-    sand::pos_3d m_head;
-    sand::pos_3d m_tail;
-    double m_length;
-    double m_ux;
-    double m_uy;
-  };
-
-  /// Predicted measurement and its derivative with respect to the state.
-  struct prediction {
-    double value{0}; ///< Predicted measurement
-    state::vector_t H{}; ///< d(value)/d(state): a 1 x 6 row, stored as a vector
+  /// What a measurement is expected to give for a state.
+  struct expected_measurement {
+    double value;                ///< The expected value
+    state::vector_t derivatives; ///< d(value)/d(state): the 1 x 6 row H, stored as a vector
   };
 
   /**
-   * @brief Signed coordinate of the track across the wire, on the wire plane.
+   * @brief Expected signed distance of the track from the wire, in the plane of the wire.
    *
-   * The coordinate is n . (x - head) with n the normal to the wire (wire_geometry::normal()). The measured value for a
-   * wire with no drift information is 0, with variance pitch^2 / 12 or max_radius^2 / 3.
+   * The distance is n . (x - head) with n the normal to the wire (wire_axes). The measured value for a wire with no
+   * drift information is 0, with variance pitch^2 / 12 or max_radius^2 / 3.
    * See docs/kalman/measurement_update.md, section "Measurement prediction h".
    *
-   * @param s State on the wire plane
-   * @param w Wire
+   * @param s    State on the wire plane
+   * @param wire Wire
    */
-  prediction wire_position(const state& s, const wire_geometry& w);
+  expected_measurement expected_distance(const state& s, const geoinfo::tracker_info::wire& wire);
 
   namespace detail {
 
@@ -129,16 +76,16 @@ namespace sand::tracker::kalman {
      * See docs/kalman/measurement_update.md, section "Measurement prediction h".
      *
      * @param par State vector on the wire plane
-     * @param w   Wire
+     * @param wire Wire
      * @param d   Output: signed distance of closest approach [mm]
      * @param L   Output: distance of the closest point on the wire from the readout end [mm]
      */
-    void wire_distance(const state::vector_t& par, const wire_geometry& w, double& d, double& L);
+    void wire_distance(const state::vector_t& par, const geoinfo::tracker_info::wire& wire, double& d, double& L);
 
   } // namespace detail
 
   /**
-   * @brief Predicted TDC time for a wire, and its derivatives.
+   * @brief Expected TDC time of a wire, and its derivatives.
    *
    * The model is
    *
@@ -159,43 +106,24 @@ namespace sand::tracker::kalman {
    * together.
    *
    * @param s    State on the wire plane
-   * @param w    Wire
+   * @param wire Wire
    * @param side Left-right hypothesis: +1 or -1, the sign of the distance d
    * @param calibration Calibration of the wire
    */
-  prediction wire_time(const state& s, const wire_geometry& w, int side, const wire_calibration& calibration);
+  expected_measurement expected_tdc(const state& s, const geoinfo::tracker_info::wire& wire, int side,
+                                    const wire_calibration& calibration);
 
   /**
    * @brief The side of the wire on which a track passes: the sign of the distance of closest approach d.
    *
-   * It is the hypothesis of wire_time() with which the drift time side * d / v_d is not negative.
+   * It is the hypothesis of expected_tdc() with which the drift time side * d / v_d is not negative.
    *
    * Precondition: the state is on the wire plane and its x, y, tx, ty are finite (not checked).
    *
    * @param s State on the wire plane; only x, y, tx, ty are used
-   * @param w Wire
-   * @return +1 if d >= 0 (the side of wire_geometry::normal(); a track through the wire included), -1 otherwise
+   * @param wire Wire
+   * @return +1 if d >= 0 (the side of the normal of wire_axes; a track through the wire included), -1 otherwise
    */
-  int wire_side(const state& s, const wire_geometry& w);
-
-  /**
-   * @brief Drift distance that a TDC gives for a track: the time model of wire_time() solved for side * d.
-   *
-   *     r = v_d (TDC - t - L / v_w - t0)
-   *
-   * with t the time of the state and L the distance along the wire of the closest approach of the state. It does not
-   * depend on the side, nor on the distance d of the state. With the TDC predicted by wire_time() for the same state
-   * and a side, it gives side * d, up to rounding.
-   *
-   * Precondition: the state is on the wire plane (not checked).
-   *
-   * @param s   State on the wire plane; q/p is not used
-   * @param w   Wire
-   * @param tdc TDC [ns]
-   * @param calibration Calibration of the wire
-   * @return The drift distance [mm]. Not bounded: negative for a TDC earlier than the model allows at d = 0, and it can
-   *         be larger than the cell
-   */
-  double drift_radius(const state& s, const wire_geometry& w, double tdc, const wire_calibration& calibration);
+  int wire_side(const state& s, const geoinfo::tracker_info::wire& wire);
 
 } // namespace sand::tracker::kalman

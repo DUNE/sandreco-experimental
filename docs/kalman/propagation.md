@@ -86,13 +86,13 @@ checks the order). For a uniform field the two are identical. A negative step pr
 target plane for the particle hypothesis. The path length is not computed: the material step takes the path in each
 layer from its thickness and the slopes ([Material effects](#material-effects)).
 
-**Implementation.** `propagation.hpp`, `propagation.cpp`: `propagate()` does the Runge-Kutta loop and returns a
-`propagation_result` (`out`, `F`), or nothing if the track becomes too steep (|tx| or |ty| above
-`max_slope`); `detail::derivatives()` computes phi (output `f`) and A, with m/|q| in the local `mq`. `propagate()`
-throws `std::invalid_argument` if `max_step` or `max_slope` is not positive ([Configuration](usage.md#configuration)). The comparison with the
+**Implementation.** `propagation.hpp`, `propagation.cpp`: `propagate_in_field()` does the Runge-Kutta loop and returns a
+`propagation` (`state`, `jacobian`), or nothing if the track becomes too steep (|tx| or |ty| above
+`s_max_slope`, 1000); `detail::derivatives()` computes phi (output `f`) and A, with m/|q| in the local `mq`. The
+largest step `max_step` is checked by the engine ([Configuration](usage.md#configuration)). The comparison with the
 edep-sim truth is in [Propagator against the edep-sim truth](validation.md#propagator-against-the-edep-sim-truth).
 
-**Approximations.** The field propagation has no material. The overload with a `sand::material_model` applies the mean
+**Approximations.** The field propagation has no material. `propagate()` applies the mean
 energy loss to q/p at the centre of each layer crossed, between field propagations ([Material effects](#material-effects)).
 
 ## Propagation matrix F
@@ -161,8 +161,8 @@ is |v|, `kq` is sigma kappa (q/p) and `g` is the square root; the terms in paren
 
 F transports the covariance as in step 1 of [The Kalman filter in brief](kalman_in_brief.md).
 
-**Implementation.** `propagate()` integrates F together with the state and returns it in `propagation_result::F`;
-the transported covariance is `propagation_result::out.cov`. `A` is computed analytically by `detail::derivatives()`.
+**Implementation.** `propagate()` integrates F together with the state and returns it in `propagation::jacobian`;
+the transported covariance is `propagation::state.cov`. `A` is computed analytically by `detail::derivatives()`.
 The caller keeps F in `filter_step::F` for the smoother. The pulls of the [toy fits](validation.md#toy-fits) check the transported
 covariance as a whole.
 
@@ -222,17 +222,16 @@ slopes of the line. As in `crossed_layers()`, the line starts at
 planes gives the same T whichever plane is the start. A straight line is enough: T enters only through 0.038 ln T, and
 an error of 10% on T is about 0.4% on theta0. Where T comes from:
 
-- in a fit, `daf_fit()` (and so `session::fit()`) computes it once, before the first pass, along the straight line of
+- in a fit, `daf_fit()` computes it once, before the first pass, along the straight line of
   the seed (its slopes and direction of motion) from the point of the line on the first site to the last site. This is
   the only place where T is set: no fit function takes it from the caller. The fit uses the same T in every pass and
   propagation and returns it in `daf_result::traversed_radiation_lengths`. A fit along the motion and one against it
   count the same layers; their seeds are at the two ends of the track, so in a field their slopes differ and T differs
   by the change of the path-length factor (a few percent in the toy of `kalman_daf`, 0.3% on theta0);
-- in a propagation outside a fit, `session::propagate()`, T is the radiation lengths of that propagation: the material
-  from the plane of the input state to the target plane, along the straight line of the input state. This is the
-  material that the propagation crosses, which is what the formula asks for;
-- the free `propagate(state, z_target, particle, field, material, traversed_radiation_lengths, config)` and the material
-  steps take T as a plain argument, `traversed_radiation_lengths`; nothing in the library holds it.
+- in the track finder, T is the radiation lengths of each propagation: the material from the plane of the input state to
+  the target plane, along the straight line of the input state;
+- `propagate(state, z, particle, radiation_lengths, setup)` and the material steps take T as a plain argument; nothing
+  in the library holds it.
 
 There is no configuration key for T. With `"none"` there is no material and no scattering.
 
@@ -270,14 +269,12 @@ and
 
 ## Material effects
 
-**Definition.** The material is a sequence of thin layers perpendicular to z. The overload
-`propagate(state, z_target, particle, field, material, traversed_radiation_lengths, config)` crosses the layers between
-the two planes. At the centre of each layer the mean energy loss changes q/p, and multiple scattering and the
-fluctuations of the energy loss add the noise Q of [Process noise matrix Q](#process-noise-matrix-q), with the radiation
-lengths T traversed by the track, `traversed_radiation_lengths`. `session::propagate(state, z_target, particle,
-material)` calls it with the field and the settings of the session and the radiation lengths of this propagation in that
-material;
-`session::propagate(state, z_target, particle)` with the material of the session.
+**Definition.** The material is a sequence of thin layers perpendicular to z.
+`propagate(state, z, particle, radiation_lengths, setup)` crosses the layers between the two planes, with the field, the
+material and the step of the `propagation_setup`. At the centre of each layer the mean energy loss changes q/p, and
+multiple scattering and the fluctuations of the energy loss add the noise Q of
+[Process noise matrix Q](#process-noise-matrix-q), with the radiation lengths T traversed by the track,
+`radiation_lengths`. Between the layers it is `propagate_in_field()`.
 
 **Layers.** The types of the material are in the material component, `src/data/common/material`
 ([README](../../src/data/common/material/README.md)), library `sand_material`, which the core links; the core has no
@@ -440,9 +437,9 @@ The noise is not differentiated.
 `energy_loss_sign()` and `material_step()`, which take a `sand::material_layer`, and the
 constants `s_bethe_k` and `s_highland_*`; the output of `material_step()` is `material_effects` (`par`, `F`, `noise`,
 `energy_change`, `energy_variance`). The mixture and its reduction are described in
-[Mixture of energy-loss components](#mixture-of-energy-loss-components). The overload of `propagate()` is in
-`propagation.cpp`, the one of `session::propagate()` in `session.cpp`. `material_step()` throws `std::invalid_argument`
-for an electron or a positron, as `propagate()` with material, and for traversed radiation lengths that are negative or
+[Mixture of energy-loss components](#mixture-of-energy-loss-components). `propagate()` is in
+`propagation.cpp`. `material_step()` throws `std::invalid_argument`
+for an electron or a positron, as `propagate()`, and for traversed radiation lengths that are negative or
 not finite (`check_traversed_radiation_lengths()`).
 
 **Approximations.**

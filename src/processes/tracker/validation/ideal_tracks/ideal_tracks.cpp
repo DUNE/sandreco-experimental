@@ -10,6 +10,8 @@
 #include <mc_truth/mc_truth.hpp>
 #include <particle_table/particle_table.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
+#include <tracker_calibration/tracker_calibration.hpp>
+#include <tracker_material/tracker_material.hpp>
 
 #include <common/utils/settings_reader.h>
 
@@ -55,7 +57,7 @@ namespace sand::tracker {
    * - **Direction.** Key `direction`: `"along"` the motion, `"against"` it, or `"truth_rule"`: against the motion if
    *   the true particle stops in the tracker (sand::tracker::mc_truth::particle_truth::stops_in_tracker(): it ends at
    *   rest, not in an inelastic interaction nor in a decay in flight, anywhere inside the tracker envelope, targets and
-   *   frames included), along it otherwise. This is the rule of docs/kalman/usage.md, section "Engine and session",
+   *   frames included), along it otherwise. This is the rule of docs/kalman/usage.md, section "The fit",
    *   with the truth in place of a reconstructed test.
    * - **Seed.** On the first site of the fit order (the first along the motion for a fit along it, the last for a fit
    *   against it): the true state of the particle on that plane, from the deposit that set the TDC of the first digit
@@ -128,7 +130,7 @@ namespace sand::tracker {
    * measure the fit, not the particle identification. Before issue 193 this was the meaning of the absent key; the key
    * is now required, and [] asks for the true particle.
    *
-   * (5) The rule of docs/kalman/usage.md, section "Engine and session", with the truth in place of a reconstructed
+   * (5) The rule of docs/kalman/usage.md, section "The fit", with the truth in place of a reconstructed
    * test: against the motion if the true particle stops in the tracker, along it otherwise.
    *
    * The configured hypotheses must be charged particles of the particle table, other than electrons and
@@ -138,10 +140,12 @@ namespace sand::tracker {
    * | Type                            | Comment                                                                  |
    * |---------------------------------|--------------------------------------------------------------------------|
    * | `sand::edep_reader`             | Truth of the event, a local of "contexts"                                |
-   * | `sand::geoinfo`                 | Wires of the tracker                                                     |
+   * | `sand::geoinfo`                 | Wires of the tracker, and the field                                      |
    * | `sand::root_tgeomanager`        | Volume of the end of each particle (does it stop in the tracker?)        |
    * | `sand::particle_table`          | Charges of the true particles and the mass hypotheses                    |
-   * | `sand::tracker::kalman::engine` | Field, material, calibration and fit settings; configured in "globals"   |
+   * | `sand::tracker::kalman::engine` | Settings of the fits                                                     |
+   * | `sand::tracker::tracker_calibration` | The constants of the wires                                          |
+   * | `sand::tracker::tracker_material` | The material of the fits                                               |
    *
    * \subsection Requirements
    * | Name   | Type                          | Comment                                                                       |
@@ -253,11 +257,12 @@ namespace sand::tracker {
     }
 
     auto const& table = instance<sand::particle_table>();
-    if (!m_kf) {
-      m_kf = instance<kf::engine>().make_session();
-    }
-    auto const& geo     = instance<sand::geoinfo>();
-    auto const& tracker = geo.tracker();
+    auto const& geo         = instance<sand::geoinfo>();
+    auto const& tracker     = geo.tracker();
+    auto const& calibration = instance<tracker_calibration>();
+    auto const& engine      = instance<kf::engine>();
+    kf::fit_setup const setup{{geo.field(), instance<tracker_material>().model(), engine.max_step()},
+                              engine.daf_settings()};
     auto const truth    = mc_truth::make_event_truth(instance<sand::edep_reader>(), digits, geo,
                                                      *instance<sand::root_tgeomanager>().navigator(), table);
 
@@ -320,9 +325,9 @@ namespace sand::tracker {
       for (auto const& s : sites) {
         kf::site ks{s.z, {}};
         for (std::size_t i : s.digits) {
-          auto const w = kf::to_wire_geometry(tracker.wire_at(hits[i].channel()));
-          ks.candidates.push_back({w, hits[i].tdc(), +1, i});
-          ks.candidates.push_back({w, hits[i].tdc(), -1, i});
+          auto const& wire = tracker.wire_at(hits[i].channel());
+          ks.candidates.push_back({&wire, calibration.at(wire), hits[i].tdc(), +1, i});
+          ks.candidates.push_back({&wire, calibration.at(wire), hits[i].tdc(), -1, i});
         }
         trk.sites.push_back(std::move(ks));
       }
@@ -367,8 +372,8 @@ namespace sand::tracker {
         seed.cov(k, k) = sigma[k] * sigma[k];
       }
 
-      auto const outcome = m_kf.fit(trk, seed, direction);
-      auto t             = kf::to_tracker_track(trk, outcome, code, *motion, direction, hits, m_kf.calibration());
+      auto const outcome = kf::daf_fit(trk, seed, setup, direction);
+      auto t             = kf::to_tracker_track(trk, outcome, code, *motion, direction, hits);
       if (outcome.ok()) {
         ++m_fitted;
       } else {
@@ -381,7 +386,7 @@ namespace sand::tracker {
       }
       for (std::size_t h = 1; h < m_hypotheses.size(); ++h) {
         kf::track other{table.at(m_hypotheses[h]), trk.sites, {}};
-        auto const other_outcome = m_kf.fit(other, seed, direction);
+        auto const other_outcome = kf::daf_fit(other, seed, setup, direction);
         kf::add_hypothesis_fit(t, other, other_outcome, m_hypotheses[h]);
       }
       out.push_back(std::move(t));

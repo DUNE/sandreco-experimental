@@ -28,8 +28,8 @@ namespace sand::tracker::kalman::test {
   // the library before the configuration became required; the DAF settings are standard_daf() of the helpers.
   /// Reconstruction calibration: drift velocity 0.05 mm/ns, wire velocity 200 mm/ns, time resolution 3.5 ns, no offset
   inline sand::tracker::wire_calibration const cal{0.05, 200., 3.5, 0.};
-  /// Runge-Kutta settings
-  inline propagator_config const prop{50., 1e3};
+  /// Largest Runge-Kutta step [mm]
+  inline double constexpr max_step = 50.;
 
   /// Field of the toy [T]
   inline double constexpr B = 0.6;
@@ -53,10 +53,10 @@ namespace sand::tracker::kalman::test {
   inline double across(double a, double x, double y) { return -std::sin(a) * x + std::cos(a) * y; }
 
   /// Wire of view angle a at plane z, at coordinate c across the wires; 4 m long, readout end (head) at smaller x.
-  inline wire_geometry make_wire(double z, double a, double c) {
+  inline const wire& make_wire(double z, double a, double c) {
     double const ux = std::cos(a), uy = std::sin(a), h = 2000.;
     double const x0 = -c * std::sin(a), y0 = c * std::cos(a);
-    return {{x0 - h * ux, y0 - h * uy, z}, {x0 + h * ux, y0 + h * uy, z}};
+    return wire_between({x0 - h * ux, y0 - h * uy, z}, {x0 + h * ux, y0 + h * uy, z});
   }
 
   /// Sternheimer parameters and properties of graphite (as in kalman_material).
@@ -91,7 +91,7 @@ namespace sand::tracker::kalman::test {
   /// The hit of a true track on one plane.
   struct toy_hit {
     state truth;        ///< True state on the plane
-    wire_geometry wire; ///< Closest wire
+    const test::wire* wire; ///< Closest wire
     int plane{0};       ///< Index of the plane
     int side{0};        ///< True side
     double drift{0};    ///< True drift distance |d| [mm]
@@ -119,11 +119,11 @@ namespace sand::tracker::kalman::test {
       double const z = plane_z(i);
       if (j > 0) {
         for (auto const& l : mb.crossed_layers(truth.position(), truth.direction(), z)) {
-          auto const r = propagate(truth, l.z, particle, field, prop);
+          auto const r = propagate_in_field(truth, l.z, particle, field, max_step);
           BOOST_REQUIRE(r);
-          auto const m = material_step(r->out.par, l, particle, +1, t_line);
+          auto const m = material_step(r->state.par, l, particle, +1, t_line);
           BOOST_REQUIRE(m);
-          truth          = r->out;
+          truth          = r->state;
           truth.par      = m->par;
           double const a = m->noise(state::TX, state::TX), b = m->noise(state::TX, state::TY),
                        c   = m->noise(state::TY, state::TY);
@@ -132,18 +132,18 @@ namespace sand::tracker::kalman::test {
           truth.par[state::TX] += l11 * g1;
           truth.par[state::TY] += l21 * g1 + l22 * g2;
         }
-        auto const r = propagate(truth, z, particle, field, prop);
+        auto const r = propagate_in_field(truth, z, particle, field, max_step);
         BOOST_REQUIRE(r);
-        truth = r->out;
+        truth = r->state;
       }
       double const a  = plane_angle(i);
       double const wc = wire_pitch * std::round(across(a, truth.par[state::X], truth.par[state::Y]) / wire_pitch);
-      toy_hit h{truth, make_wire(z, a, wc), i};
+      toy_hit h{truth, &make_wire(z, a, wc), i};
       double d, L;
-      detail::wire_distance(truth.par, h.wire, d, L);
+      detail::wire_distance(truth.par, *h.wire, d, L);
       h.side  = d >= 0 ? +1 : -1;
       h.drift = std::abs(d);
-      h.tdc   = wire_time(truth, h.wire, h.side, cal).value + cal.time_resolution * g(rng);
+      h.tdc   = expected_tdc(truth, *h.wire, h.side, cal).value + cal.time_resolution * g(rng);
       hits.push_back(h);
     }
     return hits;
@@ -186,7 +186,7 @@ namespace sand::tracker::kalman::test {
   inline std::vector<site> known_side_sites(const std::vector<toy_hit>& hits) {
     std::vector<site> sites;
     for (auto const& h : hits) {
-      sites.push_back({h.wire.z(), {{h.wire, h.tdc, h.side, candidate_id(h.plane, h.side)}}});
+      sites.push_back({h.wire->z(), {{h.wire, cal, h.tdc, h.side, candidate_id(h.plane, h.side)}}});
     }
     return sites;
   }
@@ -196,22 +196,22 @@ namespace sand::tracker::kalman::test {
     std::uniform_real_distribution<double> u(0., 1.);
     std::vector<site> sites;
     for (auto const& h : hits) {
-      site s{h.wire.z(), {}};
+      site s{h.wire->z(), {}};
       for (int side : {+1, -1}) {
-        s.candidates.push_back({h.wire, h.tdc, side, candidate_id(h.plane, side)});
+        s.candidates.push_back({h.wire, cal, h.tdc, side, candidate_id(h.plane, side)});
       }
       if (u(rng) < noise_fraction) {
         // Another wire, one or two cells away, with a random TDC in the drift window of a cell.
         static int const offsets[4] = {-2, -1, 1, 2};
         double const a              = plane_angle(h.plane);
         double const wc = wire_pitch * std::round(across(a, h.truth.par[state::X], h.truth.par[state::Y]) / wire_pitch);
-        auto const wire             = make_wire(h.wire.z(), a, wc + wire_pitch * offsets[rng() % 4]);
+        auto const& wire = make_wire(h.wire->z(), a, wc + wire_pitch * offsets[rng() % 4]);
         double d, L;
         detail::wire_distance(h.truth.par, wire, d, L);
         double const tdc =
             h.truth.par[state::T] + L / cal.wire_velocity + cal.t0 + u(rng) * (0.5 * wire_pitch / cal.drift_velocity);
         for (int side : {+1, -1}) {
-          s.candidates.push_back({wire, tdc, side, candidate_id(no_noise + h.plane, side)});
+          s.candidates.push_back({&wire, cal, tdc, side, candidate_id(no_noise + h.plane, side)});
         }
         std::shuffle(s.candidates.begin(), s.candidates.end(), rng);
       }
@@ -229,10 +229,10 @@ namespace sand::tracker::kalman::test {
 
   /// Fit the sites with daf_fit() on a track with hypothesis particle, with the settings of the toy unless given.
   inline fitted fit_sites(const state& seed, const std::vector<site>& sites, const sand::magnetic_field& field,
-                          const sand::material_model& mb, const daf_config& cfg, const propagator_config& pc = prop,
+                          const sand::material_model& mb, const daf_config& cfg, double step = max_step,
                           const sand::particle& particle = mu) {
     track trk{particle, sites, {}};
-    auto outcome = daf_fit(trk, seed, field, mb, cal, pc, cfg);
+    auto outcome = daf_fit(trk, seed, {{field, mb, step}, cfg});
     return {std::move(outcome), std::move(trk.fit)};
   }
 

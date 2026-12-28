@@ -1,8 +1,10 @@
 #pragma once
 
-#include <kalman_engine/kalman/session.hpp>
+#include <common/version.h>
 
 #include <ufw/process.hpp>
+
+#include <cstddef>
 
 namespace sand::tracker {
 
@@ -15,7 +17,6 @@ namespace sand::tracker {
     void run() override;
 
    private:
-    sand::tracker::kalman::session m_session; ///< Propagations of the engine, constants of the wires
     std::size_t m_quality_failed{0}; ///< Seeds dropped by seeding::seed_quality() in the job, the sum of each call
   };
 

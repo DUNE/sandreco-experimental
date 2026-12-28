@@ -46,9 +46,9 @@ The formulas are plain text, so that they read the same in GitLab and in Doxygen
 pages of the library and in the Doxygen documentation; subscripts of more than one character are in braces (`x_{k|k}`), and
 a subscript makes a different symbol (`v` and `v_d`). The state vector always has a plane label or an argument
 (`x_{k|j}`, `x(z)`), the coordinate x never. In the "Dimension" column n is a column vector with n components, n x m a
-matrix (H is 1 x 6, a row) and an empty cell a scalar; "Name in the code" gives a struct member (`prediction::H`) or a
-local variable followed by its function (`S` (`update()`)). The table lists the symbols used in more than one page;
-the others are defined where they appear.
+matrix (H is 1 x 6, a row) and an empty cell a scalar; "Name in the code" gives a struct member
+(`propagation::jacobian`) or a local variable followed by its function (`S` (`update()`)). The table lists the symbols
+used in more than one page; the others are defined where they appear.
 
 | Symbol | Meaning | Unit | Dimension | Name in the code |
 |--------|---------|------|-----------|------------------|
@@ -67,7 +67,7 @@ the others are defined where they appear.
 | C, C_{k\|j} | covariance of the state vector | | 6 x 6 | `state::cov` (`state::sym_matrix_t`) |
 | k, N | plane index; index of the last plane | | | index in the vector of `filter_step` given to `smooth()` |
 | f_k | propagator: the state on plane k as a function of the state on plane k - 1 | | 6 -> 6 | `propagate()` |
-| F, F_k | propagation matrix (transport Jacobian) df_k/dx; from plane k - 1 to plane k | | 6 x 6 | `propagation_result::F`, `filter_step::F` (`state::matrix_t`) |
+| F, F_k | propagation matrix (transport Jacobian) df_k/dx; from plane k - 1 to plane k | | 6 x 6 | `propagation::jacobian`, `filter_step::F` (`state::matrix_t`) |
 | Q, Q_k | process noise matrix; added on plane k: multiple scattering in the layers crossed | | 6 x 6 | `material_effects::noise` (`material_step()`) |
 | v, \|v\| | track direction (tx, ty, 1), not normalised; its norm sqrt(1 + tx^2 + ty^2) | | 3 | \|v\|: `nv` (`detail::derivatives()`) |
 | tau | unit tangent to the track, sigma v / \|v\| | | 3 | — |
@@ -79,22 +79,22 @@ the others are defined where they appear.
 | P, P0 | point on the track; track point on the wire plane | mm | 3 | P0: (`par[X]`, `par[Y]`, `z`) |
 | phi, A | right-hand side dx(z)/dz of the equations of motion; its Jacobian dphi/dx | | 6; 6 x 6 | outputs `f`, `A` of `detail::derivatives()` |
 | R | radius of the helix | mm | | — (used in the tests) |
-| W0 | readout end (head) of a wire | mm | 3 | `wire_geometry::head()` |
-| u = (ux, uy, 0) | unit vector along the wire, from W0 to the far end | | 3 | `wire_geometry::along()` |
-| n = (-uy, ux) | in-plane unit normal to the wire | | 2 | `wire_geometry::normal()` |
+| W0 | readout end (head) of a wire | mm | 3 | `geoinfo::tracker_info::wire::head` |
+| u = (ux, uy, 0) | unit vector along the wire, from W0 to the far end | | 3 | `wire_axes::ux`, `wire_axes::uy` |
+| n = (-uy, ux) | in-plane unit normal to the wire | | 2 | `wire_axes::nx`, `wire_axes::ny` |
 | d | signed distance of closest approach between track and wire | mm | | output `d` of `detail::wire_distance()` |
 | L | distance from W0 of the point of the wire closest to the track | mm | | output `L` of `detail::wire_distance()` |
-| side | left-right hypothesis, +1 or -1 | | | argument `side` of `wire_time()`; `wire_side()` for the side of a state |
+| side | left-right hypothesis, +1 or -1 | | | argument `side` of `expected_tdc()`; `wire_side()` for the side of a state |
 | v_d, v_w | drift velocity; signal speed along the wire | mm/ns | | `wire_calibration::drift_velocity`, `wire_calibration::wire_velocity` |
 | t0 | fixed electronics offset | ns | | `wire_calibration::t0` |
-| t_{TDC} | TDC time | ns | | `prediction::value` of `wire_time()`; argument `measured` of `update()` |
+| t_{TDC} | TDC time | ns | | `measurement_candidate::tdc`; `measurement::value` |
 | sigma_t, sigma_{TDC}, sigma_x | total time resolution (`time_resolution`); TDC resolution; intrinsic spatial resolution | ns, ns, mm | | `wire_calibration::time_resolution`; `sigma_tdc` of the fast digitizations; — |
-| h_k | measurement prediction on plane k: the predicted value as a function of the state | | 6 -> 1 | `wire_time()`, `wire_position()` |
-| measured, predicted | measured value; value predicted by a measurement model, h_k(x) | | | argument `measured` of `update()`; `prediction::value` |
-| H, H_k | projection matrix: derivative row d(predicted)/dx of a measurement model; on plane k | | 1 x 6 | `prediction::H` (a 1 x 6 row stored as a `state::vector_t`) |
-| V, w, w_i | measurement variance (`wire_calibration::time_resolution` squared for `wire_time`); weight of the measurement; in the deterministic annealing filter, weight of candidate i of a site | | 1 x 1; scalar | arguments `variance` and `weight` of `update()`; `daf_result::weights` |
-| r, S, K | residual; its variance; Kalman gain | | scalar; scalar; 6 | `update_result::residual`; `S` (`update()`); `K` (`update()`) |
-| chi2 | chi2 increment of a measurement | | | `update_result::chi2` |
+| h_k | measurement prediction on plane k: the predicted value as a function of the state | | 6 -> 1 | `expected_tdc()`, `expected_distance()` |
+| measured, predicted | measured value; value predicted by a measurement model, h_k(x) | | | `measurement::value`; `expected_measurement::value` |
+| H, H_k | projection matrix: derivative row d(predicted)/dx of a measurement model; on plane k | | 1 x 6 | `expected_measurement::derivatives` (a 1 x 6 row stored as a `state::vector_t`) |
+| V, w, w_i | measurement variance (`wire_calibration::time_resolution` squared for `expected_tdc()`); weight of the measurement; in the deterministic annealing filter, weight of candidate i of a site | | 1 x 1; scalar | `measurement::variance`, V / w; `daf_result::weights` |
+| r, S, K | residual; its variance; Kalman gain | | scalar; scalar; 6 | `daf_result::residuals`; `S` (`update()`); `K` (`update()`) |
+| chi2 | chi2 increment of a measurement | | | `daf_result::chi2` (their sum) |
 | I | identity matrix | | 6 x 6 | `ROOT::Math::SMatrixIdentity` |
 | G_k | smoother gain on plane k | | 6 x 6 | `Gk` (`smooth()`) |
 | T | annealing temperature of the deterministic annealing filter | | | `daf_config::temperatures` |
@@ -132,7 +132,7 @@ crossings of planes at fixed z, which is where the tracker measures it. Conseque
   +1) or `upstream` (sigma = -1). The slopes keep their meaning as dx/dz and dy/dz in both cases; the direction of
   motion is tau = sigma v / |v|, with v = (tx, ty, 1); `state::direction()` gives sigma v;
 - a track parallel to the planes (p_z = 0) cannot be represented: its slopes are infinite. The propagation stops
-  when |tx| or |ty| exceed `propagator_config::max_slope`, which happens for tracks that curl back in the field;
+  when |tx| or |ty| exceed `s_max_slope`, which happens for tracks that curl back in the field;
 - the direction is a property of the particle, not of the propagation: propagating a state to a plane behind it
   runs the equations backwards and keeps `motion`.
 
@@ -148,7 +148,7 @@ The state alone does not know |q|: an alpha (|q| = 2) and a unit charge with the
 a factor 2. The sign of q/p is the sign of the charge.
 
 **Particle.** The struct `sand::particle` (`particle_table/particle.hpp`) holds the PDG code, the mass m [MeV] and the
-charge q [e] of the particle assumed by the fit. It is an argument of `propagate()` and `session::propagate()`, and
+charge q [e] of the particle assumed by the fit. It is an argument of `propagate()`, and
 the material functions ([Material effects](propagation.md#material-effects)) take it too. They use the absolute value
 of the charge: the sign is that of q/p. That the particle is charged is a precondition, not checked by the core.
 

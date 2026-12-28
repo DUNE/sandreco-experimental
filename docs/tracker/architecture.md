@@ -88,7 +88,7 @@ that they are not taken as a model:
   issue on the truth of the event decides how the truth is made once and passed on as data; until then
   `sand_tracker_mc_truth` is unchanged.
 
-A third exception, `seed_quality()` recomputed in the seed validation with a session of the engine to count the seeds
+A third exception, `seed_quality()` recomputed in the seed validation to count the seeds
 whose quality fails (`seeds.quality_failures`, always 0), was removed by issue 207: the module reads chi2 and ndf from
 the seeds, and the check of the framework test `512_tracker_seed_finder` keeps the rule "chi2 and ndf of a seed are
 those of `seed_quality()`". The key `seeds.quality_failures` no longer exists; the studies before issue 207 keep their
@@ -111,10 +111,10 @@ flowchart BT
         GEO["sand_geoinfo tracker_info: stations along z, views, places, planes"]
     end
     subgraph L2 [2 Kalman core]
-        CORE["kalman_engine/kalman: measurement model, propagation, material, filter, DAF, session"]
+        CORE["kalman_engine/kalman: measurement model, propagation, material, filter, DAF"]
     end
     subgraph L3 [3 Bridge]
-        ENG["kalman_engine: global engine, the fit service"]
+        ENG["kalman_engine: global engine, the settings of the fit"]
         BR["kalman_engine/kalman_bridge: conversions, geometry for the Kalman"]
     end
     subgraph L4 [4 Seeding]
@@ -311,7 +311,7 @@ step 2, except the last one:
 | the site grouping of the ideal tracks (consecutive z within `mc_truth::s_plane_tolerance`) | 3.4, D17 | the planes of geoinfo |
 | `mc_truth::wire_planes` (distinct z within 1e-6 mm) | 3.4, D17 | the planes of geoinfo |
 | the same-plane check of the DAF (`s_plane_tolerance`, 1e-3 mm) | D9 | removed: a precondition of the DAF contract, guaranteed by the planes of geoinfo |
-| `kalman::s_wire_plane_tolerance` (1 µm) | D9 | removed with its users: the track finder planes, and the checks of `wire_geometry` (ends at the same z, length not zero), which are preconditions guaranteed by geoinfo |
+| `kalman::s_wire_plane_tolerance` (1 µm) | D9 | removed with its users: the track finder planes, and the checks of a Kalman wire (ends at the same z, length not zero), which are preconditions guaranteed by geoinfo |
 | the station index by position in `stations()` in both validations | 3.6 | `place().station_index` (along z), since step 6; the `stations_with_digits` branch of the track validation, which wrote the old index, removed at step 6 |
 
 On the three geometries compared in the inventory (drift v2026.03.06, the drift and STT test geometries),
@@ -336,7 +336,8 @@ The DAF states "the candidates of a site lie on the plane of the site" as a prec
 | File | Purpose |
 |---|---|
 | `include/tracker/state.h` | The 6-parameter state (x, y, tx, ty, t, q/p at z) and its covariance, `sand::tracker::state` (issue 210) |
-| `expected_measurement.hpp/.cpp` | The measurement model: the geometry of a wire (`wire_geometry`, ends as `pos_3d`, the normal), the predictions (`wire_position`, `wire_distance`, `wire_time`) and their inverses (the drift radius from a time, the side) |
+| `expected_measurement.hpp/.cpp` | The measurement model: the predictions (`expected_distance`, `expected_tdc`) for a wire of geoinfo and the side of a state |
+| `wire_axes.hpp/.cpp` | The unit vectors along and across a wire (issue 210) |
 | `propagation.hpp/.cpp` | RK4 propagation of the state and its Jacobian in the field, with the material steps |
 | `multiple_scattering.hpp/.cpp` | The Highland formula and its covariance |
 | `energy_loss.hpp/.cpp` | The energy loss: mean, fluctuations, and the mixture of components, in a `boost::container::static_vector` |
@@ -345,7 +346,6 @@ The DAF states "the candidates of a site lie on the plane of the site" as a prec
 | `smoother.hpp/.cpp` | RTS smoother |
 | `track.hpp` | The input and result of a fit: sites, candidates, `daf_result` |
 | `daf.hpp/.cpp` | The deterministic annealing filter; the positive-definite check uses ROOT (`ROOT::Math::CholeskyDecomp`) |
-| `session.hpp/.cpp` | A bound bundle of field, material, calibration and settings, with the calls a user needs |
 
 **Boost.** The hand-written `fixed_capacity_vector` is replaced by `boost::container::static_vector` (rule 5). The
 development image has the Boost headers (1.75), which the tests already need. `energy_loss.hpp` is a public header, so
@@ -358,7 +358,7 @@ reported to the geoinfo maintainers.
 Where step 4 departs from this page as it was, and why:
 
 - The products in the plane of a wire (the coordinate across the wire n . (x, y), the slopes along and across it)
-  stay written with the two components of `wire_geometry::along()` and `normal()`. They are products of two
+  stay written with the two components of each vector of `wire_axes`. They are products of two
   components, not of 3-vectors: a `dir_3d` would add a z term 0 · dz, which changes the sign of a zero result and
   turns an infinite dz into a NaN. "No hand-written dot or cross" holds for the 3-vectors.
 - The unit vectors (the direction of a wire, the bending frame, the direction of a triplet) are divided component by
@@ -386,7 +386,7 @@ name because it holds the global `sand::tracker::kalman::engine`, whose class an
 
 | File | Purpose |
 |---|---|
-| `engine.hpp/.cpp` | The `engine` global: reads and checks the propagator and DAF settings once, and makes sessions |
+| `engine.hpp/.cpp` | The `engine` global: reads and checks `max_step` and the DAF settings once |
 
 **Conversions and geometry for the Kalman** (folder `src/data/tracker/kalman_engine/kalman_bridge`, headers
 `<kalman_engine/kalman_bridge/...>`, namespace `sand::tracker::kalman`; the target `sand_tracker_kalman_bridge` in
@@ -396,7 +396,7 @@ name because it holds the global `sand::tracker::kalman::engine`, whose class an
 |---|---|
 | `track_conversion.hpp/.cpp` | A fit as a file track (`to_tracker_track`), the enums (direction, status, side) and the one copy of state and covariance between the two layouts (`write_stored_state`, `read_stored_state`), before step 3 written four times |
 | `hypothesis_summary.hpp/.cpp` | The composition of the summary of a fit for one hypothesis (`hypothesis_summary`, with the stored code `stored_hypothesis`), used by `to_tracker_track` for the fit of the track and by `add_hypothesis_fit` for the other hypotheses |
-| `kalman_wire.hpp/.cpp` | The wire of geoinfo as a Kalman wire (`to_wire_geometry`), and `located_hit`: a hit with its wire and its place in the geometry, built by `make_located_hit` from a key of the store, which replaces `seeding::seed_hit` and `finding::finder_hit` |
+| `kalman_wire.hpp/.cpp` | `located_hit`: a hit with its wire, the constants of the wire and its place in the geometry, built by `make_located_hit` from a key of the store, which replaces `seeding::seed_hit` and `finding::finder_hit` |
 
 Moved out of the engine library at step 3 (`crossing_time` at step 1): `seed_quality` and the seed state
 conversions went to the seed library (section "Layer 4: seeding"); `crossing_time` to the core (it is an inverse of
@@ -597,14 +597,14 @@ One meaning per term, in the whole chain.
 | plane | The wires of a station at one z, within the one plane tolerance of geoinfo; every wire lies in a plane, both ends at that z. A site of a fit is on a plane. Its index is its position in `planes()` of its station; its position along z in the tracker is `plane::along_z` (`get_plane_by_z_order()`), the only plane numbering over the tracker |
 | wire place | `tracker_info::wire_place`: station index along z, view index, plane index in the station, plane position along z in the tracker, wire index (the running identifier of the wire, 0 to `wire_count() - 1`, counted along z) |
 | wire hit | `sand::tracker::wire_hit` (`include/tracker/wire_hit.h`): a hit of the store `tracker_hits_store`, one per digit, with its digit, channel, TDC and crossing interval. Not a `reco::hit` |
-| located hit | `kalman::located_hit` of the bridge, made by `make_located_hit` from a key of the store: a wire hit with its Kalman wire, its wire of geoinfo and its wire place, as the seeding and the track finding use it. Named so since step 7b (before: `kalman::wire_hit`), so that "wire hit" has one meaning |
+| located hit | `kalman::located_hit` of the bridge, made by `make_located_hit` from a key of the store: a wire hit with its wire of geoinfo, the constants of the wire and its wire place, as the seeding and the track finding use it. Named so since step 7b (before: `kalman::wire_hit`), so that "wire hit" has one meaning |
 | site | Kalman: a z where the fit has measurements, with its candidates, all on the plane of the site |
 | candidate | Kalman: one possible measurement of a site, a wire with its TDC and a side (+1 or -1); a digit gives two candidates, one per side. The DAF gives each a weight |
 | seed | A starting state for the fit (position, direction, time, q/p at a z) with its covariance and the keys of its hits |
 | seed fit interface | How a seed enters the fit: free functions (state conversions, `seed_quality`) and a result type, in `seed_fit_interface.hpp`. Not an abstract class: every seeder fills a `seed`, and the fit takes it through these functions |
 | track | The fitted track of the file format (`sand::tracker::track`): sites, hits on the track and a summary per hypothesis |
 | hypothesis | The particle assumed by a fit (PDG code, mass, charge), from `sand::particle_table`; electrons are not a fit hypothesis (`sand::is_electron`) |
-| fit service | The `engine` global: the fit settings and the sessions |
+| fit service | The `engine` global: the fit settings |
 | seed service | The `seed_builder` global: the seeding settings and the seeds of a window |
 | precondition | What a function relies on and does not check, stated in its contract; the producer of the setting or datum checks it, once |
 
@@ -843,7 +843,14 @@ Kalman filter. The first piece of the new design gives each of them its own plac
   components are inside the type (`state::X`). Its direction of motion along z is a type, `z_direction`, not an `int`.
   ROOT can store it (ctest `tracker_state_storage`).
 - **Formulas**: plain functions, one file per concept, in `src/data/tracker/tracker_kalman/`, out of the library of the
-  engine. The check of the includes of the core, `kalman_core_includes`, is removed.
+  engine. The check of the includes of the core, `kalman_core_includes`, is removed. `expected_tdc()` and
+  `expected_distance()` were `wire_time()` and `wire_position()`; `update()` takes a `measurement`, a value with its
+  variance, and returns the state.
+- **Wire**: the formulas take the wire of geoinfo; `wire_geometry` and `to_wire_geometry()` are removed. A candidate of
+  the fit has the constants of its own wire, so the t0 and the time error can differ from wire to wire.
+- **Session**: removed. The modules take field, material and settings from the globals and pass them to the functions,
+  in a `propagation_setup` or a `fit_setup`. The engine has only `max_step` and the block `daf`; the largest slope is
+  the constant `s_max_slope`.
 
 ## Open items
 
@@ -857,6 +864,6 @@ None.
 - phase-3 step 2: the guarantees that the planes are in order along z over all the stations, which the track finder
   checked, and that every wire has a length, which the Kalman core and the track conversion checked.
 
-geoinfo stops the construction of the geometry when one of them does not hold. They replace the checks of the
-`wire_geometry` constructor, now preconditions of the core, like "the candidates of a site lie on the plane of the
+geoinfo stops the construction of the geometry when one of them does not hold. They replace the checks that
+the Kalman core made on each wire, now preconditions of the core, like "the candidates of a site lie on the plane of the
 site" for the DAF. Wires in planes perpendicular to the beam are one of the three geometry hypotheses of the plan.

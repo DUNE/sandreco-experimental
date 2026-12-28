@@ -3,8 +3,8 @@
 `daf_fit()` fits a track when the assignment of the measurements is ambiguous: the two sides of each
 wire, and other digits on the same plane. It is the deterministic annealing filter (DAF) of reference [5]: the filter
 and smoother of [Gain K and update](measurement_update.md#gain-k-and-update) and [Smoother](measurement_update.md#smoother), iterated with weights on the competing measurements. The weights are annealed
-from a high temperature down to T = 1, and the measurement variance is annealed with them. `session::fit()` calls it
-with the settings of the session ([Engine and session](usage.md#engine-and-session)).
+from a high temperature down to T = 1, and the measurement variance is annealed with them. The modules call it
+with the settings of the engine ([The fit](usage.md#the-fit)).
 
 **The seed must give the track time to a few ns.** The time is a parameter of the fit. While the sides are not known,
 it is nearly degenerate with the drift distances: see [Seed requirements](#seed-requirements).
@@ -16,7 +16,7 @@ outcome.
 
 ## Track, sites and candidates
 
-Header `track.hpp`. The fit works on a `kalman::track` ([Engine and session](usage.md#engine-and-session)). Its input is
+Header `track.hpp`. The fit works on a `kalman::track` ([The fit](usage.md#the-fit)). Its input is
 the particle hypothesis and a list of `site`s, ordered along the motion of the particle (z increasing for
 `direction = +1`, decreasing for `direction = -1`) or, for a fit against the motion, in the reverse order: see
 [Fit direction](#fit-direction). A site is a wire plane (`z`) with its `measurement_candidate`s.
@@ -31,8 +31,8 @@ flight, energy loss and multiple scattering ([Propagator f](propagation.md#propa
 
 ## Weights
 
-With V = sigma_t^2 (`time_resolution`, [Measurement noise V](measurement_update.md#measurement-noise-v)) and r_i the residual of `wire_time` for candidate i
-on the smoothed state of the previous pass:
+With V = sigma_t^2 (`time_resolution`, [Measurement noise V](measurement_update.md#measurement-noise-v)) and r_i the
+residual of `expected_tdc()` for candidate i on the smoothed state of the previous pass:
 
 ```
 chi2_i = r_i^2 / (T V)
@@ -50,7 +50,7 @@ One pass for each temperature T of the schedule (`temperatures`):
 
 1. weights at T from the smoothed states of the previous pass. The first pass uses the initial weights (see below);
 2. filter: propagate site by site in the order of the sites, with the material. At each site, update with every candidate whose weight
-   is above `min_weight`, one after the other, with `update(..., weight)` and variance T V, that is T V / w ([Gain K and update](measurement_update.md#gain-k-and-update)). With `anneal_variance = false` the variance is V / w at every temperature; the weights are the same;
+   is above `min_weight`, one after the other, with `update()` and variance T V / w ([Gain K and update](measurement_update.md#gain-k-and-update)). With `anneal_variance = false` the variance is V / w at every temperature; the weights are the same;
 3. Rauch-Tung-Striebel smoother over the pass ([Smoother](measurement_update.md#smoother)).
 
 After the schedule, passes at T = 1 are repeated until the weights computed from the last pass differ from those it
@@ -115,14 +115,14 @@ values of chi2/ndf in the toy are in the [toy results](validation.md#determinist
 
 ## Outcome
 
-`daf_fit()` and `session::fit()` return a `daf_outcome`: a `daf_status` and a `reason`, which gives the
+`daf_fit()` returns a `daf_outcome`: a `daf_status` and a `reason`, which gives the
 pass and the site. Failures do not throw. The result is valid only if the outcome is `ok()`; after a failure
 `track::fit` is empty.
 
-The settings are not checked here: they must pass `check()` of each struct (`daf_config`,
-`propagator_config`), which their owner, the engine, runs on its configuration (precondition of `daf_fit()`). There
-is therefore no status for invalid settings; the value `invalid_config` of `sand::tracker::track::fit_status` stays in
-the file format and is not produced.
+The settings are not checked here: they must pass the `check()` of `daf_config` and
+the step must be positive, which their owner, the engine, checks on its configuration (precondition of `daf_fit()`).
+There is therefore no status for invalid settings; the value `invalid_config` of `sand::tracker::track::fit_status`
+stays in the file format and is not produced.
 
 | `status` | When |
 |----------|------|
@@ -176,7 +176,7 @@ weights are still recomputed after the pass, so it can come back.
 
 The filter runs through the sites in the order they are given. The direction of the fit says how that order relates to
 the motion of the particle: `fit_direction::along_motion` (the default) or `fit_direction::against_motion`, the last
-argument of `daf_fit()` and of `session::fit()`. It is declared by the caller and checked, never inferred from the
+argument of `daf_fit()`. It is declared by the caller and checked, never inferred from the
 order of the sites.
 
 The direction of motion is the one of the seed, `state::motion` (the sign of p_z), as for `propagate()`
@@ -212,7 +212,7 @@ protons of 100 and 200 MeV of the particle guns, the success rate goes from 29-3
 against it. For tracks that leave the tracker the two directions agree, but against the motion the state on the first
 site is worse for hadrons with a kink of more than 50 mrad. The numbers are in
 [Fit direction](validation.md#fit-direction). The direction is therefore chosen by the caller, per track; the
-recommended rule is in [Engine and session](usage.md#engine-and-session).
+recommended rule is in [The fit](usage.md#the-fit).
 
 ## Seed requirements
 

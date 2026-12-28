@@ -5,9 +5,9 @@
 #include <tracker/seed.h>
 
 #include <geoinfo/tracker_info.hpp>
-#include <tracker_kalman/expected_measurement.hpp>
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
-#include <kalman_engine/kalman/session.hpp>
+#include <magnetic_field/magnetic_field.hpp>
+#include <tracker_calibration/tracker_calibration.hpp>
 #include <tracker/state.h>
 
 #include <string>
@@ -67,15 +67,14 @@ namespace sand::tracker::seeding {
    *        taken as exact. The only definition of the chi2 and ndf stored in a seed (include/tracker/seed.h).
    *
    * For each hit of the seed: the state of the seed is propagated in the field to the plane of the wire
-   * (kalman::session::propagate_in_field(), s_seed_time_particle: no material, no energy loss, no multiple
-   * scattering); the measured TDC is compared with the model of the fit, kalman::wire_time() with the calibration of
-   * the session,
+   * (kalman::propagate_in_field(), s_seed_time_particle: no material, no energy loss, no multiple scattering); the
+   * measured TDC is compared with the model of the fit, kalman::expected_tdc() with the calibration of the wire,
    *
    *     r = TDC - (t + L / v_w + |d| / v_d + t0)
    *
-   * with |d| the unsigned distance between the trajectory and the wire: the side of wire_time() is the sign of d of
+   * with |d| the unsigned distance between the trajectory and the wire: the side of expected_tdc() is the sign of d of
    * the state, so no left-right choice is made. Equivalently, the drift radius of the TDC, given the time of the
-   * state, is compared with |d|. The variance is the one of the DAF, time_resolution^2 of the calibration:
+   * state, is compared with |d|. The variance is the one of the DAF, time_resolution^2 of the wire:
    *
    *     chi2 = sum_hits r^2 / time_resolution^2,   ndf = hits - 6 (x, y, tx, ty, q/p, t)
    *
@@ -85,20 +84,21 @@ namespace sand::tracker::seeding {
    * The failures that depend on the data are returned, not thrown, as for kalman::daf_fit(): a propagation to the plane
    * of a wire that fails (for example a state too steep for the propagator) or a residual that is not finite (a TDC
    * that is not finite). The result then has a reason naming the hit and the failure, chi2 NaN and ndf 0. The errors of
-   * the call (the seed, the keys, the session) still throw.
+   * the call (the seed, the keys) still throw.
    *
    * @param s    The seed: state on its plane z, direction z_direction, hits
    * @param hits The hits of the seed with their wires (kalman::make_located_hit()), one per key of s.hits and in the
    *             same order: the chi2 is summed in that order
-   * @param kf   Session: field, Runge-Kutta settings and calibration
+   * @param field    Magnetic field
+   * @param max_step Maximum Runge-Kutta step [mm]
    * @return chi2 and ndf if ok(), the reason of the failure otherwise
    * @throws std::invalid_argument if the seed has fewer than 7 hits (ndf < 1), a hit twice, a state that is not
    *         finite or a z_direction that is not +1 or -1, or if the hits are not one per key of the seed in its order
    *         (located_hit::hit against the position of the key)
-   * @throws std::logic_error if the session is unbound
    */
   seed_quality_result seed_quality(const sand::tracker::seed& s,
-                                   const std::vector<sand::tracker::kalman::located_hit>& hits, kalman::session& kf);
+                                   const std::vector<sand::tracker::kalman::located_hit>& hits,
+                                   const sand::magnetic_field& field, double max_step);
 
   /**
    * @brief Quality of a seed, with the wires from the geometry: seed_quality() on the hits of the keys of the seed,
@@ -106,7 +106,9 @@ namespace sand::tracker::seeding {
    * @param s    The seed
    * @param hits The `tracker_hits` store the keys of the seed point into
    * @param geo  The tracker of the geometry
-   * @param kf   Session
+   * @param calibration The calibration of the wires
+   * @param field       Magnetic field
+   * @param max_step    Maximum Runge-Kutta step [mm]
    * @throws std::out_of_range if a key of the seed is not the position of a hit in the store
    * @throws ufw::exception (from sand::geoinfo::tracker_info::wire_at()) if the channel of a hit is not a wire of the
    *         geometry. wire_at() searches the stations: a caller that has the located hits already, as the triplet
@@ -114,6 +116,7 @@ namespace sand::tracker::seeding {
    * @throws as the other overload
    */
   seed_quality_result seed_quality(const sand::tracker::seed& s, const sand::tracker::tracker_hits& hits,
-                                   const sand::geoinfo::tracker_info& geo, kalman::session& kf);
+                                   const sand::geoinfo::tracker_info& geo, const tracker_calibration& calibration,
+                                   const sand::magnetic_field& field, double max_step);
 
 } // namespace sand::tracker::seeding

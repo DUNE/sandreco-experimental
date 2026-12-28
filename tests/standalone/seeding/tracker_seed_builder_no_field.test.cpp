@@ -24,14 +24,17 @@ namespace {
   std::string const data_dir = SAND_IMAGE_DATA_DIR;
   std::string const edep     = data_dir + "/test/SAND_opt3_DRIFT1.sand-events-in-sand_inner_volume.2.edep.root";
 
-  /// The job context: geometry and a geoinfo without the "field_model" key, as globals.
+  /// The job context: the globals of the seed builder, with a geoinfo without the "field_model" key.
   void context() {
     static ufw::context ctx;
     static bool const initialized = [] {
       ufw::config::set_basepath(data_dir);
-      ctx.init(ufw::json{
-          {"globals", {{"sand::root_tgeomanager", {{"geometry", edep}}}, {"sand::geoinfo", ufw::json::object()}}},
-          {"contexts", {{"keys", 1}}}});
+      ctx.init(ufw::json{{"globals",
+                          {{"sand::root_tgeomanager", {{"geometry", edep}}},
+                           {"sand::geoinfo", ufw::json::object()},
+                           {"sand::tracker::tracker_calibration", sand::test::tracker_calibration_config()},
+                           {"sand::tracker::kalman::engine", sand::test::tracker_engine_config()}}},
+                         {"contexts", {{"keys", 1}}}});
       ctx.before_run();
       return true;
     }();

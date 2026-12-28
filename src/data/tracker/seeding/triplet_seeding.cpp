@@ -210,18 +210,13 @@ namespace sand::tracker::seeding::triplets {
 
   } // namespace
 
-  std::vector<seed> build_triplet_seeds(const tracker_hits& hits, const std::vector<tracker_hits_index>& keys,
+  std::vector<seed> build_triplet_seeds(const tracker_hits& hits, const std::vector<kf::located_hit>& located,
                                         std::size_t window, const reco::timerange& range,
-                                        const sand::geoinfo::tracker_info& tracker, const sand::magnetic_field& field,
-                                        kf::session& kfs, const triplet_settings& s, std::size_t& quality_failed) {
+                                        const sand::magnetic_field& field, double max_step, const triplet_settings& s,
+                                        std::size_t& quality_failed) {
     std::vector<seed> output;
-    // The hits, with their wires
-    std::vector<kf::located_hit> in;
-    for (auto const& key : keys) {
-      in.push_back(kf::make_located_hit(key, hits, tracker));
-    }
-    auto const groups =
-        make_groups(in, [&](std::size_t a, std::size_t b) { return in[a].geometry->is_adjacent(in[b].geometry); });
+    auto const groups = make_groups(
+        located, [&](std::size_t a, std::size_t b) { return located[a].wire->is_adjacent(located[b].wire); });
     // Points, station by station; their groups as positions in groups
     std::vector<station_point> points;
     for (std::size_t begin = 0; begin < groups.size();) {
@@ -242,12 +237,12 @@ namespace sand::tracker::seeding::triplets {
                      [](const station_point& a, const station_point& b) { return a.station < b.station; });
     // One hit per wire of a set of points: the earliest TDC, then the first position
     auto const wires_of = [&](const std::array<std::size_t, 3>& tri) {
-      std::map<std::size_t, std::size_t> best; // wire id -> position in in
+      std::map<std::size_t, std::size_t> best; // wire id -> position in located
       for (auto ip : tri) {
         for (auto ig : points[ip].groups) {
           for (auto m : groups[ig].members) {
-            auto const [it, fresh] = best.emplace(in[m].place.wire_index, m);
-            if (!fresh && std::make_pair(in[m].tdc, m) < std::make_pair(in[it->second].tdc, it->second)) {
+            auto const [it, fresh] = best.emplace(located[m].place.wire_index, m);
+            if (!fresh && std::make_pair(located[m].tdc, m) < std::make_pair(located[it->second].tdc, it->second)) {
               it->second = m;
             }
           }
@@ -263,7 +258,7 @@ namespace sand::tracker::seeding::triplets {
     auto const z_seed = [&](const std::array<std::size_t, 3>& tri) {
       double z = -HUGE_VAL;
       for (auto m : wires_of(tri)) {
-        z = std::max(z, in[m].wire.z());
+        z = std::max(z, located[m].wire->z());
       }
       return z;
     };
@@ -299,9 +294,9 @@ namespace sand::tracker::seeding::triplets {
           }
           std::vector<kf::located_hit> fit_in;
           for (auto m : wires) {
-            fit_in.push_back(in[m]);
+            fit_in.push_back(located[m]);
           }
-          auto fit = fit_seed(t.state, fit_in, kfs, s.fit, shift);
+          auto fit = fit_seed(t.state, fit_in, field, max_step, s.fit, shift);
           if (!fit.ok) {
             continue;
           }
@@ -316,14 +311,14 @@ namespace sand::tracker::seeding::triplets {
           seed sd;
           set_seed_state(sd, fit.state);
           sd.window = window;
-          // The hits of the fit are by position in in, which need not be the order in the store
+          // The hits of the fit are by position in located, which need not be the order in the store
           std::sort(fit_in.begin(), fit_in.end(),
                     [](const kf::located_hit& a, const kf::located_hit& b) { return a.hit < b.hit; });
           for (auto const& h : fit_in) {
             sd.hits.push_back(hits.key(h.hit));
           }
           // The stored quality is the one of the contract; the chi2 of the fit only steered the search
-          auto const q = seed_quality(sd, fit_in, kfs);
+          auto const q = seed_quality(sd, fit_in, field, max_step);
           if (!q.ok()) {
             // A failure that depends on the data: the triplet gives no seed
             ++quality_failed;
@@ -374,7 +369,7 @@ namespace sand::tracker::seeding::triplets {
     }
     UFW_DEBUG(
         "sand::tracker::seeding::triplets::build_triplet_seeds: window {}: {} hits, {} groups, {} points, {} seeds.",
-        window, in.size(), groups.size(), points.size(), output.size());
+        window, located.size(), groups.size(), points.size(), output.size());
     return output;
   }
 

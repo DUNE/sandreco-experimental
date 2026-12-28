@@ -7,7 +7,6 @@
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
 #include <particle_table/particle.hpp>
-#include <kalman_engine/kalman_bridge/kalman_wire.hpp>
 #include <tracker_kalman/expected_measurement.hpp>
 #include <mc_truth/mc_truth.hpp>
 #include <particle_table/particle_table.hpp>
@@ -506,9 +505,9 @@ namespace sand::tracker {
               if (truth.digits[d].owner != p.track_id || cand.size() != 2) {
                 continue;
               }
-              auto const w = kf::to_wire_geometry(tracker.wire_at(hits[key].channel()));
+              auto const& wire = tracker.wire_at(hits[key].channel());
               ++checked;
-              correct += val::side_correct(*cand[0], *cand[1], kf::wire_side(true_line, w)) ? 1 : 0;
+              correct += val::side_correct(*cand[0], *cand[1], kf::wire_side(true_line, wire)) ? 1 : 0;
             }
           }
           r.sides_checked = checked;

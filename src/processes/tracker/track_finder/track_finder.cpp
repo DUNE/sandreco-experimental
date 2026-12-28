@@ -5,10 +5,11 @@
 #include <geoinfo/geoinfo.hpp>
 #include <kalman_engine/engine.hpp>
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
-#include <tracker_kalman/expected_measurement.hpp>
 #include <kalman_engine/kalman_bridge/track_conversion.hpp>
 #include <particle_table/particle_table.hpp>
 #include <seeding/seed_builder.hpp>
+#include <tracker_calibration/tracker_calibration.hpp>
+#include <tracker_material/tracker_material.hpp>
 #include <tracker/wire_hit.h>
 #include <tracker/seed.h>
 #include <time_windows/time_windows.hpp>
@@ -55,15 +56,15 @@ namespace sand::tracker {
    *    seeding::seed_quality() fails gives no seed, as in the seed finder; the job count is in the log of each event.
    *
    * **Road + DAF** (`algorithm` "road_daf", sand::tracker::finding::road_daf()): from the seed state with its
-   * covariance, propagated plane by plane upstream and downstream with the session of the engine (field and
-   * material, pion hypothesis), the free hits of each plane within the distance gate (maximum drift radius plus
-   * `road_sigmas` standard deviations of the predicted position across the wire) and the time gate (crossing-time
-   * interval of the hit within `road_time_tolerance` of the predicted time) give the candidates of a site, two per
-   * hit. A direction stops when the propagation fails, after more than `max_missing_stations` consecutive stations
-   * without a gated hit, or at the end of the tracker; the first road also after `road_first_stations` stations on
-   * each side of the seed. The DAF (settings of the engine) fits the sites with the seed as prior; with `road_passes`
-   * 2 the road is made again around the smoothed states of the fit, over the whole tracker, and fitted again with the
-   * fit as prior (the q/p of a seed is too uncertain for a fit of the whole tracker from it).
+   * covariance, propagated plane by plane upstream and downstream (field and material, pion hypothesis), the free hits
+   * of each plane within the distance gate (maximum drift radius plus `road_sigmas` standard deviations of the
+   * predicted position across the wire) and the time gate (crossing-time interval of the hit within
+   * `road_time_tolerance` of the predicted time) give the candidates of a site, two per hit. A direction stops when the
+   * propagation fails, after more than `max_missing_stations` consecutive stations without a gated hit, or at the end
+   * of the tracker; the first road also after `road_first_stations` stations on each side of the seed. The DAF
+   * (settings of the engine) fits the sites with the seed as prior; with `road_passes` 2 the road is made again around
+   * the smoothed states of the fit, over the whole tracker, and fitted again with the fit as prior (the q/p of a seed
+   * is too uncertain for a fit of the whole tracker from it).
    *
    * **Output.** One sand::tracker::track per accepted candidate, in the order of the windows and of acceptance: the
    * fit with the pion hypothesis (s_fit_hypothesis) and the direction `direction`, converted with
@@ -171,7 +172,9 @@ namespace sand::tracker {
    * |----------------------------------------|---------------------------------------------------------------|
    * | `sand::geoinfo`                        | Planes and wires of the tracker                               |
    * | `sand::tracker::seeding::seed_builder` | The reseeding, and the stations of the tracker by z           |
-   * | `sand::tracker::kalman::engine`        | Session for the propagations and the fits: calibration, DAF   |
+   * | `sand::tracker::kalman::engine`        | Settings of the propagations and of the fits                  |
+   * | `sand::tracker::tracker_calibration`   | The constants of the wires                                    |
+   * | `sand::tracker::tracker_material`      | The material of the propagations and of the fits              |
    * | `sand::particle_table`                 | The pion hypothesis of the fits                               |
    *
    * \subsection Requirements
@@ -240,13 +243,6 @@ namespace sand::tracker {
     instance<seeding::seed_builder>();
   }
 
-  void track_finder::prepare() {
-    namespace kf        = sand::tracker::kalman;
-    m_session  = instance<kf::engine>().make_session();
-    m_particle          = instance<sand::particle_table>().at(s_fit_hypothesis);
-    m_prepared = true;
-  }
-
   /// \brief Finds the tracks of the time windows of the current context.
   void track_finder::run() {
     namespace kf        = sand::tracker::kalman;
@@ -255,11 +251,14 @@ namespace sand::tracker {
     auto const& input   = get<seeds>("seeds");
     auto& output        = set<tracks>("tracks");
     output.clear();
-    if (!m_prepared) {
-      prepare();
-    }
-    auto const& tracker = instance<sand::geoinfo>().tracker();
-    auto const& builder = instance<seeding::seed_builder>();
+    auto const& tracker     = instance<sand::geoinfo>().tracker();
+    auto const& calibration = instance<tracker_calibration>();
+    auto const& builder     = instance<seeding::seed_builder>();
+    auto const& particle    = instance<sand::particle_table>().at(s_fit_hypothesis);
+    auto const& engine      = instance<kf::engine>();
+    kf::fit_setup const setup{
+        {instance<sand::geoinfo>().field(), instance<tracker_material>().model(), engine.max_step()},
+        engine.daf_settings()};
     // The planes along z, for this call only: the position of a plane in the list is wire_place::plane_along_z of its
     // wires. The module keeps no pointer to the geometry between events.
     finding::plane_list planes;
@@ -276,14 +275,14 @@ namespace sand::tracker {
       seeds_of[sd.window].push_back(sd);
     }
     finding::algorithm_step const step = [&](const seed& sd, const finding::window_hits& wh,
-                                             const std::vector<bool>& available, kf::session& kfs) {
-      return finding::road_daf(sd, planes, wh, available, kfs, m_particle, m_direction, m_road);
+                                             const std::vector<bool>& available) {
+      return finding::road_daf(sd, planes, wh, available, setup, particle, m_direction, m_road);
     };
     std::size_t const before = m_tracks;
     for (std::size_t iw = 0; iw < windows.size(); ++iw) {
       finding::window_hits wh;
       for (auto const& key : keys[iw]) {
-        wh.add(kf::make_located_hit(key, hits, tracker));
+        wh.add(kf::make_located_hit(key, hits, tracker, calibration));
       }
       finding::reseeder const reseed = [&](const std::vector<std::size_t>& free) {
         std::vector<tracker_hits_index> free_keys;
@@ -291,13 +290,12 @@ namespace sand::tracker {
         for (auto p : free) {
           free_keys.push_back(hits.key(p));
         }
-        auto r = builder.build(hits, free_keys, iw, windows[iw], m_session);
+        auto r = builder.build(hits, free_keys, iw, windows[iw]);
         m_reseed_quality_failed += r.quality_failed;
         return std::move(r.seeds);
       };
-      for (auto const& c : finding::find_tracks(seeds_of[iw], wh, step, reseed, m_session, m_finder, m_counters)) {
-        output.push_back(kf::to_tracker_track(c.track, c.outcome, s_fit_hypothesis, c.prior.motion, c.direction, hits,
-                                              m_session.calibration()));
+      for (auto const& c : finding::find_tracks(seeds_of[iw], wh, step, reseed, setup, m_finder, m_counters)) {
+        output.push_back(kf::to_tracker_track(c.track, c.outcome, s_fit_hypothesis, c.prior.motion, c.direction, hits));
         ++m_tracks;
       }
     }

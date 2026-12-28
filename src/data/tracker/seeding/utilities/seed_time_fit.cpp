@@ -1,6 +1,9 @@
 #include "seed_time_fit.hpp"
 #include "../seed_fit_interface.hpp"
 
+#include <tracker_kalman/expected_measurement.hpp>
+#include <tracker_kalman/propagation.hpp>
+
 #include <ufw/utils.hpp>
 
 #include <TMath.h>
@@ -22,25 +25,28 @@ namespace sand::tracker::seeding {
     /// Predictions of the wires for a state of the seed plane
     struct evaluation {
       std::vector<double> residuals; ///< TDC - prediction [ns]
+      std::vector<double> variances; ///< Variances of the TDC [ns^2]
       std::vector<state::vector_t> H; ///< Derivatives of the predictions with respect to the state of the seed plane
       std::vector<int> sides;        ///< Sign of the distance of closest approach
     };
 
-    std::optional<evaluation> evaluate(const state& s, const std::vector<kf::located_hit>& wires, kf::session& kfs) {
-      auto const& calibration = kfs.calibration();
+    std::optional<evaluation> evaluate(const state& s, const std::vector<kf::located_hit>& wires,
+                                       const sand::magnetic_field& field, double max_step) {
       evaluation e;
       e.residuals.reserve(wires.size());
+      e.variances.reserve(wires.size());
       e.H.reserve(wires.size());
       e.sides.reserve(wires.size());
       for (auto const& h : wires) {
-        auto const res = kfs.propagate_in_field(s, h.wire.z(), s_seed_time_particle);
-        if (!res) {
+        auto const there = kf::propagate_in_field(s, h.wire->z(), s_seed_time_particle, field, max_step);
+        if (!there) {
           return std::nullopt;
         }
-        int const side  = kf::wire_side(res->out, h.wire);
-        auto const pred = kf::wire_time(res->out, h.wire, side, calibration);
-        e.residuals.push_back(h.tdc - pred.value);
-        e.H.push_back(pred.H * res->F);
+        int const side      = kf::wire_side(there->state, *h.wire);
+        auto const expected = kf::expected_tdc(there->state, *h.wire, side, h.calibration);
+        e.residuals.push_back(h.tdc - expected.value);
+        e.variances.push_back(h.calibration.time_resolution * h.calibration.time_resolution);
+        e.H.push_back(expected.derivatives * there->jacobian);
         e.sides.push_back(side);
       }
       return e;
@@ -52,19 +58,17 @@ namespace sand::tracker::seeding {
 
     /// One Gauss-Newton fit from the state start, with the prior centred on initial
     fit_result fit_from(const state& initial, const state& start, const std::vector<kf::located_hit>& wires,
-                        kf::session& kfs, const fit_config& cfg) {
+                        const sand::magnetic_field& field, double max_step, const fit_config& cfg) {
       fit_result r;
       if (wires.empty()) {
         r.reason = "no wires";
         return r;
       }
-      double const time_error = kfs.calibration().time_resolution;
-      double const var        = time_error * time_error;
       state p                 = start;
       p.cov                   = state::sym_matrix_t();
       p.par[state::T]         = 0.;
       // First time: median of the times of the wires with the initial state
-      auto e = evaluate(p, wires, kfs);
+      auto e = evaluate(p, wires, field, max_step);
       if (!e) {
         r.reason = "propagation failed";
         return r;
@@ -89,9 +93,9 @@ namespace sand::tracker::seeding {
         for (std::size_t i = 0; i < wires.size(); ++i) {
           auto const& H = ev.H[i];
           for (unsigned a = 0; a < state::s_dim; ++a) {
-            g[a] += H[a] * ev.residuals[i] / var;
+            g[a] += H[a] * ev.residuals[i] / ev.variances[i];
             for (unsigned b = 0; b <= a; ++b) {
-              N(a, b) += H[a] * H[b] / var;
+              N(a, b) += H[a] * H[b] / ev.variances[i];
             }
           }
         }
@@ -106,7 +110,7 @@ namespace sand::tracker::seeding {
         }
         state::vector_t const delta = cov * g;
         p.par += delta;
-        e = evaluate(p, wires, kfs);
+        e = evaluate(p, wires, field, max_step);
         if (!e) {
           r.reason = "propagation failed";
           return r;
@@ -131,8 +135,8 @@ namespace sand::tracker::seeding {
       r.state.cov = cov;
       r.chi2      = 0.;
       r.sides     = e->sides;
-      for (auto x : e->residuals) {
-        r.chi2 += x * x / var;
+      for (std::size_t i = 0; i < wires.size(); ++i) {
+        r.chi2 += e->residuals[i] * e->residuals[i] / e->variances[i];
       }
       r.ndf = static_cast<int>(wires.size()) - static_cast<int>(state::s_dim);
       return r;
@@ -140,15 +144,16 @@ namespace sand::tracker::seeding {
 
   } // namespace
 
-  fit_result fit_seed(const state& initial, const std::vector<kf::located_hit>& wires, kf::session& kfs,
-                      const fit_config& cfg, const sand::dir_3d& shift) {
+  fit_result fit_seed(const state& initial, const std::vector<kf::located_hit>& wires,
+                      const sand::magnetic_field& field, double max_step, const fit_config& cfg,
+                      const sand::dir_3d& shift) {
     std::vector<fit_result> fits;
     std::string reason;
     for (double off : cfg.start_offsets) {
       state start = initial;
       start.par[state::X] += off * shift.x();
       start.par[state::Y] += off * shift.y();
-      auto f = fit_from(initial, start, wires, kfs, cfg);
+      auto f = fit_from(initial, start, wires, field, max_step, cfg);
       if (f.ok) {
         fits.push_back(std::move(f));
       } else if (reason.empty()) {

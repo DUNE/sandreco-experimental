@@ -83,8 +83,8 @@ int main(int argc, char** argv) {
   sand::uniform_field const field(sand::dir_3d(bx, 0., 0.));
   // ROOT's particles; no extra table: the samples are muons, pions and protons
   sand::particle_table const table(ufw::config(ufw::json::object()));
-  // Runge-Kutta settings of the check (the library has no defaults)
-  propagator_config const cfg{50., 1e3};
+  // Largest Runge-Kutta step of the check [mm] (the library has no default)
+  double constexpr max_step = 50.;
 
   // index 0: momentum at the start point, 1: average momentum of the two points
   stats dx[2], dy[2], dt[2], dtx[2], dty[2], step, path;
@@ -120,15 +120,15 @@ int main(int argc, char** argv) {
           s.par[state::TY]  = a.Momentum.Y() / a.Momentum.Z();
           s.par[state::QOP] = q / p;
           s.par[state::T]   = a.Position.T();
-          auto const r = propagate(s, b.Position.Z(), particle, field, cfg);
+          auto const r      = propagate_in_field(s, b.Position.Z(), particle, field, max_step);
           if (!r) {
             continue;
           }
-          dx[w].add(r->out.par[state::X] - b.Position.X());
-          dy[w].add(r->out.par[state::Y] - b.Position.Y());
-          dt[w].add(r->out.par[state::T] - b.Position.T());
-          dtx[w].add(r->out.par[state::TX] - b.Momentum.X() / b.Momentum.Z());
-          dty[w].add(r->out.par[state::TY] - b.Momentum.Y() / b.Momentum.Z());
+          dx[w].add(r->state.par[state::X] - b.Position.X());
+          dy[w].add(r->state.par[state::Y] - b.Position.Y());
+          dt[w].add(r->state.par[state::T] - b.Position.T());
+          dtx[w].add(r->state.par[state::TX] - b.Momentum.X() / b.Momentum.Z());
+          dty[w].add(r->state.par[state::TY] - b.Momentum.Y() / b.Momentum.Z());
         }
       }
     }

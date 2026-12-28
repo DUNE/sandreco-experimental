@@ -81,6 +81,7 @@ namespace sand {
       } // signed angle w.r.t. horizontal north to south direction
       dir_3d direction() const { return tail - head; } ///< direction pointing towards from head to tail, not normalized
       double length() const { return std::sqrt(direction().Mag2()); } ///< length of the line between
+      double z() const { return 0.5 * (head.z() + tail.z()); }        ///< Global z of the midpoint, see @ref plane [mm]
       pos_3d actual(pos_3d) const;
       std::size_t segment(pos_3d x) const;
       std::pair<double, double> closest_approach_segment(const pos_3d&, const pos_3d&) const;

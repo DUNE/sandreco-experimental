@@ -203,22 +203,22 @@ views of the stations of a seed).
 
 ### Quality of a seed: seeding::seed_quality()
 
-`sand::tracker::seeding::seed_quality(seed, located_hits, session)` (`seeding/seed_fit_interface.hpp`, library
+`sand::tracker::seeding::seed_quality(seed, located_hits, field, max_step)` (`seeding/seed_fit_interface.hpp`, library
 `sand_tracker_seeding`, next to the seed conversions `to_kalman_state(seed)` and `set_seed_state()`) returns
 {reason, chi2, ndf}. The hits are `kalman::located_hit`, one per key of the seed and in the order of `seed.hits`, so
-that the chi2 is summed in that order; the triplet seeder has them already. An overload takes the store and
-`sand::geoinfo::tracker_info`, checks the keys and builds them with `make_located_hit()`. For each hit the seed state
-is propagated with the session, field only (`session::propagate_in_field()`, beta = 1), to the plane of its wire, and
-the TDC is compared with the measurement model of the DAF:
+that the chi2 is summed in that order; the triplet seeder has them already. An overload takes the store,
+`sand::geoinfo::tracker_info` and the calibration of the wires, checks the keys and builds them with
+`make_located_hit()`. For each hit the seed state is propagated in the field only (`kalman::propagate_in_field()`,
+beta = 1), to the plane of its wire, and the TDC is compared with the measurement model of the DAF:
 
     r = TDC - (t + L / v_w + |d| / v_d + t0),    chi2 = sum r^2 / sigma_t^2,    ndf = hits - 6
 
 with d the distance of closest approach of the propagated state to the wire, L the distance of that point from the
-readout end, the calibration of the session, and sigma_t = `time_resolution` of `tracker_calibration`, the measurement
-variance of the DAF. The distance is unsigned: no left-right choice is made; `kalman::wire_time()` takes a side, and the
-side used is the sign of d, which gives exactly |d|. The state is taken as exact: its covariance is not used, and there
-is no multiple scattering and no energy loss (field-only propagation). A seed with fewer than 7 hits (ndf < 1), a hit
-twice, a state that is not finite, or hits that are not one per key of the seed in its order are refused with
+readout end, the constants of the wire, and sigma_t = its `time_resolution` in `tracker_calibration`, the measurement
+variance of the DAF. The distance is unsigned: no left-right choice is made; `kalman::expected_tdc()` takes a side, and
+the side used is the sign of d, which gives exactly |d|. The state is taken as exact: its covariance is not used, and
+there is no multiple scattering and no energy loss (field-only propagation). A seed with fewer than 7 hits (ndf < 1), a
+hit twice, a state that is not finite, or hits that are not one per key of the seed in its order are refused with
 `std::invalid_argument`; the overload with the geometry refuses a key outside the store with `std::out_of_range`. The
 failures that depend on the data are returned, not thrown, as for the DAF (`daf_outcome`): a propagation to the plane
 of a wire that fails (for example a state too steep for the propagator) and a residual that is not finite (a TDC that
@@ -232,7 +232,7 @@ and ndf, bit for bit (until issue 207 `seed_validation` also counted the stored 
 **Rule for every seeder**: the `chi2` and `ndf` of a seed are those of `seed_quality()` on its state and hits; a
 seeder may use any chi2 of its own to search, but never publishes it. Its module tests repeat the check of
 `sand::test::tracker_seed_finder_check` (`tests/framework/512_modules`): ndf >= 1, ndf = hits - 6, and chi2 and ndf
-equal, bit for bit, to `seed_quality()` recomputed with a session of the engine.
+equal, bit for bit, to `seed_quality()` recomputed with the field and the step of the job.
 
 ### Module
 
@@ -240,9 +240,9 @@ equal, bit for bit, to `seed_quality()` recomputed with a session of the engine.
 `sand::tracker::spill_slicer` and produces the seeds. It has no settings: the seeds are built by the global
 `sand::tracker::seeding::seed_builder` (library `sand_tracker_seeding`, `src/data/tracker/seeding/`), configured once in
 `globals` and shared with the reseeding of the track finder ([Configuration of the chain](configuration.md), section
-"The global of the seeds"). The algorithm is usable without the framework; the propagations, the calibration and
-`seed_quality()` use a session of `sand::tracker::kalman::engine`, which the seed finder owns and passes to
-`seed_builder::build()`. The library is organised by role:
+"The global of the seeds"). The algorithm is usable without the framework; the field, the constants of the
+wires and the step of the propagations come from their globals, and `seed_builder` passes them to the seeder. The
+library is organised by role:
 
 | File | Namespace | Content |
 |---|---|---|
@@ -257,8 +257,8 @@ Another seeder goes in its own pair of files and namespace, next to the triplets
 does not include `triplet_seeding.hpp`, and the seeder and the utilities are files of the library.
 
 The hits, for the seeders as for the track finding, are `sand::tracker::kalman::located_hit` of the bridge
-(`kalman_engine/kalman_bridge/kalman_wire.hpp`, `make_located_hit()`): a hit of the store with its wire as a Kalman wire
-and as the wire of the geometry, the TDC and crossing interval of the hit, and the place of the wire in `sand::geoinfo`
+(`kalman_engine/kalman_bridge/kalman_wire.hpp`, `make_located_hit()`): a hit of the store with its wire and the
+constants of the wire, the TDC and crossing interval of the hit, and the place of the wire in `sand::geoinfo`
 (station and view, plane in its station and along z in the tracker, identifier of the wire). The track finding numbers
 its planes as `get_plane_by_z_order()` of the tracker, so the plane of a hit is its `place.plane_along_z`.
 
@@ -320,8 +320,8 @@ The finder takes everything from `sand::geoinfo`; with the drift geometry of the
    the three points in the bending plane gives the slopes at the last point and q/p: p_T = 0.3 B R, the charge from
    the side of the centre (motion downstream).
 3. **Time.** The state and the time are fitted to the TDC of the wires of the triplet (one hit per wire, the
-   earliest), with the measurement model of the Kalman fit (`kalman::wire_time()`: TDC = t + L / v_w + |d| / v_d + t0,
-   constants of `tracker_calibration`) and propagation at beta = 1 from the seed plane to each wire: the time of the
+   earliest), with the measurement model of the Kalman fit (`kalman::expected_tdc()`: TDC = t + L / v_w + |d| / v_d +
+   t0, constants of `tracker_calibration`) and propagation at beta = 1 from the seed plane to each wire: the time of the
    seed is the crossing time at its plane. The sides of the wires are unknown and the wire grids of the views are
    aligned, so a shift of the track across the wires changes the drift distances of most wires together: the fit starts
    from the triplet state and from copies of it moved by `fit.start_offsets` along the bending coordinate (y here, the
@@ -470,18 +470,16 @@ study material is outside the repository (issue 189).
   of nine wires: exact TDC give chi2 = 0 and ndf = 3; TDC shifted by known amounts give their chi2 (1, 4 + 9,
   (1 mm / v_d / sigma_t)^2, and 9 for the time of the seed late by sigma_t); TDC written from the unsigned distance
   fit wires on both sides of the track; the seed conversions; the errors (6 hits, hits that are not one per key of
-  the seed in its order, a hit twice, a state not finite, a bad direction, an unbound session); the failures of the
+  the seed in its order, a hit twice, a state not finite, a bad direction); the failures of the
   data, returned with their reason without an exception: a state too steep and a state that curls before the wires (a
   failed propagation), a TDC that is not finite (a residual not finite, the reason naming the hit), with chi2 NaN and
   ndf 0; the overload with the geometry on the test geometry: the result of the other overload bit for bit, a key
   outside the store and a channel of no wire refused.
-- `kalman_session` (`tests/standalone/kalman`): `session::propagate_in_field()` ignores the material of the session
-  and accepts the massless hypothesis.
 - `validation_truth_comparison` (`tests/standalone/validation`): residuals, pulls, dp/p and charge of a seed.
 - `512_tracker_seed_finder`, `513_tracker_seed_finder_rerun` and `512_tracker_seed_validation_output` (framework):
   digitization, hit builder, slicer and seed finder on the first three events of the test sample of the image; the seeds
   agree with an independent check (hits in their window, finite state, positive diagonal covariance, time in the window;
-  ndf >= 1, ndf = hits - 6, `seed_quality()` recomputed with a session of the engine ok and its chi2 and ndf equal bit
+  ndf >= 1, ndf = hits - 6, `seed_quality()` recomputed ok and its chi2 and ndf equal bit
   for bit, chi2 / ndf within `max_chi2_ndf`), are written to ROOT; a second run of the chain and the seeds read back
   from the ROOT file are identical bit for bit; the validation of the seeds runs on them and found no seed whose
   quality fails (`seeds.quality_failures` 0; the key was removed by issue 207, the check above covers the rule).
@@ -500,8 +498,8 @@ will plug into the same `algorithm` key.
 `sand::tracker::spill_slicer` and the seeds of `sand::tracker::seed_finder`, and produces the tracks. The common part is
 in `finding.hpp`, the step "road_daf" in `road_daf.hpp`, both files of the module (rule 1 of
 [architecture.md](architecture.md): code used by one module only is in its folder) and usable without the framework; the
-propagations and the fits use a session of `sand::tracker::kalman::engine` (field, material model, calibration, DAF
-settings: the finder has no copy of them).
+propagations and the fits use the field, the material, the constants of the wires and the settings of
+`sand::tracker::kalman::engine` from their globals: the finder has no copy of them.
 
 ```json
 {
@@ -566,7 +564,7 @@ event, the counters of the job: seeds tried, skipped for their used hits, withou
 wires, above the chi2 cut, accepted and new seeds per iteration.
 
 **Interface of the algorithm step** (`finding::algorithm_step`, a `std::function`, no class hierarchy): in, one seed,
-the hits of its window with the flag of the free ones, and the session; out, a candidate (a Kalman track with its
+the hits of its window with the flag of the free ones, and the `fit_setup`; out, a candidate (a Kalman track with its
 sites, the DAF outcome, the prior and the direction of the fit) or nothing. Everything else (order, used hits,
 acceptance, iterations, output) is common.
 
@@ -575,11 +573,11 @@ acceptance, iterations, output) is common.
 `sand::tracker::finding::road_daf()`:
 
 1. **Road.** From the seed state with its covariance (`seeding::to_kalman_state(seed)`), the state is propagated plane
-   by plane, downstream and upstream, with the session (field, material, pion), only to the planes that have free
+   by plane, downstream and upstream (field, material, pion), only to the planes that have free
    hits (`build_road()`). Each hit of the plane passes two gates and then gives its two side candidates to the site of
    the plane:
    - distance: |c| <= rho r_max + `road_sigmas` sqrt(H C H^T), with c the signed distance of the predicted crossing
-     from the wire in the wire plane and H its derivative (`kalman::wire_position()`, the coordinate the wire
+     from the wire in the wire plane and H its derivative (`kalman::expected_distance()`, the coordinate the wire
      measures), C the covariance of the predicted state, r_max the maximum drift radius and rho = sqrt(1 + t_n^2),
      t_n the slope of the track across the wire (a drift radius r is the distance rho r in the wire plane);
    - time: the crossing-time interval of the hit (`wire_hit::crossing_interval()`, earliest to latest) within `road_time_tolerance` of the
@@ -589,7 +587,7 @@ acceptance, iterations, output) is common.
    gated hit, at the end of the tracker, or, for the first road, after `road_first_stations` stations (the seed
    station included).
 2. **DAF.** The sites of the road, ordered along the motion (or against it, `direction`), are fitted by the DAF of the
-   engine (`session::fit()`), with the seed as prior moved with its covariance to the first site of the fit order:
+   engine (`kalman::daf_fit()`), with the seed as prior moved with its covariance to the first site of the fit order:
    far from the first site, the covariance that the final pass of the DAF inflates (`final_prior_scale`) would be
    transported over that distance in every pass, and the smoother loses positive definiteness there.
 3. **Next roads.** With `road_passes` 2 the road is made again from the smoothed states of the fit (each
@@ -598,7 +596,7 @@ acceptance, iterations, output) is common.
    the same hits as the previous one ends the passes (the fit would be the same); a failed fit ends them, keeping the
    last successful fit.
 
-The wire lookup, `kalman::to_wire_geometry()` and `kalman::wire_time()` are those of the bridge and of the core:
+The wire lookup and `kalman::expected_tdc()` are those of the bridge and of the core:
 there is no second measurement model.
 
 **Why the first road is short.** The first version fitted a road of the whole tracker from the seed. On 100 single

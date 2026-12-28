@@ -1,6 +1,6 @@
 include(${CMAKE_SOURCE_DIR}/tools/cmake/standalone_test.cmake)
 
-# Tests of the core of the Kalman library: no geometry and no particle table. The engine layer is tested in
+# Tests of the Kalman formulas and of the annealing filter: no geometry and no particle table. The engine is tested in
 # tests/standalone/kalman_engine and tests/framework/042_kalman_engine.json, the bridge in
 # tests/standalone/kalman_bridge.
 file(GLOB TEST_SRCS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} *.test.cpp)

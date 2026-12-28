@@ -1,12 +1,10 @@
 #pragma once
 
-#include <tracker_kalman/material_step.hpp>
-#include <tracker_kalman/expected_measurement.hpp>
-#include <tracker_kalman/propagation.hpp>
-#include <tracker/state.h>
 #include "track.hpp"
 
-#include <magnetic_field/magnetic_field.hpp>
+#include <common/utils/settings_checks.h>
+#include <tracker/state.h>
+#include <tracker_kalman/propagation.hpp>
 
 #include <optional>
 #include <string>
@@ -70,6 +68,12 @@ namespace sand::tracker::kalman {
    */
   std::optional<std::string> check(const daf_config& cfg);
 
+  /// What the fits of a job share: the arguments of daf_fit() that always go together.
+  struct fit_setup {
+    propagation_setup propagation; ///< Field, material and step
+    daf_config daf;                ///< Annealing settings
+  };
+
   /// Outcome of daf_fit().
   enum class daf_status {
     ok,                    ///< The fit succeeded
@@ -99,13 +103,8 @@ namespace sand::tracker::kalman {
    * @param seed     Seed (prior) with its covariance, on any plane; it is the starting point of every filter pass,
    *                 usually on the first site of the given order. Its direction (the sign of p_z) gives the direction
    *                 of motion, whatever the direction of the fit.
-   * @param field    Magnetic field, used by every propagation
-   * @param material Material, used by every propagation
-   * @param calibration      Reconstruction calibration (drift and wire velocity, time resolution, offset)
-   * @param prop_cfg Runge-Kutta settings
-   * @param cfg      Annealing settings
-   * @pre calibration, prop_cfg and cfg are valid: not checked here, their owners (the global tracker_calibration and
-   *      the engine) check them on their configuration
+   * @param setup    Field, material and step of every propagation, and annealing settings
+   * @pre setup is valid: not checked here, the global engine checks its settings on its configuration
    * @param dir      Direction of the fit: whether the sites are given along the motion (the default) or against it.
    *                 It must match the order of the sites and the direction of the seed, otherwise the input is
    *                 invalid.
@@ -130,7 +129,7 @@ namespace sand::tracker::kalman {
    * For each temperature T of the schedule, one pass:
    *  - weights at T from the smoothed states of the previous pass (first pass: the initial weights, see below):
    *    chi2_i = r_i^2 / (T V)
-   *    with r_i the residual of wire_time and V = time_resolution^2, phi_i = exp(-chi2_i / 2),
+   *    with r_i the residual of expected_tdc() and V = time_resolution^2 of the wire, phi_i = exp(-chi2_i / 2),
    *    w_i = phi_i / (sum_j phi_j + exp(-chi2_cut / (2T)));
    *  - filter: propagate site by site in the order of the sites (with material) and update with every candidate
    *    whose weight is above the minimum, sequentially, with variance T V / w (V / w if anneal_variance is false);
@@ -171,9 +170,7 @@ namespace sand::tracker::kalman {
    * then the last of trk.fit.states, and the smoothed state there is the filtered one. See docs/kalman/daf.md,
    * section "Fit direction", for the choice of the direction.
    */
-  daf_outcome daf_fit(track& trk, const state& seed, const sand::magnetic_field& field,
-                      const sand::material_model& material, const wire_calibration& calibration,
-                      const propagator_config& prop_cfg, const daf_config& cfg,
+  daf_outcome daf_fit(track& trk, const state& seed, const fit_setup& setup,
                       fit_direction dir = fit_direction::along_motion);
 
   /**

@@ -10,7 +10,6 @@
 #include <tracker_kalman/material_step.hpp>
 #include <tracker_kalman/expected_measurement.hpp>
 #include <tracker_kalman/propagation.hpp>
-#include <kalman_engine/kalman/session.hpp>
 #include <kalman_engine/kalman/track.hpp>
 
 #include <magnetic_field/uniform_field.hpp>
@@ -50,13 +49,13 @@ namespace {
                              prior.par[state::Y] + prior.par[state::TY] * dz, sites.front().z);
     double const t = mb.radiation_lengths(first, prior.direction(), sites.back().z);
     for (auto const& s : sites) {
-      auto const pr = propagate(cur, s.z, mu, bf, mb, t, prop);
+      auto const pr = propagate(cur, s.z, mu, t, {bf, mb, max_step});
       BOOST_REQUIRE(pr);
       auto const& c   = s.candidates.front();
-      auto const pred = wire_time(pr->out, c.wire, c.side, cal);
-      auto const up   = update(pr->out, pred, c.tdc, cal.time_resolution * cal.time_resolution);
-      steps.push_back({pr->out, up.out, pr->F});
-      cur = up.out;
+      auto const pred = expected_tdc(pr->state, *c.wire, c.side, cal);
+      auto const up   = update(pr->state, pred, {c.tdc, cal.time_resolution * cal.time_resolution});
+      steps.push_back({pr->state, up, pr->jacobian});
+      cur = up;
     }
     auto sm = smooth(steps);
     BOOST_REQUIRE(sm);
@@ -189,21 +188,21 @@ namespace {
       truth.par[state::T]   = 50. * g(rng);
       std::vector<state> states{truth};
       for (int i = last_plane - 1; i >= 0; --i) {
-        auto const r = propagate(states.back(), plane_z(i), proton, bf, mb, t_tracker, prop);
+        auto const r = propagate(states.back(), plane_z(i), proton, t_tracker, {bf, mb, max_step});
         BOOST_REQUIRE(r);
-        states.push_back(r->out);
+        states.push_back(r->state);
       }
       std::reverse(states.begin(), states.end());
       for (std::size_t i = 0; i < states.size(); ++i) {
         auto const& s   = states[i];
         double const a  = plane_angle(int(i));
         double const wc = wire_pitch * std::round(across(a, s.par[state::X], s.par[state::Y]) / wire_pitch);
-        toy_hit h{s, make_wire(s.z, a, wc), int(i)};
+        toy_hit h{s, &make_wire(s.z, a, wc), int(i)};
         double d, L;
-        detail::wire_distance(s.par, h.wire, d, L);
+        detail::wire_distance(s.par, *h.wire, d, L);
         h.side  = d >= 0 ? +1 : -1;
         h.drift = std::abs(d);
-        h.tdc   = wire_time(s, h.wire, h.side, cal).value + cal.time_resolution * g(rng);
+        h.tdc   = expected_tdc(s, *h.wire, h.side, cal).value + cal.time_resolution * g(rng);
         hits.push_back(h);
       }
     }
@@ -226,7 +225,7 @@ namespace {
   fitted fit_in_direction(const state& seed, const std::vector<site>& sites, const sand::magnetic_field& bf,
                           const sand::material_model& mb, fit_direction dir, const sand::particle& particle = mu) {
     track trk{particle, sites, {}};
-    auto outcome = daf_fit(trk, seed, bf, mb, cal, prop, standard_daf(), dir);
+    auto outcome = daf_fit(trk, seed, {{bf, mb, max_step}, standard_daf()}, dir);
     return {std::move(outcome), std::move(trk.fit)};
   }
 } // namespace
@@ -418,7 +417,7 @@ BOOST_AUTO_TEST_CASE(backward_track) {
 }
 
 // An electron, outside the energy-loss model, is a usage error, not a failure of the track:
-// daf_fit() and session::fit() throw before any propagation, with or without material. The muon is fitted.
+// daf_fit() throws before any propagation, with or without material. The muon is fitted.
 BOOST_AUTO_TEST_CASE(electron_rejected) {
   small_case c(606);
   sand::material_map const empty({});
@@ -431,25 +430,20 @@ BOOST_AUTO_TEST_CASE(electron_rejected) {
     return false;
   };
   for (auto* mb : {&c.mb, &empty}) {
-    BOOST_CHECK(rejected([&] { fit_sites(c.prior, c.sites, c.bf, *mb, standard_daf(), prop, electron); }));
-    BOOST_CHECK(fit_sites(c.prior, c.sites, c.bf, *mb, standard_daf(), prop, mu).ok());
+    BOOST_CHECK(rejected([&] { fit_sites(c.prior, c.sites, c.bf, *mb, standard_daf(), max_step, electron); }));
+    BOOST_CHECK(fit_sites(c.prior, c.sites, c.bf, *mb, standard_daf(), max_step, mu).ok());
   }
-  session with(c.bf, c.mb, prop, cal, standard_daf());
-  session without(c.bf, no_material, prop, cal, standard_daf());
-  for (auto* s : {&with, &without}) {
-    track trk{electron, c.sites, {}};
-    BOOST_CHECK(rejected([&] { s->fit(trk, c.prior); }));
-    BOOST_CHECK(trk.fit.states.empty());
-    track good{mu, c.sites, {}};
-    BOOST_CHECK(s->fit(good, c.prior).ok());
-  }
+  track trk{electron, c.sites, {}};
+  BOOST_CHECK(rejected([&] { daf_fit(trk, c.prior, {{c.bf, c.mb, max_step}, standard_daf()}); }));
+  BOOST_CHECK(trk.fit.states.empty());
 }
 
 // Failures are reported with a status and a reason, never with an exception.
 BOOST_AUTO_TEST_CASE(failures) {
   small_case c(606);
-  auto fit        = [&](const state& prior, const std::vector<site>& sites, const daf_config& cfg = standard_daf(),
-                        const propagator_config& pc = prop) { return fit_sites(prior, sites, c.bf, c.mb, cfg, pc); };
+  auto fit = [&](const state& prior, const std::vector<site>& sites) {
+    return fit_sites(prior, sites, c.bf, c.mb, standard_daf());
+  };
   auto const good = fit(c.prior, c.sites);
   BOOST_REQUIRE_MESSAGE(good.ok(), good.outcome.reason);
   BOOST_CHECK(good.outcome.status == daf_status::ok);
@@ -476,11 +470,8 @@ BOOST_AUTO_TEST_CASE(failures) {
   daf_config no_cut = standard_daf();
   no_cut.chi2_cut   = std::numeric_limits<double>::infinity();
   BOOST_CHECK(!check(no_cut));
-  // No default values: a configuration that is not set has no temperatures and is invalid, and so are
-  // propagator settings that are not set (NaN)
+  // No default values: a configuration that is not set has no temperatures and is invalid
   BOOST_CHECK(check(daf_config{}));
-  BOOST_CHECK(check(propagator_config{}));
-  BOOST_CHECK(!check(prop));
 
   // Invalid input
   std::vector<std::vector<site>> bad_inputs;
@@ -505,8 +496,10 @@ BOOST_AUTO_TEST_CASE(failures) {
   reversed.motion    = z_direction::upstream;
   BOOST_CHECK(fit(reversed, c.sites).outcome.status == daf_status::invalid_input);
 
-  // Propagation failure: a slope limit the track exceeds
-  auto const steep = fit(c.prior, c.sites, standard_daf(), {50., 1e-6});
+  // Propagation failure: a seed steeper than the limit of the propagation
+  state too_steep          = c.prior;
+  too_steep.par[state::TY] = 2. * s_max_slope;
+  auto const steep         = fit(too_steep, c.sites);
   BOOST_CHECK(!steep.ok());
   BOOST_CHECK(steep.outcome.status == daf_status::propagation_failed);
   BOOST_TEST_MESSAGE("propagation: " << steep.outcome.reason);
@@ -580,9 +573,9 @@ BOOST_AUTO_TEST_CASE(candidate_order) {
 BOOST_AUTO_TEST_CASE(prior_off_the_first_site) {
   small_case c(808);
   auto const fat = fit_sites(c.prior, c.sites, c.bf, c.mb, standard_daf());
-  auto const up  = propagate(c.prior, c.prior.z - 30., mu, c.bf, c.mb, t_tracker, prop);
+  auto const up  = propagate(c.prior, c.prior.z - 30., mu, t_tracker, {c.bf, c.mb, max_step});
   BOOST_REQUIRE(up);
-  auto const fbefore = fit_sites(up->out, c.sites, c.bf, c.mb, standard_daf());
+  auto const fbefore = fit_sites(up->state, c.sites, c.bf, c.mb, standard_daf());
   BOOST_REQUIRE(fat.ok() && fbefore.ok());
   auto const& at_site = fat.fit;
   auto const& before  = fbefore.fit;
@@ -592,110 +585,88 @@ BOOST_AUTO_TEST_CASE(prior_off_the_first_site) {
   }
 }
 
-// 6. session.fit is daf_fit with the settings of the session: same code, so identical results. It
-// replaces engine.fit of the old API: the engine no longer fits.
-BOOST_AUTO_TEST_CASE(session_fit_matches_free_function) {
+// 6. A second fit of the same track overwrites the result: same input, same result.
+BOOST_AUTO_TEST_CASE(second_fit_overwrites_the_result) {
   small_case c(909);
-  // Settings other than those of the toy, so that the check sees that the session uses its own
-  sand::tracker::wire_calibration const scal{0.05, 200., 3., 0.};
-  propagator_config const sprop{25., 1e3};
-  daf_config sdaf            = standard_daf();
-  sdaf.temperatures          = {50., 5., 1.};
-  sdaf.chi2_cut              = 12.;
-  sdaf.max_iterations        = 4;
-  sdaf.convergence_threshold = 0.01;
-  sdaf.min_weight            = 1e-4;
-  sdaf.anneal_variance       = false;
-  sdaf.initial_weights       = daf_initial_weights::prediction;
-  sdaf.final_prior_scale     = 100.;
-  session s(c.bf, no_material, sprop, scal, sdaf);
-
-  // The session holds a copy of the DAF settings
-  auto const& ds = s.daf_settings();
-  BOOST_CHECK(ds.temperatures == std::vector<double>({50., 5., 1.}));
-  BOOST_CHECK_EQUAL(ds.chi2_cut, 12.);
-  BOOST_CHECK_EQUAL(ds.max_iterations, 4);
-  BOOST_CHECK_EQUAL(ds.convergence_threshold, 0.01);
-  BOOST_CHECK_EQUAL(ds.min_weight, 1e-4);
-  BOOST_CHECK(!ds.anneal_variance);
-  BOOST_CHECK(ds.initial_weights == daf_initial_weights::prediction);
-  BOOST_CHECK_EQUAL(ds.final_prior_scale, 100.);
-
+  fit_setup const setup{{c.bf, c.mb, max_step}, standard_daf()};
   track trk{mu, c.sites, {}};
-  auto const out = s.fit(trk, c.prior, c.mb);
-  track ref{mu, c.sites, {}};
-  auto const ref_out = daf_fit(ref, c.prior, c.bf, c.mb, scal, sprop, sdaf);
-  fitted const a{out, trk.fit};
-  fitted const b{ref_out, ref.fit};
-  check_identical(a, b);
-
-  // The settings are used: with those of the toy the result differs.
-  auto const other = fit_sites(c.prior, c.sites, c.bf, c.mb, standard_daf());
-  BOOST_REQUIRE(other.ok());
-  BOOST_CHECK_NE(a.fit.chi2, other.fit.chi2);
-
-  // A second fit of the same track overwrites the result: same input, same result
-  auto const again = s.fit(trk, c.prior, c.mb);
-  check_same(fitted{again, trk.fit}, b);
-
-  // An unbound session throws
-  session unbound;
-  BOOST_CHECK_THROW(unbound.fit(trk, c.prior, c.mb), std::logic_error);
-  BOOST_CHECK_THROW(unbound.daf_settings(), std::logic_error);
+  auto const first_outcome = daf_fit(trk, c.prior, setup);
+  fitted const first{first_outcome, trk.fit};
+  auto const second_outcome = daf_fit(trk, c.prior, setup);
+  check_identical(fitted{second_outcome, trk.fit}, first);
 }
 
-// session.fit(trk, seed) uses the material of the session: identical, bit for bit, to daf_fit() with the same
-// material. The overload with a material uses it and ignores that of the session.
-BOOST_AUTO_TEST_CASE(session_fit_with_own_material) {
+// The material of the setup is used: without layers the fit of the same sites gives another chi2.
+BOOST_AUTO_TEST_CASE(fit_uses_the_material) {
   small_case c(911);
-  auto const reference = [&](const sand::material_model& material) {
-    track ref{mu, c.sites, {}};
-    auto const out = daf_fit(ref, c.prior, c.bf, material, cal, prop, standard_daf());
-    return fitted{out, ref.fit};
-  };
-  auto const fit_with = [&](session& s) {
-    track trk{mu, c.sites, {}};
-    auto const out = s.fit(trk, c.prior);
-    return fitted{out, trk.fit};
-  };
-
-  // The toy material, held by the session
-  session with(c.bf, c.mb, prop, cal, standard_daf());
-  auto const a = fit_with(with);
-  check_identical(a, reference(c.mb));
-
-  // No material
-  session without(c.bf, no_material, prop, cal, standard_daf());
-  sand::material_map const empty({});
-  auto const b = fit_with(without);
-  check_identical(b, reference(empty));
-  // and the material matters: the two fits differ
-  BOOST_CHECK_NE(a.fit.chi2, b.fit.chi2);
-
-  // An explicit material replaces the material of the session
-  track trk{mu, c.sites, {}};
-  auto const out = with.fit(trk, c.prior, empty);
-  check_identical(fitted{out, trk.fit}, b);
-
-  // An unbound session throws, without an explicit material too
-  session unbound;
-  BOOST_CHECK_THROW(unbound.fit(trk, c.prior), std::logic_error);
+  auto const with    = fit_sites(c.prior, c.sites, c.bf, c.mb, standard_daf());
+  auto const without = fit_sites(c.prior, c.sites, c.bf, no_material, standard_daf());
+  BOOST_REQUIRE(with.ok() && without.ok());
+  BOOST_CHECK_NE(with.fit.chi2, without.fit.chi2);
 }
 
-// The particle comes from the track. One session fits the same proton track (1 GeV/c, true sides, weights
-// 1) with track.particle = proton and = muon:
-//  - each fit is identical, bit for bit, to daf_fit() with that hypothesis, the same field and the same
-//    settings;
-//  - the two fits differ, and the times move as the kinematics says. The TDC times are fixed, so with the slower
-//    hypothesis (the proton) the track must start earlier: its time on the first site is earlier, and on the last site
-//    later, than with the muon. The time elapsed from the first to the last site differs between the two fits by the
-//    difference of the times of flight, L (1/beta_p - 1/beta_mu) / c, computed here from the masses and the momentum.
+// Each candidate is fitted with the constants of its own wire: with another t0 on every second wire, and the TDC of
+// its hit moved by the same time, the fit is the same up to rounding (the TDC are below 1000 ns, rounded once more).
+BOOST_AUTO_TEST_CASE(each_wire_has_its_own_t0) {
+  small_case c(912);
+  auto moved = c.sites;
+  for (std::size_t k = 0; k < moved.size(); k += 2) {
+    for (auto& candidate : moved[k].candidates) {
+      candidate.calibration.t0 += 40.;
+      candidate.tdc += 40.;
+    }
+  }
+  auto const reference = fit_sites(c.prior, c.sites, c.bf, c.mb, standard_daf());
+  auto const other     = fit_sites(c.prior, moved, c.bf, c.mb, standard_daf());
+  BOOST_REQUIRE(reference.ok() && other.ok());
+  BOOST_CHECK_EQUAL(other.fit.iterations, reference.fit.iterations);
+  for (std::size_t k = 0; k < c.sites.size(); ++k) {
+    auto const& a = reference.fit.states[k];
+    auto const& b = other.fit.states[k];
+    for (unsigned int i = 0; i < state::s_dim; ++i) {
+      BOOST_CHECK_SMALL(a.par[i] - b.par[i], 1e-9 * std::sqrt(a.cov(i, i)));
+    }
+  }
+}
+
+// Each candidate is fitted with the time error of its own wire: a site whose wire has an error of 1 ms counts for
+// nothing, and the other sites have the states of a fit without it. The variance of a time is then (3.5 ns / 1 ms)^2 =
+// 1e-11 of the usual one, the size of the difference in standard deviations at most.
+BOOST_AUTO_TEST_CASE(each_wire_has_its_own_time_error) {
+  small_case c(913);
+  auto const sites                                              = known_side_sites(c.hits);
+  std::size_t const off                                         = 10;
+  auto imprecise                                                = sites;
+  imprecise[off].candidates.front().calibration.time_resolution = 1e6;
+  auto without                                                  = sites;
+  without.erase(without.begin() + off);
+  daf_config cfg = standard_daf();
+  cfg.chi2_cut   = std::numeric_limits<double>::infinity(); // weights 1: the plain filter, iterated
+  auto const a   = fit_sites(c.prior, imprecise, c.bf, c.mb, cfg);
+  auto const b   = fit_sites(c.prior, without, c.bf, c.mb, cfg);
+  BOOST_REQUIRE(a.ok() && b.ok());
+  for (std::size_t k = 0; k < without.size(); ++k) {
+    auto const& sa = a.fit.states[k < off ? k : k + 1];
+    auto const& sb = b.fit.states[k];
+    BOOST_CHECK_EQUAL(sa.z, sb.z);
+    for (unsigned int i = 0; i < state::s_dim; ++i) {
+      BOOST_CHECK_SMALL(sa.par[i] - sb.par[i], 1e-6 * std::sqrt(sb.cov(i, i)));
+    }
+  }
+}
+
+// The particle comes from the track. The same proton track (1 GeV/c, true sides, weights 1) is fitted with
+// track.particle = proton and = muon: the two fits differ, and the times move as the kinematics says. The TDC times are
+// fixed, so with the slower hypothesis (the proton) the track must start earlier: its time on the first site is
+// earlier, and on the last site later, than with the muon. The time elapsed from the first to the last site differs
+// between the two fits by the difference of the times of flight, L (1/beta_p - 1/beta_mu) / c, computed here from
+// the masses and the momentum.
 BOOST_AUTO_TEST_CASE(particle_from_track) {
   sand::uniform_field const bf(sand::dir_3d(B, 0., 0.));
   sand::material_map const mb(toy_layers());
   daf_config cfg = standard_daf();
   cfg.chi2_cut   = std::numeric_limits<double>::infinity(); // weights 1: the plain filter, iterated
-  session s(bf, no_material, prop, cal, cfg);
+  fit_setup const setup{{bf, mb, max_step}, cfg};
   std::mt19937 rng(1212);
   auto const hits  = make_track(random_start(+1, rng), bf, mb, rng, proton);
   auto const sites = known_side_sites(hits);
@@ -703,16 +674,9 @@ BOOST_AUTO_TEST_CASE(particle_from_track) {
 
   track as_proton{proton, sites, {}};
   track as_muon{mu, sites, {}};
-  auto const op = s.fit(as_proton, prior, mb);
-  auto const om = s.fit(as_muon, prior, mb);
+  auto const op = daf_fit(as_proton, prior, setup);
+  auto const om = daf_fit(as_muon, prior, setup);
   BOOST_REQUIRE_MESSAGE(op.ok() && om.ok(), op.reason << om.reason);
-
-  // Identical to the free function with the hypothesis of the track
-  for (auto const* t : {&as_proton, &as_muon}) {
-    track ref{t->particle, sites, {}};
-    auto const out = daf_fit(ref, prior, bf, mb, cal, prop, cfg);
-    check_identical(fitted{daf_outcome{daf_status::ok, {}}, t->fit}, fitted{out, ref.fit});
-  }
 
   // The hypothesis changes the result
   auto const& p0 = as_proton.fit.states.front();
@@ -773,7 +737,7 @@ BOOST_AUTO_TEST_CASE(particle_from_track) {
     auto const pr = make_prior(h.front().truth, rng);
     track tp{proton, st, {}};
     track tm{mu, st, {}};
-    if (s.fit(tp, pr, mb).ok() && s.fit(tm, pr, mb).ok()) {
+    if (daf_fit(tp, pr, setup).ok() && daf_fit(tm, pr, setup).ok()) {
       chi2_proton.add(tp.fit.chi2 / tp.fit.ndf);
       chi2_muon.add(tm.fit.chi2 / tm.fit.ndf);
     }
@@ -795,8 +759,8 @@ BOOST_AUTO_TEST_CASE(stopping_proton_against_the_motion) {
   for (int k = 0; k < N_DIRECTION; ++k) {
     stopping_case c(7000 + k, 10.);
     // The true proton stops in the next layer, before plane 24
-    BOOST_REQUIRE(
-        !propagate(c.hits.back().truth, plane_z(stopping_case::last_plane + 1), proton, c.bf, c.mb, t_tracker, prop));
+    BOOST_REQUIRE(!propagate(c.hits.back().truth, plane_z(stopping_case::last_plane + 1), proton, t_tracker,
+                             {c.bf, c.mb, max_step}));
     auto const sites = ambiguous_sites(c.hits, 0., rng);
 
     // Along the motion, the seed on the first site: the true state with the momentum 2% low
@@ -897,8 +861,8 @@ BOOST_AUTO_TEST_CASE(both_directions_agree) {
       auto const sites = ambiguous ? c.sites : known_side_sites(c.hits);
       track tf{mu, sites, {}}, tb{mu, reversed(sites), {}};
       auto const& cfg = ambiguous ? standard_daf() : fixed;
-      auto const of   = daf_fit(tf, c.prior, c.bf, c.mb, cal, prop, cfg, fit_direction::along_motion);
-      auto const ob   = daf_fit(tb, back_prior, c.bf, c.mb, cal, prop, cfg, fit_direction::against_motion);
+      auto const of   = daf_fit(tf, c.prior, {{c.bf, c.mb, max_step}, cfg}, fit_direction::along_motion);
+      auto const ob   = daf_fit(tb, back_prior, {{c.bf, c.mb, max_step}, cfg}, fit_direction::against_motion);
       BOOST_REQUIRE_MESSAGE(of.ok() && ob.ok(), of.reason << ob.reason);
       double wmax = 0.;
       for (std::size_t s = 0; s < sites.size(); ++s) {
@@ -960,7 +924,7 @@ BOOST_AUTO_TEST_CASE(traversed_radiation_lengths_of_the_fit) {
   std::mt19937 rng(9500);
   for (double field : {B, 0.}) {
     sand::uniform_field bf{sand::dir_3d(field, 0., 0.)};
-    session s(bf, mb, prop, cal, standard_daf());
+    fit_setup const setup{{bf, mb, max_step}, standard_daf()};
     for (int k = 0; k < 5; ++k) {
       // The mean trajectory (no scattering, exact TDC times): the state on every plane
       state truth = random_start(+1, rng);
@@ -968,25 +932,25 @@ BOOST_AUTO_TEST_CASE(traversed_radiation_lengths_of_the_fit) {
       for (int i = 0; i < n_planes; ++i) {
         if (i > 0) {
           for (auto const& l : mb.crossed_layers(truth.position(), truth.direction(), plane_z(i))) {
-            auto const r = propagate(truth, l.z, mu, bf, prop);
+            auto const r = propagate_in_field(truth, l.z, mu, bf, max_step);
             BOOST_REQUIRE(r);
-            truth        = r->out;
+            truth        = r->state;
             auto const m = material_step(truth.par, l, mu, +1, t_tracker);
             BOOST_REQUIRE(m);
             truth.par = m->par;
           }
-          auto const r = propagate(truth, plane_z(i), mu, bf, prop);
+          auto const r = propagate_in_field(truth, plane_z(i), mu, bf, max_step);
           BOOST_REQUIRE(r);
-          truth = r->out;
+          truth = r->state;
         }
         double const a  = plane_angle(i);
         double const wc = wire_pitch * std::round(across(a, truth.par[state::X], truth.par[state::Y]) / wire_pitch);
-        toy_hit h{truth, make_wire(truth.z, a, wc), i};
+        toy_hit h{truth, &make_wire(truth.z, a, wc), i};
         double d, L;
-        detail::wire_distance(truth.par, h.wire, d, L);
+        detail::wire_distance(truth.par, *h.wire, d, L);
         h.side  = d >= 0 ? +1 : -1;
         h.drift = std::abs(d);
-        h.tdc   = wire_time(truth, h.wire, h.side, cal).value;
+        h.tdc   = expected_tdc(truth, *h.wire, h.side, cal).value;
         hits.push_back(h);
       }
 
@@ -994,8 +958,8 @@ BOOST_AUTO_TEST_CASE(traversed_radiation_lengths_of_the_fit) {
       state seed_along = hits.front().truth, seed_against = hits.back().truth;
       seed_along.cov = seed_against.cov = prior_cov();
       track along{mu, sites, {}}, against{mu, reversed(sites), {}};
-      auto const oa = s.fit(along, seed_along);
-      auto const ob = s.fit(against, seed_against, fit_direction::against_motion);
+      auto const oa = daf_fit(along, seed_along, setup);
+      auto const ob = daf_fit(against, seed_against, setup, fit_direction::against_motion);
       BOOST_REQUIRE_MESSAGE(oa.ok() && ob.ok(), oa.reason << ob.reason);
 
       // By hand: the layers in (first plane, last plane], at the slopes of each seed
@@ -1076,44 +1040,27 @@ BOOST_AUTO_TEST_CASE(direction_and_order) {
   BOOST_CHECK(r.outcome.reason.find("z must decrease") != std::string::npos);
 }
 
-// 10. session::fit takes the direction as its last argument, along the motion by default: without it the result is
-// the one of daf_fit() along the motion, bit for bit, as before the argument existed (the other tests of this file are
-// unchanged); with it, the one of daf_fit() in that direction. The result records the direction.
-BOOST_AUTO_TEST_CASE(session_fit_direction) {
+// 10. The direction is the last argument of daf_fit(), along the motion by default. The result records the direction of
+// the fit; after a failure it is empty, with the default direction.
+BOOST_AUTO_TEST_CASE(default_direction) {
   small_case c(1616);
   std::mt19937 rng(1717);
   auto const end_prior = make_prior(c.hits.back().truth, rng);
-  session with(c.bf, c.mb, prop, cal, standard_daf());
+  fit_setup const setup{{c.bf, c.mb, max_step}, standard_daf()};
 
-  auto const reference = [&](const state& seed, const std::vector<site>& sites, fit_direction dir) {
-    track ref{mu, sites, {}};
-    auto const out = daf_fit(ref, seed, c.bf, c.mb, cal, prop, standard_daf(), dir);
-    return fitted{out, ref.fit};
-  };
   track by_default{mu, c.sites, {}};
-  auto const od = with.fit(by_default, c.prior);
-  fitted const d{od, by_default.fit};
-  check_identical(d, reference(c.prior, c.sites, fit_direction::along_motion));
-  BOOST_CHECK(d.fit.direction == fit_direction::along_motion);
-  // the overload with a material, by default
-  track with_material{mu, c.sites, {}};
-  auto const op = with.fit(with_material, c.prior, c.mb);
-  check_identical(fitted{op, with_material.fit}, d);
+  auto const od = daf_fit(by_default, c.prior, setup);
+  check_identical(fitted{od, by_default.fit},
+                  fit_in_direction(c.prior, c.sites, c.bf, c.mb, fit_direction::along_motion));
+  BOOST_CHECK(by_default.fit.direction == fit_direction::along_motion);
 
-  // Against the motion, both overloads
-  auto const back = reversed(c.sites);
-  track against{mu, back, {}};
-  auto const oa = with.fit(against, end_prior, fit_direction::against_motion);
-  fitted const a{oa, against.fit};
-  check_identical(a, reference(end_prior, back, fit_direction::against_motion));
-  BOOST_CHECK(a.fit.direction == fit_direction::against_motion);
-  track against_material{mu, back, {}};
-  auto const oap = with.fit(against_material, end_prior, c.mb, fit_direction::against_motion);
-  check_identical(fitted{oap, against_material.fit}, a);
+  auto const back    = reversed(c.sites);
+  auto const against = fit_in_direction(end_prior, back, c.bf, c.mb, fit_direction::against_motion);
+  BOOST_REQUIRE(against.ok());
+  BOOST_CHECK(against.fit.direction == fit_direction::against_motion);
 
-  // After a failure the result is empty, with the default direction
   track wrong{mu, back, {}};
-  auto const ow = with.fit(wrong, end_prior);
+  auto const ow = daf_fit(wrong, end_prior, setup);
   BOOST_CHECK(ow.status == daf_status::invalid_input);
   BOOST_CHECK(wrong.fit.states.empty());
   BOOST_CHECK(wrong.fit.direction == fit_direction::along_motion);
@@ -1133,7 +1080,7 @@ BOOST_AUTO_TEST_CASE(initial_weights_of_the_track) {
 
   auto fit_with = [&](const daf_config& cfg, const std::vector<std::vector<double>>& w0) {
     track trk{mu, c.sites, {}, w0};
-    auto outcome = daf_fit(trk, c.prior, c.bf, c.mb, cal, prop, cfg);
+    auto outcome = daf_fit(trk, c.prior, {{c.bf, c.mb, max_step}, cfg});
     BOOST_CHECK(trk.initial_weights == w0); // not changed by the fit
     return fitted{std::move(outcome), std::move(trk.fit)};
   };
@@ -1154,7 +1101,7 @@ BOOST_AUTO_TEST_CASE(invalid_initial_weights) {
   }
   auto status_with = [&](const std::vector<std::vector<double>>& w0) {
     track trk{mu, c.sites, {}, w0};
-    auto const outcome = daf_fit(trk, c.prior, c.bf, c.mb, cal, prop, standard_daf());
+    auto const outcome = daf_fit(trk, c.prior, {{c.bf, c.mb, max_step}, standard_daf()});
     if (!outcome.ok()) {
       BOOST_CHECK(trk.fit.states.empty());
       BOOST_TEST_MESSAGE("invalid initial weights: " << outcome.reason);

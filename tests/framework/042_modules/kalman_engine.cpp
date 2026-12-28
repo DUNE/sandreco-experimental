@@ -3,12 +3,13 @@
 #include <tracker_kalman/material_step.hpp>
 #include <tracker_kalman/expected_measurement.hpp>
 #include <tracker_kalman/propagation.hpp>
-#include <kalman_engine/kalman/session.hpp>
+#include <geoinfo/geoinfo.hpp>
 #include <tracker/state.h>
 #include <kalman_engine/kalman/track.hpp>
 
 #include <magnetic_field/uniform_field.hpp>
-#include <material/material_map.hpp>
+#include <tracker_calibration/tracker_calibration.hpp>
+#include <tracker_material/tracker_material.hpp>
 #include <particle_table/particle_table.hpp>
 
 #include <ufw/config.hpp>
@@ -19,9 +20,7 @@
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
 #include <cmath>
-#include <stdexcept>
-#include <string>
-#include <utility>
+#include <deque>
 #include <vector>
 
 namespace sand::test {
@@ -30,15 +29,12 @@ namespace sand::test {
   using sand::tracker::state;
 
   /**
-   * Check the Kalman engine in a job: sand::tracker::kalman::engine built from the globals, with the field of
-   * sand::geoinfo (uniform, 0.6 T along x) and the particle hypotheses from sand::particle_table with the light nuclei.
+   * Check a Kalman fit in a job, with everything from the globals: the settings of sand::tracker::kalman::engine, the
+   * field of sand::geoinfo (uniform, 0.6 T along x), the material of sand::tracker::tracker_material ("none"), the
+   * constants of the wires of sand::tracker::tracker_calibration and the particles of sand::particle_table.
    *
-   * The session is a member, made at the first event and kept across the events of the job, as a reconstruction
-   * module keeps it. The checks are those of the standalone tests of the core with the same numbers and tolerances:
-   * the session against the free functions with the same field, the analytic helix, the settings of the
-   * engine and the calibration. The DAF settings of the engine reach the session, and a
-   * simple fit with session::fit() succeeds. The job has no material: session::fit() gives the same result, bit for
-   * bit, as with an empty sand::material_map passed by hand.
+   * The settings are those configured; the propagation is the analytic helix, with the numbers and tolerances of the
+   * standalone tests of the formulas; a simple fit succeeds.
    *
    * The expected values are those of tests/framework/042_kalman_engine.json.
    *
@@ -51,13 +47,9 @@ namespace sand::test {
     void run() override;
 
    private:
-    void check_engine_settings(const engine& kf) const;
-    void check_propagation(const sand::particle& mu);
-    void check_settings_used(const sand::particle& mu);
-    void check_calibration();
-    void check_fit(const sand::particle& mu);
-
-    session m_kf; ///< Unbound until the first event, kept across events
+    void check_settings();
+    void check_propagation(const propagation_setup& setup, const sand::particle& mu);
+    void check_fit(const fit_setup& setup, const sand::particle& mu);
   };
 
   namespace {
@@ -71,63 +63,26 @@ namespace sand::test {
     bool close(double a, double b, double percent) {
       return std::abs(a - b) <= percent / 100. * std::abs(a) && std::abs(a - b) <= percent / 100. * std::abs(b);
     }
-
-    state make_state() {
-      state s;
-      s.z        = 0.;
-      s.par[state::X]   = 10.;
-      s.par[state::Y]   = -20.;
-      s.par[state::TX]  = 0.3;
-      s.par[state::TY]  = -0.2;
-      s.par[state::QOP] = -1. / 700.;
-      s.par[state::T]   = 5.;
-      for (unsigned int i = 0; i < state::s_dim; ++i) {
-        s.cov(i, i) = 1e-2 * (i + 1);
-      }
-      s.cov(state::X, state::TX) = 1e-4;
-      return s;
-    }
   } // namespace
 
   void kalman_engine::configure(const ufw::config& cfg) { process::configure(cfg); }
 
   void kalman_engine::run() {
+    check_settings();
     auto const& kf = instance<engine>();
-    if (!m_kf) {
-      m_kf = kf.make_session();
-    }
-    UFW_ASSERT(static_cast<bool>(m_kf), "make_session() gave an unbound session");
-    // A second session from the same engine is bound too, and independent of the first
-    {
-      session other = kf.make_session();
-      UFW_ASSERT(static_cast<bool>(other), "a second session is unbound");
-      session moved = std::move(other);
-      UFW_ASSERT(static_cast<bool>(moved) && !other, "a moved session is not left unbound");
-    }
-    check_engine_settings(kf);
-
-    auto const& table = instance<sand::particle_table>();
-    auto const& mu    = table.at(13);
-    check_propagation(mu);
-    check_settings_used(mu);
-    check_calibration();
-    check_fit(mu);
+    fit_setup const setup{
+        {instance<sand::geoinfo>().field(), instance<sand::tracker::tracker_material>().model(), kf.max_step()},
+        kf.daf_settings()};
+    auto const& mu = instance<sand::particle_table>().at(13);
+    check_propagation(setup.propagation, mu);
+    check_fit(setup, mu);
     UFW_INFO("sand::tracker::kalman::engine: all checks passed.");
   }
 
-  // The configured values, in the engine and in the copies held by the session
-  void kalman_engine::check_engine_settings(const engine& kf) const {
-    auto const& c = m_kf.calibration();
-    auto const& p = kf.propagator_settings();
-    UFW_ASSERT(c.drift_velocity == 0.04 && c.wire_velocity == 180. && c.time_resolution == 2.5 && c.t0 == 12.,
-               "calibration of the session: {} {} {} {}", c.drift_velocity, c.wire_velocity, c.time_resolution, c.t0);
-    UFW_ASSERT(p.max_step == 10. && p.max_slope == 50., "propagator settings of the engine: {} {}", p.max_step,
-               p.max_slope);
-    auto const& sp = m_kf.propagator_settings();
-    UFW_ASSERT(sp.max_step == p.max_step && sp.max_slope == p.max_slope,
-               "the propagator settings of the session differ from the ones of the engine");
-
-    // The DAF settings: the configured values in the engine, and the same values in the session
+  // The configured values
+  void kalman_engine::check_settings() {
+    auto const& kf = instance<engine>();
+    UFW_ASSERT(kf.max_step() == 10., "largest step of the engine: {}", kf.max_step());
     auto const& d = kf.daf_settings();
     UFW_ASSERT(d.temperatures == std::vector<double>({81., 81., 9., 4., 1., 1.}) && d.chi2_cut == 9.
                    && d.max_iterations == 10 && d.convergence_threshold == 1e-3 && d.min_weight == 1e-3
@@ -137,35 +92,9 @@ namespace sand::test {
                "weight {}, final prior scale {}",
                d.temperatures.size(), d.chi2_cut, d.max_iterations, d.convergence_threshold, d.min_weight,
                d.final_prior_scale);
-    auto const& sd = m_kf.daf_settings();
-    UFW_ASSERT(sd.temperatures == d.temperatures && sd.chi2_cut == d.chi2_cut && sd.max_iterations == d.max_iterations
-                   && sd.convergence_threshold == d.convergence_threshold && sd.min_weight == d.min_weight
-                   && sd.anneal_variance == d.anneal_variance && sd.initial_weights == d.initial_weights
-                   && sd.final_prior_scale == d.final_prior_scale,
-               "the DAF settings of the session differ from the ones of the engine");
   }
 
-  void kalman_engine::check_propagation(const sand::particle& mu) {
-    // The session must be the free propagate() with the same field and the settings of the engine: same
-    // code, so identical results. The field of geoinfo is the only field of the session.
-    sand::uniform_field const bf(dir_3d(B, 0., 0.));
-    propagator_config const pc{10., 50.};
-    auto const in = make_state();
-    for (double z : {1500., -800.}) {
-      auto const a = m_kf.propagate(in, z, mu);
-      auto const b = propagate(in, z, mu, bf, pc);
-      UFW_ASSERT(a && b, "propagation to z = {} failed", z);
-      UFW_ASSERT(a->out.z == b->out.z && a->out.motion == b->out.motion,
-                 "session and free propagate() differ at z = {}", z);
-      for (unsigned int i = 0; i < state::s_dim; ++i) {
-        UFW_ASSERT(a->out.par[i] == b->out.par[i], "par[{}] differs at z = {}", i, z);
-        for (unsigned int j = 0; j < state::s_dim; ++j) {
-          UFW_ASSERT(a->F(i, j) == b->F(i, j), "F({}, {}) differs at z = {}", i, j, z);
-          UFW_ASSERT(a->out.cov(i, j) == b->out.cov(i, j), "cov({}, {}) differs at z = {}", i, j, z);
-        }
-      }
-    }
-
+  void kalman_engine::check_propagation(const propagation_setup& setup, const sand::particle& mu) {
     // Helix in the field of geoinfo against the analytic solution, as helix_in_uniform_field in
     // tests/standalone/kalman/kalman_propagator.test.cpp: same numbers, same step (10 mm, the max_step of the engine
     // in the configuration) and same tolerances.
@@ -173,7 +102,7 @@ namespace sand::test {
     for (int q : {-1, +1}) {
       state s;
       s.par[state::QOP] = q / p;
-      auto const res = m_kf.propagate(s, z1, mu);
+      auto const res    = propagate(s, z1, mu, 0., setup);
       UFW_ASSERT(res.has_value(), "helix propagation failed");
       double const R    = p / (kappa * std::abs(q) * B);
       double const root = std::sqrt(R * R - z1 * z1);
@@ -181,49 +110,24 @@ namespace sand::test {
       double const ty   = q * z1 / root;
       double const sl   = R * std::asin(z1 / R);
       double const beta = p / std::sqrt(p * p + mu.mass * mu.mass);
-      UFW_ASSERT(std::abs(res->out.par[state::X]) <= 1e-9, "helix: x = {}", res->out.par[state::X]);
-      UFW_ASSERT(close(res->out.par[state::Y], y, 1e-6), "helix: y = {}, expected {}", res->out.par[state::Y], y);
-      UFW_ASSERT(close(res->out.par[state::TY], ty, 1e-6), "helix: ty = {}, expected {}", res->out.par[state::TY], ty);
-      UFW_ASSERT(close(res->out.par[state::T], sl / (beta * CLHEP::c_light), 1e-6), "helix: t = {}, expected {}",
-                 res->out.par[state::T], sl / (beta * CLHEP::c_light));
+      UFW_ASSERT(std::abs(res->state.par[state::X]) <= 1e-9, "helix: x = {}", res->state.par[state::X]);
+      UFW_ASSERT(close(res->state.par[state::Y], y, 1e-6), "helix: y = {}, expected {}", res->state.par[state::Y], y);
+      UFW_ASSERT(close(res->state.par[state::TY], ty, 1e-6), "helix: ty = {}, expected {}", res->state.par[state::TY],
+                 ty);
+      UFW_ASSERT(close(res->state.par[state::T], sl / (beta * CLHEP::c_light), 1e-6), "helix: t = {}, expected {}",
+                 res->state.par[state::T], sl / (beta * CLHEP::c_light));
     }
   }
 
-  // The settings of the engine are used by the session
-  void kalman_engine::check_settings_used(const sand::particle& mu) {
-    sand::uniform_field const bf(dir_3d(B, 0., 0.));
-    auto const in = make_state();
-    // With a coarser step the result differs (Runge-Kutta truncation)
-    auto const coarse = propagate(in, 1500., mu, bf, {200., 50.});
-    auto const fine   = m_kf.propagate(in, 1500., mu);
-    UFW_ASSERT(coarse && fine, "propagation failed");
-    UFW_ASSERT(coarse->out.par[state::Y] != fine->out.par[state::Y], "the step of the engine is not used");
-    // and max_slope too: a straight track (q/p = 0) with ty = 60 keeps its slope, so it propagates with a limit of
-    // 1000 but not with the one of the engine (50).
-    state steep    = make_state();
-    steep.par[state::TY]  = 60.;
-    steep.par[state::QOP] = 0.;
-    UFW_ASSERT(!m_kf.propagate(steep, 10., mu), "the max_slope of the engine is not used");
-    UFW_ASSERT(propagate(steep, 10., mu, bf, {10., 1e3}).has_value(), "a straight steep track fails with 1000");
-  }
-
-  // The session holds the calibration of the wires: its t0 enters the free wire_time()
-  void kalman_engine::check_calibration() {
-    auto s = make_state();
-    s.z    = 500.;
-    wire_geometry const w{{-2000., -15., 500.}, {2000., -15., 500.}};
-    sand::tracker::wire_calibration no_offset = m_kf.calibration();
-    no_offset.t0                              = 0.;
-    double const d             = wire_time(s, w, +1, m_kf.calibration()).value - wire_time(s, w, +1, no_offset).value;
-    UFW_ASSERT(close(d, 12., 1e-9), "the t0 of the calibration is not used: {}", d);
-  }
-
-  // A simple fit through the session: a 1 GeV/c muon crossing 12 planes of wires along x, 100 mm apart, without
+  // A simple fit: a 1 GeV/c muon crossing 12 planes of wires along x, 100 mm apart, without
   // material, with exact TDC times and both sides of each wire as candidates. The seed is the true state on the first
   // plane with a loose covariance. The fit must succeed, choose the true side where the track is not close to the
-  // wire, and find the momentum. The session has no material ("none"): the fit is the same, bit for bit, as with an
-  // empty material map passed by hand.
-  void kalman_engine::check_fit(const sand::particle& mu) {
+  // wire, and find the momentum. The wires have the constants of a wire of the geometry.
+  void kalman_engine::check_fit(const fit_setup& setup, const sand::particle& mu) {
+    auto const& tracker = instance<sand::geoinfo>().tracker();
+    auto const& calibration =
+        instance<sand::tracker::tracker_calibration>().at(*tracker.stations().front()->wires.front());
+    std::deque<sand::geoinfo::tracker_info::wire> wires; // the candidates point to them
     state truth;
     truth.z                   = 100.;
     truth.par[state::X]              = 30.;
@@ -245,41 +149,27 @@ namespace sand::test {
     for (int k = 0; k < 12; ++k) {
       double const z = 100. + 100. * k;
       if (k > 0) {
-        auto const r = m_kf.propagate(current, z, mu);
+        auto const r = propagate(current, z, mu, 0., setup.propagation);
         UFW_ASSERT(r.has_value(), "propagation of the true track to z = {} failed", z);
-        current = r->out;
+        current = r->state;
       }
       double const yw = 10. * std::round(current.par[state::Y] / 10.);
-      wire_geometry const w{{-2000., yw, z}, {2000., yw, z}};
+      sand::geoinfo::tracker_info::wire w{};
+      w.head = sand::pos_3d(-2000., yw, z);
+      w.tail = sand::pos_3d(2000., yw, z);
+      wires.push_back(w);
       double d, L;
       detail::wire_distance(current.par, w, d, L);
       int const side = d >= 0 ? +1 : -1;
       true_side.push_back(side);
       drift.push_back(std::abs(d));
-      double const tdc = wire_time(current, w, side, m_kf.calibration()).value;
-      trk.sites.push_back({z, {{w, tdc, +1, 2u * k + 1u}, {w, tdc, -1, 2u * k}}});
+      double const tdc = expected_tdc(current, w, side, calibration).value;
+      trk.sites.push_back(
+          {z, {{&wires.back(), calibration, tdc, +1, 2u * k + 1u}, {&wires.back(), calibration, tdc, -1, 2u * k}}});
     }
 
-    track by_hand      = trk;
-    auto const outcome = m_kf.fit(trk, seed);
-    UFW_ASSERT(outcome.ok(), "fit through the session failed: {}", outcome.reason);
-    sand::material_map const no_material({});
-    auto const outcome_by_hand = m_kf.fit(by_hand, seed, no_material);
-    UFW_ASSERT(outcome_by_hand.ok(), "fit with an empty material map failed: {}", outcome_by_hand.reason);
-    UFW_ASSERT(trk.fit.chi2 == by_hand.fit.chi2 && trk.fit.ndf == by_hand.fit.ndf
-                   && trk.fit.iterations == by_hand.fit.iterations && trk.fit.weights == by_hand.fit.weights,
-               "fit without material: chi2 {} ndf {}, with an empty map: chi2 {} ndf {}", trk.fit.chi2, trk.fit.ndf,
-               by_hand.fit.chi2, by_hand.fit.ndf);
-    for (std::size_t k = 0; k < trk.fit.states.size(); ++k) {
-      for (unsigned int i = 0; i < state::s_dim; ++i) {
-        UFW_ASSERT(trk.fit.states[k].par[i] == by_hand.fit.states[k].par[i], "site {}, parameter {}: {} and {}", k, i,
-                   trk.fit.states[k].par[i], by_hand.fit.states[k].par[i]);
-        for (unsigned int j = 0; j < state::s_dim; ++j) {
-          UFW_ASSERT(trk.fit.states[k].cov(i, j) == by_hand.fit.states[k].cov(i, j),
-                     "site {}, covariance ({}, {}) differs", k, i, j);
-        }
-      }
-    }
+    auto const outcome = daf_fit(trk, seed, setup);
+    UFW_ASSERT(outcome.ok(), "fit failed: {}", outcome.reason);
     UFW_ASSERT(trk.fit.states.size() == trk.sites.size() && trk.fit.weights.size() == trk.sites.size(),
                "fit result with {} states and {} weights for {} sites", trk.fit.states.size(), trk.fit.weights.size(),
                trk.sites.size());
@@ -295,8 +185,8 @@ namespace sand::test {
     UFW_ASSERT(std::abs(pull) < 3., "q/p on the first site: {}, true {}, pull {}", first.par[state::QOP],
                truth.par[state::QOP], pull);
     UFW_ASSERT(trk.fit.ndf > 0., "ndf {}", trk.fit.ndf);
-    UFW_INFO("sand::tracker::kalman::engine: DAF fit through the session: {} passes, chi2 {} for ndf {}, q/p pull {}.",
-             trk.fit.iterations, trk.fit.chi2, trk.fit.ndf, pull);
+    UFW_INFO("sand::tracker::kalman::engine: DAF fit: {} passes, chi2 {} for ndf {}, q/p pull {}.", trk.fit.iterations,
+             trk.fit.chi2, trk.fit.ndf, pull);
   }
 
 } // namespace sand::test

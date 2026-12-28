@@ -1,10 +1,5 @@
 #include "update.hpp"
 
-#include <sstream>
-#include <stdexcept>
-
-#include <ufw/utils.hpp>
-
 namespace sand::tracker::kalman {
 
   state::sym_matrix_t detail::symmetrize(const state::matrix_t& C) {
@@ -18,34 +13,23 @@ namespace sand::tracker::kalman {
     return out;
   }
 
-  update_result update(const state& in, const prediction& pred, double measured, double variance, double weight) {
-    // Written as !(weight > 0) so that NaN is rejected too. Weight 0 would give V / w = inf and a NaN covariance.
-    if (!(weight > 0.)) {
-      std::ostringstream msg;
-      msg << "sand::tracker::kalman::update: the weight must be positive, got " << weight
-          << " (skip the measurement instead of giving it weight 0)";
-      UFW_EXCEPT(std::invalid_argument, msg.str());
-    }
-    update_result res;
-    res.out            = in;
-    res.residual       = measured - pred.value;
-    double const v     = variance / weight;
-    state::vector_t const CHt = in.cov * pred.H;
-    double const S     = ROOT::Math::Dot(pred.H, CHt) + v; // variance of the residual
-    res.chi2           = res.residual * res.residual / (ROOT::Math::Dot(pred.H, CHt) + variance);
+  state update(const state& in, const expected_measurement& expected, const measurement& measured) {
+    state::vector_t const& H  = expected.derivatives;
+    state::vector_t const CHt = in.cov * H;
+    double const S            = ROOT::Math::Dot(H, CHt) + measured.variance; // variance of the residual
+    state::vector_t const K   = CHt / S;
 
-    state::vector_t const K = CHt / S;
-    res.out.par += K * res.residual;
+    state out = in;
+    out.par += K * (measured.value - expected.value);
 
-    // Joseph form: (I - K H) C (I - K H)^T + K v K^T; see docs/kalman/measurement_update.md, section "Gain K
+    // Joseph form: (I - K H) C (I - K H)^T + K V K^T; see docs/kalman/measurement_update.md, section "Gain K
     // and update", for its derivation, and section "Equivalent forms of the covariance update" for its equivalence
     // with the short and the information forms
-    state::matrix_t const IKH = state::matrix_t(ROOT::Math::SMatrixIdentity{}) - ROOT::Math::TensorProd(K, pred.H);
+    state::matrix_t const IKH = state::matrix_t(ROOT::Math::SMatrixIdentity{}) - ROOT::Math::TensorProd(K, H);
     state::matrix_t C         = IKH * in.cov * ROOT::Math::Transpose(IKH);
-    C += v * ROOT::Math::TensorProd(K, K);
-    res.out.cov        = detail::symmetrize(C);
-    res.residual_after = res.residual - ROOT::Math::Dot(pred.H, K) * res.residual;
-    return res;
+    C += measured.variance * ROOT::Math::TensorProd(K, K);
+    out.cov = detail::symmetrize(C);
+    return out;
   }
 
 } // namespace sand::tracker::kalman

@@ -1,8 +1,6 @@
 #pragma once
 
 #include <kalman_engine/kalman/daf.hpp>
-#include <tracker_kalman/expected_measurement.hpp>
-#include <kalman_engine/kalman/session.hpp>
 #include <tracker/state.h>
 #include <kalman_engine/kalman/track.hpp>
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
@@ -59,7 +57,7 @@ namespace sand::tracker::finding {
   };
 
   /**
-   * @brief The algorithm-specific step: one seed, the hits of its window with the ones it may use, the session.
+   * @brief The algorithm-specific step: one seed, and the hits of its window with the ones it may use.
    *
    * Returns a candidate (the Kalman track and the outcome of its fit), or nothing if the algorithm finds no track to
    * fit. It may use only the hits whose flag in `available` is true (the free hits, or every hit of the window with
@@ -69,9 +67,8 @@ namespace sand::tracker::finding {
    * Kalman filter of issue 18b will be a second step given to find_tracks(), chosen by the key `algorithm` of the
    * module, with the same common part (seed order, used hits, acceptance, reseeding).
    */
-  using algorithm_step =
-      std::function<std::optional<candidate>(const sand::tracker::seed&, const window_hits&,
-                                             const std::vector<bool>& available, sand::tracker::kalman::session&)>;
+  using algorithm_step = std::function<std::optional<candidate>(const sand::tracker::seed&, const window_hits&,
+                                                                const std::vector<bool>& available)>;
 
   /**
    * @brief The reseeding: new seeds from the free hits of the window, given by their positions in the store, in the
@@ -145,7 +142,7 @@ namespace sand::tracker::finding {
    * @param hits  The hits of the window
    * @param step  The algorithm-specific step
    * @param reseed The reseeding; not called with max_iterations 1
-   * @param kfs   Session, given to the step and used by the refit
+   * @param setup Field, material and settings of the refit
    * @param cfg   Settings
    * @param counters Counters, incremented
    * @return The accepted tracks, each refitted on its assigned hits, in the order of acceptance (counters.accepted
@@ -155,7 +152,7 @@ namespace sand::tracker::finding {
    */
   std::vector<candidate> find_tracks(const std::vector<sand::tracker::seed>& seeds, const window_hits& hits,
                                      const algorithm_step& step, const reseeder& reseed,
-                                     sand::tracker::kalman::session& kfs, const finder_config& cfg,
+                                     const sand::tracker::kalman::fit_setup& setup, const finder_config& cfg,
                                      finder_counters& counters);
 
 } // namespace sand::tracker::finding

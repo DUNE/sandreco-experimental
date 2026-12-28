@@ -1,9 +1,11 @@
 #pragma once
 
-#include <tracker_kalman/expected_measurement.hpp>
 #include <tracker/state.h>
 
+#include <geoinfo/tracker_info.hpp>
 #include <particle_table/particle.hpp>
+#include <tracker_calibration/wire_calibration.hpp>
+
 #include <cstddef>
 #include <vector>
 
@@ -12,17 +14,19 @@
  * @brief The track that the core of the Kalman library fits: particle, sites with competing candidates,
  * and the fit result.
  *
- * See docs/kalman/daf.md, and docs/kalman/usage.md, section "Engine and session".
+ * See docs/kalman/daf.md, and docs/kalman/usage.md, section "The fit".
  */
 
 namespace sand::tracker::kalman {
 
   /// One competing measurement on a site: a wire, its TDC and a left-right hypothesis.
   struct measurement_candidate {
-    wire_geometry wire; ///< The wire; precondition: its plane is that of the site (not checked)
-    double tdc{0};      ///< Measured TDC time [ns]
-    int side{+1};       ///< Left-right hypothesis: +1 or -1, the sign of the distance of closest approach
-    std::size_t id{0};  ///< Opaque identifier, not used by the fit (for example the index of the digit)
+    const geoinfo::tracker_info::wire*
+        wire;                     ///< The wire, not owned; precondition: in the plane of the site (not checked)
+    wire_calibration calibration; ///< The constants of the wire
+    double tdc{0};                ///< Measured TDC time [ns]
+    int side{+1};                 ///< Left-right hypothesis: +1 or -1, the sign of the distance of closest approach
+    std::size_t id{0};            ///< Opaque identifier, not used by the fit (for example the index of the digit)
   };
 
   /**
@@ -92,15 +96,15 @@ namespace sand::tracker::kalman {
    *
    * \par Input
    * particle and sites, set by the caller before the fit, and optionally initial_weights. The particle belongs to the
-   * track, not to the session: the same session fits tracks of different particles. It is used by every propagation of
+   * track, not to the settings of the fit. It is used by every propagation of
    * the fit (time of flight, energy loss, multiple scattering). The sites are ordered along the motion of the particle,
    * or against it for a fit against the motion (fit_direction), strictly in z.
    *
    * \par Result
-   * fit, written by daf_fit() (or session::fit()), which overwrites it at each call. It is valid only if the outcome
+   * fit, written by daf_fit(), which overwrites it at each call. It is valid only if the outcome
    * returned by the fit is ok (daf_outcome::ok()); after a failure it is empty (a value-initialised daf_result).
    *
-   * See docs/kalman/usage.md, section "Engine and session", paragraph "Track".
+   * See docs/kalman/usage.md, section "The fit", paragraph "Track".
    */
   struct track {
     sand::particle particle;        ///< Input: the particle assumed by the fit

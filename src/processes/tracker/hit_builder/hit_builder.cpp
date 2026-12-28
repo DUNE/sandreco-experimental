@@ -63,7 +63,7 @@ namespace sand::tracker {
 
   wire_hit hit_builder::make_hit(std::size_t digit_index, const digi& digit, const geoinfo::tracker_info::wire& wire,
                                  const wire_calibration& calibration) {
-    // The time model of kalman::wire_time() solved for the time of the track: the two must change together
+    // The time model of kalman::expected_tdc() solved for the time of the track: the two must change together
     double const max_drift_time  = wire.max_radius / calibration.drift_velocity;
     double const max_signal_time = wire.length() / calibration.wire_velocity;
     double const latest          = digit.tdc() - calibration.t0;

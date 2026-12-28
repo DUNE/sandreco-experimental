@@ -2,6 +2,8 @@
 #include "track_conversion.hpp"
 #include "hypothesis_summary.hpp"
 
+#include <tracker_kalman/expected_measurement.hpp>
+
 #include <array>
 #include <cmath>
 #include <cstdlib>
@@ -101,7 +103,23 @@ namespace sand::tracker::kalman {
       return out;
     }
 
+    /// The residual over its error, sqrt(V - H C H^T); NaN if V - H C H^T is not positive
+    double pull(const state& s, const measurement_candidate& candidate, double residual) {
+      auto const& calibration = candidate.calibration;
+      auto const derivatives  = expected_tdc(s, *candidate.wire, candidate.side, calibration).derivatives;
+      double const variance =
+          calibration.time_resolution * calibration.time_resolution - ROOT::Math::Dot(derivatives, s.cov * derivatives);
+      return variance > 0. ? residual / std::sqrt(variance) : std::numeric_limits<double>::quiet_NaN();
+    }
+
   } // namespace
+
+  double drift_radius(const state& s, const measurement_candidate& candidate) {
+    auto const& calibration = candidate.calibration;
+    double distance, along;
+    detail::wire_distance(s.par, *candidate.wire, distance, along);
+    return (candidate.tdc - s.t() - along / calibration.wire_velocity - calibration.t0) * calibration.drift_velocity;
+  }
 
   tracker_track::fit_direction to_tracker_direction(fit_direction dir) {
     return dir == fit_direction::against_motion ? tracker_track::fit_direction::against_motion
@@ -131,8 +149,7 @@ namespace sand::tracker::kalman {
   }
 
   tracker_track to_tracker_track(const track& trk, const daf_outcome& outcome, int fit_hypothesis, z_direction motion,
-                                 fit_direction dir, const sand::tracker::tracker_hits& hits,
-                                 const wire_calibration& calibration) {
+                                 fit_direction dir, const sand::tracker::tracker_hits& hits) {
     tracker_track out = sites_only(trk, fit_hypothesis, motion, dir, hits);
     out.status        = to_tracker_status(outcome.status);
     if (outcome.ok() && trk.fit.direction != dir) {
@@ -151,9 +168,8 @@ namespace sand::tracker::kalman {
       UFW_EXCEPT(std::invalid_argument,
                  "sand::tracker::kalman::to_tracker_track: the fit result does not have one entry per site");
     }
-    out.chi2              = fit.chi2;
-    out.ndf               = fit.ndf;
-    double const variance = calibration.time_resolution * calibration.time_resolution;
+    out.chi2 = fit.chi2;
+    out.ndf  = fit.ndf;
     for (std::size_t k = 0; k < n; ++k) {
       auto const& in = trk.sites[k];
       auto const& st = fit.states[k];
@@ -173,12 +189,10 @@ namespace sand::tracker::kalman {
       for (std::size_t i = 0; i < in.candidates.size(); ++i) {
         auto const& c = in.candidates[i];
         auto& h       = s.hits[i];
-        h.weight      = fit.weights[k][i];
-        h.residual    = fit.residuals[k][i];
-        h.drift_radius  = drift_radius(st, c.wire, c.tdc, calibration);
-        auto const p    = wire_time(st, c.wire, c.side, calibration);
-        double const rv = variance - ROOT::Math::Dot(p.H, st.cov * p.H);
-        h.pull          = rv > 0. ? h.residual / std::sqrt(rv) : std::numeric_limits<double>::quiet_NaN();
+        h.weight       = fit.weights[k][i];
+        h.residual     = fit.residuals[k][i];
+        h.drift_radius = drift_radius(st, c);
+        h.pull         = pull(st, c, h.residual);
       }
     }
     return out;

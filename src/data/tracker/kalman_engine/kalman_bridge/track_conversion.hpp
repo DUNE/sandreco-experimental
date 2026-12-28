@@ -1,7 +1,6 @@
 #pragma once
 
 #include <kalman_engine/kalman/daf.hpp>
-#include <tracker_kalman/expected_measurement.hpp>
 #include <tracker/state.h>
 #include <kalman_engine/kalman/track.hpp>
 
@@ -17,7 +16,7 @@
  *        stored state (track site and seed). Part of the bridge between the tracker types and the Kalman library
  *        (kalman_bridge/ of sand_tracker_kalman_engine).
  *
- * The Kalman track is internal to the library: candidates with a wire geometry and a TDC, and the fit result in the
+ * The Kalman track is internal to the library: candidates with a wire and a TDC, and the fit result in the
  * order of the fit. The tracker track holds keys into the `tracker_hits` store and the fit result along the motion.
  * The conversions link the two through one convention: the id of a candidate (measurement_candidate::id) is the
  * position of its hit in the `tracker_hits` store, which is the position of the digit, since the store holds one hit
@@ -67,19 +66,18 @@ namespace sand::tracker::kalman {
    * and its standard deviation on the first site along the motion (NaN if the fit failed). Summaries of fits with
    * other hypotheses are added with add_hypothesis_fit() (hypothesis_summary.hpp).
    *
-   * For each candidate, on the smoothed state s of its site and with the calibration calibration:
+   * For each candidate, on the smoothed state s of its site and with the calibration of its wire:
    * - drift radius: drift_radius() of s and the TDC, v_d (TDC - t - L / v_w - t0);
    * - pull: residual / sqrt(V - H C H^T), V = wire_calibration::time_resolution^2, C the covariance of s and H the
-   *   derivative of wire_time() on s; NaN if V - H C H^T is not positive.
+   *   derivatives of expected_tdc() on s; NaN if V - H C H^T is not positive.
    *
    * @param trk         The track after the fit: trk.fit is used only if the outcome is ok
-   * @param outcome     Outcome of the fit (daf_fit() or session::fit())
+   * @param outcome     Outcome of the fit (daf_fit())
    * @param fit_hypothesis PDG code of the mass hypothesis of the fit (the one of trk.particle); its absolute value
    *                    is stored
    * @param motion      Direction of motion of the particle along z, that of the seed
-   * @param dir         Direction of the fit, the one given to daf_fit() or session::fit()
+   * @param dir         Direction of the fit, the one given to daf_fit()
    * @param hits        The `tracker_hits` store: the id of each candidate is the position of its hit in it
-   * @param calibration         Calibration of the fit (session::calibration())
    * @throws std::invalid_argument if fit_hypothesis is zero or a side is not +1 or -1,
    *         or, with an ok outcome,
    *         if dir or motion is not the one of the fit result, or the result does not have one state per site
@@ -87,8 +85,24 @@ namespace sand::tracker::kalman {
    * @throws std::out_of_range if the id of a candidate is not the position of a hit in the store
    */
   sand::tracker::track to_tracker_track(const track& trk, const daf_outcome& outcome, int fit_hypothesis,
-                                        z_direction motion, fit_direction dir, const sand::tracker::tracker_hits& hits,
-                                        const wire_calibration& calibration);
+                                        z_direction motion, fit_direction dir, const sand::tracker::tracker_hits& hits);
+
+  /**
+   * @brief Drift distance that the TDC of a candidate gives for a track: the time model of expected_tdc() solved for
+   *        side * d.
+   *
+   *     r = v_d (TDC - t - L / v_w - t0)
+   *
+   * with t the time of the state and L the distance along the wire of the closest approach of the state. It depends
+   * neither on the side nor on the distance d of the state. With the TDC that expected_tdc() gives for the same state
+   * and a side, it is side * d, up to rounding.
+   *
+   * @param s         State on the wire plane (not checked); q/p is not used
+   * @param candidate The candidate: wire, calibration and TDC are used
+   * @return The drift distance [mm]. Not bounded: negative for a TDC earlier than the model allows at d = 0, and it can
+   *         be larger than the cell
+   */
+  double drift_radius(const state& s, const measurement_candidate& candidate);
 
   /**
    * @brief Write the parameters and the covariance of a Kalman state into the arrays of a stored state, those of

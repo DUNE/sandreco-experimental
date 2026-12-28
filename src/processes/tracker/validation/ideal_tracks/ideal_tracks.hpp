@@ -1,7 +1,5 @@
 #pragma once
 
-#include <kalman_engine/kalman/session.hpp>
-
 #include <common/utils/settings_checks.h>
 #include <tracker/digi.h>
 #include <tracker/wire_hit.h>
@@ -53,7 +51,6 @@ namespace sand::tracker {
     std::vector<int> m_hypotheses;      ///< Configured hypotheses (positive PDG codes); empty: the true particle's
     direction_rule m_direction{s_unset_direction}; ///< Direction of the fits
 
-    sand::tracker::kalman::session m_kf; ///< Session of the fits, made at the first event
 
     // Totals of the job, logged at each event
     std::size_t m_tracks{};    ///< Tracks made

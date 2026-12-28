@@ -1,5 +1,7 @@
 #include "wire_groups.hpp"
 
+#include <tracker_kalman/wire_axes.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -21,12 +23,6 @@ namespace sand::tracker::seeding {
       return i;
     }
 
-    /// Normal n to a wire and its coordinate n . W0
-    void wire_coordinate(const kf::wire_geometry& w, double& nx, double& ny, double& c) {
-      w.normal(nx, ny);
-      c = nx * w.head().x() + ny * w.head().y();
-    }
-
   } // namespace
 
   std::vector<wire_group> make_groups(const std::vector<kf::located_hit>& hits,
@@ -34,7 +30,11 @@ namespace sand::tracker::seeding {
     std::size_t const n = hits.size();
     std::vector<double> nx(n), ny(n), c(n);
     for (std::size_t i = 0; i < n; ++i) {
-      wire_coordinate(hits[i].wire, nx[i], ny[i], c[i]);
+      auto const axes = kf::axes_of(*hits[i].wire);
+      nx[i]           = axes.nx;
+      ny[i]           = axes.ny;
+      // The coordinate n . W0
+      c[i] = axes.nx * hits[i].wire->head.x() + axes.ny * hits[i].wire->head.y();
     }
     std::vector<std::size_t> order(n);
     std::iota(order.begin(), order.end(), 0);
@@ -97,10 +97,10 @@ namespace sand::tracker::seeding {
       double sum = 0., zsum = 0., lo = c[wires.front()], hi = lo, rmax = 0.;
       for (auto k : wires) {
         sum += c[k];
-        zsum += hits[k].wire.z();
+        zsum += hits[k].wire->z();
         lo   = std::min(lo, c[k]);
         hi   = std::max(hi, c[k]);
-        rmax = std::max(rmax, hits[k].max_radius);
+        rmax = std::max(rmax, hits[k].wire->max_radius);
       }
       g.coordinate = sum / static_cast<double>(wires.size());
       g.z          = zsum / static_cast<double>(wires.size());

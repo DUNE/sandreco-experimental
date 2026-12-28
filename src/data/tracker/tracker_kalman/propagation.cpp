@@ -5,17 +5,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <stdexcept>
-
-#include <ufw/utils.hpp>
 
 namespace sand::tracker::kalman {
-
-  std::optional<std::string> check(const propagator_config& cfg) {
-    namespace su = sand::utils;
-    return su::first({su::number("propagator.max_step", cfg.max_step, 0., false),
-                      su::number("propagator.max_slope", cfg.max_slope, 0., false)});
-  }
 
   namespace detail {
 
@@ -57,14 +48,14 @@ namespace sand::tracker::kalman {
 
   } // namespace detail
 
-  std::optional<propagation_result> propagate(const state& in, double z_target, const sand::particle& particle,
-                                              const sand::magnetic_field& field, const propagator_config& cfg) {
-    propagation_result res;
-    res.F           = ROOT::Math::SMatrixIdentity();
+  std::optional<propagation> propagate_in_field(const state& in, double z_target, const sand::particle& particle,
+                                                const sand::magnetic_field& field, double max_step) {
+    propagation res;
+    res.jacobian      = ROOT::Math::SMatrixIdentity();
     state::vector_t s = in.par;
     double z        = in.z;
     double const L  = z_target - z;
-    int const nst   = std::max(1, static_cast<int>(std::ceil(std::abs(L) / cfg.max_step)));
+    int const nst     = std::max(1, static_cast<int>(std::ceil(std::abs(L) / max_step)));
     double const h  = L / nst;
     int const sigma   = sign(in.motion);
 
@@ -77,75 +68,67 @@ namespace sand::tracker::kalman {
     for (int i = 0; i < nst; ++i) {
       auto const b1 = field.at(sand::pos_3d(s[state::X], s[state::Y], z));
       detail::derivatives(s, sigma, particle, b1, f1, A1);
-      state::matrix_t const J1 = A1 * res.F;
+      state::matrix_t const J1 = A1 * res.jacobian;
 
       state::vector_t const s2 = s + 0.5 * h * f1;
       auto const b2            = field.at(sand::pos_3d(s2[state::X], s2[state::Y], z + 0.5 * h));
       detail::derivatives(s2, sigma, particle, b2, f2, A2);
-      state::matrix_t const J2 = A2 * (res.F + 0.5 * h * J1);
+      state::matrix_t const J2 = A2 * (res.jacobian + 0.5 * h * J1);
 
       state::vector_t const s3 = s + 0.5 * h * f2;
       auto const b3            = field.at(sand::pos_3d(s3[state::X], s3[state::Y], z + 0.5 * h));
       detail::derivatives(s3, sigma, particle, b3, f3, A3);
-      state::matrix_t const J3 = A3 * (res.F + 0.5 * h * J2);
+      state::matrix_t const J3 = A3 * (res.jacobian + 0.5 * h * J2);
 
       state::vector_t const s4 = s + h * f3;
       auto const b4            = field.at(sand::pos_3d(s4[state::X], s4[state::Y], z + h));
       detail::derivatives(s4, sigma, particle, b4, f4, A4);
-      state::matrix_t const J4 = A4 * (res.F + h * J3);
+      state::matrix_t const J4 = A4 * (res.jacobian + h * J3);
 
       s += h / 6. * (f1 + 2. * f2 + 2. * f3 + f4);
-      res.F += h / 6. * (J1 + 2. * J2 + 2. * J3 + J4);
+      res.jacobian += h / 6. * (J1 + 2. * J2 + 2. * J3 + J4);
       z += h;
 
-      if (std::abs(s[state::TX]) > cfg.max_slope || std::abs(s[state::TY]) > cfg.max_slope) {
+      if (std::abs(s[state::TX]) > s_max_slope || std::abs(s[state::TY]) > s_max_slope) {
         return std::nullopt;
       }
     }
 
-    res.out.z         = z_target;
-    res.out.par       = s;
-    res.out.motion    = in.motion;
-    res.out.cov       = ROOT::Math::Similarity(res.F, in.cov);
+    res.state.z      = z_target;
+    res.state.par    = s;
+    res.state.motion = in.motion;
+    res.state.cov    = ROOT::Math::Similarity(res.jacobian, in.cov);
     return res;
   }
 
-  std::optional<propagation_result> propagate(const state& in, double z_target, const sand::particle& particle,
-                                              const sand::magnetic_field& field, const sand::material_model& material,
-                                              double traversed_radiation_lengths, const propagator_config& cfg) {
+  std::optional<propagation> propagate(const state& in, double z_target, const sand::particle& particle,
+                                       double radiation_lengths, const propagation_setup& setup) {
     // Before any computation, whether layers are crossed or not: the result must not depend on the material found
     reject_electron(particle, "sand::tracker::kalman::propagate");
-    check_traversed_radiation_lengths(traversed_radiation_lengths, "sand::tracker::kalman::propagate");
-    auto const layers = material.crossed_layers(in.position(), in.direction(), z_target);
-    if (layers.empty()) {
-      return propagate(in, z_target, particle, field, cfg);
-    }
+    check_traversed_radiation_lengths(radiation_lengths, "sand::tracker::kalman::propagate");
     int const loss_sign = energy_loss_sign(in.motion, in.z, z_target);
 
-    propagation_result res;
-    res.F     = ROOT::Math::SMatrixIdentity();
-    state cur = in;
-    for (auto const& l : layers) {
-      auto const seg = propagate(cur, l.z, particle, field, cfg);
-      if (!seg) {
+    state current            = in;
+    state::matrix_t jacobian = ROOT::Math::SMatrixIdentity();
+    for (auto const& layer : setup.material.crossed_layers(in.position(), in.direction(), z_target)) {
+      auto const at_layer = propagate_in_field(current, layer.z, particle, setup.field, setup.max_step);
+      if (!at_layer) {
         return std::nullopt;
       }
-      auto const mat = material_step(seg->out.par, l, particle, loss_sign, traversed_radiation_lengths);
-      if (!mat) {
+      auto const effects = material_step(at_layer->state.par, layer, particle, loss_sign, radiation_lengths);
+      if (!effects) {
         return std::nullopt;
       }
-      cur     = seg->out;
-      cur.par = mat->par;
-      cur.cov = ROOT::Math::Similarity(mat->F, seg->out.cov) + mat->noise;
-      res.F   = mat->F * seg->F * res.F;
+      current     = at_layer->state;
+      current.par = effects->par;
+      current.cov = ROOT::Math::Similarity(effects->F, at_layer->state.cov) + effects->noise;
+      jacobian    = effects->F * at_layer->jacobian * jacobian;
     }
-    auto const last = propagate(cur, z_target, particle, field, cfg);
-    if (!last) {
-      return std::nullopt;
+    auto last = propagate_in_field(current, z_target, particle, setup.field, setup.max_step);
+    if (last) {
+      last->jacobian = last->jacobian * jacobian;
     }
-    res.out = last->out;
-    res.F   = last->F * res.F;
-    return res;
+    return last;
   }
 
 } // namespace sand::tracker::kalman

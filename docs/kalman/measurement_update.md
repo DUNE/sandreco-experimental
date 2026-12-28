@@ -9,15 +9,15 @@ covariance update. The symbols are those of [Notation](conventions.md#notation).
 **Definition.** The measurement prediction h_k gives the value that the wire of plane k should measure for a given
 state on its plane. Two models are provided (header `expected_measurement.hpp`):
 
-- `wire_time`: the TDC time, used in the final fit;
-- `wire_position`: the coordinate of the track across the wire, used in track finding.
+- `expected_tdc`: the TDC time, used in the final fit;
+- `expected_distance`: the coordinate of the track across the wire, used in track finding.
 
 Both need the state on the wire plane (`state.z == wire.z()`) and return a `prediction`: the predicted value and its
 derivative row `H` = d(value)/d(state) ([Projection matrix H](#projection-matrix-h)).
 
 **Two measurement models.** The two models measure different quantities of the same wire hit (formulas below):
 
-| | `wire_time` | `wire_position` |
+| | `expected_tdc` | `expected_distance` |
 |-|-------------|-----------------|
 | Measured value | the TDC time of the digit | 0: the track passes on the wire |
 | Prediction | t_{TDC} = t + L / v_w + side * d / v_d + t0 | n . Delta |
@@ -33,20 +33,21 @@ serves both models.
 *Why the raw TDC time is the measurement.* An alternative is to convert the TDC time into a distance from the wire (a
 drift radius) before the fit, and to fit the radii. The conversion needs the track time, to subtract it from the TDC
 time, and the position along the wire, to subtract the propagation time of the signal L / v_w. Neither is known in
-advance in the spill ([State x and covariance C](conventions.md#state-x-and-covariance-c)). In the `wire_time` model they are the state parameter t and the quantity L
-computed from the state, so the fit estimates them together with the trajectory instead of taking them from outside.
+advance in the spill ([State x and covariance C](conventions.md#state-x-and-covariance-c)). In the `expected_tdc` model
+they are the state parameter t and the quantity L computed from the state, so the fit estimates them together with the
+trajectory instead of taking them from outside.
 
-*Linear and non-linear model.* `wire_position` is exactly linear in the state, n . Delta = nx (x - W0x) + ny (y - W0y):
-its H is exact for any state, and the update with it is a true linear Kalman filter, with no linearisation error.
-`wire_time` is non-linear in the slopes (through rho and the product t_n t_u in d and L) and is linearised around the
+*Linear and non-linear model.* `expected_distance` is exactly linear in the state, n . Delta = nx (x - W0x) + ny (y -
+W0y): its H is exact for any state, and the update with it is a true linear Kalman filter, with no linearisation error.
+`expected_tdc` is non-linear in the slopes (through rho and the product t_n t_u in d and L) and is linearised around the
 predicted state: the update with it is an extended Kalman filter ([Gain K and update](#gain-k-and-update)).
 
-**Wire geometry.** A wire is described by `wire_geometry`, built from its two ends in the global frame: `head` is the
-readout end W0 and `tail` the far end. The models assume that the wire lies in a plane of constant z and has
-a length in it. These are preconditions, not checked by the library: `sand::geoinfo` guarantees them for every wire of
-the tracker ([geoinfo_tracker_stations.md](../geoinfo_tracker_stations.md#planes)), and stops at the construction of the
-geometry otherwise. A wire built by hand must satisfy them: a tilted one gives wrong predictions, one of zero length
-NaN. Any number of views and any stereo angle are handled in the same way.
+**Wire geometry.** A wire is the one of `sand::geoinfo`, `geoinfo::tracker_info::wire`, with its two ends in the global
+frame: `head` is the readout end W0 and `tail` the far end. The models assume that the wire lies in a plane of constant
+z and has a length in it. These are preconditions, not checked by the library: `sand::geoinfo` guarantees them for every
+wire of the tracker ([geoinfo_tracker_stations.md](../geoinfo_tracker_stations.md#planes)), and stops at the
+construction of the geometry otherwise. A wire built by hand must satisfy them: a tilted one gives wrong predictions,
+one of zero length NaN. Any number of views and any stereo angle are handled in the same way.
 
 The geometric quantities:
 
@@ -106,7 +107,7 @@ L = Delta.u - (n.Delta) t_n t_u / rho^2
 
 the form used for the derivatives ([Projection matrix H](#projection-matrix-h)). The denominator rho^2 = 1 + t_n^2 is at least 1.
 
-**TDC time model (`wire_time`).** The TDC time is predicted as
+**TDC time model (`expected_tdc`).** The TDC time is predicted as
 
 ```
 t_{TDC} = t + L / v_w + side * d / v_d + t0
@@ -128,7 +129,7 @@ and the Kalman update needs the derivative. The model therefore uses side * d, w
 
 The model is smooth across the wire for each hypothesis, which is what the annealing needs.
 
-**Coordinate model (`wire_position`).** The signed coordinate of the track across the wire, on the wire plane:
+**Coordinate model (`expected_distance`).** The signed coordinate of the track across the wire, on the wire plane:
 
 ```
 value = n . Delta,    H = (nx, ny, 0, 0, 0, 0)
@@ -136,20 +137,20 @@ value = n . Delta,    H = (nx, ny, 0, 0, 0, 0)
 
 Used in track finding, with the wire position as measurement (value 0) and a flat error ([Measurement noise V](#measurement-noise-v)).
 
-**Implementation.** `expected_measurement.hpp`, `expected_measurement.cpp`: `wire_geometry`,
-`prediction`, `wire_time()`, `wire_position()`; `detail::wire_distance()` computes d and L.
-A session gives its calibration to `wire_time()` with `session::calibration()`. The normal n is
-`wire_geometry::normal()`.
+**Implementation.** `expected_measurement.hpp`, `expected_measurement.cpp`: `expected_tdc()` and `expected_distance()`
+return an `expected_measurement` (`value`, `derivatives`); `detail::wire_distance()` computes d and L. The unit vectors
+u and n are those of `axes_of(wire)` (`wire_axes.hpp`). `expected_tdc()` takes the constants of the wire as an argument.
 
-**Inverses of the time model.** The same file has the time model solved for its other quantities; the other libraries
-and the modules call these functions and do not write the formulas again.
+**Inverses of the time model.** The time model is solved for its other quantities in two functions; the other libraries
+and the modules call them and do not write the formulas again.
 
 | Function | Gives | Formula |
 |---|---|---|
 | `wire_side()` | the side on which a state passes | +1 if d >= 0, otherwise -1 |
-| `drift_radius()` | the drift distance for a state and a TDC | v_d (t_{TDC} - t - L / v_w - t0) |
+| `drift_radius()` | the drift distance for a state and the TDC of a candidate | v_d (t_{TDC} - t - L / v_w - t0) |
 
-`drift_radius()` gives side * d when the TDC is the predicted one.
+`drift_radius()` gives side * d when the TDC is the predicted one. Only the conversion of the tracks uses it
+(`kalman_bridge/track_conversion.hpp`).
 
 The crossing interval of a hit is this model solved for the time t of the track, for a TDC alone: from
 t_{TDC} - (r_{max} / v_d + length / v_w + t0) to t_{TDC} - t0, with r_{max} the maximum drift radius of the cell and
@@ -163,7 +164,7 @@ closest approach point is neglected.
 
 **Definition.** H_k = dh_k/dx is the 1 x 6 derivative row of the measurement model with respect to the state on the
 wire plane: it projects a change of the state onto a change of the predicted measurement. It is returned with the
-predicted value in `prediction::H`.
+predicted value in `expected_measurement::derivatives`.
 
 **Formula and derivation.** H is computed analytically from the side-fixed model of [Measurement prediction h](#measurement-prediction-h). With Delta, t_u and
 t_n as in [Measurement prediction h](#measurement-prediction-h), a = u . Delta, b = n . Delta and rho = sqrt(1 + t_n^2):
@@ -189,10 +190,10 @@ dt_{TDC}/d(q/p) = 0
 dt_{TDC}/dt     = 1
 ```
 
-For `wire_position` the row is H = (nx, ny, 0, 0, 0, 0) ([Measurement prediction h](#measurement-prediction-h)).
+For `expected_distance` the row is H = (nx, ny, 0, 0, 0, 0) ([Measurement prediction h](#measurement-prediction-h)).
 
-**Implementation.** `wire_time()` and `wire_position()` in `expected_measurement.cpp` fill `prediction::H`, a 1 x 6 row
-stored as a `state::vector_t`.
+**Implementation.** `expected_tdc()` and `expected_distance()` in `expected_measurement.cpp` fill
+`expected_measurement::derivatives`, a 1 x 6 row stored as a `state::vector_t`.
 
 **Approximations.** Those of the model ([Measurement prediction h](#measurement-prediction-h)): H is exact for the side-fixed straight-line model; the side is
 not a differentiable parameter and stays fixed.
@@ -200,7 +201,7 @@ not a differentiable parameter and stays fixed.
 ## Measurement noise V
 
 **Definition.** V is the variance of the measured value, a scalar (1 x 1) for the single-wire measurements of this
-library. It is an argument of `update()`: the caller supplies it.
+library. The caller gives it to `update()`, in the `measurement`.
 
 **TDC time.** The variance of the measured time in the update is sigma_t^2, where sigma_t is
 `wire_calibration::time_resolution`: the total resolution on the measured time,
@@ -213,23 +214,22 @@ V = sigma_t^2 = sigma_{TDC}^2 + (sigma_x / v_d)^2
 The current fast digitizations (`drift_fast_digi`, `stt_fast_digi`) smear only the TDC time, with their `sigma_tdc`,
 so with them sigma_t = sigma_{TDC}. A separate spatial term sigma_x will be added when the digitization models it.
 
-**Wire coordinate.** For `wire_position` the measured value is the wire position (0) and the variance, flat over the
+**Wire coordinate.** For `expected_distance` the measured value is the wire position (0) and the variance, flat over the
 cell, is chosen by the caller: pitch^2 / 12 is the variance of a flat distribution over a cell of width pitch, and
 max_radius^2 / 3 that of a flat distribution over a cell of radius max_radius.
 
 **Implementation.** `wire_calibration::time_resolution`, configured in `sand::tracker::tracker_calibration`; the caller
-passes its square as the `variance` argument of `update()` ([How a module uses it](usage.md#how-a-module-uses-it)). The
+passes its square to `update()`, as the variance of the `measurement` ([How a module uses it](usage.md#how-a-module-uses-it)). The
 pulls of the [toy fits](validation.md#toy-fits), which smear the TDC time with sigma_t and fit with V = sigma_t^2, check
 it.
 
-**Approximations.** sigma_t is the same for every wire and does not depend on the distance from the wire.
+**Approximations.** sigma_t does not depend on the distance from the wire.
 
 ## Gain K and update
 
-**Definition.** `update(state, prediction, measured, variance, weight)` adds one scalar measurement with variance V to
-the predicted state (x_{k|k-1}, C_{k|k-1}) on the measurement plane k. The prediction gives the predicted value,
-predicted = h_k(x_{k|k-1}), and the row H. The gain K is the 6 x 1 vector that sets how much the residual moves each
-parameter.
+**Definition.** `update(state, expected, measured)` adds one scalar measurement, a `measurement` { `value`, `variance` }, to the predicted state (x_{k|k-1}, C_{k|k-1}) on the measurement plane k, and returns the updated
+state. The `expected_measurement` gives the predicted value, predicted = h_k(x_{k|k-1}), and the row H. The gain K is
+the 6 x 1 vector that sets how much the residual moves each parameter.
 
 **Formula.**
 
@@ -243,11 +243,9 @@ C_{k|k} = (I - K H) C_{k|k-1} (I - K H)^T + K (V / w) K^T
 
 **Weight.** The weight w scales the measurement variance as V / w: a measurement with a small weight pulls the state
 less. It is the hook for the [deterministic annealing filter](daf.md), where each wire side enters with its own
-weight in (0, 1]; w = 1 is the ordinary Kalman update, and is the default value of the argument. Weights above 1 are
-accepted: they scale the variance down (V / w < V), as for a more precise measurement. The weight must be positive:
-with w = 0 the variance V / w is infinite and the covariance becomes NaN (0 times infinity in the Joseph form), and a
-negative weight is a negative variance, so `update()` throws `std::invalid_argument` for w <= 0 and for NaN instead of
-returning a corrupted state. A caller that gives a measurement no weight skips the update.
+weight in (0, 1]; w = 1 is the ordinary Kalman update. `update()` has no weight: the filter gives a measurement of
+weight w the variance V / w. The variance must be positive and finite, a precondition: a measurement with no weight is
+not given to `update()`.
 
 **Joseph form: derivation.** Let x be the true state on plane k, e_{k|k-1} = x_{k|k-1} - x the error of the prediction
 and eps = measured - h_k(x) the error of the measurement, with zero mean and
@@ -276,27 +274,24 @@ positive definiteness under rounding when the measurement is precise; the inform
 and is fragile with an inflated prior. The result is symmetrised, as (C + C^T) / 2. The other forms and the conditions
 of their equivalence with the Joseph form are in [Equivalent forms of the covariance update](#equivalent-forms-of-the-covariance-update).
 
-**Outputs.**
+**Chi2.** The annealing filter also calculates the predicted chi2 increment of a measurement, with the unweighted V:
 
 ```
-chi2           = r^2 / (H C_{k|k-1} H^T + V)      predicted chi2 increment, with the unweighted V
-residual       = r
-residual_after = r - (H K) r = r (V / w) / S
+chi2 = r^2 / (H C_{k|k-1} H^T + V)
 ```
 
-The chi2 increment uses the unweighted variance, so that it measures the compatibility of the measurement with the
-prediction independently of the weight; for w = 1 it is r^2 / S. The residual after the update is the linearised
-residual of the updated state: measured - predicted(x_{k|k}) to first order in x_{k|k} - x_{k|k-1}.
+The unweighted variance measures the compatibility of the measurement with the prediction independently of the weight;
+for w = 1 the increment is r^2 / S.
 
-**Implementation.** `update.hpp`, `update.cpp`: `update()` returns an `update_result` (`out`, `residual`, `chi2`,
-`residual_after`); the locals `S`, `K` and `IKH` are S, K and I - K H. The code follows the formulas in matrix form,
+**Implementation.** `update.hpp`, `update.cpp`: `update()` returns the updated state; the locals `S`, `K` and `IKH` are
+S, K and I - K H. The chi2 increment is calculated in `daf.cpp`. The code follows the formulas in matrix form,
 with `ROOT::Math::TensorProd` for the outer products K H and K K^T. The covariance is symmetrised with
 `detail::symmetrize()`, which returns (C + C^T) / 2. The formulas are those of references [1] and [2]; the pulls of
 the [toy fits](validation.md#toy-fits) check the update.
 
 **Approximations.** The measurement model is linearised around x_{k|k-1} (extended Kalman filter): the update is
-exact for a linear model, such as `wire_position`, and for the non-linear `wire_time` the residual after the update is
-first order ([Measurement prediction h](#measurement-prediction-h), "Two measurement models").
+exact for a linear model, such as `expected_distance`, and for the non-linear `expected_tdc` the residual after the
+update is first order ([Measurement prediction h](#measurement-prediction-h), "Two measurement models").
 
 ## Smoother
 

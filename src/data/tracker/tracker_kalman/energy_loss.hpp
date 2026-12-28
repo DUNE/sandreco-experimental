@@ -54,8 +54,8 @@ namespace sand::tracker::kalman {
    *         with K = s_bethe_k, me = CLHEP::electron_mass_c2, Tmax = 2 me beta^2 gamma^2 / (1 + 2 gamma me/M +
    *         (me/M)^2) and delta from density_effect_delta().
    *
-   * With sand::density_effect{} (no Sternheimer parameters) delta is zero: in graphite this overestimates dE/dx by about
-   * 4% at 300 MeV/c, 10% at 1 GeV/c and 15% at 3 GeV/c for a muon. Shell corrections and higher-order terms are
+   * With sand::density_effect{} (no Sternheimer parameters) delta is zero: in graphite this overestimates dE/dx by
+   * about 4% at 300 MeV/c, 10% at 1 GeV/c and 15% at 3 GeV/c for a muon. Shell corrections and higher-order terms are
    * neglected. Below the validity range of the formula the bracket can become negative; the value is returned as is
    * and the caller treats a non-positive result as a stopped particle.
    *
@@ -144,7 +144,7 @@ namespace sand::tracker::kalman {
    * The model is that of heavy charged particles: Bethe-Bloch with the maximum energy transfer to a free electron of a
    * distinguishable particle, the Bohr variance, and no bremsstrahlung. Called where the model is chosen
    * (energy_loss_model(), the material steps) and, so that the error comes before any computation, at the entry of
-   * propagate() with material and of daf_fit(), hence of every fit of a session.
+   * propagate() with material and of daf_fit().
    *
    * @param particle The particle
    * @param caller   Name of the calling function, for the message

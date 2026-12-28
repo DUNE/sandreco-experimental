@@ -1,12 +1,13 @@
 # Kalman filter: using the library
 
-How a reconstruction module uses the library: the target and its parts, the engine and the session, the configuration of
+How a reconstruction module uses the library: the target and its parts, the engine and the fit, the configuration of
 the engine, an example of a fit in a module, and what is public interface. The physics is described in the other pages
 of the [Kalman filter library](README.md).
 
 The [job flow diagram](https://baltig.infn.it/dune/sandreco/-/blob/main/docs/kalman/diagram_job.md) (Mermaid, rendered
 by GitLab only) shows what a job builds before a module fits a track: the geometry, `sand::geoinfo`,
-`sand::material_table`, the engine with its material, one session per module and thread, and the fit of each track.
+`sand::material_table`, the material, the calibration of the wires, the engine with the settings, and the fit of each
+track.
 
 ## Library structure
 
@@ -15,13 +16,13 @@ What the library does not do:
 - no pattern recognition: it does not decide which digits belong to a track. The caller gives it the candidate
   measurements of one track; the deterministic annealing filter weighs them, the two sides of each wire included
   ([Deterministic annealing filter](daf.md));
-- no digit reading and no geometry access: it knows nothing about digits or about the geometry service. The
-  reconstruction modules read the digits and the wire descriptions, build the inputs described in these pages and call the
-  library, so a change in the digit format or in the geometry only affects the modules;
-- no configuration in the functions: they take field, material, calibration and settings as arguments. The shared
-  configuration (reconstruction calibration, propagation settings, settings of the deterministic annealing filter) is
-  held by the engine, a complex data object configured once per job; the field is the one of `sand::geoinfo`, and the
-  material the one of `sand::tracker::tracker_material` ([Engine and session](#engine-and-session)).
+- no digit reading: the reconstruction modules read the digits, build the inputs described in these pages and call the
+  library, so a change in the digit format only affects the modules. A wire is the one of `sand::geoinfo`
+  (`geoinfo::tracker_info::wire`);
+- no configuration in the functions: they take field, material, constants of the wire and settings as arguments. Each of
+  them has its own global in a job: the field `sand::geoinfo`, the material `sand::tracker::tracker_material`, the
+  constants of the wires `sand::tracker::tracker_calibration`, the step of the propagation and the settings of the
+  deterministic annealing filter the engine ([The fit](#the-fit)).
 
 The library is two targets: the formulas, `sand_tracker_tracker_kalman`, in `src/data/tracker/tracker_kalman/`
 (`<tracker_kalman/...>`), and the fit, `sand_tracker_kalman_engine`, in `src/data/tracker/kalman_engine/`, offered by
@@ -32,69 +33,44 @@ second has the annealing filter in `kalman/` (`<kalman_engine/kalman/...>`), the
 - the formulas, plain functions, one file per concept: `propagation.hpp`, `multiple_scattering.hpp`, `energy_loss.hpp`,
   `material_step.hpp`, `expected_measurement.hpp` and `update.hpp`. They work on `sand::tracker::state`
   (`include/tracker/state.h`), and take the field as a `sand::magnetic_field`, the material as a
-  `sand::material_model`, the wire as a `wire_geometry`, the particle as a `sand::particle`, and the calibration and
-  settings as values. The target depends on ROOT `SMatrix` (`ROOT::MathCore`), on the CLHEP units and constants of the
-  Geant4 installation (header only), on `sand_magnetic_field` and on the types of the material component,
-  `sand_material` ([src/data/common/material](../../src/data/common/material/README.md)); not on the material table
-  (`sand_material_table`, which links the Geant4 materials library);
-- the fit: `smoother.hpp`, `track.hpp`, `daf.hpp` and `session.hpp`;
-- the global, the fit service: `engine.hpp`, the complex data object. It uses the core, `sand_geoinfo`,
-  `sand_tracker_tracker_calibration` and `sand_tracker_tracker_material`;
+  `sand::material_model`, the wire as a `sand::geoinfo::tracker_info::wire`, the particle as a `sand::particle`, and
+  the constants of the wire and the step as values. `wire_axes.hpp` has the directions along and across a wire. The
+  target depends on ROOT `SMatrix` (`ROOT::MathCore`), on the CLHEP units and constants of the
+  Geant4 installation (header only), on `sand_geoinfo`, on `sand_magnetic_field` and on the types of the material
+  component, `sand_material` ([src/data/common/material](../../src/data/common/material/README.md)); not on the material
+  table (`sand_material_table`, which links the Geant4 materials library);
+- the fit: `smoother.hpp`, `track.hpp` and `daf.hpp`;
+- the global: `engine.hpp`, the complex data object with the settings;
 - the bridge: `track_conversion.hpp` (the conversions between `kalman::track` and
   `sand::tracker::track`, [Conversion to tracker::track](#conversion-to-trackertrack), and the copy of a state into
   the arrays of a stored state), `hypothesis_summary.hpp` (`add_hypothesis_fit()`)
-  and `kalman_wire.hpp` (`to_wire_geometry()`, and `located_hit`, a hit with
-  its wire and its place in the geometry, from `make_located_hit()`). It uses the core, `sand_geoinfo` and
+  and `kalman_wire.hpp` (`located_hit`, a hit with its wire, the constants of the wire and its place in the geometry,
+  from `make_located_hit()`). It uses the core, `sand_geoinfo`, `sand_tracker_tracker_calibration` and
   `sand_particle_table`, not the engine.
 
 The installed headers are all of the above but `smoother.hpp`, used by `daf.cpp` only (rule 11 of the architecture); the
 tests reach it in the build tree. A module links `sand_tracker_kalman_engine` and gets the three parts.
 
-## Engine and session
-
-The seeder, the combinatorial track finder, the fit and smoother and the vertex fit all need the same magnetic field,
-reconstruction calibration and propagation settings. Two objects hold them: the engine and the session. A third, the
-track, is what the session fits.
+## The fit
 
 **Engine.** Header `engine.hpp`, target `sand_tracker_kalman_engine`. `sand::tracker::kalman::engine` is a global,
-unique complex data object: configured once per job, and every module sees the same instance. It owns the
-configuration (`propagator_settings()`, `daf_settings()`), the constants of the wires
-from `sand::tracker::tracker_calibration` and a pointer to the field of
-`sand::geoinfo`, which it gets from the context in its constructor. It has no field of its own. If `sand::geoinfo` has
-no field, the construction fails with `sand::geoinfo::field_not_configured`.
+unique complex data object: configured once per job, and every module sees the same instance. It has the settings of the
+fit only: the largest step of the propagation (`max_step()`) and the settings of the deterministic annealing filter
+(`daf_settings()`). It is immutable after construction, so many modules and threads can read it at once.
 
-The material is the one of `sand::tracker::tracker_material` ([Configuration](#configuration)).
+**Arguments that go together.** The field, the material and the step are the same in every propagation of a job. A
+module puts them in a `propagation_setup` (`propagation.hpp`), and adds the settings of the annealing filter in a
+`fit_setup` (`daf.hpp`):
 
-The engine is immutable after construction, so many modules and threads can read it at once. It neither propagates nor
-fits. It makes sessions with `make_session()`, which gives them the field, the material and its settings.
+```cpp
+auto const& engine = instance<sand::tracker::kalman::engine>();
+fit_setup const setup{
+    {instance<sand::geoinfo>().field(), instance<sand::tracker::tracker_material>().model(), engine.max_step()},
+    engine.daf_settings()};
+```
 
-**Session.** Header `kalman/session.hpp`, the core. `sand::tracker::kalman::session` is the
-working instance of the fit for one caller. It refers to the field and to the material, and holds copies of the
-calibration, of the propagation settings and of the settings of the deterministic annealing filter. It does the
-operations that use the field and the material: `propagate(state, z_target, particle)` and `fit(track, seed)`, which
-call the free functions `propagate()` and `daf_fit()` with these arguments; `calibration()` gives the calibration to the
-free `wire_time()`. `propagate()` and `fit()` use the material of the session; without layers (`"none"`) the propagation
-is the field-only one, bit for bit.
-
-Multiple scattering takes the logarithm of the Highland formula on the radiation lengths traversed by the track,
-which need no configuration: `fit()` computes them once per track from the material along the seed line between the
-first and the last site, and returns them in `daf_result::traversed_radiation_lengths`; `propagate()` uses the
-material of that propagation, from the plane of the state to `z_target`
-([Process noise matrix Q](propagation.md#process-noise-matrix-q)).
-
-The overloads `propagate(state, z_target, particle, material)` and `fit(track, seed, material)` take a
-`sand::material_model` given by the caller ([Material effects](propagation.md#material-effects)) and ignore that of the
-session: the tests and the studies use them with a `sand::material_map`. The rules of a session:
-
-- one per module and per thread, kept as a member of the module, made at the first event; it does not pass between
-  modules;
-- movable, not copyable;
-- it must not outlive the field and the material, which belong to globals of the job;
-- a default-constructed or moved-from session is unbound, without field nor material: `operator bool` is false, and
-  `propagate()`, `fit()`, `calibration()`, `propagator_settings()` and `daf_settings()` throw `std::logic_error`.
-
-A session can also be built directly, `session(field, material, propagator_config, wire_calibration, daf_config)`: this
-is what the standalone tests do, without geometry.
+The setup refers to the field and to the material of the globals. The constants of the wires are not in it: each
+candidate of a site has those of its own wire, from `sand::tracker::tracker_calibration::at(wire)`.
 
 **Track.** Header `kalman/track.hpp`, the core. `sand::tracker::kalman::track` is the track
 that the core fits. It is internal to the Kalman library: it is not ufw data and does not pass between modules. The
@@ -107,19 +83,22 @@ module that fits converts it to `sand::tracker::track` ([Conversion to tracker::
 | `initial_weights` | input, optional | weights of the first pass, one per candidate; empty: those of the configuration ([Initial weights](daf.md#initial-weights)) |
 | `fit` | result | `daf_result`: smoothed states, weights, residuals, skipped sites, chi2, smoothed chi2, ndf, passes, convergence, in the order of the sites as given, and the direction of the fit |
 
-The particle is in the track, not in the session: one session fits tracks of different particles.
+The particle is in the track, not in the setup: the same setup fits tracks of different particles.
 
-`session::fit(track, seed)` runs the [deterministic annealing filter](daf.md) on the track, with the field, the
-material, the calibration, the propagation settings and the DAF settings of the session. The seed is the starting state
-with its covariance. `fit(track, seed, material)` does the same with the material given by the caller. It returns a
-`daf_outcome`. `track.fit` is valid only if the outcome is
-`ok()`, and each fit overwrites it.
+`daf_fit(track, seed, setup)` runs the [deterministic annealing filter](daf.md) on the track. The seed is the starting
+state with its covariance. It returns a `daf_outcome`. `track.fit` is valid only if the outcome is `ok()`, and each fit
+overwrites it.
 
-**Fit direction.** Both overloads take the direction of the fit as their last argument, `fit_direction::along_motion`
-by default: `fit(track, seed, fit_direction::against_motion)` fits the sites given from the last one the particle
-crosses to the first, from a seed on the last one ([Fit direction](daf.md#fit-direction)). Without the argument the
-fit is the one along the motion, bit for bit as before the argument existed. There is no configuration key: the
-direction is chosen per track by the caller, the module that does the final fit.
+Multiple scattering takes the logarithm of the Highland formula on the radiation lengths traversed by the track, which
+need no configuration: `daf_fit()` computes them once per track from the material along the seed line between the first
+and the last site, and returns them in `daf_result::traversed_radiation_lengths`. Outside a fit they are an argument of
+`propagate()` ([Process noise matrix Q](propagation.md#process-noise-matrix-q)). Without layers (`"none"`) the
+propagation is the field-only one, bit for bit.
+
+**Fit direction.** `daf_fit()` takes the direction of the fit as its last argument, `fit_direction::along_motion`
+by default: `daf_fit(track, seed, setup, fit_direction::against_motion)` fits the sites given from the last one the
+particle crosses to the first, from a seed on the last one ([Fit direction](daf.md#fit-direction)). There is no
+configuration key: the direction is chosen per track by the caller, the module that does the final fit.
 
 The rule recommended to that module, from the studies of [Fit direction](validation.md#fit-direction):
 
@@ -134,9 +113,8 @@ The rule recommended to that module, from the studies of [Fit direction](validat
 - against the motion the seed is on the last site and needs a q/p within about 10-50%; the q/p errors of the
   stopping protons are too small until the straggling is added (issue [170](https://baltig.infn.it/dune/sandreco/-/issues/170)).
 
-The operations that use neither the field nor the material stay free functions: `wire_position()`, `wire_time()`
-(with `session::calibration()`), `update()`, `smooth()`. The free `propagate()`, `wire_time()` and `daf_fit()` stay available with explicit arguments.
-`wire_side()` and `drift_radius()`, the inverses of the time model, are free functions too
+The formulas are plain functions, for a module that needs a single step: `propagate()`, `expected_distance()`,
+`expected_tdc()`, `wire_side()` and `update()`
 ([Measurement prediction h](measurement_update.md#measurement-prediction-h)).
 
 Since the library is compiled once, every module runs the same code, instead of its own copy of header-only functions
@@ -155,17 +133,16 @@ The energy loss of the library is that of heavy charged particles: Bethe-Bloch, 
 Electrons and positrons are rejected until their energy-loss model exists (issue
 [174](https://baltig.infn.it/dune/sandreco/-/issues/174)), with `std::invalid_argument`, a usage error and not an
 outcome of the fit. The core rejects them by their PDG code (`reject_electron()`, `energy_loss.hpp`) at the entry of
-`daf_fit()` (every `session::fit()`, with or without material) and of `propagate()` with material, before any
-computation, and where the energy-loss model is chosen (`energy_loss_model()`, `material_step()`,
-`material_step_mixture()`).
+`daf_fit()` and of `propagate()`, with or without layers, before any computation, and where the energy-loss model is
+chosen (`energy_loss_model()`, `material_step()`, `material_step_mixture()`).
 
-The field-only `propagate()` (and `session::propagate_in_field()`) uses the particle only for the time of flight and
-accepts any charged particle. Issue 174 lifts the rejection. The limit is listed in
+`propagate_in_field()` uses the particle only for the time of flight and accepts any charged particle. Issue 174 lifts
+the rejection. The limit is listed in
 [Known limits and planned extensions](propagation.md#known-limits-and-planned-extensions).
 
 ## Configuration
 
-The engine is configured in the `"globals"` section of the job. It needs `sand::geoinfo` with a field,
+The engine is configured in the `"globals"` section of the job. A fit also needs `sand::geoinfo` with a field,
 `sand::tracker::tracker_calibration` for the constants of the wires,
 `sand::tracker::tracker_material` for the material, which with `"map"` needs `sand::material_table`, and
 `sand::root_tgeomanager` for the geometry;
@@ -182,7 +159,7 @@ Every key of the engine is required:
                                            "time_resolution" : 3.5, "t0" : 0.0 },
   "sand::tracker::tracker_material" : { "type" : "map" },
   "sand::tracker::kalman::engine" : {
-    "propagator" : { "max_step" : 50.0, "max_slope" : 1000.0 },
+    "max_step" : 50.0,
     "daf" : { "temperatures" : [81, 81, 9, 4, 1, 1], "chi2_cut" : 9.0, "max_iterations" : 10,
               "convergence_threshold" : 0.001, "min_weight" : 0.001, "anneal_variance" : true,
               "initial_weights" : "equal", "final_prior_scale" : 1e4 }
@@ -192,8 +169,7 @@ Every key of the engine is required:
 
 | Parameter Name                | Type       | Unit  | Description                                                       |
 |-------------------------------|------------|-------|-------------------------------------------------------------------|
-| `propagator.max_step`         | `double`   | mm    | Maximum Runge-Kutta step.                                         |
-| `propagator.max_slope`        | `double`   |       | Propagation fails if \|tx\| or \|ty\| exceed it.                    |
+| `max_step`                    | `double`   | mm    | Maximum Runge-Kutta step.                                         |
 | `daf.temperatures`            | `double[]` |       | Annealing schedule, one pass per temperature ([Deterministic annealing filter](daf.md)).      |
 | `daf.chi2_cut`                | `double`   |       | Cutoff chi2 of the weights.                                       |
 | `daf.max_iterations`          | `int`      |       | Maximum number of extra passes at T = 1.                          |
@@ -210,32 +186,33 @@ The key `"type"` of `sand::tracker::tracker_material`:
 | `"map"` | the layers of the tracker stations ([Material models](propagation.md#material-models)) | `sand::material_table` in `"globals"` |
 | `"none"` | no material: propagation in the field only | |
 
-Step and slope must be positive. The temperatures, the cutoff, the convergence threshold and
+The step must be positive. The temperatures, the cutoff, the convergence threshold and
 the final prior scale must be positive, `max_iterations` a non-negative integer and `anneal_variance` a boolean. The
-DAF settings must also pass `check()` ([Settings](daf.md#settings)): `min_weight` in [0, 1), `final_prior_scale` at least 1. The engine has no `"field"` key: the field is configured by
-the `"field_model"` key of `sand::geoinfo` (`docs/geoinfo.md`), and a `"field"` key in the engine is an unknown key.
+DAF settings must also pass `check()` ([Settings](daf.md#settings)): `min_weight` in [0, 1), `final_prior_scale` at
+least 1. The field is configured by the `"field_model"` key of `sand::geoinfo` (`docs/geoinfo.md`). The largest slope of
+a propagation is a constant of the code, `s_max_slope` = 1000: a propagation fails if \|tx\| or \|ty\| exceed it.
 
 The constants of the wires (`wire_calibration`: drift velocity, wire velocity, time resolution, t0) are what the
 reconstruction assumes. They are kept separate from the parameters of the digitization, even when they have the same
 values.
 
-**No defaults in the code.** The structs that carry the parameters (`propagator_config`,
-`daf_config`) have no default values: their members start not set (NaN, `s_unset_int`, no temperature), which their
-`check()` rejects. `propagate()` has no default settings argument. The settings are checked once, by their owner: the
-engine reads every key (`common/utils/settings_reader.h`) and checks the structs with `check()`; `propagate()` and
+**No defaults in the code.** The struct `daf_config` has no default values: its members start not set (NaN,
+`s_unset_int`, no temperature), which its `check()` rejects. `propagate()` has no default step. The settings are checked
+once, by their owner: the engine reads and checks every key (`common/utils/settings_reader.h`); `propagate()` and
 `daf_fit()` do not check them again (their precondition). Every key of the configuration is required: a missing key
-is a `std::invalid_argument` that names it with its full path (for example `propagator.max_step`), and unknown
+is a `std::invalid_argument` that names it with its full path (for example `daf.chi2_cut`), and unknown
 keys are rejected, so a misspelt key is an error and not a silent default. Code that builds the structs directly (tests, standalone tools)
-sets every member. The rule applies to configuration parameters, not to function arguments: the weight of `update()`
-defaults to 1 ([Gain K and update](measurement_update.md#gain-k-and-update)). Physical constants come from CLHEP ([Units, frame and field](conventions.md#units-frame-and-field)), masses and charges from the particle
-table. The only fixed numbers are the empirical
-constants of the Highland formula, `s_highland_e0` and `s_highland_log_coefficient` ([Process noise matrix Q](propagation.md#process-noise-matrix-q)).
+sets every member. Physical constants come from CLHEP ([Units, frame and field](conventions.md#units-frame-and-field)),
+masses and charges from the particle table. The only fixed numbers are the empirical
+constants of the Highland formula, `s_highland_e0` and `s_highland_log_coefficient`
+([Process noise matrix Q](propagation.md#process-noise-matrix-q)), and the largest slope `s_max_slope`.
 
 ## How a module uses it
 
-A process links `sand_tracker_kalman_engine` in its CMakeLists, keeps a session as a member and makes it at the
-first event. One step of a forward fit, as a reconstruction module would write it (steps 1 to 3 of [The Kalman filter in brief](kalman_in_brief.md)), and
-then the fit of a whole track with the deterministic annealing filter:
+A process links `sand_tracker_kalman_engine` and `sand_tracker_tracker_material` in its CMakeLists. One step of a
+forward fit, as a reconstruction module would write it (steps 1 to 3 of
+[The Kalman filter in brief](kalman_in_brief.md)), and then the fit of a whole track with the deterministic annealing
+filter:
 
 ```cpp
 #include <kalman_engine/engine.hpp>
@@ -243,39 +220,34 @@ then the fit of a whole track with the deterministic annealing filter:
 
 using namespace sand::tracker::kalman;
 
-session m_kf; // member of the process, unbound until the first event
-
-// in run()
-if (!m_kf) {
-  m_kf = instance<engine>().make_session();
-}
-auto const& calibration = m_kf.calibration();
+// in run(), with setup the fit_setup above and hit a located_hit (its wire, the constants of the wire and its TDC)
 auto const& muon = instance<sand::particle_table>().at(13);
+int side; // left-right hypothesis
 
-wire_geometry const w(head, tail);   // ends from the wire description of the geometry service
-double tdc;                          // from the digit
-int side;                            // left-right hypothesis
-
-auto prop = m_kf.propagate(current, w.z(), muon); // with the material of the job
-if (!prop) {
+double const z = hit.wire->z();
+double const radiation_lengths =
+    setup.propagation.material.radiation_lengths(current.position(), current.direction(), z);
+auto const predicted = propagate(current, z, muon, radiation_lengths, setup.propagation);
+if (!predicted) {
   // track lost
 }
-auto const pred = wire_time(prop->out, w, side, m_kf.calibration());
-auto const upd  = update(prop->out, pred, tdc, calibration.time_resolution * calibration.time_resolution);
-steps.push_back({prop->out, upd.out, prop->F});
-current = upd.out;
+auto const expected = expected_tdc(predicted->state, *hit.wire, side, hit.calibration);
+double const variance = hit.calibration.time_resolution * hit.calibration.time_resolution;
+state const updated   = update(predicted->state, expected, {hit.tdc, variance});
+steps.push_back({predicted->state, updated, predicted->jacobian});
+current = updated;
 
 // The whole track with the deterministic annealing filter (daf.md)
 track trk;
 trk.particle = muon;
 for (...) {                          // one site per wire plane, along the motion
-  site s{w.z(), {}};
-  s.candidates.push_back({w, tdc, +1, digit_index}); // both sides of the wire
-  s.candidates.push_back({w, tdc, -1, digit_index});
+  site s{hit.wire->z(), {}};
+  s.candidates.push_back({hit.wire, hit.calibration, hit.tdc, +1, hit.hit}); // both sides of the wire
+  s.candidates.push_back({hit.wire, hit.calibration, hit.tdc, -1, hit.hit});
   trk.sites.push_back(s);
 }
 state const seed = ...;              // from the track finder: parameters and covariance
-auto const outcome = m_kf.fit(trk, seed);         // with the material of the engine, along the motion
+auto const outcome = daf_fit(trk, seed, setup); // along the motion
 if (!outcome.ok()) {
   // outcome.status, outcome.reason; trk.fit is empty
 }
@@ -285,16 +257,16 @@ if (!outcome.ok()) {
 // A track that stops in the tracker: the sites in reverse order, the seed on the last site along the motion
 std::reverse(trk.sites.begin(), trk.sites.end());
 state const end_seed = ...;          // on the last site along the motion, with its covariance
-auto const back = m_kf.fit(trk, end_seed, fit_direction::against_motion);
+auto const back = daf_fit(trk, end_seed, setup, fit_direction::against_motion);
 // trk.fit.states.back(): the state on the first site the particle crosses
 ```
 
-After the last plane, `smooth(steps)` gives the smoothed states (step 4). `fit()` does the loop, the update with
+After the last plane, `smooth(steps)` gives the smoothed states (step 4). `daf_fit()` does the loop, the update with
 weights and the smoothing itself.
 
 ## Conversion to tracker::track
 
-`kalman::track` is internal to the library ([Engine and session](#engine-and-session), paragraph "Track"). The persistent track is
+`kalman::track` is internal to the library ([The fit](#the-fit), paragraph "Track"). The persistent track is
 `sand::tracker::track` (`include/tracker/track.h`), which holds plain types only and keys into the store of tracker
 hits, `tracker_hits` (`sand::tracker::wire_hit`, `include/tracker/wire_hit.h`, one hit per digit, filled by the module
 `sand::tracker::hit_builder`). The conversions are in the bridge, headers `track_conversion.hpp` and
@@ -306,7 +278,7 @@ with `key()` of the store.
 
 **To tracker::track.** `to_tracker_track()` always gives a track:
 
-- with the outcome of a fit (`to_tracker_track(trk, outcome, fit_hypothesis, motion, dir, hits, calibration)`): with
+- with the outcome of a fit (`to_tracker_track(trk, outcome, fit_hypothesis, motion, dir, hits)`): with
   an ok outcome, the smoothed states with their covariance (lower triangle), chi2, ndf and, for each candidate, weight,
   residual, resolved drift radius and pull; with a failed one, its status and reason (`status_reason`), and NaN in the
   fit quantities;
@@ -352,12 +324,12 @@ do.
 #include <kalman_engine/kalman_bridge/track_conversion.hpp>
 
 auto const& hits = sand::tracker::tracker_hits_store();
-auto const outcome = m_kf.fit(trk, seed, dir);
-auto tt = to_tracker_track(trk, outcome, 13, seed.direction, dir, hits, m_kf.calibration());
+auto const outcome = daf_fit(trk, seed, setup, dir);
+auto tt = to_tracker_track(trk, outcome, 13, seed.motion, dir, hits);
 
 // the same sites fitted as a proton: its summary next to the muon fit
 kalman::track as_proton{instance<sand::particle_table>().at(2212), trk.sites, {}};
-add_hypothesis_fit(tt, as_proton, m_kf.fit(as_proton, seed, dir), 2212);
+add_hypothesis_fit(tt, as_proton, daf_fit(as_proton, seed, setup, dir), 2212);
 ```
 
 The conversion to `sand::reco::track` (`include/common/track.h`) waits for a consumer.
@@ -372,22 +344,21 @@ converts it and computes its quality, in `seeding/seed_fit_interface.hpp`, with 
 
 - `to_kalman_state(seed)` gives the `sand::tracker::state` that starts the fit (the same layout table as the tracks);
   `set_seed_state(seed, state)` writes a state into a seed;
-- `seed_quality(seed, located_hits, session)` (the hits as `located_hit`, one per key of the seed and in its order; an
-  overload takes the store and `sand::geoinfo::tracker_info` and builds them) returns `{reason, chi2, ndf}`, the only
-  source of the chi2 and ndf of a seed. Each hit is predicted with the measurement model of the DAF, `wire_time()` with
-  the side the sign of the distance d (so the drift term is |d| / v_d: no left-right choice), on the state propagated to
-  its wire by `session::propagate_in_field()` at beta = 1 (`s_seed_time_particle`, the particle of the time of a
-  seed); chi2 is the sum of the squared TDC residuals over `time_resolution^2`, and ndf = hits - 6. The state is exact:
-  no covariance, multiple scattering or energy loss. A seed with fewer than 7 hits is refused (`std::invalid_argument`),
-  as are a hit twice, a state not finite and hits that do not match the keys. The failures that depend on the data are
-  returned, not thrown, as for `daf_fit()`: the propagation to the plane of a wire fails (for example a state too steep
-  for the propagator) or a residual is not finite (a TDC that is not finite); the result then has a reason naming the
-  hit and the failure, chi2 NaN and ndf 0, and a seeder drops the seed. chi2 and ndf are valid only if `ok()`, which is
-  an empty reason.
+- `seed_quality(seed, located_hits, field, max_step)` (the hits as `located_hit`, one per key of the seed and in its
+  order; an overload takes the store, `sand::geoinfo::tracker_info` and the calibration of the wires and builds them)
+  returns `{reason, chi2, ndf}`, the only source of the chi2 and ndf of a seed. Each hit is predicted with the
+  measurement model of the DAF, `expected_tdc()` with the side the sign of the distance d (so the drift term is |d| /
+  v_d: no left-right choice), on the state propagated to its wire by `propagate_in_field()` at beta = 1
+  (`s_seed_time_particle`, the particle of the time of a seed); chi2 is the sum of the squared TDC residuals over
+  `time_resolution^2` of the wire, and ndf = hits - 6. The state is exact: no covariance, multiple scattering or energy
+  loss. A seed with fewer than 7 hits is refused (`std::invalid_argument`), as are a hit twice, a state not finite and
+  hits that do not match the keys. The failures that depend on the data are returned, not thrown, as for `daf_fit()`:
+  the propagation to the plane of a wire fails (for example a state too steep for the propagator) or a residual is not
+  finite (a TDC that is not finite); the result then has a reason naming the hit and the failure, chi2 NaN and ndf 0,
+  and a seeder drops the seed. chi2 and ndf are valid only if `ok()`, which is an empty reason.
 
-`session::propagate_in_field()` is the field-only propagation of a session whatever its material: a session of a
-`"map"` engine refuses a massless hypothesis in `propagate()` (energy loss), and a seed needs the time of flight
-at beta = 1.
+The seeds use `propagate_in_field()`, and not `propagate()`, because the particle of the time of a seed is massless: it
+has a time of flight, at beta = 1, but no energy loss. This is temporary, until the new `seed_finder`.
 
 ```cpp
 #include <seeding/seed_fit_interface.hpp>
@@ -397,7 +368,9 @@ using namespace sand::tracker::seeding;
 seed sd;
 set_seed_state(sd, fitted_state);
 sd.hits = keys_of_the_hits; // sorted, each once
-auto const q = seed_quality(sd, hits, instance<sand::geoinfo>().tracker(), m_kf);
+auto const& geo = instance<sand::geoinfo>();
+auto const q = seed_quality(sd, hits, geo.tracker(), instance<sand::tracker::tracker_calibration>(), geo.field(),
+                            instance<sand::tracker::kalman::engine>().max_step());
 if (!q.ok()) {
   UFW_DEBUG("{}", q.reason); // drop the seed
 } else {
@@ -437,7 +410,7 @@ table; the Kalman library does not depend on it, nor it on the Kalman library.
 - consecutive digits of the particle on the same wire plane are the candidates of one site, both sides of each wire.
   The fit needs sites strictly monotonic in z, so the track stops where the particle turns back in z (a loop or a
   backscatter): the digits after the turn are not on the track;
-- the direction of the fit follows the rule of [Engine and session](#engine-and-session), with the truth: against the
+- the direction of the fit follows the rule of [The fit](#the-fit), with the truth: against the
   motion if the particle stops in the tracker (it ends at rest, not in an inelastic interaction nor in a decay in
   flight, anywhere inside the tracker envelope, targets and frames included), along it otherwise (key `direction`
   `"truth_rule"`); `"along"` or `"against"` force a direction;
@@ -468,13 +441,12 @@ The framework test `506_tracker_ideal_tracks` runs it after the digitization and
 ## Public interface and namespace detail
 
 Everything in `sand::tracker::kalman` is the public interface, used by the reconstruction modules, but the
-smoother of `smoother.hpp` (`smooth()`), which is not installed: the modules reach it through `daf_fit()` and
-`session::fit()`.
+smoother of `smoother.hpp` (`smooth()`), which is not installed: the modules reach it through `daf_fit()`.
 
 The nested namespace `sand::tracker::kalman::detail` holds helpers that are not part of that interface:
 
-- `detail::derivatives()`: right-hand side of the equations of motion and its Jacobian, used by `propagate()`;
-- `detail::wire_distance()`: distance of closest approach and position along the wire, used by `wire_time()`,
+- `detail::derivatives()`: right-hand side of the equations of motion and its Jacobian, used by `propagate_in_field()`;
+- `detail::wire_distance()`: distance of closest approach and position along the wire, used by `expected_tdc()`,
   `wire_side()` and `drift_radius()`;
 - `detail::symmetrize()`: symmetric part (C + C^T) / 2 of a general matrix, used by `update()` and `smooth()` to store
   the new covariance ([Gain K and update](measurement_update.md#gain-k-and-update)).

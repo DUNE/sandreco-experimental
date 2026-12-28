@@ -8,13 +8,10 @@
 #include <magnetic_field/magnetic_field.hpp>
 #include <material/material_model.hpp>
 
-#include <common/utils/settings_checks.h>
-
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
 #include <optional>
-#include <string>
 
 /**
  * @file propagation.hpp
@@ -62,9 +59,9 @@
  * The derivation of these equations and of the Jacobian is in docs/kalman/propagation.md, sections "Propagator f"
  * and "Propagation matrix F".
  *
- * A second overload of propagate() crosses the layers given by a sand::material_model: energy loss and multiple
- * scattering are applied at the centre of each layer (material_step.hpp; docs/kalman/propagation.md, section "Material
- * effects").
+ * propagate_in_field() solves these equations; propagate() also crosses the layers of a sand::material_model: energy
+ * loss and multiple scattering are applied at the centre of each layer (material_step.hpp; docs/kalman/propagation.md,
+ * section "Material effects").
  */
 
 /**
@@ -72,18 +69,17 @@
  * @brief Kalman filter library for the SAND tracker: track state, propagation in a magnetic field, wire measurement
  * models, update and smoother. The measurement model applies to drift chambers and straw tubes alike.
  *
- * One library, sand_tracker_kalman_engine, in three parts. The core (kalman/) is independent of the digit format and
- * of the geometry service: it takes the field as a sand::magnetic_field, the particle as a sand::particle, and the
- * calibration and settings as values; sand::tracker::kalman::session holds them for one caller. The global
- * sand::tracker::kalman::engine (engine.hpp) holds the configuration of the job and makes the sessions with the field
- * of sand::geoinfo. The bridge (kalman_bridge/) converts the Kalman tracks to the tracker types.
+ * Two libraries. sand_tracker_tracker_kalman has the formulas as plain functions, one file per concept, which receive
+ * the field, the material, the constants of the wire and the step as arguments. sand_tracker_kalman_engine has the
+ * annealing filter (kalman/), the conversions to the tracker types (kalman_bridge/) and the global
+ * sand::tracker::kalman::engine with the settings of the job.
  */
 /**
  * @namespace sand::tracker::kalman::detail
  * @brief Helpers that are not part of the public interface of the library.
  *
  * The functions in this namespace (detail::derivatives(), detail::wire_distance(), detail::symmetrize()) are building
- * blocks of the public functions propagate(), wire_time(), wire_side(), drift_radius(), update() and smooth().
+ * blocks of the public functions propagate(), expected_tdc(), wire_side(), update() and smooth().
  * Reconstruction modules should not call them. They are declared in the headers, and not hidden in the .cpp files, only
  * because the standalone tests check them directly against analytic results, finite differences and exact expectations.
  * See docs/kalman/usage.md, section "Public interface and namespace detail".
@@ -95,30 +91,20 @@ namespace sand::tracker::kalman {
   /// number in tesla
   inline constexpr double s_kappa = CLHEP::c_light * CLHEP::tesla;
 
-  /**
-   * @brief Settings of the Runge-Kutta propagation.
-   *
-   * No default values: every tunable parameter comes from the configuration (keys `propagator.max_step` and
-   * `propagator.max_slope` of the engine). The members start at NaN (not set), which check(const propagator_config&)
-   * rejects; code that builds the struct directly sets both members.
-   */
-  struct propagator_config {
-    double max_step{sand::utils::s_nan};  ///< Maximum Runge-Kutta step [mm]
-    double max_slope{sand::utils::s_nan}; ///< Propagation fails if |tx| or |ty| exceed this
+  /// A propagation fails if |tx| or |ty| exceeds this
+  inline constexpr double s_max_slope = 1000.;
+
+  /// A propagated state.
+  struct propagation {
+    sand::tracker::state state;              ///< State on the target plane, with its covariance
+    sand::tracker::state::matrix_t jacobian; ///< The 6 x 6 matrix F, d(state)/d(initial state)
   };
 
-  /**
-   * @brief Check the settings of the propagation: the check of their owner, the engine, on its configuration.
-   * @param cfg The settings
-   * @return The first problem, naming the key of the engine (propagator.max_step, propagator.max_slope: finite and
-   *         positive), or nothing; NaN (not set) is a problem
-   */
-  std::optional<std::string> check(const propagator_config& cfg);
-
-  /// Output of propagate().
-  struct propagation_result {
-    state out;  ///< State on the target plane, covariance transported as F C F^T
-    state::matrix_t F; ///< Transport Jacobian
+  /// What every propagation of a job shares: the arguments of propagate() that always go together.
+  struct propagation_setup {
+    const sand::magnetic_field& field;    ///< Magnetic field, that of sand::geoinfo
+    const sand::material_model& material; ///< Material, that of sand::tracker::tracker_material
+    double max_step;                      ///< Maximum Runge-Kutta step [mm], finite and positive
   };
 
   namespace detail {
@@ -140,16 +126,16 @@ namespace sand::tracker::kalman {
   } // namespace detail
 
   /**
-   * @brief Propagate a state to the plane z_target.
-   * @param in      Input state (its covariance is transported).
-   * @param z_target Target plane [mm]. May be upstream or downstream of in.z.
-   * @param particle Particle (mass and |q|), used only for the time of flight
-   *                (no effect for q/p = 0, where beta = 1).
-   * @param field   Magnetic field, read at each Runge-Kutta stage (field in T at a global position in mm)
-   * @param cfg     Runge-Kutta settings (no default: from the configuration).
-   * @return The propagated state and Jacobian, or nothing if the track becomes too steep.
-   * @pre cfg passes check(const propagator_config&), max_step and max_slope finite and positive: not checked here, its
-   *      owner (the engine) checks it on its configuration
+   * @brief Propagate a state to the plane z through the magnetic field only, without material.
+   *
+   * Temporary: used by the seeds, until the new seed_finder, and inside propagate().
+   *
+   * @param in       Initial state (its covariance is transported)
+   * @param z        Target plane [mm], upstream or downstream of in.z
+   * @param particle Particle (mass and |q|), used only for the time of flight (no effect for q/p = 0, where beta = 1)
+   * @param field    Magnetic field, read at each Runge-Kutta stage (field in T at a global position in mm)
+   * @param max_step Maximum Runge-Kutta step [mm], finite and positive (not checked)
+   * @return The propagated state, or nothing if the track becomes too steep (s_max_slope)
    * @pre particle is charged, not checked
    *
    * The direction of motion is a property of the particle (in.motion) and is not changed by propagating to a
@@ -157,42 +143,35 @@ namespace sand::tracker::kalman {
    *
    * See docs/kalman/propagation.md, section "Propagator f".
    */
-  std::optional<propagation_result> propagate(const state& in, double z_target, const sand::particle& particle,
-                                              const sand::magnetic_field& field, const propagator_config& cfg);
+  std::optional<propagation> propagate_in_field(const state& in, double z, const sand::particle& particle,
+                                                const sand::magnetic_field& field, double max_step);
 
   /**
-   * @brief Propagate a state to the plane z_target through the magnetic field and the material.
-   * @param in       Input state (its covariance is transported).
-   * @param z_target Target plane [mm]. May be upstream or downstream of in.z.
-   * @param particle Particle (mass and |q|): time of flight, momentum p = |q| / |q/p|, energy loss and
-   *                 scattering angle.
-   * @param field    Magnetic field, as in the field-only propagate().
-   * @param material Material, queried once for the layers between in.z and z_target.
-   * @param traversed_radiation_lengths Radiation lengths T traversed by the track, for the logarithm of the Highland
+   * @brief Propagate a state to the plane z through the magnetic field and the material.
+   * @param in       Initial state (its covariance is transported)
+   * @param z        Target plane [mm], upstream or downstream of in.z
+   * @param particle Particle (mass and |q|): time of flight, momentum p = |q| / |q/p|, energy loss and scattering
+   *                 angle
+   * @param radiation_lengths Radiation lengths traversed by the whole track, for the logarithm of the Highland
    *                 formula [X0], the same for every layer (highland_theta0()): in a fit, the material along the seed
-   *                 line from the first to the last site; outside a fit (session::propagate()), the material of this
-   *                 propagation, both from sand::material_model::radiation_lengths().
-   * @param cfg      Runge-Kutta settings (no default: from the configuration).
-   * @return The propagated state and Jacobian, or nothing if the track becomes too steep or stops in the material.
-   * @pre cfg passes check(const propagator_config&), as for the field-only propagate()
-   * @throws ufw::exception as the field-only propagate(); std::invalid_argument, before any
-   *         computation and whether layers are crossed or not, for an electron or a
-   *         positron (reject_electron(), until issue 174) or if
-   *         traversed_radiation_lengths is negative or not finite (check_traversed_radiation_lengths()).
+   *                 line from the first to the last site; in the track finder, the material of the stretch
+   * @param setup    Field, material and step
+   * @return The propagated state, or nothing if the track becomes too steep or stops in the material
+   * @throws std::invalid_argument, before any computation and whether layers are crossed or not, for an electron or a
+   *         positron (reject_electron(), until issue 174) or if radiation_lengths is negative or not finite
+   *         (check_traversed_radiation_lengths())
    *
-   * For each crossed layer, in order: propagate in the field (field-only propagate()) to the layer centre, apply the
-   * energy loss to q/p and add the scattering noise (material_step() with traversed_radiation_lengths); then
-   * propagate to z_target. The energy is lost when the propagation goes along the motion and gained when it goes
-   * against it (energy_loss_sign()).
+   * For each crossed layer, in order: propagate in the field to the layer centre, apply the energy loss to q/p and add
+   * the scattering noise (material_step()); then propagate to z. The energy is lost when the propagation goes along the
+   * motion and gained when it goes against it (energy_loss_sign()).
    *
    * The covariance is accumulated step by step as C <- F_k C F_k^T + Q_k, so the returned covariance includes the
-   * noise. The returned F is the product of all the Jacobians, field and material steps, without noise, as the
-   * smoother expects. With no layers crossed the result is the one of the field-only propagate(), bit for bit.
+   * noise. The jacobian is the product of all the Jacobians, field and material steps, without noise, as the smoother
+   * expects. With no layers crossed the result is the one of propagate_in_field(), bit for bit.
    *
    * See docs/kalman/propagation.md, section "Material effects".
    */
-  std::optional<propagation_result> propagate(const state& in, double z_target, const sand::particle& particle,
-                                              const sand::magnetic_field& field, const sand::material_model& material,
-                                              double traversed_radiation_lengths, const propagator_config& cfg);
+  std::optional<propagation> propagate(const state& in, double z, const sand::particle& particle,
+                                       double radiation_lengths, const propagation_setup& setup);
 
 } // namespace sand::tracker::kalman

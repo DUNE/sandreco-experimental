@@ -2,6 +2,8 @@
 #include "seed_fit_interface.hpp"
 
 #include <kalman_engine/kalman_bridge/track_conversion.hpp>
+#include <tracker_kalman/expected_measurement.hpp>
+#include <tracker_kalman/propagation.hpp>
 
 #include <ufw/utils.hpp>
 
@@ -44,7 +46,8 @@ namespace sand::tracker::seeding {
   }
 
   seed_quality_result seed_quality(const sand::tracker::seed& s,
-                                   const std::vector<sand::tracker::kalman::located_hit>& hits, kalman::session& kf) {
+                                   const std::vector<sand::tracker::kalman::located_hit>& hits,
+                                   const sand::magnetic_field& field, double max_step) {
     constexpr char const* name = "sand::tracker::seeding::seed_quality";
     // ndf = hits - s_dim must be at least 1: the hits must outnumber the parameters x, y, tx, ty, q/p, t
     if (s.hits.size() < kalman::s_min_measurements) {
@@ -74,8 +77,6 @@ namespace sand::tracker::seeding {
         || std::any_of(s.state.begin(), s.state.end(), [](double x) { return !std::isfinite(x); })) {
       UFW_EXCEPT(std::invalid_argument, fmt::format("{}: the state of the seed is not finite", name));
     }
-    auto const& calibration = kf.calibration();
-    double const variance   = calibration.time_resolution * calibration.time_resolution;
     seed_quality_result q;
     // A failure that depends on the data: the reason, chi2 NaN and ndf 0
     auto const failure = [](std::string reason) {
@@ -85,26 +86,28 @@ namespace sand::tracker::seeding {
       return f;
     };
     for (auto const& h : hits) {
-      kalman::wire_geometry const& w = h.wire;
-      auto const p                   = kf.propagate_in_field(st, w.z(), s_seed_time_particle);
-      if (!p) {
+      double const z   = h.wire->z();
+      auto const there = kalman::propagate_in_field(st, z, s_seed_time_particle, field, max_step);
+      if (!there) {
         return failure(fmt::format("{}: the propagation of the seed from z = {} mm to the plane z = {} mm of the wire "
                                    "of hit {} failed",
-                                   name, st.z, w.z(), h.hit));
+                                   name, st.z, z, h.hit));
       }
       // The unsigned distance: the side is the one of the state
-      double const r = h.tdc - kalman::wire_time(p->out, w, kalman::wire_side(p->out, w), calibration).value;
+      int const side = kalman::wire_side(there->state, *h.wire);
+      double const r = h.tdc - kalman::expected_tdc(there->state, *h.wire, side, h.calibration).value;
       if (!std::isfinite(r)) {
         return failure(fmt::format("{}: the residual of hit {} is not finite (TDC {} ns)", name, h.hit, h.tdc));
       }
-      q.chi2 += r * r / variance;
+      q.chi2 += r * r / (h.calibration.time_resolution * h.calibration.time_resolution);
     }
     q.ndf = static_cast<int>(s.hits.size()) - static_cast<int>(state::s_dim);
     return q;
   }
 
   seed_quality_result seed_quality(const sand::tracker::seed& s, const sand::tracker::tracker_hits& hits,
-                                   const sand::geoinfo::tracker_info& geo, kalman::session& kf) {
+                                   const sand::geoinfo::tracker_info& geo, const tracker_calibration& calibration,
+                                   const sand::magnetic_field& field, double max_step) {
     std::vector<kalman::located_hit> located;
     located.reserve(s.hits.size());
     for (auto const& k : s.hits) {
@@ -113,9 +116,9 @@ namespace sand::tracker::seeding {
                                                   "of the store",
                                                   k.get(), hits.size()));
       }
-      located.push_back(kalman::make_located_hit(k, hits, geo));
+      located.push_back(kalman::make_located_hit(k, hits, geo, calibration));
     }
-    return seed_quality(s, located, kf);
+    return seed_quality(s, located, field, max_step);
   }
 
 } // namespace sand::tracker::seeding
