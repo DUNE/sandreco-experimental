@@ -151,7 +151,7 @@ namespace sand::tracker::kalman {
    *      owner (the engine) checks it on its configuration
    * @pre particle is charged, not checked
    *
-   * The direction of motion is a property of the particle (in.direction) and is not changed by propagating to a
+   * The direction of motion is a property of the particle (in.motion) and is not changed by propagating to a
    * plane on the other side: propagating a forward-going track to smaller z simply runs the equations backwards.
    *
    * See docs/kalman/propagation.md, section "Propagator f".

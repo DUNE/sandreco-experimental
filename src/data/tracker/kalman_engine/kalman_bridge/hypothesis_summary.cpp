@@ -94,11 +94,11 @@ namespace sand::tracker::kalman {
       }
       auto const& first =
           trk.fit.direction == fit_direction::along_motion ? trk.fit.states.front() : trk.fit.states.back();
-      if (first.direction != t.z_direction) {
+      if (sign(first.motion) != t.z_direction) {
         UFW_EXCEPT(std::invalid_argument,
                    fmt::format("sand::tracker::kalman::add_hypothesis_fit: the direction of p_z of the fit is {}, "
                                "not {}",
-                               first.direction, t.z_direction));
+                               sign(first.motion), t.z_direction));
       }
     }
     t.hypotheses.push_back(hypothesis_summary(trk, outcome, code));

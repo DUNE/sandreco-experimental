@@ -66,9 +66,9 @@ namespace sand::tracker::seeding::triplets {
      * @param frame      Bending frame
      * @param z_seed     Plane of the state [mm]
      * @param line_chi2  Output: chi2 of the line u(s), from the variances of b . P of the points
-     * @return The state, direction +1, T = 0 and a zero covariance; std::nullopt if two points coincide in the bending
-     *         plane, if the motion at the last point is not towards +w and +z, or if a point has no variance
-     *         along B
+     * @return The state, moving downstream, with T = 0 and a zero covariance; std::nullopt if two points coincide in
+     *         the bending plane, if the motion at the last point is not towards +w and +z, or if a point has no
+     *         variance along B
      */
     std::optional<sand::tracker::state> circle_state(const station_point& p1, const station_point& p2,
                                                      const station_point& p3, const bending_frame& frame, double z_seed,

@@ -66,7 +66,7 @@ namespace sand::tracker::kalman {
     double const L  = z_target - z;
     int const nst   = std::max(1, static_cast<int>(std::ceil(std::abs(L) / cfg.max_step)));
     double const h  = L / nst;
-    int const sigma = in.direction; // sign of p_z
+    int const sigma   = sign(in.motion);
 
     // Stage i (notation of docs/kalman/propagation.md): the field b_i is read at the position of the stage state,
     // f_i (phi_i in that page) and A_i are evaluated there, and J_i is the matching stage of the Jacobian. Reading the
@@ -105,7 +105,7 @@ namespace sand::tracker::kalman {
 
     res.out.z         = z_target;
     res.out.par       = s;
-    res.out.direction = sigma;
+    res.out.motion    = in.motion;
     res.out.cov       = ROOT::Math::Similarity(res.F, in.cov);
     return res;
   }
@@ -116,11 +116,11 @@ namespace sand::tracker::kalman {
     // Before any computation, whether layers are crossed or not: the result must not depend on the material found
     reject_electron(particle, "sand::tracker::kalman::propagate");
     check_traversed_radiation_lengths(traversed_radiation_lengths, "sand::tracker::kalman::propagate");
-    auto const layers = material.crossed_layers(in.position(), direction_of_motion(in), z_target);
+    auto const layers = material.crossed_layers(in.position(), in.direction(), z_target);
     if (layers.empty()) {
       return propagate(in, z_target, particle, field, cfg);
     }
-    int const loss_sign = energy_loss_sign(in.direction, in.z, z_target);
+    int const loss_sign = energy_loss_sign(in.motion, in.z, z_target);
 
     propagation_result res;
     res.F     = ROOT::Math::SMatrixIdentity();

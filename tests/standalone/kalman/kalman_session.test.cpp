@@ -18,6 +18,7 @@
 
 using namespace sand::tracker::kalman;
 using sand::tracker::state;
+using sand::tracker::z_direction;
 using sand::tracker::kalman::test::electron;
 using sand::tracker::kalman::test::mu;
 using sand::tracker::kalman::test::segment_radiation_lengths;
@@ -68,7 +69,7 @@ namespace {
   void check_identical(const std::optional<propagation_result>& a, const std::optional<propagation_result>& b) {
     BOOST_REQUIRE(a && b);
     BOOST_CHECK_EQUAL(a->out.z, b->out.z);
-    BOOST_CHECK_EQUAL(a->out.direction, b->out.direction);
+    BOOST_CHECK(a->out.motion == b->out.motion);
     for (unsigned int i = 0; i < state::s_dim; ++i) {
       BOOST_CHECK_EQUAL(a->out.par[i], b->out.par[i]);
       for (unsigned int j = 0; j < state::s_dim; ++j) {
@@ -142,7 +143,7 @@ BOOST_AUTO_TEST_CASE(propagate_with_own_material) {
   }
   // Backwards through the layers too
   in.z         = 1100.;
-  in.direction = -1;
+  in.motion    = z_direction::upstream;
   check_identical(s.propagate(in, 0., mu),
                   propagate(in, 0., mu, field, mb, segment_radiation_lengths(mb, in, 0.), prop));
   in = make_state();

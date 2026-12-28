@@ -23,6 +23,7 @@
 
 using namespace sand::tracker::kalman;
 using sand::tracker::state;
+using sand::tracker::z_direction;
 using sand::tracker::kalman::test::alpha;
 using sand::tracker::kalman::test::mu;
 using sand::tracker::kalman::test::t_tracker;
@@ -41,7 +42,7 @@ namespace {
     s.par[state::TY]  = ty;
     s.par[state::QOP] = qop;
     s.par[state::T]   = t;
-    s.direction = dir;
+    s.motion          = dir > 0 ? z_direction::downstream : z_direction::upstream;
     return s;
   }
 
@@ -609,7 +610,7 @@ BOOST_AUTO_TEST_CASE(toy_pulls) {
     auto const in = make_state(0., 0., 0.1, -0.05, pc.qop, 0.);
     // The toy and the propagation scatter with the same traversed radiation lengths, those of the ten layers along the
     // straight line of the start (those of this propagation, as session::propagate() takes them)
-    double const track = mb.radiation_lengths(in.position(), direction_of_motion(in), z_end);
+    double const track = mb.radiation_lengths(in.position(), in.direction(), z_end);
     auto const mean    = propagate(in, z_end, pc.particle, bf, mb, track, prop);
     BOOST_REQUIRE(mean);
 
@@ -675,7 +676,7 @@ BOOST_AUTO_TEST_CASE(session_propagate_with_material) {
   for (unsigned int i = 0; i < state::s_dim; ++i) {
     in.cov(i, i) = 1e-2 * (i + 1);
   }
-  auto const segment = [&](double z_to) { return mb.radiation_lengths(in.position(), direction_of_motion(in), z_to); };
+  auto const segment = [&](double z_to) { return mb.radiation_lengths(in.position(), in.direction(), z_to); };
   // The ten layers, the first six, and none (upstream of the start)
   for (double z : {1100., 550., -300.}) {
     double const t = segment(z);
@@ -1232,12 +1233,12 @@ BOOST_AUTO_TEST_CASE(mixture_capacity) {
 // energy_loss_sign(): +1 (energy lost) when the propagation goes along the motion, sign(z_to - z_from) == direction;
 // -1 (energy gained) against it. Equal planes count as a step towards larger z: +1 for direction +1, -1 for -1.
 BOOST_AUTO_TEST_CASE(energy_loss_sign_cases) {
-  BOOST_CHECK_EQUAL(energy_loss_sign(+1, 100., 200.), +1);
-  BOOST_CHECK_EQUAL(energy_loss_sign(+1, 200., 100.), -1);
-  BOOST_CHECK_EQUAL(energy_loss_sign(-1, 200., 100.), +1);
-  BOOST_CHECK_EQUAL(energy_loss_sign(-1, 100., 200.), -1);
-  BOOST_CHECK_EQUAL(energy_loss_sign(+1, 150., 150.), +1);
-  BOOST_CHECK_EQUAL(energy_loss_sign(-1, 150., 150.), -1);
+  BOOST_CHECK_EQUAL(energy_loss_sign(z_direction::downstream, 100., 200.), +1);
+  BOOST_CHECK_EQUAL(energy_loss_sign(z_direction::downstream, 200., 100.), -1);
+  BOOST_CHECK_EQUAL(energy_loss_sign(z_direction::upstream, 200., 100.), +1);
+  BOOST_CHECK_EQUAL(energy_loss_sign(z_direction::upstream, 100., 200.), -1);
+  BOOST_CHECK_EQUAL(energy_loss_sign(z_direction::downstream, 150., 150.), +1);
+  BOOST_CHECK_EQUAL(energy_loss_sign(z_direction::upstream, 150., 150.), -1);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -39,6 +39,7 @@
 
 using namespace sand::tracker::kalman;
 using sand::tracker::state;
+using sand::tracker::z_direction;
 using namespace sand::tracker::kalman::test;
 using tracker_track = sand::tracker::track;
 
@@ -119,8 +120,8 @@ namespace {
   }
 
   /// Fit and convert: the tracker track holds the fit bit for bit.
-  void convert_fit(unsigned int seed_value, int z_direction, fit_direction dir) {
-    toy_event ev(seed_value, z_direction);
+  void convert_fit(unsigned int seed_value, z_direction motion, fit_direction dir) {
+    toy_event ev(seed_value, sign(motion));
     bool const along     = dir == fit_direction::along_motion;
     auto const fit_sites = along ? ev.sites : [&] {
       auto r = ev.sites;
@@ -134,10 +135,10 @@ namespace {
     BOOST_REQUIRE_MESSAGE(of.ok(), of.reason);
 
     // kalman::track -> tracker::track
-    auto const t = to_tracker_track(first, of, 13, z_direction, dir, ev.hits, cal);
+    auto const t = to_tracker_track(first, of, 13, motion, dir, ev.hits, cal);
     BOOST_CHECK(t.fitted());
     BOOST_CHECK(t.direction == to_tracker_direction(dir));
-    BOOST_CHECK_EQUAL(t.z_direction, z_direction);
+    BOOST_CHECK_EQUAL(t.z_direction, sign(motion));
     BOOST_CHECK_EQUAL(t.fit_hypothesis, 13);
     BOOST_CHECK_EQUAL(t.chi2, first.fit.chi2);
     BOOST_CHECK_EQUAL(t.ndf, first.fit.ndf);
@@ -187,8 +188,8 @@ namespace {
 
   /// Fit the same toy track as a muon and as a proton, the muon in direction dir and the proton in direction
   /// proton_dir; convert the muon fit and add the proton summary.
-  void two_hypotheses(unsigned int seed_value, int z_direction, fit_direction dir, fit_direction proton_dir) {
-    toy_event ev(seed_value, z_direction);
+  void two_hypotheses(unsigned int seed_value, z_direction motion, fit_direction dir, fit_direction proton_dir) {
+    toy_event ev(seed_value, sign(motion));
     auto in_order = [&ev](fit_direction d) {
       auto r = ev.sites;
       if (d == fit_direction::against_motion) {
@@ -207,7 +208,7 @@ namespace {
     // Different hypotheses, different fits
     BOOST_CHECK_NE(muon.fit.chi2, prot.fit.chi2);
 
-    auto t = to_tracker_track(muon, om, 13, z_direction, dir, ev.hits, cal);
+    auto t = to_tracker_track(muon, om, 13, motion, dir, ev.hits, cal);
     BOOST_REQUIRE_EQUAL(t.hypotheses.size(), 1u);
     check_summary(t.hypotheses[0], 13, muon);
     // The start of the track is sites.front(), whatever the direction of the fit
@@ -220,7 +221,7 @@ namespace {
     check_summary(*t.find_hypothesis(2212), 2212, prot);
     BOOST_CHECK_NO_THROW(t.validate());
     // The same summary as the proton fit converted on its own
-    auto const tp = to_tracker_track(prot, op, 2212, z_direction, proton_dir, ev.hits, cal);
+    auto const tp = to_tracker_track(prot, op, 2212, motion, proton_dir, ev.hits, cal);
     auto const& a = *t.find_hypothesis(2212);
     auto const& b = tp.hypotheses.at(0);
     BOOST_CHECK(a.status == b.status && a.status_reason == b.status_reason);
@@ -240,20 +241,20 @@ namespace {
 } // namespace
 
 BOOST_AUTO_TEST_CASE(fit_along_the_motion) {
-  convert_fit(17601, +1, fit_direction::along_motion);
-  convert_fit(17602, -1, fit_direction::along_motion);
+  convert_fit(17601, z_direction::downstream, fit_direction::along_motion);
+  convert_fit(17602, z_direction::upstream, fit_direction::along_motion);
 }
 
 BOOST_AUTO_TEST_CASE(fit_against_the_motion) {
-  convert_fit(17603, +1, fit_direction::against_motion);
-  convert_fit(17604, -1, fit_direction::against_motion);
+  convert_fit(17603, z_direction::downstream, fit_direction::against_motion);
+  convert_fit(17604, z_direction::upstream, fit_direction::against_motion);
 }
 
 // A track that is not fitted: sites and hits, status not_fitted, NaN in every fit quantity; no stored weights.
 BOOST_AUTO_TEST_CASE(not_fitted_track) {
   toy_event ev(17605);
   track trk{mu, ev.sites, {}};
-  auto const t = to_tracker_track(trk, 13, +1, fit_direction::along_motion, ev.hits);
+  auto const t = to_tracker_track(trk, 13, z_direction::downstream, fit_direction::along_motion, ev.hits);
   BOOST_CHECK(t.status == tracker_track::fit_status::not_fitted);
   BOOST_CHECK(!t.fitted());
   BOOST_CHECK(t.status_reason.empty());
@@ -273,7 +274,7 @@ BOOST_AUTO_TEST_CASE(not_fitted_track) {
   auto reversed_sites = ev.sites;
   std::reverse(reversed_sites.begin(), reversed_sites.end());
   track back{mu, reversed_sites, {}};
-  auto const tb = to_tracker_track(back, 13, +1, fit_direction::against_motion, ev.hits);
+  auto const tb = to_tracker_track(back, 13, z_direction::downstream, fit_direction::against_motion, ev.hits);
   check_sites(reversed_sites, tb, ev, fit_direction::against_motion);
   check_motion_order(tb);
 }
@@ -283,10 +284,11 @@ BOOST_AUTO_TEST_CASE(failed_fit) {
   toy_event ev(17606);
   track trk{mu, ev.sites, {}};
   auto bad_seed      = ev.seed;
-  bad_seed.direction = -1; // sites in increasing z: not along the motion of a seed going towards smaller z
+  // Sites in increasing z: not along the motion of a seed going towards smaller z
+  bad_seed.motion    = z_direction::upstream;
   auto const out     = daf_fit(trk, bad_seed, ev.bf, ev.mb, cal, prop, standard_daf());
   BOOST_REQUIRE(out.status == daf_status::invalid_input);
-  auto const t = to_tracker_track(trk, out, 13, +1, fit_direction::along_motion, ev.hits, cal);
+  auto const t = to_tracker_track(trk, out, 13, z_direction::downstream, fit_direction::along_motion, ev.hits, cal);
   BOOST_CHECK(t.status == tracker_track::fit_status::invalid_input);
   BOOST_CHECK_EQUAL(t.status_reason, out.reason);
   BOOST_CHECK(std::isnan(t.chi2));
@@ -314,7 +316,7 @@ BOOST_AUTO_TEST_CASE(drift_radius_and_pull) {
   track trk{mu, ev.sites, {}};
   auto const out = daf_fit(trk, ev.seed, ev.bf, ev.mb, cal, prop, standard_daf());
   BOOST_REQUIRE_MESSAGE(out.ok(), out.reason);
-  auto const t = to_tracker_track(trk, out, 13, +1, fit_direction::along_motion, ev.hits, cal);
+  auto const t = to_tracker_track(trk, out, 13, z_direction::downstream, fit_direction::along_motion, ev.hits, cal);
   moments radius_error;
   for (std::size_t k = 0; k < t.sites.size(); ++k) {
     auto const& st = trk.fit.states[k];
@@ -346,25 +348,28 @@ BOOST_AUTO_TEST_CASE(drift_radius_and_pull) {
 BOOST_AUTO_TEST_CASE(fit_hypothesis_without_sign) {
   toy_event ev(17609);
   track trk{mu, ev.sites, {}};
-  BOOST_CHECK_EQUAL(to_tracker_track(trk, -13, +1, fit_direction::along_motion, ev.hits).fit_hypothesis, 13);
-  BOOST_CHECK_EQUAL(to_tracker_track(trk, 2212, +1, fit_direction::along_motion, ev.hits).fit_hypothesis, 2212);
-  BOOST_CHECK_THROW(to_tracker_track(trk, 0, +1, fit_direction::along_motion, ev.hits), std::invalid_argument);
+  BOOST_CHECK_EQUAL(
+      to_tracker_track(trk, -13, z_direction::downstream, fit_direction::along_motion, ev.hits).fit_hypothesis, 13);
+  BOOST_CHECK_EQUAL(
+      to_tracker_track(trk, 2212, z_direction::downstream, fit_direction::along_motion, ev.hits).fit_hypothesis, 2212);
+  BOOST_CHECK_THROW(to_tracker_track(trk, 0, z_direction::downstream, fit_direction::along_motion, ev.hits),
+                    std::invalid_argument);
 
   auto const out = daf_fit(trk, ev.seed, ev.bf, ev.mb, cal, prop, standard_daf());
   BOOST_REQUIRE_MESSAGE(out.ok(), out.reason);
-  auto const t = to_tracker_track(trk, out, -13, +1, fit_direction::along_motion, ev.hits, cal);
+  auto const t = to_tracker_track(trk, out, -13, z_direction::downstream, fit_direction::along_motion, ev.hits, cal);
   BOOST_CHECK_EQUAL(t.fit_hypothesis, 13);
-  BOOST_CHECK_THROW(to_tracker_track(trk, out, 0, +1, fit_direction::along_motion, ev.hits, cal),
+  BOOST_CHECK_THROW(to_tracker_track(trk, out, 0, z_direction::downstream, fit_direction::along_motion, ev.hits, cal),
                     std::invalid_argument);
 }
 
 // Summaries of two hypotheses of the same track, for every combination of the directions of the two fits
 BOOST_AUTO_TEST_CASE(hypothesis_summaries) {
   using fd = fit_direction;
-  two_hypotheses(17610, +1, fd::along_motion, fd::along_motion);
-  two_hypotheses(17611, -1, fd::along_motion, fd::against_motion);
-  two_hypotheses(17612, +1, fd::against_motion, fd::along_motion);
-  two_hypotheses(17613, -1, fd::against_motion, fd::against_motion);
+  two_hypotheses(17610, z_direction::downstream, fd::along_motion, fd::along_motion);
+  two_hypotheses(17611, z_direction::upstream, fd::along_motion, fd::against_motion);
+  two_hypotheses(17612, z_direction::downstream, fd::against_motion, fd::along_motion);
+  two_hypotheses(17613, z_direction::upstream, fd::against_motion, fd::against_motion);
 }
 
 // add_hypothesis_fit() takes only a fit of the same sites, and records a failed fit with NaN
@@ -373,7 +378,7 @@ BOOST_AUTO_TEST_CASE(hypothesis_summary_of_other_sites_or_failed_fit) {
   track muon{mu, ev.sites, {}};
   auto const om = daf_fit(muon, ev.seed, ev.bf, ev.mb, cal, prop, standard_daf());
   BOOST_REQUIRE_MESSAGE(om.ok(), om.reason);
-  auto t = to_tracker_track(muon, om, 13, +1, fit_direction::along_motion, ev.hits, cal);
+  auto t = to_tracker_track(muon, om, 13, z_direction::downstream, fit_direction::along_motion, ev.hits, cal);
 
   // One site fewer
   auto fewer = ev.sites;
@@ -399,7 +404,7 @@ BOOST_AUTO_TEST_CASE(hypothesis_summary_of_other_sites_or_failed_fit) {
   // A failed fit: status, status_reason and NaN
   track failed{proton, ev.sites, {}};
   auto bad_seed      = ev.seed;
-  bad_seed.direction = -1;
+  bad_seed.motion    = z_direction::upstream;
   auto const of      = daf_fit(failed, bad_seed, ev.bf, ev.mb, cal, prop, standard_daf());
   BOOST_REQUIRE(of.status == daf_status::invalid_input);
   add_hypothesis_fit(t, failed, of, -2212); // stored without sign
@@ -421,7 +426,7 @@ BOOST_AUTO_TEST_CASE(hypothesis_summary_code_without_sign) {
   auto const op = daf_fit(prot, ev.seed, ev.bf, ev.mb, cal, prop, standard_daf());
   BOOST_REQUIRE_MESSAGE(op.ok(), op.reason);
 
-  auto const base  = to_tracker_track(muon, om, 13, +1, fit_direction::along_motion, ev.hits, cal);
+  auto const base  = to_tracker_track(muon, om, 13, z_direction::downstream, fit_direction::along_motion, ev.hits, cal);
   auto signed_code = base;
   auto plain_code  = base;
   add_hypothesis_fit(signed_code, prot, op, -2212);
@@ -453,7 +458,8 @@ BOOST_AUTO_TEST_CASE(candidate_outside_the_store) {
   auto sites                     = ev.sites;
   sites.front().candidates[0].id = ev.hits.size();
   track trk{mu, sites, {}};
-  BOOST_CHECK_THROW(to_tracker_track(trk, 13, +1, fit_direction::along_motion, ev.hits), std::out_of_range);
+  BOOST_CHECK_THROW(to_tracker_track(trk, 13, z_direction::downstream, fit_direction::along_motion, ev.hits),
+                    std::out_of_range);
 }
 
 // Every status of the DAF maps to the status of the same name in sand::tracker::track, with its value in the file
@@ -482,7 +488,7 @@ BOOST_AUTO_TEST_CASE(every_daf_status) {
 BOOST_AUTO_TEST_CASE(stored_state_layout_and_round_trip) {
   state st;
   st.z         = 1234.5;
-  st.direction = -1;
+  st.motion    = z_direction::upstream;
   for (unsigned int i = 0; i < state::s_dim; ++i) {
     st.par[i] = (i + 1.) / 3.;
     for (unsigned int j = 0; j <= i; ++j) {
@@ -515,10 +521,10 @@ BOOST_AUTO_TEST_CASE(stored_state_layout_and_round_trip) {
   // The round trip
   state back;
   back.z         = -5.;
-  back.direction = +1;
+  back.motion    = z_direction::downstream;
   read_stored_state(values, covariance, back);
   BOOST_CHECK_EQUAL(back.z, -5.);
-  BOOST_CHECK_EQUAL(back.direction, +1);
+  BOOST_CHECK(back.motion == z_direction::downstream);
   for (unsigned int i = 0; i < state::s_dim; ++i) {
     BOOST_CHECK_EQUAL(back.par[i], st.par[i]);
     for (unsigned int j = 0; j < state::s_dim; ++j) {

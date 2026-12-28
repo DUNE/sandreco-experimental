@@ -43,14 +43,14 @@ namespace sand::tracker::kalman {
    *
    * @param trk         The track; its fit result is not used
    * @param fit_hypothesis PDG code of the mass hypothesis of the track; its absolute value is stored
-   * @param z_direction Sign of p_z along the motion: +1 or -1
+   * @param motion      Direction of motion of the particle along z
    * @param order       Order of trk.sites with respect to the motion: along it, or against it (the sites are then
    *                    stored reversed)
    * @param hits        The `tracker_hits` store: the id of each candidate is the position of its hit in it
-   * @throws std::invalid_argument if fit_hypothesis is zero, z_direction is not +1 or -1, or a side is not +1 or -1
+   * @throws std::invalid_argument if fit_hypothesis is zero or a side is not +1 or -1
    * @throws std::out_of_range if the id of a candidate is not the position of a hit in the store
    */
-  sand::tracker::track to_tracker_track(const track& trk, int fit_hypothesis, int z_direction, fit_direction order,
+  sand::tracker::track to_tracker_track(const track& trk, int fit_hypothesis, z_direction motion, fit_direction order,
                                         const sand::tracker::tracker_hits& hits);
 
   /**
@@ -76,18 +76,18 @@ namespace sand::tracker::kalman {
    * @param outcome     Outcome of the fit (daf_fit() or session::fit())
    * @param fit_hypothesis PDG code of the mass hypothesis of the fit (the one of trk.particle); its absolute value
    *                    is stored
-   * @param z_direction Sign of p_z along the motion (the direction of the seed): +1 or -1
+   * @param motion      Direction of motion of the particle along z, that of the seed
    * @param dir         Direction of the fit, the one given to daf_fit() or session::fit()
    * @param hits        The `tracker_hits` store: the id of each candidate is the position of its hit in it
    * @param calibration         Calibration of the fit (session::calibration())
-   * @throws std::invalid_argument if fit_hypothesis is zero, z_direction is not +1 or -1 or a side is not +1 or -1,
+   * @throws std::invalid_argument if fit_hypothesis is zero or a side is not +1 or -1,
    *         or, with an ok outcome,
-   *         if dir or z_direction is not the one of the fit result, or the result does not have one state per site
+   *         if dir or motion is not the one of the fit result, or the result does not have one state per site
    *         and one weight and residual per candidate
    * @throws std::out_of_range if the id of a candidate is not the position of a hit in the store
    */
   sand::tracker::track to_tracker_track(const track& trk, const daf_outcome& outcome, int fit_hypothesis,
-                                        int z_direction, fit_direction dir, const sand::tracker::tracker_hits& hits,
+                                        z_direction motion, fit_direction dir, const sand::tracker::tracker_hits& hits,
                                         const wire_calibration& calibration);
 
   /**

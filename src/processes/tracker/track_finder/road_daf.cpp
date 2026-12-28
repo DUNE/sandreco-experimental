@@ -278,7 +278,7 @@ namespace sand::tracker::finding {
         break;
       }
       // Along the motion: z increasing for a particle moving towards larger z
-      bool const forward = (seed_state.direction > 0) == (dir == kf::fit_direction::along_motion);
+      bool const forward = (seed_state.motion == z_direction::downstream) == (dir == kf::fit_direction::along_motion);
       if (!forward) {
         std::reverse(r.sites.begin(), r.sites.end());
       }

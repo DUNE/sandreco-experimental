@@ -10,7 +10,7 @@ namespace sand::tracker::kalman {
   namespace {
     /// Radiation lengths of the propagation of in to z_target, along the straight line of in
     double propagation_radiation_lengths(const sand::material_model& material, const state& in, double z_target) {
-      return material.radiation_lengths(in.position(), direction_of_motion(in), z_target);
+      return material.radiation_lengths(in.position(), in.direction(), z_target);
     }
   } // namespace
 

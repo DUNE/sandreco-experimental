@@ -62,7 +62,7 @@ the others are defined where they appear.
 | beta, E | velocity over c; energy | MeV (E) | | 1/beta: `g` (`detail::derivatives()`) |
 | c, kappa | `CLHEP::c_light`; curvature constant `CLHEP::c_light * CLHEP::tesla` | mm/ns, MeV/(mm T) | | `CLHEP::c_light`; `s_kappa` (`propagator.hpp`) |
 | B = (Bx, By, Bz) | magnetic field | T | 3 | `sand::dir_3d`, from `sand::magnetic_field::at()` to `detail::derivatives()` |
-| sigma | sign of p_z: the `direction` of the state | | | `state::direction` |
+| sigma | sign of p_z | | | `sign(state::motion)` |
 | x(z), x_{k\|j} | state vector (x, y, tx, ty, q/p, t) at z; on plane k, using the measurements up to plane j | | 6 | `state::par` (`state::vector_t`) |
 | C, C_{k\|j} | covariance of the state vector | | 6 x 6 | `state::cov` (`state::sym_matrix_t`) |
 | k, N | plane index; index of the last plane | | | index in the vector of `filter_step` given to `smooth()` |
@@ -128,13 +128,13 @@ The covariance `C` is the symmetric 6 x 6 matrix of the same parameters, in the 
 **Direction and z as the independent variable.** The independent variable is `z`: the trajectory is described by its
 crossings of planes at fixed z, which is where the tracker measures it. Consequences:
 
-- the state also carries `direction` = sigma = sign(p_z), +1 for a particle moving towards larger z and -1 towards
-  smaller z. The slopes keep their meaning as dx/dz and dy/dz in both cases; the direction of
-  motion is tau = sigma v / |v|, with v = (tx, ty, 1);
+- the state also carries `motion`, the direction of motion along z, a `z_direction`: `downstream` (sigma = sign(p_z) =
+  +1) or `upstream` (sigma = -1). The slopes keep their meaning as dx/dz and dy/dz in both cases; the direction of
+  motion is tau = sigma v / |v|, with v = (tx, ty, 1); `state::direction()` gives sigma v;
 - a track parallel to the planes (p_z = 0) cannot be represented: its slopes are infinite. The propagation stops
   when |tx| or |ty| exceed `propagator_config::max_slope`, which happens for tracks that curl back in the field;
 - the direction is a property of the particle, not of the propagation: propagating a state to a plane behind it
-  runs the equations backwards and keeps `direction`.
+  runs the equations backwards and keeps `motion`.
 
 **Charge and momentum.** The state carries q/p, with q the signed charge in units of e, and not p: the curvature
 depends on q/p only ([Propagator f](propagation.md#propagator-f)), so the state describes the trajectory of a particle of any charge. The momentum
@@ -162,9 +162,8 @@ particle of its own, `seeding::s_seed_time_particle`.
 **Straight tracks.** A straight track has q/p = 0: infinite momentum and no charge sign; its time of flight is
 described in [Propagator f](propagation.md#propagator-f).
 
-**Implementation.** `include/tracker/state.h`: struct `state` (`z`, `par`, `cov`, `direction`, and the named accessors
-`x()`,
-`y()`, `tx()`, `ty()`, `qop()`, `t()` and `position()`, which read `par` and `z`: `par` is the only way to
+**Implementation.** `include/tracker/state.h`: struct `state` (`z`, `par`, `cov`, `motion`, and the named accessors
+`x()`, `y()`, `tx()`, `ty()`, `qop()`, `t()`, `position()` and `direction()`, which only read: `par` is the only way to
 write the parameters, and the matrix algebra uses it with the indices), the index enum `component` and the matrix types
 `vector_t`, `matrix_t`, `sym_matrix_t`. `particle_table/particle.hpp`: `sand::particle`.
 

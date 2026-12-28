@@ -48,7 +48,7 @@ namespace sand::tracker::kalman::test {
    * the straight line of the input state from its plane to z_target.
    */
   inline double segment_radiation_lengths(const sand::material_model& material, const state& in, double z_target) {
-    return material.radiation_lengths(in.position(), direction_of_motion(in), z_target);
+    return material.radiation_lengths(in.position(), in.direction(), z_target);
   }
 
   /**

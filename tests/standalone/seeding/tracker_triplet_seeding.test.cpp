@@ -54,7 +54,7 @@ BOOST_AUTO_TEST_CASE(circle_and_sign_of_q_over_p) {
     BOOST_TEST(std::abs(st->par[state::TX]) < 1e-15);
     BOOST_TEST(st->par[state::Y] == y_of(z[2]), boost::test_tools::tolerance(1e-12));
     BOOST_TEST(st->par[state::X] == 100.);
-    BOOST_TEST(st->direction == 1);
+    BOOST_TEST((st->motion == sand::tracker::z_direction::downstream));
     BOOST_TEST(chi2 < 1e-20);
   }
   // Negative particle: the mirror image in y

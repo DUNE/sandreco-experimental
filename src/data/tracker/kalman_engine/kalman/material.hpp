@@ -240,18 +240,15 @@ namespace sand::tracker::kalman {
    */
   energy_loss_mixture energy_loss_model(const sand::particle& particle, const sand::material_layer& l, double length);
 
-  /// Direction of motion of the particle for sand::material_model: (tx, ty, 1) towards +z, (-tx, -ty, -1) towards -z
-  sand::dir_3d direction_of_motion(const state& s);
-
   /**
    * @brief Whether a propagation from z_from to z_to goes along the motion of the particle.
-   * @param direction Sign of p_z of the particle
+   * @param motion    Direction of motion of the particle
    * @param z_from    Starting plane [mm]
    * @param z_to      Target plane [mm]
-   * @return +1 if sign(z_to - z_from) == direction (the particle loses energy), -1 otherwise (backward fit or
+   * @return +1 if sign(z_to - z_from) == sign(motion) (the particle loses energy), -1 otherwise (backward fit or
    *         smoother: the particle gains the energy it lost).
    */
-  int energy_loss_sign(int direction, double z_from, double z_to);
+  int energy_loss_sign(z_direction motion, double z_from, double z_to);
 
   namespace detail {
     /**

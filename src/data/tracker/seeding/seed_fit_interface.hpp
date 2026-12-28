@@ -38,7 +38,7 @@ namespace sand::tracker::seeding {
   inline const sand::particle s_seed_time_particle{0, "massless", 0., 1., ""};
 
   /**
-   * @brief The state of a seed as a Kalman state: z, direction (z_direction), parameters and covariance, with the
+   * @brief The state of a seed as a Kalman state: z, motion (z_direction), parameters and covariance, with the
    *        same layout table as the tracks.
    * @param s The seed
    * @throws std::invalid_argument if the z_direction of the seed is not +1 or -1
@@ -49,7 +49,6 @@ namespace sand::tracker::seeding {
    * @brief Write a Kalman state into a seed: z, z_direction, state and covariance. Nothing else of the seed changes.
    * @param s  The seed
    * @param st The state, on the plane of the seed
-   * @throws std::invalid_argument if the direction of the state is not +1 or -1
    */
   void set_seed_state(sand::tracker::seed& s, const state& st);
 

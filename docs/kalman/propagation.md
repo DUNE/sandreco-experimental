@@ -311,7 +311,7 @@ core does not use it.
 **Material model.** `sand::material_model` is the source of the layers, immutable and shared by its users.
 `crossed_layers(position, direction, z_target)` returns the layers crossed, ordered from `position.z()` towards
 z_target. `direction` is the direction of motion of the particle, (tx, ty, 1) for sigma = +1 and (-tx, -ty, -1) for
-sigma = -1 (`direction_of_motion(state)`); it is not that of the propagation. `sand::material_map` is the model that is
+sigma = -1 (`state::direction()`); it is not that of the propagation. `sand::material_map` is the model that is
 a list of layers, independent of x, y and of the slopes.
 
 **Interval of the layers.** With lo and hi the smaller and the larger of the two planes, a layer is crossed if its

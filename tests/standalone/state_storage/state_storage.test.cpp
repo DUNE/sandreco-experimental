@@ -41,7 +41,7 @@ namespace {
   state make_state(int seed) {
     state s;
     s.z         = seed + 1. / 3.;
-    s.direction = seed % 2 == 0 ? +1 : -1;
+    s.motion    = seed % 2 == 0 ? sand::tracker::z_direction::downstream : sand::tracker::z_direction::upstream;
     for (unsigned int i = 0; i < state::s_dim; ++i) {
       s.par[i] = (seed + 1) * (i + 1) / 7.;
       for (unsigned int j = 0; j <= i; ++j) {
@@ -61,7 +61,7 @@ namespace {
 
   void check_equal(const state& read, const state& written) {
     BOOST_CHECK_EQUAL(bits(read.z), bits(written.z));
-    BOOST_CHECK_EQUAL(read.direction, written.direction);
+    BOOST_CHECK(read.motion == written.motion);
     for (unsigned int i = 0; i < state::s_dim; ++i) {
       BOOST_CHECK_EQUAL(bits(read.par[i]), bits(written.par[i]));
       for (unsigned int j = 0; j < state::s_dim; ++j) {

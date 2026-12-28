@@ -111,13 +111,14 @@ namespace sand::tracker::kalman::test {
     std::normal_distribution<double> g(0., 1.);
     std::vector<toy_hit> hits;
     state truth = start;
-    double const t_line = mb.radiation_lengths(start.position(), direction_of_motion(start),
-                                               plane_z(start.direction > 0 ? n_planes - 1 : 0));
+    double const t_line =
+        mb.radiation_lengths(start.position(), start.direction(),
+                             plane_z(start.motion == sand::tracker::z_direction::downstream ? n_planes - 1 : 0));
     for (int j = 0; j < n_planes; ++j) {
-      int const i    = start.direction > 0 ? j : n_planes - 1 - j;
+      int const i    = start.motion == sand::tracker::z_direction::downstream ? j : n_planes - 1 - j;
       double const z = plane_z(i);
       if (j > 0) {
-        for (auto const& l : mb.crossed_layers(truth.position(), direction_of_motion(truth), z)) {
+        for (auto const& l : mb.crossed_layers(truth.position(), truth.direction(), z)) {
           auto const r = propagate(truth, l.z, particle, field, prop);
           BOOST_REQUIRE(r);
           auto const m = material_step(r->out.par, l, particle, +1, t_line);
@@ -152,7 +153,7 @@ namespace sand::tracker::kalman::test {
   inline state random_start(int direction, std::mt19937& rng) {
     std::normal_distribution<double> g(0., 1.);
     state s;
-    s.direction = direction;
+    s.motion          = direction > 0 ? sand::tracker::z_direction::downstream : sand::tracker::z_direction::upstream;
     s.z         = plane_z(direction > 0 ? 0 : n_planes - 1);
     s.par[state::X]   = 100. * g(rng);
     s.par[state::Y]   = 100. * g(rng);

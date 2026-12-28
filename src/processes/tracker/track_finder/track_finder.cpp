@@ -296,8 +296,7 @@ namespace sand::tracker {
         return std::move(r.seeds);
       };
       for (auto const& c : finding::find_tracks(seeds_of[iw], wh, step, reseed, m_session, m_finder, m_counters)) {
-        int const z_direction = c.prior.direction;
-        output.push_back(kf::to_tracker_track(c.track, c.outcome, s_fit_hypothesis, z_direction, c.direction, hits,
+        output.push_back(kf::to_tracker_track(c.track, c.outcome, s_fit_hypothesis, c.prior.motion, c.direction, hits,
                                               m_session.calibration()));
         ++m_tracks;
       }

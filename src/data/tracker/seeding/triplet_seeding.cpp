@@ -111,7 +111,7 @@ namespace sand::tracker::seeding::triplets {
       sand::pos_3d const P3 = p3.position + du * frame.b;
       state st;
       st.z            = z_seed;
-      st.direction    = +1;
+      st.motion          = z_direction::downstream;
       st.par[state::TX]  = d.x() / d.z();
       st.par[state::TY]  = d.y() / d.z();
       st.par[state::X]   = P3.x() + st.par[state::TX] * (z_seed - P3.z());

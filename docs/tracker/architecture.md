@@ -840,7 +840,8 @@ Kalman filter. The first piece of the new design gives each of them its own plac
 - **Particle**: `sand::particle`, with its PDG code, instead of `particle_hypothesis`; `hypothesis_from_pdg()` is
   removed, and `sand::particle_table::at()` rejects an unknown code. The Kalman filter rejects electrons by their code.
 - **State**: `sand::tracker::state`, in `include/tracker/state.h`, is the former `kalman::state`; the names of its
-  components are inside the type (`state::X`). ROOT can store it (ctest `tracker_state_storage`).
+  components are inside the type (`state::X`). Its direction of motion along z is a type, `z_direction`, not an `int`.
+  ROOT can store it (ctest `tracker_state_storage`).
 
 ## Open items
 

@@ -49,6 +49,7 @@
 
 namespace kf = sand::tracker::kalman;
 using sand::tracker::state;
+using sand::tracker::z_direction;
 namespace sd = sand::tracker::seeding;
 using kf::test::standard_daf;
 
@@ -78,7 +79,7 @@ namespace {
 
     constructed() {
       truth.z             = 90.;
-      truth.direction     = +1;
+      truth.motion          = z_direction::downstream;
       truth.par[state::X]   = 237.;
       truth.par[state::Y]   = -153.;
       truth.par[state::TX]  = 0.12;
@@ -251,7 +252,7 @@ BOOST_AUTO_TEST_CASE(seed_state_conversions) {
   using tt = sand::tracker::track;
   state st;
   st.z         = 123.25;
-  st.direction = -1;
+  st.motion    = z_direction::upstream;
   for (unsigned a = 0; a < state::s_dim; ++a) {
     st.par[a] = 0.5 + a;
     for (unsigned b = 0; b <= a; ++b) {
@@ -273,15 +274,13 @@ BOOST_AUTO_TEST_CASE(seed_state_conversions) {
   BOOST_TEST(s.cov(tt::X, tt::TY) == st.cov(state::TY, state::X));
   auto const back = sd::to_kalman_state(s);
   BOOST_TEST(back.z == st.z);
-  BOOST_TEST(back.direction == st.direction);
+  BOOST_TEST((back.motion == st.motion));
   for (unsigned a = 0; a < state::s_dim; ++a) {
     BOOST_TEST(back.par[a] == st.par[a]);
     for (unsigned b = 0; b < state::s_dim; ++b) {
       BOOST_TEST(back.cov(a, b) == st.cov(a, b));
     }
   }
-  st.direction = 0;
-  BOOST_CHECK_THROW(sd::set_seed_state(s, st), std::invalid_argument);
   s.z_direction = 2;
   BOOST_CHECK_THROW(sd::to_kalman_state(s), std::invalid_argument);
 }
@@ -424,7 +423,7 @@ BOOST_AUTO_TEST_CASE(overload_with_the_geometry) {
   // A straight state upstream of the first station, the keys in the order of the store
   state st;
   st.z            = t.get_station_by_z_order(0)->wires.front()->head.z() - 10.;
-  st.direction    = +1;
+  st.motion          = z_direction::downstream;
   st.par[state::QOP] = 1. / 1000.;
   sand::tracker::seed s;
   sd::set_seed_state(s, st);

@@ -52,6 +52,7 @@
 
 namespace kf = sand::tracker::kalman;
 using sand::tracker::state;
+using sand::tracker::z_direction;
 namespace sd = sand::tracker::seeding;
 using sand::geoinfo;
 
@@ -193,7 +194,7 @@ namespace {
     auto const* w     = wires[wires.size() / 2];
     state s;
     s.z            = tracker().get_plane_by_z_order(0)->z - 10.;
-    s.direction    = +1;
+    s.motion          = z_direction::downstream;
     s.par[state::X]   = 0.5 * (w->head.x() + w->tail.x()) + dx;
     s.par[state::Y]   = 0.5 * (w->head.y() + w->tail.y()) + dy;
     s.par[state::TX]  = tx;

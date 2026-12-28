@@ -30,6 +30,7 @@
 namespace sk = sand::tracker::seeding;
 namespace kf = sand::tracker::kalman;
 using sand::tracker::state;
+using sand::tracker::z_direction;
 
 namespace {
 
@@ -275,7 +276,7 @@ BOOST_AUTO_TEST_CASE(time_of_a_constructed_track) {
   kf::session kfs(field, kf::test::no_material, s_prop, s_cal, kf::test::standard_daf());
   state truth;
   truth.z            = 70. + 2. * s_view_step; // the last view of the last station
-  truth.direction    = +1;
+  truth.motion          = z_direction::downstream;
   truth.par[state::X]   = 237.;
   truth.par[state::Y]   = -153.;
   truth.par[state::TX]  = 0.12;

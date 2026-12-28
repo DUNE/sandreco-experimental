@@ -155,7 +155,7 @@ namespace sand::test {
       auto const a = m_kf.propagate(in, z, mu);
       auto const b = propagate(in, z, mu, bf, pc);
       UFW_ASSERT(a && b, "propagation to z = {} failed", z);
-      UFW_ASSERT(a->out.z == b->out.z && a->out.direction == b->out.direction,
+      UFW_ASSERT(a->out.z == b->out.z && a->out.motion == b->out.motion,
                  "session and free propagate() differ at z = {}", z);
       for (unsigned int i = 0; i < state::s_dim; ++i) {
         UFW_ASSERT(a->out.par[i] == b->out.par[i], "par[{}] differs at z = {}", i, z);

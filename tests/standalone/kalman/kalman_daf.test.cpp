@@ -25,6 +25,7 @@
 
 using namespace sand::tracker::kalman;
 using sand::tracker::state;
+using sand::tracker::z_direction;
 using namespace sand::tracker::kalman::test; // the toy (kalman_daf_toy.hpp) and the helpers
 
 namespace {
@@ -46,7 +47,7 @@ namespace {
     double const dz = sites.front().z - prior.z;
     sand::pos_3d const first(prior.par[state::X] + prior.par[state::TX] * dz,
                              prior.par[state::Y] + prior.par[state::TY] * dz, sites.front().z);
-    double const t = mb.radiation_lengths(first, direction_of_motion(prior), sites.back().z);
+    double const t = mb.radiation_lengths(first, prior.direction(), sites.back().z);
     for (auto const& s : sites) {
       auto const pr = propagate(cur, s.z, mu, bf, mb, t, prop);
       BOOST_REQUIRE(pr);
@@ -177,7 +178,7 @@ namespace {
       std::normal_distribution<double> g(0., 1.);
       double const p_end = std::sqrt(t_end * (t_end + 2. * proton.mass));
       state truth;
-      truth.direction = +1;
+      truth.motion          = z_direction::downstream;
       truth.z         = plane_z(last_plane);
       truth.par[state::X]   = 100. * g(rng);
       truth.par[state::Y]   = 100. * g(rng);
@@ -500,7 +501,7 @@ BOOST_AUTO_TEST_CASE(failures) {
   }
   // Same sites for a particle moving the other way: not ordered along its motion
   state reversed     = c.prior;
-  reversed.direction = -1;
+  reversed.motion    = z_direction::upstream;
   BOOST_CHECK(fit(reversed, c.sites).outcome.status == daf_status::invalid_input);
 
   // Propagation failure: a slope limit the track exceeds
@@ -965,7 +966,7 @@ BOOST_AUTO_TEST_CASE(traversed_radiation_lengths_of_the_fit) {
       std::vector<toy_hit> hits;
       for (int i = 0; i < n_planes; ++i) {
         if (i > 0) {
-          for (auto const& l : mb.crossed_layers(truth.position(), direction_of_motion(truth), plane_z(i))) {
+          for (auto const& l : mb.crossed_layers(truth.position(), truth.direction(), plane_z(i))) {
             auto const r = propagate(truth, l.z, mu, bf, prop);
             BOOST_REQUIRE(r);
             truth        = r->out;
@@ -1016,7 +1017,7 @@ BOOST_AUTO_TEST_CASE(traversed_radiation_lengths_of_the_fit) {
       // The value of the material along the line of the seed, from its site (the first of the fit) to the last
       // site of the fit, bit for bit
       auto const line = [&](const state& seed, double z_to) {
-        return mb.radiation_lengths(seed.position(), direction_of_motion(seed), z_to);
+        return mb.radiation_lengths(seed.position(), seed.direction(), z_to);
       };
       BOOST_CHECK_EQUAL(seed_along.z, sites.front().z);
       BOOST_CHECK_EQUAL(seed_against.z, sites.back().z);
@@ -1057,7 +1058,7 @@ BOOST_AUTO_TEST_CASE(direction_and_order) {
     BOOST_CHECK(status(end_prior, back, fit_direction::along_motion) == daf_status::invalid_input);
     // Rejected: the accepted order and direction of the fit, with a seed moving the other way
     state flipped     = end_prior;
-    flipped.direction = -motion;
+    flipped.motion    = motion < 0 ? z_direction::downstream : z_direction::upstream;
     BOOST_CHECK(status(flipped, back, fit_direction::against_motion) == daf_status::invalid_input);
     // Rejected: sites not monotonic in z, against the motion too
     auto swapped = back;

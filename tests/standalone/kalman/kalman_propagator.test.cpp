@@ -19,6 +19,7 @@
 
 using namespace sand::tracker::kalman;
 using sand::tracker::state;
+using sand::tracker::z_direction;
 using sand::tracker::kalman::test::alpha;
 using sand::tracker::kalman::test::momentum_of;
 using sand::tracker::kalman::test::mu;
@@ -40,7 +41,7 @@ namespace {
     s.par[state::TY]  = ty;
     s.par[state::QOP] = qop;
     s.par[state::T]   = t;
-    s.direction = dir;
+    s.motion          = dir > 0 ? z_direction::downstream : z_direction::upstream;
     return s;
   }
 } // namespace
@@ -293,7 +294,7 @@ BOOST_AUTO_TEST_CASE(helix_parametrisation) {
           in.par[state::TY]  = -std::cos(phi0) / std::sin(phi0);
           in.par[state::QOP] = cl * inv_Rt / (kappa * B);
           in.par[state::T]   = 0.;
-          in.direction = -sq * std::sin(phi0) > 0 ? +1 : -1;
+          in.motion          = -sq * std::sin(phi0) > 0 ? z_direction::downstream : z_direction::upstream;
           // p_perp = kappa |q| B R and p = p_perp / cos lambda_dip
           BOOST_CHECK_CLOSE(momentum_of(in, particle), kappa * std::abs(particle.charge) * B * R / cl, 1e-10);
           // |v| = 1 / (cos lambda_dip |sin phi_h|)
@@ -311,8 +312,8 @@ BOOST_AUTO_TEST_CASE(helix_parametrisation) {
           BOOST_CHECK_SMALL(o[state::TX] - (-sq * tl / std::sin(phi1)), 1e-8);
           BOOST_CHECK_SMALL(o[state::TY] - (-std::cos(phi1) / std::sin(phi1)), 1e-8);
           // Inverse relations on the propagated state: sigma, tan lambda_dip, phi_h, 1/R~
-          int const sg = res->out.direction;
-          BOOST_CHECK_EQUAL(sg, in.direction);
+          int const sg = sign(res->out.motion);
+          BOOST_CHECK_EQUAL(sg, sign(in.motion));
           int const s_rot = o[state::QOP] * B > 0 ? +1 : -1;
           BOOST_CHECK_EQUAL(s_rot, sq);
           double const tl_back  = sg * o[state::TX] / std::sqrt(1. + o[state::TY] * o[state::TY]);

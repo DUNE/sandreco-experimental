@@ -37,6 +37,7 @@
 
 using namespace sand::tracker::kalman;
 using sand::tracker::state;
+using sand::tracker::z_direction;
 
 namespace {
   // Centre of volSAND in the global frame [mm], and the cylinder (axis along x) used to select tracker points
@@ -112,7 +113,7 @@ int main(int argc, char** argv) {
           double const p = w == 0 ? a.Momentum.Mag() : 0.5 * (a.Momentum.Mag() + b.Momentum.Mag());
           state s;
           s.z          = a.Position.Z();
-          s.direction  = a.Momentum.Z() > 0 ? +1 : -1;
+          s.motion          = a.Momentum.Z() > 0 ? z_direction::downstream : z_direction::upstream;
           s.par[state::X]   = a.Position.X();
           s.par[state::Y]   = a.Position.Y();
           s.par[state::TX]  = a.Momentum.X() / a.Momentum.Z();

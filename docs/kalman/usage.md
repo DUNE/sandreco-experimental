@@ -309,17 +309,17 @@ with `key()` of the store.
 
 **To tracker::track.** `to_tracker_track()` always gives a track:
 
-- with the outcome of a fit (`to_tracker_track(trk, outcome, fit_hypothesis, z_direction, dir, hits, calibration)`): with
+- with the outcome of a fit (`to_tracker_track(trk, outcome, fit_hypothesis, motion, dir, hits, calibration)`): with
   an ok outcome, the smoothed states with their covariance (lower triangle), chi2, ndf and, for each candidate, weight,
   residual, resolved drift radius and pull; with a failed one, its status and reason (`status_reason`), and NaN in the
   fit quantities;
-- without a fit (`to_tracker_track(trk, fit_hypothesis, z_direction, order, hits)`, for example from the track finder): sites
+- without a fit (`to_tracker_track(trk, fit_hypothesis, motion, order, hits)`, for example from the track finder): sites
   and hits, status `not_fitted`, NaN in the fit quantities.
 
 The sites are stored along the motion, whatever the direction of the fit: a fit against the motion stores its sites,
 states, weights and residuals reversed, and the track records the direction of the fit. Each candidate is a
 `hit_on_track`, both sides of a wire included, so that the stored track holds every candidate of the fit. The side the
-fit chose is the one with the larger weight. `z_direction` is the sign of p_z (the direction of the seed), which a
+fit chose is the one with the larger weight. `motion` is the direction of motion along z, that of the seed, which a
 state needs and the sites alone do not give for a track of one site.
 
 **Fit hypothesis.** A `sand::tracker::track` is a fit of the hits of one charged particle, not an identified particle.

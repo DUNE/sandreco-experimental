@@ -18,29 +18,28 @@ namespace sand::tracker::seeding {
 
   namespace {
 
-    void check_z_direction(int z_direction) {
-      if (z_direction != +1 && z_direction != -1) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("sand::tracker::seeding: the direction of p_z of a seed must be +1 or -1, got {}",
-                               z_direction));
+    z_direction to_z_direction(int sign_of_pz) {
+      if (sign_of_pz != +1 && sign_of_pz != -1) {
+        UFW_EXCEPT(
+            std::invalid_argument,
+            fmt::format("sand::tracker::seeding: the direction of p_z of a seed must be +1 or -1, got {}", sign_of_pz));
       }
+      return static_cast<z_direction>(sign_of_pz);
     }
 
   } // namespace
 
   state to_kalman_state(const sand::tracker::seed& s) {
-    check_z_direction(s.z_direction);
     state out;
     out.z         = s.z;
-    out.direction = s.z_direction;
+    out.motion    = to_z_direction(s.z_direction);
     kalman::read_stored_state(s.state, s.covariance, out);
     return out;
   }
 
   void set_seed_state(sand::tracker::seed& s, const state& st) {
-    check_z_direction(st.direction);
     s.z           = st.z;
-    s.z_direction = st.direction;
+    s.z_direction = sign(st.motion);
     kalman::write_stored_state(st, s.state, s.covariance);
   }
 

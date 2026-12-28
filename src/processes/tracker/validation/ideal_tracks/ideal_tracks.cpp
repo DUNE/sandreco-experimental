@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -278,7 +279,7 @@ namespace sand::tracker {
         std::vector<std::size_t> digits; // positions in the digit collection
       };
       std::vector<site_digits> sites;
-      int z_direction = 0;
+      std::optional<z_direction> motion;
       for (std::size_t k = 0; k < p.digits.size(); ++k) {
         std::size_t const i = p.digits[k];
         auto const& w       = tracker.wire_at(hits[i].channel());
@@ -288,10 +289,10 @@ namespace sand::tracker {
           continue;
         }
         if (!sites.empty()) {
-          int const step = z > sites.back().z ? +1 : -1;
-          if (z_direction == 0) {
-            z_direction = step;
-          } else if (step != z_direction) {
+          auto const step = z > sites.back().z ? z_direction::downstream : z_direction::upstream;
+          if (!motion) {
+            motion = step;
+          } else if (step != *motion) {
             ++m_truncated;
             UFW_DEBUG("{}: particle {} turns back in z at z = {} mm; its track stops at the site before.", s_name,
                       p.track_id, z);
@@ -300,9 +301,9 @@ namespace sand::tracker {
         }
         sites.push_back({z, k, {i}});
       }
-      if (z_direction == 0) {
+      if (!motion) {
         auto const& state = p.digit_states[sites.front().first];
-        z_direction       = state ? state->direction : +1;
+        motion            = state && state->direction < 0 ? z_direction::upstream : z_direction::downstream;
       }
 
       bool const stops     = p.stops_in_tracker();
@@ -329,7 +330,7 @@ namespace sand::tracker {
       int const code = m_hypotheses.empty() ? std::abs(p.pdg) : m_hypotheses.front();
       ++m_tracks;
       if (sand::is_electron(code)) {
-        auto t   = kf::to_tracker_track(trk, code, z_direction, direction, hits);
+        auto t          = kf::to_tracker_track(trk, code, *motion, direction, hits);
         t.status_reason = s_electron_reason;
         out.push_back(std::move(t));
         ++m_electrons;
@@ -340,7 +341,7 @@ namespace sand::tracker {
       auto const& first    = sites.front(); // the first site of the fit order
       auto const& crossing = p.digit_states[first.first];
       if (!crossing) {
-        auto t   = kf::to_tracker_track(trk, code, z_direction, direction, hits);
+        auto t          = kf::to_tracker_track(trk, code, *motion, direction, hits);
         t.status_reason = s_no_seed_reason;
         out.push_back(std::move(t));
         ++m_no_seed;
@@ -354,7 +355,7 @@ namespace sand::tracker {
                                           m_sigma_time};
       state seed;
       seed.z            = first.z;
-      seed.direction    = z_direction;
+      seed.motion          = *motion;
       seed.par[state::X]   = crossing->x;
       seed.par[state::Y]   = crossing->y;
       seed.par[state::TX]  = crossing->tx;
@@ -367,7 +368,7 @@ namespace sand::tracker {
       }
 
       auto const outcome = m_kf.fit(trk, seed, direction);
-      auto t             = kf::to_tracker_track(trk, outcome, code, z_direction, direction, hits, m_kf.calibration());
+      auto t             = kf::to_tracker_track(trk, outcome, code, *motion, direction, hits, m_kf.calibration());
       if (outcome.ok()) {
         ++m_fitted;
       } else {

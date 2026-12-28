@@ -2,6 +2,7 @@
 
 #include <common/data.h>
 #include <common/sand.h>
+#include <tracker/z_direction.h>
 
 #include <Math/SMatrix.h>
 #include <Math/SVector.h>
@@ -12,7 +13,7 @@ namespace sand::tracker {
    * @brief State of a track on a plane of fixed z: parameters, covariance and direction of motion.
    *
    * Lengths in mm, times in ns, momenta in MeV. Since z is the independent variable, a track parallel to the planes
-   * (p_z = 0) has no state, and the state carries the sign of p_z apart.
+   * (p_z = 0) has no state, and the state carries the direction of motion apart.
    *
    * The named accessors read the parameters; the matrix algebra uses par and cov with the indices of component.
    * See docs/kalman/conventions.md, section "State x and covariance C".
@@ -38,7 +39,7 @@ namespace sand::tracker {
     double z{0};        ///< Reference plane [mm]
     vector_t par{};     ///< (x, y, tx, ty, q/p, t)
     sym_matrix_t cov{}; ///< Covariance of par
-    int direction{+1};  ///< Sign of p_z
+    z_direction motion{z_direction::downstream}; ///< Direction of motion along z, the sign of p_z
 
     double x() const { return par[X]; }     ///< Position x on the plane [mm]
     double y() const { return par[Y]; }     ///< Position y on the plane [mm]
@@ -48,6 +49,11 @@ namespace sand::tracker {
     double t() const { return par[T]; }     ///< Time at which the particle crosses the plane [ns]
     /// Position (x, y, z) on the plane [mm]
     sand::pos_3d position() const { return sand::pos_3d(par[X], par[Y], z); }
+    /// Direction of motion of the particle, not normalised: (tx, ty, 1) downstream, (-tx, -ty, -1) upstream
+    sand::dir_3d direction() const {
+      int const s = sign(motion);
+      return sand::dir_3d(s * par[TX], s * par[TY], s);
+    }
   };
 
 } // namespace sand::tracker

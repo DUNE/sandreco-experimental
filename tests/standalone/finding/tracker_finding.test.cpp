@@ -32,6 +32,7 @@
 
 namespace kf = sand::tracker::kalman;
 using sand::tracker::state;
+using sand::tracker::z_direction;
 namespace fd = sand::tracker::finding;
 
 namespace {
@@ -155,7 +156,7 @@ namespace {
   state true_state(double z, double x, double y, double tx, double ty, double qop, double t) {
     state s;
     s.z            = z;
-    s.direction    = +1;
+    s.motion          = z_direction::downstream;
     s.par[state::X]   = x;
     s.par[state::Y]   = y;
     s.par[state::TX]  = tx;

@@ -225,14 +225,11 @@ namespace sand::tracker::kalman {
      * p_z) along the motion, its opposite against it.
      */
     std::optional<std::string> check_input(const state& initial, const track& trk, fit_direction dir) {
-      if (initial.direction != +1 && initial.direction != -1) {
-        return "the direction of the seed must be +1 or -1";
-      }
       if (dir != fit_direction::along_motion && dir != fit_direction::against_motion) {
         return "the direction of the fit must be along_motion or against_motion";
       }
       bool const along  = dir == fit_direction::along_motion;
-      int const order   = along ? initial.direction : -initial.direction; // sign of z from a site to the next
+      int const order   = along ? sign(initial.motion) : -sign(initial.motion); // sign of z from a site to the next
       auto const& sites = trk.sites;
       if (sites.empty()) {
         return "no sites";
@@ -252,7 +249,7 @@ namespace sand::tracker::kalman {
           std::ostringstream m;
           m << "sites " << k - 1 << " and " << k << " (z = " << sites[k - 1].z << " and " << s.z
             << " mm) are not ordered " << (along ? "along" : "against") << " the motion of the particle: for a seed "
-            << "with direction " << (initial.direction > 0 ? "+1" : "-1") << " and a fit "
+            << "with direction " << (initial.motion == z_direction::downstream ? "+1" : "-1") << " and a fit "
             << (along ? "along" : "against") << " the motion, z must " << (order > 0 ? "increase" : "decrease")
             << " strictly from site to site";
           return m.str();
@@ -370,8 +367,7 @@ namespace sand::tracker::kalman {
     // and propagation, in both fit directions, takes it from the inputs built by make_inputs().
     double const dz = sites.front().z - seed.z;
     sand::pos_3d const first(seed.x() + seed.tx() * dz, seed.y() + seed.ty() * dz, sites.front().z);
-    double const traversed_radiation_lengths =
-        material.radiation_lengths(first, direction_of_motion(seed), sites.back().z);
+    double const traversed_radiation_lengths = material.radiation_lengths(first, seed.direction(), sites.back().z);
     res.traversed_radiation_lengths = traversed_radiation_lengths;
     auto const make_inputs          = [&](const state& initial) {
       return fit_inputs{initial,     sites,    trk.particle, field, material, traversed_radiation_lengths,

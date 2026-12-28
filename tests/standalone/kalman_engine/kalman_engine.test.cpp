@@ -39,6 +39,7 @@
 
 using namespace sand::tracker::kalman;
 using sand::tracker::state;
+using sand::tracker::z_direction;
 
 namespace {
   std::string const data_dir = SAND_IMAGE_DATA_DIR;
@@ -329,7 +330,7 @@ BOOST_AUTO_TEST_CASE(material_of_the_job) {
   double const z_end    = L.front().z + 1000.;
   auto const a          = s.propagate(in, z_end, mu);
   // The traversed radiation lengths of this propagation: the material along the straight line of in, to z_end
-  double const t        = material().radiation_lengths(in.position(), direction_of_motion(in), z_end);
+  double const t        = material().radiation_lengths(in.position(), in.direction(), z_end);
   auto const b          = propagate(in, z_end, mu, field, material(), t, kf.propagator_settings());
   auto const field_only = propagate(in, z_end, mu, field, kf.propagator_settings());
   BOOST_REQUIRE(a && b && field_only);
@@ -353,7 +354,7 @@ BOOST_AUTO_TEST_CASE(fit_with_station_material) {
 
   state truth;
   truth.z         = L.front().z - 10.;
-  truth.direction = +1;
+  truth.motion          = z_direction::downstream;
   truth.par[state::X]   = 30.;
   truth.par[state::Y]   = -2384.73;
   truth.par[state::TX]  = 0.05;

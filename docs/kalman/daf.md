@@ -179,7 +179,7 @@ the motion of the particle: `fit_direction::along_motion` (the default) or `fit_
 argument of `daf_fit()` and of `session::fit()`. It is declared by the caller and checked, never inferred from the
 order of the sites.
 
-The direction of motion is the one of the seed, `state::direction` (the sign of p_z), as for `propagate()`
+The direction of motion is the one of the seed, `state::motion` (the sign of p_z), as for `propagate()`
 ([Propagator f](propagation.md#propagator-f)). The energy loss follows from it and from the order of the sites: a
 propagation along the motion loses energy, one against it gains the energy that the particle lost
 (`energy_loss_sign()`, [Material effects](propagation.md#material-effects)). The fit direction does not change the
@@ -188,7 +188,7 @@ reported instead of being fitted as a particle moving the other way.
 
 **Input order.** The sites must be strictly monotonic in z, in the direction of the filter:
 
-| Seed `direction` | Fit direction | z from site to site | Seed, usually on |
+| Seed sign(p_z)   | Fit direction | z from site to site | Seed, usually on |
 |------------------|---------------|---------------------|------------------|
 | +1 | `along_motion` | increasing | the first site the particle crosses |
 | +1 | `against_motion` | decreasing | the last site the particle crosses |

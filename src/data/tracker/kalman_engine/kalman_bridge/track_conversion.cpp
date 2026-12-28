@@ -62,13 +62,6 @@ namespace sand::tracker::kalman {
 
 #undef SAND_LAYOUT_MESSAGE
 
-    void check_z_direction(int z_direction) {
-      if (z_direction != +1 && z_direction != -1) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("sand::tracker::kalman: the direction of p_z must be +1 or -1, got {}", z_direction));
-      }
-    }
-
     tracker_track::wire_side to_wire_side(int side) {
       if (side == +1) {
         return tracker_track::wire_side::left;
@@ -86,13 +79,12 @@ namespace sand::tracker::kalman {
     }
 
     /// The sites and hits of trk in the order of the motion, without fit quantities
-    tracker_track sites_only(const track& trk, int fit_hypothesis, int z_direction, fit_direction order,
+    tracker_track sites_only(const track& trk, int fit_hypothesis, z_direction motion, fit_direction order,
                              const sand::tracker::tracker_hits& hits) {
-      check_z_direction(z_direction);
       tracker_track out;
       out.fit_hypothesis = stored_hypothesis(fit_hypothesis);
       out.direction   = to_tracker_direction(order);
-      out.z_direction = z_direction;
+      out.z_direction    = sign(motion);
       auto const n    = trk.sites.size();
       out.sites.resize(n);
       for (std::size_t k = 0; k < n; ++k) {
@@ -133,15 +125,15 @@ namespace sand::tracker::kalman {
                fmt::format("sand::tracker::kalman::to_tracker_status: unknown status {}", static_cast<int>(status)));
   }
 
-  tracker_track to_tracker_track(const track& trk, int fit_hypothesis, int z_direction, fit_direction order,
+  tracker_track to_tracker_track(const track& trk, int fit_hypothesis, z_direction motion, fit_direction order,
                                  const sand::tracker::tracker_hits& hits) {
-    return sites_only(trk, fit_hypothesis, z_direction, order, hits);
+    return sites_only(trk, fit_hypothesis, motion, order, hits);
   }
 
-  tracker_track to_tracker_track(const track& trk, const daf_outcome& outcome, int fit_hypothesis, int z_direction,
+  tracker_track to_tracker_track(const track& trk, const daf_outcome& outcome, int fit_hypothesis, z_direction motion,
                                  fit_direction dir, const sand::tracker::tracker_hits& hits,
                                  const wire_calibration& calibration) {
-    tracker_track out = sites_only(trk, fit_hypothesis, z_direction, dir, hits);
+    tracker_track out = sites_only(trk, fit_hypothesis, motion, dir, hits);
     out.status        = to_tracker_status(outcome.status);
     if (outcome.ok() && trk.fit.direction != dir) {
       UFW_EXCEPT(std::invalid_argument,
@@ -165,10 +157,10 @@ namespace sand::tracker::kalman {
     for (std::size_t k = 0; k < n; ++k) {
       auto const& in = trk.sites[k];
       auto const& st = fit.states[k];
-      if (st.direction != z_direction) {
+      if (st.motion != motion) {
         UFW_EXCEPT(std::invalid_argument,
                    fmt::format("sand::tracker::kalman::to_tracker_track: the direction of p_z of the fit is {}, not {}",
-                               st.direction, z_direction));
+                               sign(st.motion), sign(motion)));
       }
       if (fit.weights[k].size() != in.candidates.size() || fit.residuals[k].size() != in.candidates.size()) {
         UFW_EXCEPT(std::invalid_argument,

@@ -127,13 +127,9 @@ namespace sand::tracker::kalman {
     return {energy_loss_component{1.}};
   }
 
-  sand::dir_3d direction_of_motion(const state& s) {
-    return {s.direction * s.tx(), s.direction * s.ty(), static_cast<double>(s.direction)};
-  }
-
-  int energy_loss_sign(int direction, double z_from, double z_to) {
+  int energy_loss_sign(z_direction motion, double z_from, double z_to) {
     int const dz = z_to >= z_from ? +1 : -1;
-    return dz == direction ? +1 : -1;
+    return dz == sign(motion) ? +1 : -1;
   }
 
   namespace {
