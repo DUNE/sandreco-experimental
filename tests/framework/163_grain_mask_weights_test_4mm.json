@@ -14,7 +14,7 @@
   },
   "sand::hdf5::ndarray" : {
       "angle_reader" : {
-        "uri" : "test/voxel_weights_4mm.h5",
+        "uri" : "test/voxel_weights_4mm_uint16.h5",
         "io" : "read"
       }
     }

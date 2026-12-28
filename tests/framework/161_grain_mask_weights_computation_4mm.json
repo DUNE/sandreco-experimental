@@ -14,7 +14,7 @@
   },
   "sand::hdf5::ndarray" : {
       "angle_writer" : {
-        "uri" : "test/voxel_weights_4mm.h5",
+        "uri" : "test/voxel_weights_4mm_uint16.h5",
         "io" : "overwrite"
       }
     }
@@ -29,7 +29,8 @@
         "voxel_size" : 150.0,
         "lar_attenuation_length" : 5000.0,
         "pde" : 1.0,
-        "minivoxels_per_side" : 2
+        "minivoxels_per_side" : 2,
+        "weights_type" : "uint16"
       },
       "reqs" : {},
       "prods" : {}
