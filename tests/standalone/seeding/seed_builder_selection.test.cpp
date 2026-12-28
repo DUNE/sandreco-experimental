@@ -67,8 +67,7 @@ namespace {
         "propagator" : { "max_step" : 50.0, "max_slope" : 1000.0 },
         "daf" : { "temperatures" : [81.0, 81.0, 9.0, 4.0, 1.0, 1.0], "chi2_cut" : 9.0, "max_iterations" : 10,
                   "convergence_threshold" : 0.001, "min_weight" : 0.001, "anneal_variance" : true,
-                  "initial_weights" : "equal", "final_prior_scale" : 10000.0 },
-        "material_model" : { "type" : "none" }
+                  "initial_weights" : "equal", "final_prior_scale" : 10000.0 }
       })");
       ctx.init(ufw::json{
           {"globals",
@@ -76,6 +75,7 @@ namespace {
              {{"geometry", data_dir + "/test/SAND_opt3_DRIFT1.sand-events-in-sand_inner_volume.2.edep.root"}}},
             {"sand::geoinfo", sand::test::tracker_geoinfo_config()},
             {"sand::tracker::tracker_calibration", sand::test::tracker_calibration_config(0.)},
+            {"sand::tracker::tracker_material", {{"type", "none"}}},
             {"sand::tracker::kalman::engine", engine},
             {"sand::tracker::seeding::seed_builder", sand::test::tracker_seed_builder_config()}}},
           {"contexts", {{"keys", 1}}}});

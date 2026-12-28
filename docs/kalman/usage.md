@@ -21,7 +21,7 @@ What the library does not do:
 - no configuration in the functions: they take field, material, calibration and settings as arguments. The shared
   configuration (reconstruction calibration, propagation settings, settings of the deterministic annealing filter) is
   held by the engine, a complex data object configured once per job; the field is the one of `sand::geoinfo`, and the
-  material is chosen by the `"material_model"` key of the engine ([Engine and session](#engine-and-session)).
+  material the one of `sand::tracker::tracker_material` ([Engine and session](#engine-and-session)).
 
 The library is one target, `sand_tracker_kalman_engine`, offered by the global `sand::tracker::kalman::engine` (rule 12
 of [the architecture of the chain](../tracker/architecture.md)), in the folder `src/data/tracker/kalman_engine/`. It has
@@ -31,7 +31,7 @@ tracker types in `kalman_bridge/` (`<kalman_engine/kalman_bridge/...>`) and the 
 
 - the core: `state.hpp`, `particle.hpp`, `propagator.hpp`, `material.hpp`, `measurement.hpp`,
   `filter.hpp`, `track.hpp`, `daf.hpp` and `session.hpp`. It takes the field as a
-  `sand::magnetic_field`, the material as a `sand::material_probe`, the wire as a `wire_geometry`, the particle as a
+  `sand::magnetic_field`, the material as a `sand::material_model`, the wire as a `wire_geometry`, the particle as a
   `particle_hypothesis`, and the calibration and settings as values. It depends on ROOT `SMatrix` (`ROOT::MathCore`), on
   the CLHEP units and constants of the Geant4 installation (header only), on `sand_magnetic_field` and on the types of
   the material component, `sand_material` ([src/data/common/material](../../src/data/common/material/README.md)); not on
@@ -39,9 +39,8 @@ tracker types in `kalman_bridge/` (`<kalman_engine/kalman_bridge/...>`) and the 
   library), nor on the particle table, so its tests load no geometry. The core shares the target with the rest, so the
   link does not check this: the ctest `kalman_core_includes` (`tests/code_rules/check_kalman_core_includes.py`) fails
   when a file of the core includes a header of the repository outside its allow-list;
-- the global, the fit service: `engine.hpp` (the complex data object) and `station_material.hpp`
-  (`station_material_budget`, [Material models](propagation.md#material-models)), a file of the engine. It uses the
-  core, `sand_geoinfo` and `sand_material_table`;
+- the global, the fit service: `engine.hpp`, the complex data object. It uses the core, `sand_geoinfo`,
+  `sand_tracker_tracker_calibration` and `sand_tracker_tracker_material`;
 - the bridge: `track_conversion.hpp` (the conversions between `kalman::track` and
   `sand::tracker::track`, [Conversion to tracker::track](#conversion-to-trackertrack), and the copy of a state into
   the arrays of a stored state), `hypothesis_summary.hpp` (`add_hypothesis_fit()`), `hypothesis.hpp`
@@ -50,9 +49,8 @@ tracker types in `kalman_bridge/` (`<kalman_engine/kalman_bridge/...>`) and the 
   `sand_particle_table`, not the engine.
 
 The installed headers are those of the users of the global and of the core: all of the above but `filter.hpp`, the
-Kalman update and the smoother used by `daf.cpp` only, and `station_material.hpp`, a file of the engine (rule 11 of the
-architecture); the tests reach them in the build tree. A module links `sand_tracker_kalman_engine` and gets the three
-parts.
+Kalman update and the smoother used by `daf.cpp` only (rule 11 of the architecture); the tests reach it in the build
+tree. A module links `sand_tracker_kalman_engine` and gets the three parts.
 
 ## Engine and session
 
@@ -67,23 +65,18 @@ from `sand::tracker::tracker_calibration` and a pointer to the field of
 `sand::geoinfo`, which it gets from the context in its constructor. It has no field of its own. If `sand::geoinfo` has
 no field, the construction fails with `sand::geoinfo::field_not_configured`.
 
-The engine also owns the material description chosen by its `"material_model"` key ([Configuration](#configuration)), built at
-construction: a `station_material_budget` for `"stations"`, nothing for `"none"`. It is reached only through the
-material probes of the sessions.
+The material is the one of `sand::tracker::tracker_material` ([Configuration](#configuration)).
 
-The engine is immutable after construction, so many modules and threads can read it at once. For this reason it holds
-no lookup state, that is no material probe. It neither propagates nor fits. It makes sessions with
-`make_session()`, which gives them the field and its settings and, if the engine has a material, binds a material
-probe in each of them.
+The engine is immutable after construction, so many modules and threads can read it at once. It neither propagates nor
+fits. It makes sessions with `make_session()`, which gives them the field, the material and its settings.
 
 **Session.** Header `kalman/session.hpp`, the core. `sand::tracker::kalman::session` is the
-working instance of the fit for one caller. It refers to the field, and holds its own `sand::material_probe` when
-the engine has a material, and copies of the calibration, of the propagation settings and of the settings of the
-deterministic annealing filter. It does the operations that use the field and the material: `propagate(state,
-z_target, hyp)` and `fit(track, seed)`, which call the free functions `propagate()` and `daf_fit()` with these
-arguments; `calibration()` gives the calibration to the free `wire_time()`. `propagate()` and `fit()` use the material of the session; a
-session without material (`"none"`) propagates in the field only, exactly as the field-only `propagate()`, and fits as
-`daf_fit()` with an empty `sand::fixed_material_budget`.
+working instance of the fit for one caller. It refers to the field and to the material, and holds copies of the
+calibration, of the propagation settings and of the settings of the deterministic annealing filter. It does the
+operations that use the field and the material: `propagate(state, z_target, hyp)` and `fit(track, seed)`, which call the
+free functions `propagate()` and `daf_fit()` with these arguments; `calibration()` gives the calibration to the free
+`wire_time()`. `propagate()` and `fit()` use the material of the session; without layers (`"none"`) the propagation is
+the field-only one, bit for bit.
 
 Multiple scattering takes the logarithm of the Highland formula on the radiation lengths traversed by the track,
 which need no configuration: `fit()` computes them once per track from the material along the seed line between the
@@ -92,20 +85,18 @@ material of that propagation, from the plane of the state to `z_target`
 ([Process noise matrix Q](propagation.md#process-noise-matrix-q)).
 
 The overloads `propagate(state, z_target, hyp, material)` and `fit(track, seed, material)` take a
-`sand::material_probe` given by the caller ([Material effects](propagation.md#material-effects)) and ignore the material of the session: the tests and the
-studies use them with a `sand::fixed_material_budget`. The caller keeps that probe, bound to a
-`sand::material_budget`, with the same rules as the session. The rules:
+`sand::material_model` given by the caller ([Material effects](propagation.md#material-effects)) and ignore that of the
+session: the tests and the studies use them with a `sand::material_map`. The rules of a session:
 
 - one per module and per thread, kept as a member of the module, made at the first event; it does not pass between
   modules;
-- movable, not copyable, as `sand::material_probe`;
-- it must not outlive the engine (which owns the material) and `sand::geoinfo`, both global data of the job;
+- movable, not copyable;
+- it must not outlive the field and the material, which belong to globals of the job;
 - a default-constructed or moved-from session is unbound, without field nor material: `operator bool` is false, and
   `propagate()`, `fit()`, `calibration()`, `propagator_settings()` and `daf_settings()` throw `std::logic_error`.
 
-A session can also be built directly, `session(field, propagator_config, wire_calibration, daf_config)` without
-material or `session(field, material, propagator_config, wire_calibration, daf_config)` with a bound material probe:
-this is what the standalone tests do, without geometry.
+A session can also be built directly, `session(field, material, propagator_config, wire_calibration, daf_config)`: this
+is what the standalone tests do, without geometry.
 
 **Track.** Header `kalman/track.hpp`, the core. `sand::tracker::kalman::track` is the track
 that the core fits. It is internal to the Kalman library: it is not ufw data and does not pass between modules. The
@@ -121,9 +112,9 @@ module that fits converts it to `sand::tracker::track` ([Conversion to tracker::
 The particle hypothesis is in the track, not in the session: one session fits tracks with different hypotheses.
 
 `session::fit(track, seed)` runs the [deterministic annealing filter](daf.md) on the track, with the field, the
-material, the calibration, the propagation settings and the DAF settings of the session. It is not `const`, because the
-material probe keeps lookup state. The seed is the starting state with its covariance. `fit(track, seed, material)` does
-the same with the material given by the caller. It returns a `daf_outcome`. `track.fit` is valid only if the outcome is
+material, the calibration, the propagation settings and the DAF settings of the session. The seed is the starting state
+with its covariance. `fit(track, seed, material)` does the same with the material given by the caller. It returns a
+`daf_outcome`. `track.fit` is valid only if the outcome is
 `ok()`, and each fit overwrites it.
 
 **Fit direction.** Both overloads take the direction of the fit as their last argument, `fit_direction::along_motion`
@@ -176,15 +167,16 @@ outcome of the fit:
   (0.511 MeV) and the muon (105.7 MeV); it also rejects the entries of ROOT's table that are not tracks, the u and d
   quarks and diquarks and the diffractive states of mass 0 (PDG 210, 2210).
 
-The field-only `propagate()` (and `session::propagate()` in a session without material) uses the hypothesis only for
+The field-only `propagate()` (and `session::propagate_in_field()`) uses the hypothesis only for
 the time of flight and accepts any mass >= 0. Issue 174 lifts both rejections. The limit is listed in
 [Known limits and planned extensions](propagation.md#known-limits-and-planned-extensions).
 
 ## Configuration
 
 The engine is configured in the `"globals"` section of the job. It needs `sand::geoinfo` with a field,
-`sand::tracker::tracker_calibration` for the constants of the wires, and
-`sand::root_tgeomanager` for the geometry; with the `"stations"` material model it needs `sand::material_table` too;
+`sand::tracker::tracker_calibration` for the constants of the wires,
+`sand::tracker::tracker_material` for the material, which with `"stations"` needs `sand::material_table`, and
+`sand::root_tgeomanager` for the geometry;
 modules that call `hypothesis_from_pdg()` need `sand::particle_table`, with the extra table for the light nuclei.
 Every key of the engine is required:
 
@@ -196,12 +188,12 @@ Every key of the engine is required:
   "sand::particle_table" : { "extra_table" : "particle_table/light_nuclei.json" },
   "sand::tracker::tracker_calibration" : { "drift_velocity" : 0.05, "wire_velocity" : 200.0,
                                            "time_resolution" : 3.5, "t0" : 0.0 },
+  "sand::tracker::tracker_material" : { "type" : "stations" },
   "sand::tracker::kalman::engine" : {
     "propagator" : { "max_step" : 50.0, "max_slope" : 1000.0 },
     "daf" : { "temperatures" : [81, 81, 9, 4, 1, 1], "chi2_cut" : 9.0, "max_iterations" : 10,
               "convergence_threshold" : 0.001, "min_weight" : 0.001, "anneal_variance" : true,
-              "initial_weights" : "equal", "final_prior_scale" : 1e4 },
-    "material_model" : { "type" : "stations" }
+              "initial_weights" : "equal", "final_prior_scale" : 1e4 }
   }
 }
 ```
@@ -218,20 +210,13 @@ Every key of the engine is required:
 | `daf.anneal_variance`         | `bool`     |       | Update with variance T V / w; false: V / w.                       |
 | `daf.initial_weights`         | `string`   |       | Weights of the first pass: `"equal"` or `"prediction"`.           |
 | `daf.final_prior_scale`       | `double`   |       | Factor on the seed covariance in the final pass; 1: no final pass. |
-| `material_model.type`         | `string`   |       | Material of the sessions: `"stations"` or `"none"`.               |
 
-The material models:
+The key `"type"` of `sand::tracker::tracker_material`:
 
-| `type` | Material of the sessions | Needs |
+| `type` | Material | Needs |
 |--------|--------------------------|-------|
-| `"stations"` | the layers of the tracker stations, `station_material_budget` ([Material models](propagation.md#material-models)) | `sand::material_table` in `"globals"` |
+| `"stations"` | the layers of the tracker stations ([Material models](propagation.md#material-models)) | `sand::material_table` in `"globals"` |
 | `"none"` | no material: propagation in the field only | |
-
-`"material_model"` accepts no other key than `"type"`. A missing `"material_model"`, a missing or unknown `"type"`,
-or another key inside it is an error, with messages like those of the other keys: the error for a missing key names
-that key, the error for an unknown `"type"` lists the two accepted values, and the error for another key names that
-key and the `material_model` configuration. A new type (a material that walks the ROOT geometry,
-[Material models](propagation.md#material-models)) is one more branch of `make_material_budget()` in `engine.cpp`.
 
 Step and slope must be positive. The temperatures, the cutoff, the convergence threshold and
 the final prior scale must be positive, `max_iterations` a non-negative integer and `anneal_variance` a boolean. The
@@ -279,7 +264,7 @@ wire_geometry const w(head, tail);   // ends from the wire description of the ge
 double tdc;                          // from the digit
 int side;                            // left-right hypothesis
 
-auto prop = m_kf.propagate(current, w.z(), hyp); // with the material of the engine ("material_model")
+auto prop = m_kf.propagate(current, w.z(), hyp); // with the material of the job
 if (!prop) {
   // track lost
 }

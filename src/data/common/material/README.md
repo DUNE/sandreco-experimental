@@ -1,15 +1,15 @@
 # material
 
 The material of sandreco: the properties of a material for the energy loss and the multiple scattering of charged
-particles, the thin layers a track crosses, the source of those layers (`sand::material_budget`) with its lookup object
-kept by each caller (`sand::material_probe`), and the table of the properties of every material of the geometry of the
-job (`sand::material_table`), with the mean excitation energy and the density effect parameters from Geant4.
+particles, the thin layers a track crosses, the source of those layers (`sand::material_model`), and the table of the
+properties of every material of the geometry of the job (`sand::material_table`), with the mean excitation energy and
+the density effect parameters from Geant4.
 
 The directory has two libraries, both with headers included as `<material/...>`:
 
 | Library | Content | Depends on |
 |---|---|---|
-| `sand_material` | the types: `material_properties`, `density_effect`, `material_layer`, `material_budget`, `material_probe`, `fixed_material_budget`, `layer_in_interval()` | ufw, `ROOT::GenVector` (for `sand::pos_3d`) |
+| `sand_material` | the types: `material_properties`, `density_effect`, `material_layer`, `material_model`, `material_map`, `layer_in_interval()` | ufw, `ROOT::GenVector` (for `sand::pos_3d`) |
 | `sand_material_table` | the global complex data `sand::material_table` | `sand_material`; privately `sand_root_tgeomanager`, `ROOT::Geom` and the Geant4 materials library (`Geant4::G4materials`, which brings `G4global`, `G4intercoms` and `G4clhep`) |
 
 The core of the tracker Kalman filter (`kalman/` of `sand_tracker_kalman_engine`,
@@ -38,66 +38,45 @@ x0 <= X < x1, 2 ln(10) X - c_bar above x1 and delta0 10^(2 (X - x0)) below x0 (S
 At. Data Nucl. Data Tables 30 (1984) 261). The numeric members are zero-initialised, as the layers of the Kalman
 filter were before these types; code that builds them by hand sets every member.
 
-Declared in `material/material_budget.hpp`:
+Declared in `material/material_model.hpp` and `material/material_map.hpp`:
 
 | Member | Description |
 |---|---|
-| `virtual std::unique_ptr<lookup_state> material_budget::make_lookup_state() const` | lookup state for a new caller; the default returns nullptr (no state) |
-| `virtual std::vector<material_layer> material_budget::crossed_layers(lookup_state*, const pos_3d& position, double tx, double ty, int direction, double z_target) const` | the layers crossed, see below |
-| `virtual std::string material_budget::description() const` | one line for the log |
-| `material_probe()`, `explicit material_probe(const material_budget&)` | an unbound probe; a probe bound to a budget, with its own lookup state |
-| `std::vector<material_layer> material_probe::crossed_layers(const pos_3d&, double tx, double ty, int direction, double z_target)` | the query, with the state of the probe; throws if unbound |
-| `explicit material_probe::operator bool() const` | whether the probe is bound |
-| `explicit fixed_material_budget(std::vector<material_layer>)` | a fixed list of layers, independent of x, y and of the slopes |
+| `virtual std::vector<material_layer> material_model::crossed_layers(const pos_3d& position, const dir_3d& direction, double z_target) const` | the layers crossed, see below |
+| `double material_model::radiation_lengths(const pos_3d& position, const dir_3d& direction, double z_target) const` | the radiation lengths of those layers, see below |
+| `explicit material_map(std::vector<material_layer>)` | the model that is a list of layers, independent of x, y and of the slopes; an empty list is no material |
 | `bool layer_in_interval(double z_layer, double z_from, double z_to, int direction)` | the interval convention below |
 
 **The query.** The material does not know the state of a track fit: a query gives the starting position (mm, global
-frame), the slopes tx = dx/dz and ty = dy/dz, the direction of motion along z (+1 or -1) and the target plane. The
-result is the layers whose centre lies between `position.z()` and `z_target`, ordered from `position.z()` towards
+frame), the direction of motion of the particle, (tx, ty, 1) towards +z and (-tx, -ty, -1) towards -z, and the target
+plane. The direction is not that of the propagation, which may go against the motion. The result is the layers whose
+centre lies between `position.z()` and `z_target`, ordered from `position.z()` towards
 `z_target`. With lo and hi the smaller and the larger of the two planes, a layer is crossed if its centre is in
-(lo, hi] for direction +1 and in [lo, hi) for direction -1: a layer on a plane belongs to the segment that reaches the
-plane along the motion, so a propagation and its reverse cross the same layers, and no layer is counted twice.
+(lo, hi] for a particle that moves towards +z and in [lo, hi) for one that moves towards -z: a layer on a plane belongs
+to the segment that reaches the plane along the motion, so a propagation and its reverse cross the same layers, and no
+layer is counted twice.
 
-## Budget and probe
+## Use
 
-The budget is shared by all its callers and immutable after construction. A caller keeps a `material_probe` bound to
-it and reuses it for its queries.
-
-**Why a probe.** An implementation that walks the geometry has a navigator, whose state changes at every query, so it
-cannot live in the shared budget. The budget makes one state per caller with `make_lookup_state()` when a probe is
-bound, and the probe holds it and passes it back at each query. For an implementation without state, such as
-`fixed_material_budget`, the state is nullptr and the probe simply forwards the query. Code written with a probe does
-not change when an implementation with state arrives.
-
-**Threads.** One probe per caller and per thread; a probe must not be used from several threads at once. This is the
-rule even if a probe has no state today. The budget is immutable and can be read from any thread.
-
-**Lifetime.** A probe refers to the budget it is bound to and must not outlive it. It is movable, not copyable (the
-state moves with it); a default-constructed or moved-from probe is unbound: `crossed_layers()` throws `ufw::exception`
-and `operator bool` is false. A budget is not copyable, as `sand::magnetic_field`.
+A model is immutable, so its users share it.
 
 ```cpp
-#include <material/material_budget.hpp>
+#include <material/material_map.hpp>
 
-sand::fixed_material_budget const budget(layers); // the layers, in any order
-sand::material_probe probe(budget);               // one per caller, kept across queries
-auto const crossed = probe.crossed_layers(sand::pos_3d(x, y, z), tx, ty, direction, z_target);
+sand::material_map const material(layers); // the layers, in any order
+auto const crossed = material.crossed_layers(sand::pos_3d(x, y, z), sand::dir_3d(tx, ty, 1.), z_target);
 ```
-
-The Kalman library takes the probe: `propagate(state, z_target, hyp, field, material_probe,
-traversed_radiation_lengths, config)`, `daf_fit(...)` and `session::propagate()`, `session::fit()`.
 
 The radiation lengths (x / X0) crossed along a straight line from the plane of the position to `z_target`, the sum of
 L / X0 of the crossed layers with L = thickness * sqrt(1 + tx^2 + ty^2):
 
 ```cpp
-double const t = probe.radiation_lengths(sand::pos_3d(x, y, z), tx, ty, direction, z_target);
+double const t = material.radiation_lengths(sand::pos_3d(x, y, z), sand::dir_3d(tx, ty, 1.), z_target);
 ```
 
 As in `crossed_layers()`, the line starts at the position, on its plane z; the layers on the two planes follow the
 interval rule of `crossed_layers()`, which depends on the direction of motion only, so the result does not depend on
-which plane is the start. The base class implements it on top of `crossed_layers()`, so every model has it; a model
-that walks the geometry can override it. The Kalman library uses it for the logarithm of the Highland formula: the
+which plane is the start. The Kalman library uses it for the logarithm of the Highland formula: the
 radiation lengths traversed by the track in a fit, approximated by the material along the straight line of the seed
 from the first to the last site, and those of a propagation outside a fit.
 
@@ -307,14 +286,12 @@ HP_ArCH4, NomexHoneycomb, PVF and KevlarPrepreg):
 
 ## Implementations outside the component
 
-- `sand::tracker::kalman::station_material_budget` (`src/data/tracker/kalman_engine/station_material.hpp`): the layers
-  of the stations of `tracker_info`, with the properties of `sand::material_table`, held by the Kalman engine
-  (`"material_model" : { "type" : "stations" }`), with its probe in each session. See
-  [Material models](../../../../docs/kalman/propagation.md#material-models).
+- `sand::tracker::tracker_material` (`src/data/tracker/tracker_material`): the global that gives the material of the
+  tracker, a `material_map` of the layers of the stations of `tracker_info` with the properties of
+  `sand::material_table`. See [Material models](../../../../docs/kalman/propagation.md#material-models).
 
 ## Plans
 
-- A `material_budget` that walks the ROOT geometry, with its navigator in the lookup state of the probe.
 - The table could take keys later; today it has none.
 
 ## CMake
@@ -325,14 +302,12 @@ the types). The Kalman core links `sand_material` `PUBLIC`.
 ## Tests
 
 - `tests/standalone/material/material_types.test.cpp` (links only `sand_material`): the interval of the layers along
-  and against the motion and on the planes (the cases moved from the Kalman test), the fixed budget ignoring x, y and
-  the slopes, unbound and moved probes, and a budget with lookup state (a counter) showing that two probes of the same
-  const budget have separate states and that a moved probe carries its state. The radiation lengths along a straight
+  and against the motion and on the planes (the cases moved from the Kalman test), the map ignoring x, y and
+  the slopes, and its search against a scan of the whole list. The radiation lengths along a straight
   line (suite `radiation_lengths`): the hand sum of thickness / X0 along z for both directions of motion, an inclined
-  line with the factor sqrt(1 + tx^2 + ty^2), zero for a range without layers, an empty range and an empty budget, the
-  same value from either plane (the interval depends on the direction of motion only), the position passed unchanged
-  to `crossed_layers()` as the start of the line (a layer upstream of it not counted), an override of
-  `radiation_lengths()` returned by the probe, and an unbound probe that throws. Sums of a few terms: 1e-14 relative.
+  line with the factor sqrt(1 + tx^2 + ty^2), zero for a range without layers, an empty range and an empty map, the
+  same value from either plane (the interval depends on the direction of motion only), and a layer
+  upstream of the start not counted. Sums of a few terms: 1e-14 relative.
 - `tests/standalone/material/material_table.test.cpp`: the table built in a ufw context with the geometry of the
   image. All the materials, in the order of `root_tgeomanager::materials()` and of the TGeoManager; density, X0 and
   Z/A equal, bit for bit, to a reference computation written in the test with the same conversions (and the Graphite
@@ -359,5 +334,6 @@ the types). The Kalman core links `sand_material` `PUBLIC`.
 | File | Content |
 |---|---|
 | `material_properties.hpp` | `sand::density_effect`, `sand::material_properties`, `sand::material_layer` |
-| `material_budget.hpp/.cpp` | `sand::material_budget`, `sand::material_probe`, `sand::fixed_material_budget`, `sand::layer_in_interval()` |
+| `material_model.hpp/.cpp` | `sand::material_model`, `sand::layer_in_interval()` |
+| `material_map.hpp/.cpp` | `sand::material_map` |
 | `material_table.hpp/.cpp` | `sand::material_table` |

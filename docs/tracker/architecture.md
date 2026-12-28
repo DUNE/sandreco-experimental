@@ -181,6 +181,7 @@ Targets and folders, bottom to top:
 | 1 | `sand_geoinfo` (`tracker_info`) | library, on main | `src/data/common/geoinfo` |
 | 2, 3 | `sand_tracker_kalman_engine`, global `sand::tracker::kalman::engine` | library | `src/data/tracker/kalman_engine`: the core in `kalman/`, the bridge in `kalman_bridge/` |
 | below | `sand_tracker_tracker_calibration`, global `sand::tracker::tracker_calibration` | library | `src/data/tracker/tracker_calibration` |
+| below | `sand_tracker_tracker_material`, global `sand::tracker::tracker_material` | library | `src/data/tracker/tracker_material` |
 | 4 | `sand_tracker_seeding`, global `sand::tracker::seeding::seed_builder` | library | `src/data/tracker/seeding`, utilities in `seeding/utilities` |
 | 5, 6 | `sand_tracker_spill_slicer`, `sand_tracker_hit_builder`, `sand_tracker_seed_finder`, `sand_tracker_track_finder` | modules | `src/processes/tracker/<module>`; the track finding in the folder of the track finder |
 | 7 | `sand_tracker_mc_truth` | library | `src/data/tracker/validation/mc_truth` |
@@ -345,7 +346,7 @@ The DAF states "the candidates of a site lie on the plane of the site" as a prec
 | `filter.hpp/.cpp` | Kalman update (Joseph form) and RTS smoother |
 | `track.hpp` | The input and result of a fit: sites, candidates, `daf_result` |
 | `daf.hpp/.cpp` | The deterministic annealing filter; the positive-definite check uses ROOT (`ROOT::Math::CholeskyDecomp`) |
-| `session.hpp/.cpp` | A bound bundle of field, material probe, calibration and settings, with the calls a user needs |
+| `session.hpp/.cpp` | A bound bundle of field, material, calibration and settings, with the calls a user needs |
 
 **Boost.** The hand-written `fixed_capacity_vector` is replaced by `boost::container::static_vector` (rule 5). The
 development image has the Boost headers (1.75), which the tests already need. `material.hpp` is a public header, so the
@@ -386,8 +387,7 @@ name because it holds the global `sand::tracker::kalman::engine`, whose class an
 
 | File | Purpose |
 |---|---|
-| `engine.hpp/.cpp` | The `engine` global: reads and checks the propagator, DAF and material settings once, and makes sessions |
-| `station_material.hpp/.cpp` | The material budget of the tracker stations, from geoinfo (`station_material_budget`); a file of the engine, not installed |
+| `engine.hpp/.cpp` | The `engine` global: reads and checks the propagator and DAF settings once, and makes sessions |
 
 **Conversions and geometry for the Kalman** (folder `src/data/tracker/kalman_engine/kalman_bridge`, headers
 `<kalman_engine/kalman_bridge/...>`, namespace `sand::tracker::kalman`; the target `sand_tracker_kalman_bridge` in
@@ -835,6 +835,10 @@ Kalman filter. The first piece of the new design gives each of them its own plac
 - **Calibration**: `sand::tracker::tracker_calibration`, the constants of each wire (`wire_calibration`). It replaces
   the block `calibration` of the engine, `reco_calibration` and `drift_model`. `crossing_time()` is written in
   `make_hit()`, its only user.
+- **Material**: `sand::tracker::tracker_material`, which offers a `sand::material_model`. It replaces the block
+  `material_model` of the engine. One class, `sand::material_map`, a sorted list of layers, replaces
+  `station_material_budget` and `fixed_material_budget`; `material_probe` is removed. The type `"none"` is a map
+  without layers.
 
 ## Open items
 

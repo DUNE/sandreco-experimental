@@ -17,13 +17,11 @@
 #include <vector>
 
 using namespace sand::tracker::kalman;
-using sand::tracker::kalman::test::fixed_material;
 using sand::tracker::kalman::test::mu;
 using sand::tracker::kalman::test::segment_radiation_lengths;
 using sand::tracker::kalman::test::standard_daf;
 
-// A session holds a material probe, which is lookup state for one caller: like the probe, it is
-// moved and not copied.
+// A session is moved and not copied.
 static_assert(!std::is_copy_constructible_v<session>, "a session must not be copyable");
 static_assert(!std::is_copy_assignable_v<session>, "a session must not be copy-assignable");
 static_assert(std::is_nothrow_move_constructible_v<session>, "a session must be movable");
@@ -89,8 +87,6 @@ BOOST_AUTO_TEST_CASE(unbound) {
   BOOST_CHECK_THROW(s.calibration(), std::logic_error);
   BOOST_CHECK_THROW(s.propagator_settings(), std::logic_error);
   BOOST_CHECK_THROW(s.daf_settings(), std::logic_error);
-  // A session cannot be made with an unbound material probe
-  BOOST_CHECK_THROW(session(field, sand::material_probe(), prop, cal, standard_daf()), std::invalid_argument);
 }
 
 // A bound session keeps copies of the settings it was given.
@@ -98,7 +94,7 @@ BOOST_AUTO_TEST_CASE(bound) {
   sand::tracker::wire_calibration c = cal;
   propagator_config p = prop;
   daf_config d        = standard_daf();
-  session const s(field, p, c, d);
+  session const s(field, test::no_material, p, c, d);
   BOOST_CHECK(static_cast<bool>(s));
   c.t0        = 0.; // the session holds a copy
   p.max_step  = 1.;
@@ -117,7 +113,7 @@ BOOST_AUTO_TEST_CASE(bound) {
 // session.propagate must be the free propagate with the same field and the same settings: same code, so
 // identical results, in both directions.
 BOOST_AUTO_TEST_CASE(propagate_matches_free_function) {
-  session s(field, prop, cal, standard_daf());
+  session s(field, test::no_material, prop, cal, standard_daf());
   auto const in = make_state();
   for (double z : {1500., -800.}) {
     check_identical(s.propagate(in, z, mu), propagate(in, z, mu, field, prop));
@@ -130,41 +126,41 @@ BOOST_AUTO_TEST_CASE(propagate_matches_free_function) {
   BOOST_CHECK_NE(a->out.par[X], b->out.par[X]);
 }
 
-// With a material of its own, session.propagate(in, z, hyp) is the free propagate with a probe of the same material and
-// the radiation lengths of that propagation (segment_radiation_lengths()), in both directions; without, the
-// field-only propagate (propagate_matches_free_function). The overload with a probe uses that probe and ignores the material of
+// With a material of its own, session.propagate(in, z, hyp) is the free propagate with the same material and
+// the radiation lengths of that propagation (segment_radiation_lengths()), in both directions; without layers,
+// the field-only propagate (propagate_matches_free_function). The overload with a material uses it and ignores that of
 // the session.
 BOOST_AUTO_TEST_CASE(propagate_with_own_material) {
-  fixed_material mb(ten_layers());
-  session s(field, sand::material_probe(mb.budget), prop, cal, standard_daf());
+  sand::material_map const mb(ten_layers());
+  session s(field, mb, prop, cal, standard_daf());
   auto in = make_state();
   for (double z : {1100., -300.}) {
     check_identical(s.propagate(in, z, mu),
-                    propagate(in, z, mu, field, mb.probe, segment_radiation_lengths(mb.probe, in, z), prop));
+                    propagate(in, z, mu, field, mb, segment_radiation_lengths(mb, in, z), prop));
   }
   // Backwards through the layers too
   in.z         = 1100.;
   in.direction = -1;
   check_identical(s.propagate(in, 0., mu),
-                  propagate(in, 0., mu, field, mb.probe, segment_radiation_lengths(mb.probe, in, 0.), prop));
+                  propagate(in, 0., mu, field, mb, segment_radiation_lengths(mb, in, 0.), prop));
   in = make_state();
   // The material is used: the result differs from the field-only propagation
   auto const with    = s.propagate(in, 1100., mu);
   auto const without = propagate(in, 1100., mu, field, prop);
   BOOST_REQUIRE(with && without);
   BOOST_CHECK_GT(std::abs(with->out.par[QOP]), std::abs(without->out.par[QOP]));
-  // An explicit probe replaces the material of the session: with an empty budget, the field-only result
-  fixed_material none({});
-  check_identical(s.propagate(in, 1100., mu, none.probe), without);
+  // An explicit material replaces that of the session: without layers, the field-only result
+  sand::material_map const none({});
+  check_identical(s.propagate(in, 1100., mu, none), without);
 }
 
 // propagate_in_field ignores the material of the session: it is the field-only free propagate, with or without a
 // material in the session, and accepts a massless hypothesis (time of flight at beta = 1), which the propagation
 // through the material rejects.
 BOOST_AUTO_TEST_CASE(propagate_in_field_ignores_the_material) {
-  fixed_material mb(ten_layers());
-  session with_material(field, sand::material_probe(mb.budget), prop, cal, standard_daf());
-  session without_material(field, prop, cal, standard_daf());
+  sand::material_map const mb(ten_layers());
+  session with_material(field, mb, prop, cal, standard_daf());
+  session without_material(field, test::no_material, prop, cal, standard_daf());
   auto const in = make_state();
   particle_hypothesis const massless{0., 1.};
   for (double z : {1100., -300.}) {
@@ -182,7 +178,7 @@ BOOST_AUTO_TEST_CASE(move) {
   auto const in  = make_state();
   auto const ref = propagate(in, 1500., mu, field, prop);
 
-  session a(field, prop, cal, standard_daf());
+  session a(field, test::no_material, prop, cal, standard_daf());
   session b(std::move(a));
   BOOST_CHECK(!a);
   BOOST_CHECK(static_cast<bool>(b));
@@ -198,14 +194,14 @@ BOOST_AUTO_TEST_CASE(move) {
   check_identical(c.propagate(in, 1500., mu), ref);
 }
 
-// The material probe moves with the session: the source is left unbound and without material, and the target
+// The material moves with the session: the source is left unbound and without material, and the target
 // propagates through the material as the original did.
 BOOST_AUTO_TEST_CASE(move_with_material) {
-  fixed_material mb(ten_layers());
+  sand::material_map const mb(ten_layers());
   auto const in  = make_state();
-  auto const ref = propagate(in, 1100., mu, field, mb.probe, segment_radiation_lengths(mb.probe, in, 1100.), prop);
+  auto const ref = propagate(in, 1100., mu, field, mb, segment_radiation_lengths(mb, in, 1100.), prop);
 
-  session a(field, sand::material_probe(mb.budget), prop, cal, standard_daf());
+  session a(field, mb, prop, cal, standard_daf());
   session b(std::move(a));
   BOOST_CHECK(!a);
   BOOST_CHECK_THROW(a.propagate(in, 1100., mu), std::logic_error);
@@ -217,7 +213,7 @@ BOOST_AUTO_TEST_CASE(move_with_material) {
   check_identical(c.propagate(in, 1100., mu), ref);
 
   // A session with material assigned from one without: the material is replaced, not kept
-  c = session(field, prop, cal, standard_daf());
+  c = session(field, test::no_material, prop, cal, standard_daf());
   check_identical(c.propagate(in, 1100., mu), propagate(in, 1100., mu, field, prop));
 }
 

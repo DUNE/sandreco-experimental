@@ -69,7 +69,7 @@ namespace {
   /// A seed on the last wire plane, its nine wires and their hits in a store; the channel of hit i is i
   struct constructed {
     sand::uniform_field field{sand::dir_3d(0.6, 0., 0.)};
-    kf::session kfs{field, s_prop, s_cal, standard_daf()};
+    kf::session kfs{field, kf::test::no_material, s_prop, s_cal, standard_daf()};
     kf::state truth;
     std::vector<kf::wire_geometry> wires;
     std::vector<double> tdc;

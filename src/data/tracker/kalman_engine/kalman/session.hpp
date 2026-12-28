@@ -20,10 +20,10 @@
 namespace sand::tracker::kalman {
 
   /**
-   * @brief Working instance of the track fit for one caller: it holds the lookup state and the settings that the
-   * operations need, and does the operations that use the field, the material or the calibration.
+   * @brief Working instance of the track fit for one caller: it holds the settings that the operations
+   * need, and does the operations that use the field, the material or the calibration.
    *
-   * A session refers to the magnetic field, and holds optionally its own sand::material_probe and copies of the
+   * A session refers to the magnetic field and to the material, and holds copies of the
    * reconstruction calibration, of the propagation settings and of the settings of the deterministic annealing
    * filter. propagate() and fit() are the free functions of the library (propagate(), daf_fit()) with these
    * arguments. The other operations (wire_position(), wire_time(), update(), smooth()) stay free functions; wire_time()
@@ -34,19 +34,12 @@ namespace sand::tracker::kalman {
    * (track::hypothesis). The same session fits tracks with different hypotheses.
    *
    * \par Material
-   * A session made by engine::make_session() holds a material probe of the material of the engine (its
-   * "material_model" key), or no material for "none". propagate(in, z_target, hyp) and fit(trk, seed) use the
-   * material of the session; without material they propagate in the field only, exactly as the field-only
-   * sand::tracker::kalman::propagate() (and fit() as daf_fit() with an empty sand::fixed_material_budget).
-   *
-   * The overloads that take a sand::material_probe use the material given by the caller instead, and ignore that of
-   * the session: tests and studies use them with a sand::fixed_material_budget. The caller keeps that probe, bound to
-   * a sand::material_budget, with the same rules as the session (one per caller and per thread, not outliving the
-   * budget).
+   * A session made by engine::make_session() has the material of sand::tracker::tracker_material. The overloads that
+   * take a sand::material_model use the material given by the caller instead.
    *
    * \par Traversed radiation lengths for multiple scattering
    * The Highland formula takes its logarithm on the radiation lengths T traversed by the track (highland_theta0()),
-   * computed from the material with sand::material_probe::radiation_lengths(). fit() computes T once per track, along
+   * computed from the material with sand::material_model::radiation_lengths(). fit() computes T once per track, along
    * the seed line from the first to the last site (daf_fit()). propagate() takes T of that propagation: the material
    * from the plane of the input state to z_target, along the straight line of the input state.
    *
@@ -55,14 +48,11 @@ namespace sand::tracker::kalman {
    * directly from any field and settings.
    *
    * \par One per module and per thread
-   * The material probe is lookup state, so a session must not be used from several threads at once, and it is not
-   * shared between modules. Each module keeps its own session as a member and makes it at the first event. A session
-   * can be moved but not copied, as sand::material_probe.
+   * Each module keeps its own session as a member and makes it at the first event. A session can be moved but not
+   * copied.
    *
    * \par Lifetime
-   * A session refers to the field and to the material budget: it must not outlive the object
-   * that owns the field (for the field of a job, sand::geoinfo), nor the material budget, nor, when made by
-   * make_session(), the engine, which owns its material budget. They are global data of the job.
+   * A session refers to the field and to the material, and must not outlive them. They are global data of the job.
    *
    * \par Unbound session
    * A default-constructed or moved-from session is unbound: operator bool returns false, and propagate(), fit(),
@@ -85,7 +75,7 @@ namespace sand::tracker::kalman {
    * sand::tracker::kalman::track trk;
    * trk.hypothesis    = hyp;
    * trk.sites         = ...; // candidates on each wire plane, ordered along the motion
-   * auto const result = m_kf.fit(trk, seed); // with the material of the engine
+   * auto const result = m_kf.fit(trk, seed); // with the material of the job
    * if (result.ok()) {
    *   ... // trk.fit: smoothed states, weights, chi2, ndf
    * }
@@ -102,27 +92,15 @@ namespace sand::tracker::kalman {
     session();
 
     /**
-     * @brief Session with a field, no material and copies of the settings.
-     * @param field Magnetic field, not owned
-     * @param prop  Runge-Kutta settings
-     * @param cal   Reconstruction calibration
-     * @param daf   Settings of the deterministic annealing filter, used by fit(); not checked: the settings pass their checks (the engine checks them on its configuration), as
-     *              daf_fit() requires
-     */
-    session(const sand::magnetic_field& field, const propagator_config& prop, const wire_calibration& cal,
-            const daf_config& daf);
-
-    /**
-     * @brief Session with a field, its material probe and copies of the settings.
+     * @brief Session with a field, a material and copies of the settings.
      * @param field    Magnetic field, not owned
-     * @param material Material probe, moved into the session; it must be bound
+     * @param material Material, not owned; without layers for a session without material
      * @param prop     Runge-Kutta settings
      * @param cal      Reconstruction calibration
      * @param daf      Settings of the deterministic annealing filter, used by fit(); not checked: the settings pass their checks (the engine checks them on its configuration), as
      *                 daf_fit() requires
-     * @throws std::invalid_argument if the material probe is unbound
      */
-    session(const sand::magnetic_field& field, sand::material_probe material, const propagator_config& prop,
+    session(const sand::magnetic_field& field, const sand::material_model& material, const propagator_config& prop,
             const wire_calibration& cal, const daf_config& daf);
 
     ~session();
@@ -139,13 +117,11 @@ namespace sand::tracker::kalman {
      * @param in       Input state (its covariance is transported)
      * @param z_target Target plane [mm]
      * @param hyp      Particle hypothesis: time of flight and, with material, energy loss and scattering angle
-     * @return As the material overload of sand::tracker::kalman::propagate() with the material probe of the session
-     *         and the radiation lengths of this propagation (see Traversed radiation lengths above); without material,
-     *         as the field-only sand::tracker::kalman::propagate()
-     * @throws std::logic_error if the session is unbound; otherwise as sand::tracker::kalman::propagate(): with
-     *         material, std::invalid_argument for a hypothesis lighter than s_min_heavy_particle_mass (electrons and
-     *         positrons until issue 174); without material the energy loss is not used, and the hypothesis needs only
-     *         abs_charge > 0 and mass >= 0 (a precondition, particle_hypothesis)
+     * @return As the material overload of sand::tracker::kalman::propagate() with the material of the session
+     *         and the radiation lengths of this propagation (see Traversed radiation lengths above)
+     * @throws std::logic_error if the session is unbound; otherwise as sand::tracker::kalman::propagate():
+     *         std::invalid_argument for a hypothesis lighter than s_min_heavy_particle_mass (electrons and positrons
+     *         until issue 174)
      */
     std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp);
 
@@ -155,17 +131,17 @@ namespace sand::tracker::kalman {
      * @param in       Input state (its covariance is transported)
      * @param z_target Target plane [mm]
      * @param hyp      Particle hypothesis: time of flight, energy loss and scattering angle
-     * @param material Material probe, given by the caller; the material of the session is not used
+     * @param material Material, given by the caller; the material of the session is not used
      * @return As the material overload of sand::tracker::kalman::propagate(), with the radiation lengths of this
      *         propagation in the material of the caller
      * @throws std::logic_error if the session is unbound; otherwise as sand::tracker::kalman::propagate()
      */
     std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
-                                                sand::material_probe& material);
+                                                const sand::material_model& material);
 
     /**
      * @brief Propagate a state to the plane z_target in the field only, with the field and the Runge-Kutta
-     * settings of the session, whether or not the session has a material.
+     * settings of the session.
      *
      * For the quantities that take the state as exact and ignore the material, as the seed quality
      * (sand::tracker::seeding::seed_quality()): no energy loss, no multiple scattering, so any hypothesis with
@@ -187,13 +163,12 @@ namespace sand::tracker::kalman {
      * @param trk  Track: hypothesis and sites are the input, fit is overwritten with the result
      * @param seed Seed (prior) with its covariance
      * @param dir  Direction of the fit: sites given along the motion (the default) or against it, as in daf_fit()
-     * @return As sand::tracker::kalman::daf_fit() with the material probe of the session; without material, as
-     *         daf_fit() with an empty sand::fixed_material_budget. trk.fit is valid only if the outcome is ok.
+     * @return As sand::tracker::kalman::daf_fit() with the material of the session: trk.fit is valid only if
+     *         the outcome is ok
      * @throws std::logic_error if the session is unbound; std::invalid_argument, as daf_fit(), for a hypothesis
-     *         lighter than s_min_heavy_particle_mass (electrons and positrons until issue 174), with or without
-     *         material
+     *         lighter than s_min_heavy_particle_mass (electrons and positrons until issue 174)
      *
-     * Not const: the material probe of the session keeps lookup state. The particle hypothesis is the one of the track.
+     * The particle hypothesis is the one of the track.
      */
     daf_outcome fit(track& trk, const state& seed, fit_direction dir = fit_direction::along_motion);
 
@@ -202,15 +177,15 @@ namespace sand::tracker::kalman {
      * and the material given by the caller.
      * @param trk      Track: hypothesis and sites are the input, fit is overwritten with the result
      * @param seed     Seed (prior) with its covariance
-     * @param material Material probe, given by the caller; the material of the session is not used
+     * @param material Material, given by the caller; the material of the session is not used
      * @param dir      Direction of the fit: sites given along the motion (the default) or against it, as in daf_fit()
      * @return As sand::tracker::kalman::daf_fit(): trk.fit is valid only if the outcome is ok
      * @throws std::logic_error if the session is unbound; std::invalid_argument, as daf_fit(), for a hypothesis
      *         lighter than s_min_heavy_particle_mass (electrons and positrons until issue 174)
      *
-     * Not const: the material probe keeps lookup state. The particle hypothesis is the one of the track.
+     * The particle hypothesis is the one of the track.
      */
-    daf_outcome fit(track& trk, const state& seed, sand::material_probe& material,
+    daf_outcome fit(track& trk, const state& seed, const sand::material_model& material,
                     fit_direction dir = fit_direction::along_motion);
 
     /**
@@ -239,7 +214,7 @@ namespace sand::tracker::kalman {
     void check_bound() const;
 
     const sand::magnetic_field* m_field = nullptr; ///< Field, not owned; null if the session is unbound
-    sand::material_probe m_material; ///< Material lookup of this session; unbound if the session has no material
+    const sand::material_model* m_material = nullptr; ///< Material, not owned; null if the session is unbound
 
     propagator_config m_propagator; ///< Runge-Kutta settings (copy)
     wire_calibration m_calibration; ///< Reconstruction calibration (copy)

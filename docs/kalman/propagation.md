@@ -92,7 +92,7 @@ layer from its thickness and the slopes ([Material effects](#material-effects)).
 throws `std::invalid_argument` if `max_step` or `max_slope` is not positive ([Configuration](usage.md#configuration)). The comparison with the
 edep-sim truth is in [Propagator against the edep-sim truth](validation.md#propagator-against-the-edep-sim-truth).
 
-**Approximations.** The field propagation has no material. The overload with a `sand::material_probe` applies the mean
+**Approximations.** The field propagation has no material. The overload with a `sand::material_model` applies the mean
 energy loss to q/p at the centre of each layer crossed, between field propagations ([Material effects](#material-effects)).
 
 ## Propagation matrix F
@@ -214,11 +214,10 @@ All the other elements are zero. The noise of a layer is added after the layer a
 the field propagation that follows ([Material effects](#material-effects)).
 
 **Traversed radiation lengths.** T is approximated by the material crossed along a straight line, given by the
-material model: `sand::material_budget::radiation_lengths(st, position, tx, ty, direction, z_target)` (through a
-`sand::material_probe`), the sum of Delta s / X0 of the layers crossed from the plane of `position` to `z_target`, with
-Delta s = thickness x sqrt(1 + tx^2 + ty^2) at the slopes of the line. As in `crossed_layers()`, the line starts at
-`position`, on its plane z = `position.z()`. The base class implements it on top of `crossed_layers()`, so every model
-has it; a model that walks the geometry can override it. The layers on the two planes follow the interval rule of
+material model: `sand::material_model::radiation_lengths(position, direction, z_target)`, the sum of Delta s / X0 of the
+layers crossed from the plane of `position` to `z_target`, with Delta s = thickness x sqrt(1 + tx^2 + ty^2) at the
+slopes of the line. As in `crossed_layers()`, the line starts at
+`position`, on its plane z = `position.z()`. The layers on the two planes follow the interval rule of
 [Material effects](#material-effects), which depends on the direction of motion only: the same line between the same
 planes gives the same T whichever plane is the start. A straight line is enough: T enters only through 0.038 ln T, and
 an error of 10% on T is about 0.4% on theta0. Where T comes from:
@@ -307,16 +306,11 @@ properties of the materials of the geometry come from `sand::material_table` (I 
 Geant4 used in the simulation, computed from the composition of each material; see the README of the component); the
 core does not use it.
 
-**Material budget and probe.** `sand::material_budget` is the source of the layers, shared by its callers and
-immutable; each caller keeps a `sand::material_probe` bound to it. The
-probe holds the lookup state of the caller (made by `material_budget::make_lookup_state()`): an implementation that
-walks the geometry will keep its navigator there, while for a fixed list of layers the probe simply forwards the
-query. `material_probe::crossed_layers(position, tx, ty, direction, z_target)` returns the layers crossed, ordered
-from `position.z()` towards z_target. The material does not know the state of the fit: the propagator passes the
-position (x, y, z), the slopes and the direction sigma of the state, which an implementation that steps through the
-geometry needs. `sand::fixed_material_budget` is a fixed list of layers, independent of x, y and of the slopes, with
-no lookup state, used by the tests. There is one probe
-per caller and per thread, not outliving the budget; an unbound probe throws.
+**Material model.** `sand::material_model` is the source of the layers, immutable and shared by its users.
+`crossed_layers(position, direction, z_target)` returns the layers crossed, ordered from `position.z()` towards
+z_target. `direction` is the direction of motion of the particle, (tx, ty, 1) for sigma = +1 and (-tx, -ty, -1) for
+sigma = -1 (`direction_of_motion(state)`); it is not that of the propagation. `sand::material_map` is the model that is
+a list of layers, independent of x, y and of the slopes.
 
 **Interval of the layers.** With lo and hi the smaller and the larger of the two planes, a layer is crossed if its
 centre is in
@@ -606,14 +600,13 @@ physical (no bremsstrahlung, and the Bethe-Bloch formula of heavy particles).
 
 ## Material models
 
-The `"material_model"` key of the engine ([Configuration](usage.md#configuration)) chooses the material that
-the sessions propagate through: `"stations"`, the layers of the tracker stations described below, or `"none"`, no
-material, so that the sessions propagate in the field only.
+The global `sand::tracker::tracker_material` gives the material of the job, a `sand::material_map`. Its key `"type"`
+([Configuration](usage.md#configuration)) chooses the layers: `"stations"`, those of the tracker stations described
+below, or `"none"`, no layers, so that the propagation is in the field only.
 
-**Material of the tracker stations.** `station_material_budget` (`station_material.hpp`, a file of the engine) is the
-material of the engine with `"material_model" : { "type" : "stations" }` ([Configuration](usage.md#configuration)). It
-is built once from the layers of every station of `geoinfo::tracker_info` (`docs/geoinfo_tracker_materials.md`) and the
-properties of `sand::material_table`: each layer becomes a `sand::material_layer` with
+**Material of the tracker stations.** The list is built once from the layers of every station of
+`geoinfo::tracker_info` (`docs/geoinfo_tracker_materials.md`) and the properties of `sand::material_table`: each layer
+becomes a `sand::material_layer` with
 
 ```
 z         = (z_min + z_max) / 2
@@ -621,23 +614,18 @@ thickness = z_max - z_min
 material  = sand::material_table::at(material name of the layer)
 ```
 
-taken as they are (the table and the layers agree on units). The layers of all stations are kept in one list sorted
-by z; `crossed_layers()` finds those of an interval by binary search on the centres and applies the interval rule
-of [Material effects](#material-effects). A layer is a thin scatterer at its centre, so a layer whose slab contains an end of the interval is crossed
-whole if its centre is in the interval, and not at all otherwise. Only z, the direction and z_target are used: the
-layers cover the whole plane, also outside the transverse extent of the station. The construction stops the job for
-a material that is not in the table (the message names it), a layer without thickness, or a radiation length that
-differs from that of the table for the same material (both come from the same `TGeoMaterial`, so a difference means
-two different geometries). The budget has no lookup state and is immutable: one object serves every probe and thread.
+taken as they are (the table and the layers agree on units). `crossed_layers()` finds the layers of an interval by
+binary search on the centres and applies the interval rule of [Material effects](#material-effects). A layer is a thin
+scatterer at its centre, so a layer whose slab contains an end of the interval is crossed whole if its centre is in the
+interval, and not at all otherwise. The layers cover the whole plane, also outside the transverse extent of the
+station. The construction stops the job for a material that is not in the table (the message names it), a layer without
+thickness, or a radiation length that differs from that of the table for the same material (both come from the same
+`TGeoMaterial`, so a difference means two different geometries).
 
 - The gaps between stations are not described: `tracker_info` samples the material inside the station boxes only, so
-  there is no layer between two stations (nor before the first or after the last). Describing them is outside this
-  budget.
+  there is no layer between two stations (nor before the first or after the last).
 - The layers are those of `tracker_info`, not merged or simplified: 645 in the drift chambers of the test geometry,
   about 230 per STT radiator station. See [Propagator against the edep-sim truth](validation.md#propagator-against-the-edep-sim-truth) for the cost.
-
-Planned: a `"geometry"` type, an implementation of `sand::material_budget` that walks the ROOT geometry, with its
-navigator in the lookup state of the probe, which would also describe the gaps between the stations.
 
 ## Known limits and planned extensions
 

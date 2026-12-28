@@ -5,7 +5,7 @@
 #include "state.hpp"
 
 #include <magnetic_field/magnetic_field.hpp>
-#include <material/material_budget.hpp>
+#include <material/material_model.hpp>
 
 #include <common/utils/settings_checks.h>
 
@@ -42,7 +42,7 @@
  * The derivation of these equations and of the Jacobian is in docs/kalman/propagation.md, sections "Propagator f"
  * and "Propagation matrix F".
  *
- * A second overload of propagate() crosses the layers given by a sand::material_probe: energy loss and multiple
+ * A second overload of propagate() crosses the layers given by a sand::material_model: energy loss and multiple
  * scattering are applied at the centre of each layer (material.hpp; docs/kalman/propagation.md, section "Material
  * effects").
  */
@@ -126,21 +126,18 @@ namespace sand::tracker::kalman {
    * @param hyp      Particle hypothesis (mass and |q|): time of flight, momentum p = |q| / |q/p|, energy loss and
    *                 scattering angle.
    * @param field    Magnetic field, as in the field-only propagate().
-   * @param material Material probe, queried once for the layers between in.z and z_target, with the position
-   *                 (x, y, z), the slopes and the direction of in. Not const: a probe may keep lookup state (see
-   *                 sand::material_probe).
+   * @param material Material, queried once for the layers between in.z and z_target.
    * @param traversed_radiation_lengths Radiation lengths T traversed by the track, for the logarithm of the Highland
    *                 formula [X0], the same for every layer (highland_theta0()): in a fit, the material along the seed
    *                 line from the first to the last site; outside a fit (session::propagate()), the material of this
-   *                 propagation, both from sand::material_probe::radiation_lengths().
+   *                 propagation, both from sand::material_model::radiation_lengths().
    * @param cfg      Runge-Kutta settings (no default: from the configuration).
    * @return The propagated state and Jacobian, or nothing if the track becomes too steep or stops in the material.
    * @pre cfg passes check(const propagator_config&), as for the field-only propagate()
    * @throws ufw::exception as the field-only propagate(); std::invalid_argument, before any
    *         computation and whether layers are crossed or not, if hyp.mass is below s_min_heavy_particle_mass
    *         (check_energy_loss_hypothesis(): electrons and positrons until issue 174) or if
-   *         traversed_radiation_lengths is negative or not finite (check_traversed_radiation_lengths());
-   *         ufw::exception if the material probe is unbound (sand::material_probe::crossed_layers()).
+   *         traversed_radiation_lengths is negative or not finite (check_traversed_radiation_lengths()).
    *
    * For each crossed layer, in order: propagate in the field (field-only propagate()) to the layer centre, apply the
    * energy loss to q/p and add the scattering noise (material_step() with traversed_radiation_lengths); then
@@ -154,7 +151,7 @@ namespace sand::tracker::kalman {
    * See docs/kalman/propagation.md, section "Material effects".
    */
   std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
-                                              const sand::magnetic_field& field, sand::material_probe& material,
+                                              const sand::magnetic_field& field, const sand::material_model& material,
                                               double traversed_radiation_lengths, const propagator_config& cfg);
 
 } // namespace sand::tracker::kalman

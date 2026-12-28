@@ -321,7 +321,7 @@ BOOST_AUTO_TEST_CASE(road_settings_check) {
 // such a wire at |c| <= rho max_radius + 3 sigma_y is a candidate of the site of the seed plane, beyond it is not.
 BOOST_AUTO_TEST_CASE(distance_gate_just_inside_and_outside) {
   sand::uniform_field const field(sand::dir_3d(0., 0., 0.));
-  kf::session kfs(field, s_prop, s_cal, kf::test::standard_daf());
+  kf::session kfs(field, kf::test::no_material, s_prop, s_cal, kf::test::standard_daf());
   auto const planes   = make_planes(4); // 12 planes; plane 3, the first of station 1, is of view 0
   double const z_seed = planes[3].z;
   // Whether the hit of a wire of view 0 at y = c on the seed plane is in the road of a track with slopes tx, ty that
@@ -355,7 +355,7 @@ BOOST_AUTO_TEST_CASE(distance_gate_just_inside_and_outside) {
 BOOST_AUTO_TEST_CASE(gates_on_a_track) {
   // A hit of another time, or of a wire two cells away, is not in the road
   sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
-  kf::session kfs(field, s_prop, s_cal, kf::test::standard_daf());
+  kf::session kfs(field, kf::test::no_material, s_prop, s_cal, kf::test::standard_daf());
   auto const planes = make_planes(6);
   auto const truth  = true_state(0., 10., 3., 0.05, 0.1, 1. / 1000., 50.);
   auto track        = particle_hits(truth, planes, field, 0, false);
@@ -392,7 +392,7 @@ BOOST_AUTO_TEST_CASE(gates_on_a_track) {
 
 BOOST_AUTO_TEST_CASE(road_stops_at_the_end_of_the_tracker) {
   sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
-  kf::session kfs(field, s_prop, s_cal, kf::test::standard_daf());
+  kf::session kfs(field, kf::test::no_material, s_prop, s_cal, kf::test::standard_daf());
   auto const planes = make_planes(10);
   auto const truth  = true_state(0., 0., 0., 0.02, -0.05, 1. / 1000., 20.);
   auto const track  = particle_hits(truth, planes, field, 0, false);
@@ -407,7 +407,7 @@ BOOST_AUTO_TEST_CASE(road_stops_at_the_end_of_the_tracker) {
 
 BOOST_AUTO_TEST_CASE(road_stops_after_missing_stations) {
   sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
-  kf::session kfs(field, s_prop, s_cal, kf::test::standard_daf());
+  kf::session kfs(field, kf::test::no_material, s_prop, s_cal, kf::test::standard_daf());
   auto const planes = make_planes(14);
   auto const truth  = true_state(0., 0., 0., 0.02, -0.05, 1. / 1000., 20.);
   // Stations 7, 8 and 9 without hits downstream of the seed (station 4), station 1 alone without hits upstream
@@ -439,7 +439,7 @@ BOOST_AUTO_TEST_CASE(road_stops_when_the_propagation_fails) {
   // before the end of the tracker, with a site on every plane up to there and upstream to the first plane
   sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
   kf::propagator_config const steep{50., 1.};
-  kf::session kfs(field, steep, s_cal, kf::test::standard_daf());
+  kf::session kfs(field, kf::test::no_material, steep, s_cal, kf::test::standard_daf());
   auto const planes = make_planes(7); // up to z = 230 mm, below the radius of the circle (278 mm)
   for (double qop : {1. / 50., -1. / 50.}) {
     auto const truth = true_state(0., 0., 0., 0., 0., qop, 20.);
@@ -458,7 +458,7 @@ BOOST_AUTO_TEST_CASE(road_stops_when_the_propagation_fails) {
 
 BOOST_AUTO_TEST_CASE(road_daf_fits_a_track) {
   sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
-  kf::session kfs(field, s_prop, s_cal, kf::test::standard_daf());
+  kf::session kfs(field, kf::test::no_material, s_prop, s_cal, kf::test::standard_daf());
   auto const planes = make_planes(10);
   auto const truth  = true_state(0., 0., 0., 0.02, -0.05, 1. / 800., 20.);
   auto const track  = particle_hits(truth, planes, field, 0, true);
@@ -492,7 +492,7 @@ BOOST_AUTO_TEST_CASE(road_daf_with_a_short_first_road) {
   // a triplet. The first road covers 4 stations on each side of the seed, the second the whole tracker from the fit:
   // every hit is assigned, and the q/p of the fit is within 3 standard deviations of the truth
   sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
-  kf::session kfs(field, s_prop, s_cal, kf::test::standard_daf());
+  kf::session kfs(field, kf::test::no_material, s_prop, s_cal, kf::test::standard_daf());
   auto const planes = make_planes(52);
   auto const truth  = true_state(0., 0., 0., 0.02, -0.05, 1. / 1000., 20.);
   auto const track  = particle_hits(truth, planes, field, 0, true);
@@ -542,7 +542,7 @@ BOOST_AUTO_TEST_CASE(seed_order) {
     hits.add(make_hit(k, make_wire(0., 0., 0.), 100., 0, k));
   }
   sand::uniform_field const field(sand::dir_3d(0., 0., 0.));
-  kf::session kfs(field, s_prop, s_cal, kf::test::standard_daf());
+  kf::session kfs(field, kf::test::no_material, s_prop, s_cal, kf::test::standard_daf());
   fd::reseeder const none = [](const std::vector<std::size_t>&) { return std::vector<sand::tracker::seed>{}; };
   auto tried_order        = [&](const std::vector<sand::tracker::seed>& input) {
     std::vector<std::size_t> tried;
@@ -578,7 +578,7 @@ namespace {
   /// Two tracks and their hits in one window, for the tests of acceptance and iteration
   struct two_tracks {
     sand::uniform_field field{sand::dir_3d(0.6, 0., 0.)};
-    kf::session kfs{field, s_prop, s_cal, kf::test::standard_daf()};
+    kf::session kfs{field, kf::test::no_material, s_prop, s_cal, kf::test::standard_daf()};
     plane_set planes               = make_planes(10);
     kf::state truth_a              = true_state(0., 0., 0., 0.02, -0.05, 1. / 800., 20.);
     kf::state truth_b              = true_state(0., -300., 400., -0.03, 0.08, -1. / 600., 25.);

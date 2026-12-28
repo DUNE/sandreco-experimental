@@ -9,7 +9,7 @@
 #include <kalman_engine/kalman/track.hpp>
 
 #include <magnetic_field/uniform_field.hpp>
-#include <material/material_budget.hpp>
+#include <material/material_map.hpp>
 #include <particle_table/particle_table.hpp>
 
 #include <ufw/config.hpp>
@@ -37,9 +37,8 @@ namespace sand::test {
    * module keeps it. The checks are those of the standalone tests of the core with the same numbers and tolerances:
    * the session against the free functions with the same field, the analytic helix, the settings of the
    * engine, the calibration, and hypothesis_from_pdg(). The DAF settings of the engine reach the session, and a
-   * simple fit with session::fit() succeeds. The engine has the "none" material model: no material in the engine nor
-   * in the session, and session::fit() without a material probe gives the same result, bit for bit, as with an empty
-   * sand::fixed_material_budget passed by hand.
+   * simple fit with session::fit() succeeds. The job has no material: session::fit() gives the same result, bit for
+   * bit, as with an empty sand::material_map passed by hand.
    *
    * The expected values are those of tests/framework/042_kalman_engine.json.
    *
@@ -236,7 +235,7 @@ namespace sand::test {
   // material, with exact TDC times and both sides of each wire as candidates. The seed is the true state on the first
   // plane with a loose covariance. The fit must succeed, choose the true side where the track is not close to the
   // wire, and find the momentum. The session has no material ("none"): the fit is the same, bit for bit, as with an
-  // empty material budget passed by hand.
+  // empty material map passed by hand.
   void kalman_engine::check_fit(const particle_hypothesis& mu) {
     state truth;
     truth.z                   = 100.;
@@ -277,13 +276,12 @@ namespace sand::test {
     track by_hand      = trk;
     auto const outcome = m_kf.fit(trk, seed);
     UFW_ASSERT(outcome.ok(), "fit through the session failed: {}", outcome.reason);
-    sand::fixed_material_budget const no_material({});
-    sand::material_probe no_material_probe(no_material);
-    auto const outcome_by_hand = m_kf.fit(by_hand, seed, no_material_probe);
-    UFW_ASSERT(outcome_by_hand.ok(), "fit with an empty material budget failed: {}", outcome_by_hand.reason);
+    sand::material_map const no_material({});
+    auto const outcome_by_hand = m_kf.fit(by_hand, seed, no_material);
+    UFW_ASSERT(outcome_by_hand.ok(), "fit with an empty material map failed: {}", outcome_by_hand.reason);
     UFW_ASSERT(trk.fit.chi2 == by_hand.fit.chi2 && trk.fit.ndf == by_hand.fit.ndf
                    && trk.fit.iterations == by_hand.fit.iterations && trk.fit.weights == by_hand.fit.weights,
-               "fit without material: chi2 {} ndf {}, with an empty budget: chi2 {} ndf {}", trk.fit.chi2, trk.fit.ndf,
+               "fit without material: chi2 {} ndf {}, with an empty map: chi2 {} ndf {}", trk.fit.chi2, trk.fit.ndf,
                by_hand.fit.chi2, by_hand.fit.ndf);
     for (std::size_t k = 0; k < trk.fit.states.size(); ++k) {
       for (unsigned int i = 0; i < s_dim; ++i) {

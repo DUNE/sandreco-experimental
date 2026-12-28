@@ -103,24 +103,22 @@ namespace sand::tracker::kalman::test {
    * True track with multiple scattering and mean energy loss at each layer, in the order of the motion (planes
    * 0..29 for direction +1, 29..0 for direction -1). The scattering angle of each layer is the one of the fit: the
    * Highland formula with the logarithm on the radiation lengths from the first to the last plane, along the straight
-   * line of the start (sand::material_probe::radiation_lengths(), as daf_fit() with a seed on the first plane), so
+   * line of the start (sand::material_model::radiation_lengths(), as daf_fit() with a seed on the first plane), so
    * that the toy has the noise that the fit assumes.
    */
   inline std::vector<toy_hit> make_track(const state& start, const sand::magnetic_field& field,
-                                         sand::material_probe& mb, std::mt19937& rng,
+                                         const sand::material_model& mb, std::mt19937& rng,
                                          const particle_hypothesis& hyp = mu) {
     std::normal_distribution<double> g(0., 1.);
     std::vector<toy_hit> hits;
     state truth = start;
-    double const t_line =
-        mb.radiation_lengths(sand::pos_3d(start.par[X], start.par[Y], start.z), start.par[TX], start.par[TY],
-                             start.direction, plane_z(start.direction > 0 ? n_planes - 1 : 0));
+    double const t_line = mb.radiation_lengths(start.position(), direction_of_motion(start),
+                                               plane_z(start.direction > 0 ? n_planes - 1 : 0));
     for (int j = 0; j < n_planes; ++j) {
       int const i    = start.direction > 0 ? j : n_planes - 1 - j;
       double const z = plane_z(i);
       if (j > 0) {
-        sand::pos_3d const position(truth.par[X], truth.par[Y], truth.z);
-        for (auto const& l : mb.crossed_layers(position, truth.par[TX], truth.par[TY], truth.direction, z)) {
+        for (auto const& l : mb.crossed_layers(truth.position(), direction_of_motion(truth), z)) {
           auto const r = propagate(truth, l.z, hyp, field, prop);
           BOOST_REQUIRE(r);
           auto const m = material_step(r->out.par, l, hyp, +1, t_line);
@@ -230,7 +228,7 @@ namespace sand::tracker::kalman::test {
 
   /// Fit the sites with daf_fit() on a track with hypothesis hyp, with the settings of the toy unless given.
   inline fitted fit_sites(const state& seed, const std::vector<site>& sites, const sand::magnetic_field& field,
-                          sand::material_probe& mb, const daf_config& cfg, const propagator_config& pc = prop,
+                          const sand::material_model& mb, const daf_config& cfg, const propagator_config& pc = prop,
                           const particle_hypothesis& hyp = mu) {
     track trk{hyp, sites, {}};
     auto outcome = daf_fit(trk, seed, field, mb, cal, pc, cfg);
@@ -333,14 +331,14 @@ namespace sand::tracker::kalman::test {
   daf_stats run_sample_with(int direction, double noise_fraction, int n, unsigned int seed, const daf_config& cfg,
                             MakeSeed make_seed, bool true_side_only = false) {
     sand::uniform_field const bf(sand::dir_3d(B, 0., 0.));
-    fixed_material mb(toy_layers());
+    sand::material_map const mb(toy_layers());
     std::mt19937 rng(seed);
     daf_stats st;
     for (int k = 0; k < n; ++k) {
-      auto const hits    = make_track(random_start(direction, rng), bf, mb.probe, rng);
+      auto const hits    = make_track(random_start(direction, rng), bf, mb, rng);
       auto const sites   = true_side_only ? known_side_sites(hits) : ambiguous_sites(hits, noise_fraction, rng);
       auto const prior   = make_seed(hits.front().truth, rng);
-      auto const fitted_ = fit_sites(prior, sites, bf, mb.probe, cfg);
+      auto const fitted_ = fit_sites(prior, sites, bf, mb, cfg);
       auto const& res    = fitted_.fit;
       ++st.fits;
       if (!fitted_.ok()) {

@@ -2,7 +2,7 @@
 """Check that the Kalman core includes neither the geometry nor the tracker types (ctest kalman_core_includes).
 
 The core of the Kalman library (src/data/tracker/kalman_engine/kalman, namespace sand::tracker::kalman) takes the field
-as a sand::magnetic_field, the particle as a particle_hypothesis and the material as a sand::material_probe: it knows no
+as a sand::magnetic_field, the particle as a particle_hypothesis and the material as a sand::material_model: it knows no
 geometry and no tracker type (docs/tracker/architecture.md, layer 2). It shares the target sand_tracker_kalman_engine
 with the bridge and the global, which link sand::geoinfo and the particle table, so the link no longer guarantees it:
 this check does.
@@ -37,7 +37,7 @@ ALLOWED = [
     ("include/common/utils/settings_checks.h", "the checks of the settings structs"),
     ("src/data/common/magnetic_field", "the field, as a sand::magnetic_field"),
     ("src/data/tracker/tracker_calibration/wire_calibration.hpp", "the calibration constants of a wire"),
-    ("src/data/common/material", "the material types, sand::material_probe and the material budget"),
+    ("src/data/common/material", "the material types, sand::material_model"),
 ]
 
 #: The include paths of the target sand_tracker_kalman_engine, relative to the root, in the order of the compiler: its

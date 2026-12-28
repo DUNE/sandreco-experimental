@@ -3,7 +3,7 @@
 #include "particle.hpp"
 #include "state.hpp"
 
-#include <material/material_budget.hpp>
+#include <material/material_model.hpp>
 #include <material/material_properties.hpp>
 
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
@@ -23,9 +23,9 @@
  *
  * Material is described as a sequence of thin slabs perpendicular to z, sand::material_layer, with the properties of
  * their material, sand::material_properties (src/data/common/material). The core does not know where the material
- * comes from: the caller provides a sand::material_probe bound to an implementation of sand::material_budget, as it
- * provides the field as a sand::magnetic_field. The particle enters through its particle_hypothesis: the momentum is
- * p = |q| / |q/p|, and the charge factors of the formulas (|q| in Highland, q^2 in Bethe-Bloch) use its abs_charge.
+ * comes from: the caller provides a sand::material_model, as it provides the field as a sand::magnetic_field. The
+ * particle enters through its particle_hypothesis: the momentum is p = |q| / |q/p|, and the charge factors of the
+ * formulas (|q| in Highland, q^2 in Bethe-Bloch) use its abs_charge.
  *
  * Units are those of the library (state.hpp), with two exceptions in sand::material_properties: the density in g/cm3
  * and <Z/A> in mol/g, the units of the PDG tables of atomic and nuclear properties.
@@ -68,7 +68,7 @@ namespace sand::tracker::kalman {
    * @param x0     Radiation length X0 of the layer [mm]
    * @param traversed_radiation_lengths Radiation lengths T traversed by the track: in a fit, approximated by the
    *               material along the seed line from the first to the last site; in a propagation outside a fit, the
-   *               material of that propagation (sand::material_budget::radiation_lengths()). For a single slab crossed
+   *               material of that propagation (sand::material_model::radiation_lengths()). For a single slab crossed
    *               alone, its own L/X0.
    * @return theta0 = 13.6 MeV / (beta p) * |q| * sqrt(L/X0) * (1 + 0.038 ln(T' q^2 / beta^2)) [rad], with
    *         T' = max(T, L/X0), clamped at zero for the (unphysically) thin tracks where the bracket becomes negative;
@@ -257,6 +257,9 @@ namespace sand::tracker::kalman {
    * See docs/kalman/propagation.md, section "Mixture of energy-loss components".
    */
   energy_loss_mixture energy_loss_model(const particle_hypothesis& hyp, const sand::material_layer& l, double length);
+
+  /// Direction of motion of the particle for sand::material_model: (tx, ty, 1) towards +z, (-tx, -ty, -1) towards -z
+  sand::dir_3d direction_of_motion(const state& s);
 
   /**
    * @brief Whether a propagation from z_from to z_to goes along the motion of the particle.

@@ -3,18 +3,16 @@
 #include <kalman_engine/kalman/daf.hpp>
 #include <kalman_engine/kalman/particle.hpp>
 
-#include <material/material_budget.hpp>
+#include <material/material_map.hpp>
 #include <material/material_properties.hpp>
 
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
 #include <cmath>
-#include <utility>
-#include <vector>
 
 // Helpers of the standalone tests of the core of the Kalman library. The core takes the field as a
-// sand::magnetic_field, the material as a sand::material_probe and the particle hypothesis as a value, and depends
+// sand::magnetic_field, the material as a sand::material_model and the particle hypothesis as a value, and depends
 // neither on the geometry nor on the particle table: the tests build all of them by hand. hypothesis_from_pdg() of the
 // bridge is tested in tests/framework/042_kalman_engine.json.
 
@@ -34,7 +32,7 @@ namespace sand::tracker::kalman::test {
   /**
    * Traversed radiation lengths T [X0] for the logarithm of the Highland formula, in the tests that call a material
    * step or the material propagate() directly and do not depend on its value: 0.62 X0, about those of a particle-gun
-   * track across the tracker. Fits and sessions compute their own (sand::material_probe::radiation_lengths()).
+   * track across the tracker. Fits and sessions compute their own (sand::material_model::radiation_lengths()).
    */
   inline double const t_tracker = 0.62;
 
@@ -42,9 +40,8 @@ namespace sand::tracker::kalman::test {
    * Radiation lengths traversed in a propagation outside a fit, as session::propagate() takes them: the material along
    * the straight line of the input state from its plane to z_target.
    */
-  inline double segment_radiation_lengths(sand::material_probe& material, const state& in, double z_target) {
-    return material.radiation_lengths(sand::pos_3d(in.par[X], in.par[Y], in.z), in.par[TX], in.par[TY], in.direction,
-                                      z_target);
+  inline double segment_radiation_lengths(const sand::material_model& material, const state& in, double z_target) {
+    return material.radiation_lengths(in.position(), direction_of_motion(in), z_target);
   }
 
   /**
@@ -74,14 +71,7 @@ namespace sand::tracker::kalman::test {
     return d;
   }
 
-  /// A fixed list of layers (sand::fixed_material_budget) and a probe bound to it, as a caller keeps them. The probe
-  /// refers to the budget, so the two are kept together; not copyable or movable.
-  struct fixed_material {
-    sand::fixed_material_budget budget;
-    sand::material_probe probe;
-    explicit fixed_material(std::vector<sand::material_layer> layers) : budget(std::move(layers)), probe(budget) {}
-    fixed_material(const fixed_material&)             = delete;
-    fixed_material& operator= (const fixed_material&) = delete;
-  };
+  /// The material of a job without material
+  inline sand::material_map const no_material({});
 
 } // namespace sand::tracker::kalman::test

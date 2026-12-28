@@ -29,9 +29,9 @@ namespace sand::tracker::kalman {
       const std::vector<site>& sites;
       const particle_hypothesis& hyp;
       const sand::magnetic_field& field;
-      sand::material_probe& material;
+      const sand::material_model& material;
       /// Radiation lengths traversed by the track, for the logarithm of the Highland formula: the same in every
-      /// propagation; set only in daf_fit(), from sand::material_probe::radiation_lengths() along the seed line
+      /// propagation; set only in daf_fit(), from sand::material_model::radiation_lengths() along the seed line
       double traversed_radiation_lengths;
       const wire_calibration& cal;
       const propagator_config& prop_cfg;
@@ -343,9 +343,9 @@ namespace sand::tracker::kalman {
     return w;
   }
 
-  daf_outcome daf_fit(track& trk, const state& seed, const sand::magnetic_field& field, sand::material_probe& material,
-                      const wire_calibration& cal, const propagator_config& prop_cfg, const daf_config& cfg,
-                      fit_direction dir) {
+  daf_outcome daf_fit(track& trk, const state& seed, const sand::magnetic_field& field,
+                      const sand::material_model& material, const wire_calibration& cal,
+                      const propagator_config& prop_cfg, const daf_config& cfg, fit_direction dir) {
     // The result is rebuilt at each call; on failure it is left empty.
     trk.fit         = daf_result{};
     daf_result& res = trk.fit;
@@ -358,7 +358,7 @@ namespace sand::tracker::kalman {
       return fail(daf_status::invalid_input, *problem);
     }
     // A hypothesis outside the energy-loss model is a usage error, not a failure of this track: an exception, before
-    // any propagation, whatever the material probe
+    // any propagation, whatever the material
     check_energy_loss_hypothesis(trk.hypothesis, "sand::tracker::kalman::daf_fit");
     if (!positive_definite(seed.cov)) {
       return fail(daf_status::not_positive_definite, "the covariance of the seed is not positive definite");
@@ -371,7 +371,7 @@ namespace sand::tracker::kalman {
     double const dz = sites.front().z - seed.z;
     sand::pos_3d const first(seed.x() + seed.tx() * dz, seed.y() + seed.ty() * dz, sites.front().z);
     double const traversed_radiation_lengths =
-        material.radiation_lengths(first, seed.tx(), seed.ty(), seed.direction, sites.back().z);
+        material.radiation_lengths(first, direction_of_motion(seed), sites.back().z);
     res.traversed_radiation_lengths = traversed_radiation_lengths;
     auto const make_inputs          = [&](const state& initial) {
       return fit_inputs{initial,  sites, trk.hypothesis, field, material, traversed_radiation_lengths, cal,

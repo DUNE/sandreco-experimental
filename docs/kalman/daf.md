@@ -4,7 +4,7 @@
 wire, and other digits on the same plane. It is the deterministic annealing filter (DAF) of reference [5]: the filter
 and smoother of [Gain K and update](measurement_update.md#gain-k-and-update) and [Smoother](measurement_update.md#smoother), iterated with weights on the competing measurements. The weights are annealed
 from a high temperature down to T = 1, and the measurement variance is annealed with them. `session::fit()` calls it
-with the probe and the settings of the session ([Engine and session](usage.md#engine-and-session)).
+with the settings of the session ([Engine and session](usage.md#engine-and-session)).
 
 **The seed must give the track time to a few ns.** The time is a parameter of the fit. While the sides are not known,
 it is nearly degenerate with the drift distances: see [Seed requirements](#seed-requirements).
@@ -132,8 +132,6 @@ the file format and is not produced.
 | `not_positive_definite` | the seed, a filtered or a smoothed covariance is not positive definite, or the smoother could not invert a predicted covariance |
 | `no_measurements` | in a pass every candidate of every site was below `min_weight` |
 
-An unbound material probe throws, as in `propagate()`.
-
 ## Settings
 
 `daf_config`, from the `"daf"` key of the engine ([Configuration](usage.md#configuration)). It has no default values. `check()`
@@ -154,7 +152,8 @@ returns the first problem found, or nothing:
 
 `daf.hpp`, `daf.cpp`: `daf_fit()`, `daf_weights()`, `check()`. One pass is `run_pass()`, the
 initial weights from the prediction `prediction_weights()`, the weights from the residuals `weights_from_residuals()`.
-The propagations are the material overload of `propagate()` ([Material effects](propagation.md#material-effects)), with the probe and the material given to
+The propagations are the material overload of `propagate()` ([Material effects](propagation.md#material-effects)), with
+the field and the material given to
 `daf_fit()`. `track.hpp`: `measurement_candidate`, `site`, `daf_result`, `track`.
 
 ## Linearisation

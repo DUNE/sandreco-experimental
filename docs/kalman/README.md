@@ -21,7 +21,7 @@ function points to its page and section here.
 - [The filter in brief](kalman_in_brief.md): the four steps of the Kalman filter (propagation, measurement
   prediction, update, smoothing) and the code that implements each of them.
 - [Propagation and material](propagation.md): the propagator in the magnetic field and its Jacobian, multiple
-  scattering and energy loss in thin layers, the material models of the engine, the known limits.
+  scattering and energy loss in thin layers, the material models, the known limits.
 - [Measurement model and update](measurement_update.md): the drift-time and coordinate models of a wire, their
   derivatives, the measurement variance, the update, the smoother and the forms of the covariance update.
 - [Deterministic annealing filter](daf.md): the fit of a track with competing measurements and left-right

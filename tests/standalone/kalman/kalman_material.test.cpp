@@ -24,7 +24,6 @@
 
 using namespace sand::tracker::kalman;
 using sand::tracker::kalman::test::alpha;
-using sand::tracker::kalman::test::fixed_material;
 using sand::tracker::kalman::test::mu;
 using sand::tracker::kalman::test::t_tracker;
 
@@ -152,17 +151,17 @@ BOOST_AUTO_TEST_CASE(traversed_radiation_lengths_checks) {
   vector_t par;
   par[QOP] = 1. / 1000.;
   sand::uniform_field const bf(sand::dir_3d(0.6, 0., 0.));
-  fixed_material mb({l});
+  sand::material_map const mb({l});
   auto const in = make_state(0., 0., 0.1, 0.1, 1. / 1000., 0.);
   for (double bad : {-1e-3, -inf, qnan, inf}) {
     BOOST_CHECK_THROW(material_step(par, l, mu, +1, bad), std::invalid_argument);
     BOOST_CHECK_THROW(material_step_mixture(par, l, mu, +1, energy_loss_model(mu, l, 4.), bad), std::invalid_argument);
-    BOOST_CHECK_THROW(propagate(in, 1000., mu, bf, mb.probe, bad, prop), std::invalid_argument);
-    BOOST_CHECK_THROW(propagate(in, 100., mu, bf, mb.probe, bad, prop), std::invalid_argument); // no layer
+    BOOST_CHECK_THROW(propagate(in, 1000., mu, bf, mb, bad, prop), std::invalid_argument);
+    BOOST_CHECK_THROW(propagate(in, 100., mu, bf, mb, bad, prop), std::invalid_argument); // no layer
     BOOST_CHECK_THROW(check_traversed_radiation_lengths(bad, "test"), std::invalid_argument);
   }
   BOOST_CHECK(material_step(par, l, mu, +1, 0.));
-  BOOST_CHECK(propagate(in, 1000., mu, bf, mb.probe, 0., prop));
+  BOOST_CHECK(propagate(in, 1000., mu, bf, mb, 0., prop));
 }
 
 // The Bethe constant K = 4 pi N_A r_e^2 m_e c^2 derived from CLHEP against the PDG value 0.307075 MeV cm2/mol, given
@@ -290,20 +289,20 @@ BOOST_AUTO_TEST_CASE(light_hypotheses_rejected) {
   // propagate() with material: rejected before any computation, also when no layer is crossed
   sand::uniform_field const bf(sand::dir_3d(0.6, 0., 0.));
   auto const in = make_state(0., 0., 0.1, 0., -1. / 500., 0.);
-  fixed_material layers(ten_layers());
-  fixed_material empty({});
+  sand::material_map const layers(ten_layers());
+  sand::material_map const empty({});
   for (auto* mb : {&layers, &empty}) {
-    BOOST_CHECK(rejected_until_issue_174([&] { propagate(in, 1100., electron, bf, mb->probe, t_tracker, prop); }));
-    BOOST_CHECK(propagate(in, 1100., mu, bf, mb->probe, t_tracker, prop));
+    BOOST_CHECK(rejected_until_issue_174([&] { propagate(in, 1100., electron, bf, *mb, t_tracker, prop); }));
+    BOOST_CHECK(propagate(in, 1100., mu, bf, *mb, t_tracker, prop));
   }
   BOOST_CHECK(propagate(in, 1100., electron, bf, prop));
 
-  // A session propagates as propagate(): with its material it rejects the electron, without material it accepts it
+  // A session propagates as propagate(): it rejects the electron, with or without layers
   sand::tracker::wire_calibration const cal{0.04, 180., 2.5, 12.};
-  session with(bf, sand::material_probe(layers.budget), prop, cal, test::standard_daf());
+  session with(bf, layers, prop, cal, test::standard_daf());
   BOOST_CHECK(rejected_until_issue_174([&] { with.propagate(in, 1100., electron); }));
-  session without(bf, prop, cal, test::standard_daf());
-  BOOST_CHECK(without.propagate(in, 1100., electron));
+  session without(bf, test::no_material, prop, cal, test::standard_daf());
+  BOOST_CHECK(rejected_until_issue_174([&] { without.propagate(in, 1100., electron); }));
 }
 
 // Variance of the energy loss in a layer against the formulas written out with the PDG constants (K = 0.307075 MeV
@@ -388,14 +387,14 @@ BOOST_AUTO_TEST_CASE(material_step_qop_noise) {
 // does not change q/p, so after the layer the term is added unchanged to F C F^T.
 BOOST_AUTO_TEST_CASE(qop_variance_after_a_layer) {
   sand::uniform_field const bf(sand::dir_3d(0.6, 0.05, -0.02));
-  fixed_material mb({graphite(500.)});
+  sand::material_map const mb({graphite(500.)});
   auto in = make_state(10., -20., 0.3, -0.2, -1. / 700., 5.);
   for (unsigned int i = 0; i < s_dim; ++i) {
     in.cov(i, i) = 1e-2 * (i + 1);
   }
   in.cov(QOP, QOP) = 1e-10;
   in.cov(TX, QOP)  = 1e-8;
-  auto const res   = propagate(in, 1000., mu, bf, mb.probe, t_tracker, prop);
+  auto const res   = propagate(in, 1000., mu, bf, mb, t_tracker, prop);
   BOOST_REQUIRE(res);
   // the material step as the propagator does it, to get its noise
   auto const seg = propagate(in, 500., mu, bf, prop);
@@ -441,13 +440,13 @@ BOOST_AUTO_TEST_CASE(qop_noise_both_directions) {
   sand::uniform_field const bf(sand::dir_3d(0.6, 0., 0.));
   for (int dir : {+1, -1}) {
     double const z1 = dir * 1000.;
-    fixed_material mb({graphite(0.5 * z1)});
+    sand::material_map const mb({graphite(0.5 * z1)});
     auto const in = make_state(0., 0., 0.1, -0.05, 1. / 400., 0., dir);
-    auto const fw = propagate(in, z1, proton, bf, mb.probe, t_tracker, prop);
+    auto const fw = propagate(in, z1, proton, bf, mb, t_tracker, prop);
     BOOST_REQUIRE(fw);
     auto back_in  = fw->out;
     back_in.cov   = sym_matrix_t();
-    auto const bw = propagate(back_in, 0., proton, bf, mb.probe, t_tracker, prop);
+    auto const bw = propagate(back_in, 0., proton, bf, mb, t_tracker, prop);
     BOOST_REQUIRE(bw);
     BOOST_CHECK_GT(fw->out.cov(QOP, QOP), 0.);
     BOOST_CHECK_GT(bw->out.cov(QOP, QOP), 0.);
@@ -472,11 +471,11 @@ BOOST_AUTO_TEST_CASE(round_trip_with_layers_on_planes) {
   propagator_config const pc{20., 1e3};
   for (int dir : {+1, -1}) {
     double const z1 = dir * 1000.;
-    fixed_material mb({graphite(0.), graphite(0.5 * z1), graphite(z1)});
+    sand::material_map const mb({graphite(0.), graphite(0.5 * z1), graphite(z1)});
     auto const in = make_state(10., -20., 0.2, -0.1, -1. / 500., 0., dir);
-    auto const fw = propagate(in, z1, mu, bf, mb.probe, t_tracker, pc);
+    auto const fw = propagate(in, z1, mu, bf, mb, t_tracker, pc);
     BOOST_REQUIRE(fw);
-    auto const bw = propagate(fw->out, 0., mu, bf, mb.probe, t_tracker, pc);
+    auto const bw = propagate(fw->out, 0., mu, bf, mb, t_tracker, pc);
     BOOST_REQUIRE(bw);
     for (unsigned int i = 0; i < s_dim; ++i) {
       if (i == QOP) {
@@ -486,8 +485,8 @@ BOOST_AUTO_TEST_CASE(round_trip_with_layers_on_planes) {
       }
     }
     // The layer on the starting plane of the forward pass is not crossed: same result without it
-    fixed_material without_first({graphite(0.5 * z1), graphite(z1)});
-    auto const no_first = propagate(in, z1, mu, bf, without_first.probe, t_tracker, pc);
+    sand::material_map const without_first({graphite(0.5 * z1), graphite(z1)});
+    auto const no_first = propagate(in, z1, mu, bf, without_first, t_tracker, pc);
     BOOST_REQUIRE(no_first);
     for (unsigned int i = 0; i < s_dim; ++i) {
       BOOST_CHECK_EQUAL(no_first->out.par[i], fw->out.par[i]);
@@ -499,25 +498,25 @@ BOOST_AUTO_TEST_CASE(round_trip_with_layers_on_planes) {
 // smaller z loses energy.
 BOOST_AUTO_TEST_CASE(energy_loss_direction) {
   sand::uniform_field const bf(sand::dir_3d(0.6, 0., 0.));
-  fixed_material mb(ten_layers());
+  sand::material_map const mb(ten_layers());
   auto const in = make_state(10., -20., 0.2, -0.1, -1. / 500., 0.);
-  auto const fw = propagate(in, 1100., mu, bf, mb.probe, t_tracker, prop);
+  auto const fw = propagate(in, 1100., mu, bf, mb, t_tracker, prop);
   BOOST_REQUIRE(fw);
   BOOST_CHECK_GT(std::abs(fw->out.par[QOP]), std::abs(in.par[QOP])); // lost momentum
   BOOST_CHECK_LT(fw->out.par[QOP], 0.);                              // kept the charge sign
-  auto const bw = propagate(fw->out, 0., mu, bf, mb.probe, t_tracker, prop);
+  auto const bw = propagate(fw->out, 0., mu, bf, mb, t_tracker, prop);
   BOOST_REQUIRE(bw);
   BOOST_CHECK_CLOSE(bw->out.par[QOP], in.par[QOP], 1e-4); // percent: relative 1e-6
 
-  fixed_material mb_neg(ten_layers(-1.));
+  sand::material_map const mb_neg(ten_layers(-1.));
   auto const back_in = make_state(0., 0., 0.1, 0.1, 1. / 500., 0., -1);
-  auto const back    = propagate(back_in, -1100., mu, bf, mb_neg.probe, t_tracker, prop);
+  auto const back    = propagate(back_in, -1100., mu, bf, mb_neg, t_tracker, prop);
   BOOST_REQUIRE(back);
   BOOST_CHECK_GT(std::abs(back->out.par[QOP]), std::abs(back_in.par[QOP]));
   BOOST_CHECK_GT(back->out.par[QOP], 0.);
   // Same particle, propagated against its motion towards larger z: it gains energy.
-  fixed_material forward_layers(ten_layers());
-  auto const against = propagate(back_in, 1100., mu, bf, forward_layers.probe, t_tracker, prop);
+  sand::material_map const forward_layers(ten_layers());
+  auto const against = propagate(back_in, 1100., mu, bf, forward_layers, t_tracker, prop);
   BOOST_REQUIRE(against);
   BOOST_CHECK_LT(std::abs(against->out.par[QOP]), std::abs(back_in.par[QOP]));
 }
@@ -525,25 +524,25 @@ BOOST_AUTO_TEST_CASE(energy_loss_direction) {
 // A slow muon stops in a thick layer: no result.
 BOOST_AUTO_TEST_CASE(stopping_particle) {
   sand::uniform_field const bf(sand::dir_3d(0.6, 0., 0.));
-  fixed_material mb({graphite(50., 100.)});
-  BOOST_CHECK(!propagate(make_state(0., 0., 0., 0., 1. / 50., 0.), 200., mu, bf, mb.probe, t_tracker, prop));
-  BOOST_CHECK(propagate(make_state(0., 0., 0., 0., 1. / 500., 0.), 200., mu, bf, mb.probe, t_tracker, prop));
+  sand::material_map const mb({graphite(50., 100.)});
+  BOOST_CHECK(!propagate(make_state(0., 0., 0., 0., 1. / 50., 0.), 200., mu, bf, mb, t_tracker, prop));
+  BOOST_CHECK(propagate(make_state(0., 0., 0., 0., 1. / 500., 0.), 200., mu, bf, mb, t_tracker, prop));
 }
 
 // With no layers crossed the result is the field-only one, bit for bit.
-BOOST_AUTO_TEST_CASE(empty_budget) {
+BOOST_AUTO_TEST_CASE(no_layer_crossed) {
   sand::uniform_field const bf(sand::dir_3d(0.6, 0.05, -0.02));
   auto in = make_state(10., -20., 0.3, -0.2, -1. / 700., 5.);
   for (unsigned int i = 0; i < s_dim; ++i) {
     in.cov(i, i) = 0.1 * (i + 1);
   }
   in.cov(X, TX) = 0.01;
-  fixed_material empty({});
-  fixed_material outside({graphite(-50.), graphite(0.), graphite(2000.)});
+  sand::material_map const empty({});
+  sand::material_map const outside({graphite(-50.), graphite(0.), graphite(2000.)});
   auto const ref = propagate(in, 1500., mu, bf, prop);
   BOOST_REQUIRE(ref);
   for (auto* mb : {&empty, &outside}) {
-    auto const res = propagate(in, 1500., mu, bf, mb->probe, t_tracker, prop);
+    auto const res = propagate(in, 1500., mu, bf, *mb, t_tracker, prop);
     BOOST_REQUIRE(res);
     for (unsigned int i = 0; i < s_dim; ++i) {
       BOOST_CHECK_EQUAL(res->out.par[i], ref->out.par[i]);
@@ -570,17 +569,17 @@ BOOST_AUTO_TEST_CASE(jacobian_vs_finite_differences) {
     for (int dir : {+1, -1}) {
       for (int along : {+1, -1}) {
         double const z = dir * along * 1200.;
-        fixed_material mb(ten_layers(dir * along));
+        sand::material_map const mb(ten_layers(dir * along));
         auto const in  = make_state(10., -20., 0.3, -0.2, pcase.qop, 5., dir);
-        auto const ref = propagate(in, z, pcase.hyp, bf, mb.probe, t_tracker, pc);
+        auto const ref = propagate(in, z, pcase.hyp, bf, mb, t_tracker, pc);
         BOOST_REQUIRE(ref);
         double const eps[s_dim] = {1e-3, 1e-3, 1e-6, 1e-6, 1e-9, 1e-3};
         for (unsigned int j = 0; j < s_dim; ++j) {
           auto up = in, dn = in;
           up.par[j] += eps[j];
           dn.par[j] -= eps[j];
-          auto const ru = propagate(up, z, pcase.hyp, bf, mb.probe, t_tracker, pc);
-          auto const rd = propagate(dn, z, pcase.hyp, bf, mb.probe, t_tracker, pc);
+          auto const ru = propagate(up, z, pcase.hyp, bf, mb, t_tracker, pc);
+          auto const rd = propagate(dn, z, pcase.hyp, bf, mb, t_tracker, pc);
           BOOST_REQUIRE(ru && rd);
           for (unsigned int i = 0; i < s_dim; ++i) {
             double const fd    = (ru->out.par[i] - rd->out.par[i]) / (2. * eps[j]);
@@ -604,7 +603,7 @@ BOOST_AUTO_TEST_CASE(toy_pulls) {
   using sand::tracker::kalman::test::proton;
   sand::uniform_field const bf(sand::dir_3d(0.6, 0., 0.));
   auto const layers = ten_layers();
-  fixed_material mb(layers);
+  sand::material_map const mb(layers);
   double const z_end = 1100.;
   struct particle_case {
     const char* name;
@@ -615,9 +614,8 @@ BOOST_AUTO_TEST_CASE(toy_pulls) {
     auto const in = make_state(0., 0., 0.1, -0.05, pc.qop, 0.);
     // The toy and the propagation scatter with the same traversed radiation lengths, those of the ten layers along the
     // straight line of the start (those of this propagation, as session::propagate() takes them)
-    double const track = mb.probe.radiation_lengths(sand::pos_3d(in.par[X], in.par[Y], in.z), in.par[TX], in.par[TY],
-                                                    in.direction, z_end);
-    auto const mean    = propagate(in, z_end, pc.hyp, bf, mb.probe, track, prop);
+    double const track = mb.radiation_lengths(in.position(), direction_of_motion(in), z_end);
+    auto const mean    = propagate(in, z_end, pc.hyp, bf, mb, track, prop);
     BOOST_REQUIRE(mean);
 
     std::mt19937 rng(4242), rng_energy(4343);
@@ -666,7 +664,7 @@ BOOST_AUTO_TEST_CASE(toy_pulls) {
   }
 }
 
-// session.propagate with a material budget must be the free propagate with a probe of the same field, the settings
+// session.propagate with a material must be the free propagate with the same material and field, the settings
 // of the session and the radiation lengths of this propagation: the material along the straight line of the input
 // state from its plane to the target (issue 185). It replaces engine.propagate with material of the old API: the
 // engine no longer propagates. The same holds for a session that holds the material.
@@ -674,45 +672,42 @@ BOOST_AUTO_TEST_CASE(session_propagate_with_material) {
   sand::uniform_field const field(sand::dir_3d(0.6, 0.05, -0.02));
   propagator_config const pc{20., 1e3};
   sand::tracker::wire_calibration const cal{0.04, 180., 2.5, 12.};
-  session kf(field, pc, cal, test::standard_daf());
-  fixed_material mb(ten_layers());
-  session own(field, sand::material_probe(mb.budget), pc, cal, test::standard_daf());
+  session kf(field, test::no_material, pc, cal, test::standard_daf());
+  sand::material_map const mb(ten_layers());
+  session own(field, mb, pc, cal, test::standard_daf());
   auto in = make_state(10., -20., 0.3, -0.2, -1. / 700., 5.);
   for (unsigned int i = 0; i < s_dim; ++i) {
     in.cov(i, i) = 1e-2 * (i + 1);
   }
-  auto const segment = [&](double z_to) {
-    return mb.probe.radiation_lengths(sand::pos_3d(in.par[X], in.par[Y], in.z), in.par[TX], in.par[TY], in.direction,
-                                      z_to);
-  };
+  auto const segment = [&](double z_to) { return mb.radiation_lengths(in.position(), direction_of_motion(in), z_to); };
   // The ten layers, the first six, and none (upstream of the start)
   for (double z : {1100., 550., -300.}) {
     double const t = segment(z);
     BOOST_TEST_MESSAGE("radiation lengths of the propagation to z = " << z << ": " << t << " X0");
-    check_identical(kf.propagate(in, z, mu, mb.probe), propagate(in, z, mu, field, mb.probe, t, pc));
-    check_identical(own.propagate(in, z, mu), propagate(in, z, mu, field, mb.probe, t, pc));
+    check_identical(kf.propagate(in, z, mu, mb), propagate(in, z, mu, field, mb, t, pc));
+    check_identical(own.propagate(in, z, mu), propagate(in, z, mu, field, mb, t, pc));
   }
   // The radiation lengths are those of the segment: a propagation through half of the layers scatters with those of
   // that half, not with those of the whole track, so its slope noise is smaller than with those of all ten
   BOOST_CHECK_LT(segment(550.), segment(1100.));
   auto const half       = own.propagate(in, 550., mu);
-  auto const half_whole = propagate(in, 550., mu, field, mb.probe, segment(1100.), pc);
+  auto const half_whole = propagate(in, 550., mu, field, mb, segment(1100.), pc);
   BOOST_REQUIRE(half && half_whole);
   BOOST_CHECK_LT(half->out.cov(TY, TY), half_whole->out.cov(TY, TY));
   BOOST_CHECK_EQUAL(half->out.par[QOP], half_whole->out.par[QOP]); // the energy loss does not depend on T
   // The material is used: through the ten layers the momentum and the covariance differ from the field-only result.
-  auto const with    = kf.propagate(in, 1100., mu, mb.probe);
+  auto const with    = kf.propagate(in, 1100., mu, mb);
   auto const without = kf.propagate(in, 1100., mu);
   BOOST_REQUIRE(with && without);
   BOOST_CHECK_GT(std::abs(with->out.par[QOP]), std::abs(without->out.par[QOP]));
   BOOST_CHECK_GT(with->out.cov(TX, TX), without->out.cov(TX, TX));
   // and the step of the session: with another step the result differs (Runge-Kutta truncation).
-  auto const coarse = propagate(in, 1100., mu, field, mb.probe, segment(1100.), {200., 1e3});
+  auto const coarse = propagate(in, 1100., mu, field, mb, segment(1100.), {200., 1e3});
   BOOST_REQUIRE(coarse);
   BOOST_CHECK_NE(coarse->out.par[Y], with->out.par[Y]);
   // An unbound session throws, with material too
   session unbound;
-  BOOST_CHECK_THROW(unbound.propagate(in, 1100., mu, mb.probe), std::logic_error);
+  BOOST_CHECK_THROW(unbound.propagate(in, 1100., mu, mb), std::logic_error);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

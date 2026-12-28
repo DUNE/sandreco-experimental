@@ -100,7 +100,7 @@ namespace sand::tracker::kalman {
    *                 usually on the first site of the given order. Its direction (the sign of p_z) gives the direction
    *                 of motion, whatever the direction of the fit.
    * @param field    Magnetic field, used by every propagation
-   * @param material Material probe, used by every propagation. Not const: a probe may keep lookup state.
+   * @param material Material, used by every propagation
    * @param cal      Reconstruction calibration (drift and wire velocity, time resolution, offset)
    * @param prop_cfg Runge-Kutta settings
    * @param cfg      Annealing settings
@@ -112,9 +112,8 @@ namespace sand::tracker::kalman {
    * @return The outcome. If it is ok, trk.fit holds the smoothed states and the weights, in the order of the sites as
    *         given, and the direction of the fit; otherwise trk.fit is empty and the outcome has a status and a reason.
    *         Failures are reported in the outcome, not with exceptions.
-   * @throws ufw::exception if the material probe is unbound, as propagate()
-   * @throws std::invalid_argument, before any propagation and whatever the material probe (also the empty probe of a
-   *         session without material), if trk.hypothesis.mass is below s_min_heavy_particle_mass
+   * @throws std::invalid_argument, before any propagation and whatever the material (also without layers), if
+   * trk.hypothesis.mass is below s_min_heavy_particle_mass
    *         (check_energy_loss_hypothesis(): electrons and positrons until issue 174). An unsupported hypothesis is a
    *         usage error and not an outcome. abs_charge > 0 and mass >= 0 of the hypothesis are a precondition
    *         (particle_hypothesis), not checked.
@@ -124,7 +123,7 @@ namespace sand::tracker::kalman {
    *
    * Multiple scattering uses the Highland formula with the logarithm on the radiation lengths T traversed by the
    * track (highland_theta0()). The fit computes T once, before the first pass, and the caller cannot give it: it is
-   * approximated by sand::material_probe::radiation_lengths() along the straight line of the seed, with its slopes
+   * approximated by sand::material_model::radiation_lengths() along the straight line of the seed, with its slopes
    * and direction of motion, from the point of the line on the first site to the last site. It stores T in
    * trk.fit.traversed_radiation_lengths and uses it in every propagation of every pass. A fit along the motion and one
    * against it count the same layers between the same planes (the interval depends only on the direction of motion).
@@ -173,8 +172,9 @@ namespace sand::tracker::kalman {
    * then the last of trk.fit.states, and the smoothed state there is the filtered one. See docs/kalman/daf.md,
    * section "Fit direction", for the choice of the direction.
    */
-  daf_outcome daf_fit(track& trk, const state& seed, const sand::magnetic_field& field, sand::material_probe& material,
-                      const wire_calibration& cal, const propagator_config& prop_cfg, const daf_config& cfg,
+  daf_outcome daf_fit(track& trk, const state& seed, const sand::magnetic_field& field,
+                      const sand::material_model& material, const wire_calibration& cal,
+                      const propagator_config& prop_cfg, const daf_config& cfg,
                       fit_direction dir = fit_direction::along_motion);
 
   /**

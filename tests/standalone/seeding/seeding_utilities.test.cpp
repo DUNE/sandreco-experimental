@@ -271,7 +271,7 @@ namespace {
 
 BOOST_AUTO_TEST_CASE(time_of_a_constructed_track) {
   sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
-  kf::session kfs(field, s_prop, s_cal, kf::test::standard_daf());
+  kf::session kfs(field, kf::test::no_material, s_prop, s_cal, kf::test::standard_daf());
   kf::state truth;
   truth.z            = 70. + 2. * s_view_step; // the last view of the last station
   truth.direction    = +1;

@@ -111,12 +111,12 @@ namespace sand::tracker::kalman {
   }
 
   std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
-                                              const sand::magnetic_field& field, sand::material_probe& material,
+                                              const sand::magnetic_field& field, const sand::material_model& material,
                                               double traversed_radiation_lengths, const propagator_config& cfg) {
     // Before any computation, whether layers are crossed or not: the result must not depend on the material found
     check_energy_loss_hypothesis(hyp, "sand::tracker::kalman::propagate");
     check_traversed_radiation_lengths(traversed_radiation_lengths, "sand::tracker::kalman::propagate");
-    auto const layers = material.crossed_layers(in.position(), in.tx(), in.ty(), in.direction, z_target);
+    auto const layers = material.crossed_layers(in.position(), direction_of_motion(in), z_target);
     if (layers.empty()) {
       return propagate(in, z_target, hyp, field, cfg);
     }

@@ -77,7 +77,7 @@ namespace sand::tracker::kalman {
     double smoothed_chi2{0};
     double ndf{0};         ///< Sum of all the weights minus 6, the number of track parameters
     /// Radiation lengths T traversed by the track, for the logarithm of the Highland formula, the same in every
-    /// pass: approximated by sand::material_probe::radiation_lengths() along the straight line of the seed from the
+    /// pass: approximated by sand::material_model::radiation_lengths() along the straight line of the seed from the
     /// first to the last site (zero without material)
     double traversed_radiation_lengths{0};
     int iterations{0};     ///< Number of passes (filter and smoother) done, the final pass included
