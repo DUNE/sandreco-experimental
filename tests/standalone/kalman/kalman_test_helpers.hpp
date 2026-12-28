@@ -1,7 +1,6 @@
 #pragma once
 
 #include <kalman_engine/kalman/daf.hpp>
-#include <kalman_engine/kalman/particle.hpp>
 
 #include <material/material_map.hpp>
 #include <material/material_properties.hpp>
@@ -12,22 +11,30 @@
 #include <cmath>
 
 // Helpers of the standalone tests of the core of the Kalman library. The core takes the field as a
-// sand::magnetic_field, the material as a sand::material_model and the particle hypothesis as a value, and depends
-// neither on the geometry nor on the particle table: the tests build all of them by hand. hypothesis_from_pdg() of the
-// bridge is tested in tests/framework/042_kalman_engine.json.
+// sand::magnetic_field, the material as a sand::material_model and the particle as a sand::particle, and depends
+// neither on the geometry nor on the particle table: the tests build all of them by hand.
 
 namespace sand::tracker::kalman::test {
 
   /// Muon, |q| = 1. Mass: 105.6583755 MeV, Review of Particle Physics (Particle Data Group, 2024). CLHEP has no muon
   /// mass.
-  inline particle_hypothesis const mu{105.6583755 * CLHEP::MeV, 1.};
+  inline sand::particle const mu{13, "mu-", 105.6583755 * CLHEP::MeV, -1., "Lepton"};
 
   /// Proton, |q| = 1. Mass: CLHEP::proton_mass_c2.
-  inline particle_hypothesis const proton{CLHEP::proton_mass_c2, 1.};
+  inline sand::particle const proton{2212, "proton", CLHEP::proton_mass_c2, 1., "Baryon"};
 
   /// Alpha particle (4He nucleus), |q| = 2. Mass: 3727.3794118 MeV, CODATA 2022 alpha particle mass energy
   /// equivalent (NIST), the value of particle_table/light_nuclei.json. CLHEP has no alpha mass.
-  inline particle_hypothesis const alpha{3727.3794118 * CLHEP::MeV, 2.};
+  inline sand::particle const alpha{1000020040, "alpha", 3727.3794118 * CLHEP::MeV, 2., "Ion"};
+
+  /// Electron, which the material effects reject until issue 174
+  inline sand::particle const electron{11, "e-", CLHEP::electron_mass_c2, -1., "Lepton"};
+
+  /// The same particle with unit charge
+  inline sand::particle with_unit_charge(sand::particle particle) {
+    particle.charge = 1.;
+    return particle;
+  }
 
   /**
    * Traversed radiation lengths T [X0] for the logarithm of the Highland formula, in the tests that call a material
@@ -45,11 +52,11 @@ namespace sand::tracker::kalman::test {
   }
 
   /**
-   * Momentum of a state for a particle hypothesis, p = |q| / |q/p| [MeV] (docs/kalman/conventions.md, section
+   * Momentum of the state of a particle, p = |q| / |q/p| [MeV] (docs/kalman/conventions.md, section
    * "State x and covariance C"). The state must not be straight (q/p != 0).
    */
-  inline double momentum_of(const state& s, const particle_hypothesis& hyp) {
-    return hyp.abs_charge / std::abs(s.par[QOP]);
+  inline double momentum_of(const state& s, const sand::particle& particle) {
+    return std::abs(particle.charge) / std::abs(s.par[QOP]);
   }
 
   /**

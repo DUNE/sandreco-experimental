@@ -29,10 +29,10 @@ three parts, each with its include prefix: the core in `kalman/` (`<kalman_engin
 tracker types in `kalman_bridge/` (`<kalman_engine/kalman_bridge/...>`) and the global itself
 (`<kalman_engine/engine.hpp>`):
 
-- the core: `state.hpp`, `particle.hpp`, `propagator.hpp`, `material.hpp`, `measurement.hpp`,
+- the core: `state.hpp`, `propagator.hpp`, `material.hpp`, `measurement.hpp`,
   `filter.hpp`, `track.hpp`, `daf.hpp` and `session.hpp`. It takes the field as a
   `sand::magnetic_field`, the material as a `sand::material_model`, the wire as a `wire_geometry`, the particle as a
-  `particle_hypothesis`, and the calibration and settings as values. It depends on ROOT `SMatrix` (`ROOT::MathCore`), on
+  `sand::particle`, and the calibration and settings as values. It depends on ROOT `SMatrix` (`ROOT::MathCore`), on
   the CLHEP units and constants of the Geant4 installation (header only), on `sand_magnetic_field` and on the types of
   the material component, `sand_material` ([src/data/common/material](../../src/data/common/material/README.md)); not on
   the geometry, nor on the material table (`sand_material_table`, which links the geometry and the Geant4 materials
@@ -43,8 +43,8 @@ tracker types in `kalman_bridge/` (`<kalman_engine/kalman_bridge/...>`) and the 
   `sand_tracker_tracker_calibration` and `sand_tracker_tracker_material`;
 - the bridge: `track_conversion.hpp` (the conversions between `kalman::track` and
   `sand::tracker::track`, [Conversion to tracker::track](#conversion-to-trackertrack), and the copy of a state into
-  the arrays of a stored state), `hypothesis_summary.hpp` (`add_hypothesis_fit()`), `hypothesis.hpp`
-  (`hypothesis_from_pdg()`, `is_electron()`) and `kalman_wire.hpp` (`to_wire_geometry()`, and `located_hit`, a hit with
+  the arrays of a stored state), `hypothesis_summary.hpp` (`add_hypothesis_fit()`)
+  and `kalman_wire.hpp` (`to_wire_geometry()`, and `located_hit`, a hit with
   its wire and its place in the geometry, from `make_located_hit()`). It uses the core, `sand_geoinfo` and
   `sand_particle_table`, not the engine.
 
@@ -73,10 +73,10 @@ fits. It makes sessions with `make_session()`, which gives them the field, the m
 **Session.** Header `kalman/session.hpp`, the core. `sand::tracker::kalman::session` is the
 working instance of the fit for one caller. It refers to the field and to the material, and holds copies of the
 calibration, of the propagation settings and of the settings of the deterministic annealing filter. It does the
-operations that use the field and the material: `propagate(state, z_target, hyp)` and `fit(track, seed)`, which call the
-free functions `propagate()` and `daf_fit()` with these arguments; `calibration()` gives the calibration to the free
-`wire_time()`. `propagate()` and `fit()` use the material of the session; without layers (`"none"`) the propagation is
-the field-only one, bit for bit.
+operations that use the field and the material: `propagate(state, z_target, particle)` and `fit(track, seed)`, which
+call the free functions `propagate()` and `daf_fit()` with these arguments; `calibration()` gives the calibration to the
+free `wire_time()`. `propagate()` and `fit()` use the material of the session; without layers (`"none"`) the propagation
+is the field-only one, bit for bit.
 
 Multiple scattering takes the logarithm of the Highland formula on the radiation lengths traversed by the track,
 which need no configuration: `fit()` computes them once per track from the material along the seed line between the
@@ -84,7 +84,7 @@ first and the last site, and returns them in `daf_result::traversed_radiation_le
 material of that propagation, from the plane of the state to `z_target`
 ([Process noise matrix Q](propagation.md#process-noise-matrix-q)).
 
-The overloads `propagate(state, z_target, hyp, material)` and `fit(track, seed, material)` take a
+The overloads `propagate(state, z_target, particle, material)` and `fit(track, seed, material)` take a
 `sand::material_model` given by the caller ([Material effects](propagation.md#material-effects)) and ignore that of the
 session: the tests and the studies use them with a `sand::material_map`. The rules of a session:
 
@@ -104,12 +104,12 @@ module that fits converts it to `sand::tracker::track` ([Conversion to tracker::
 
 | Member | Input or result | Content |
 |--------|-----------------|---------|
-| `hypothesis` | input | particle hypothesis, `particle_hypothesis` (mass and \|q\|, [State x and covariance C](conventions.md#state-x-and-covariance-c)) |
+| `particle` | input | the particle assumed by the fit, `sand::particle` ([State x and covariance C](conventions.md#state-x-and-covariance-c)) |
 | `sites` | input | sites with their competing candidates, ordered along the motion, or against it for a fit against the motion ([Fit direction](daf.md#fit-direction)) |
 | `initial_weights` | input, optional | weights of the first pass, one per candidate; empty: those of the configuration ([Initial weights](daf.md#initial-weights)) |
 | `fit` | result | `daf_result`: smoothed states, weights, residuals, skipped sites, chi2, smoothed chi2, ndf, passes, convergence, in the order of the sites as given, and the direction of the fit |
 
-The particle hypothesis is in the track, not in the session: one session fits tracks with different hypotheses.
+The particle is in the track, not in the session: one session fits tracks of different particles.
 
 `session::fit(track, seed)` runs the [deterministic annealing filter](daf.md) on the track, with the field, the
 material, the calibration, the propagation settings and the DAF settings of the session. The seed is the starting state
@@ -150,25 +150,19 @@ The energy loss of the library is that of heavy charged particles: Bethe-Bloch, 
 ([Material effects](propagation.md#material-effects)). The supported hypotheses are:
 
 - muons, charged pions, charged kaons, protons and antiprotons, and any other charged particle of the particle table
-  with a mass of at least 10 MeV;
+  but the electron and the positron;
 - the light nuclei of the extra table `particle_table/light_nuclei.json` (deuteron, triton, He3, alpha), with their
   charge, |q| = 1 or 2.
 
 Electrons and positrons are rejected until their energy-loss model exists (issue
 [174](https://baltig.infn.it/dune/sandreco/-/issues/174)), with `std::invalid_argument`, a usage error and not an
-outcome of the fit:
+outcome of the fit. The core rejects them by their PDG code (`reject_electron()`, `material.hpp`) at the entry of
+`daf_fit()` (every `session::fit()`, with or without material) and of `propagate()` with material, before any
+computation, and where the energy-loss model is chosen (`energy_loss_model()`, `material_step()`,
+`material_step_mixture()`).
 
-- `hypothesis_from_pdg()` rejects the PDG codes 11 and -11, so a job or module that asks for an electron fit fails at
-  once;
-- the core rejects any `particle_hypothesis` with a mass below `s_min_heavy_particle_mass` = 10 MeV (`material.hpp`),
-  also one built by hand, at the entry of `daf_fit()` (every `session::fit()`, with or without material) and of
-  `propagate()` with material, before any computation, and where the energy-loss model is chosen
-  (`energy_loss_model()`, `material_step()`, `material_step_mixture()`). The threshold is far from both the electron
-  (0.511 MeV) and the muon (105.7 MeV); it also rejects the entries of ROOT's table that are not tracks, the u and d
-  quarks and diquarks and the diffractive states of mass 0 (PDG 210, 2210).
-
-The field-only `propagate()` (and `session::propagate_in_field()`) uses the hypothesis only for
-the time of flight and accepts any mass >= 0. Issue 174 lifts both rejections. The limit is listed in
+The field-only `propagate()` (and `session::propagate_in_field()`) uses the particle only for the time of flight and
+accepts any charged particle. Issue 174 lifts the rejection. The limit is listed in
 [Known limits and planned extensions](propagation.md#known-limits-and-planned-extensions).
 
 ## Configuration
@@ -177,7 +171,7 @@ The engine is configured in the `"globals"` section of the job. It needs `sand::
 `sand::tracker::tracker_calibration` for the constants of the wires,
 `sand::tracker::tracker_material` for the material, which with `"stations"` needs `sand::material_table`, and
 `sand::root_tgeomanager` for the geometry;
-modules that call `hypothesis_from_pdg()` need `sand::particle_table`, with the extra table for the light nuclei.
+modules that choose the particle of a fit need `sand::particle_table`, with the extra table for the light nuclei.
 Every key of the engine is required:
 
 ```json
@@ -236,7 +230,7 @@ is a `std::invalid_argument` that names it with its full path (for example `prop
 keys are rejected, so a misspelt key is an error and not a silent default. Code that builds the structs directly (tests, standalone tools)
 sets every member. The rule applies to configuration parameters, not to function arguments: the weight of `update()`
 defaults to 1 ([Gain K and update](measurement_update.md#gain-k-and-update)). Physical constants come from CLHEP ([Units, frame and field](conventions.md#units-frame-and-field)), masses and charges from the particle
-table (`hypothesis_from_pdg`). The only fixed numbers are the empirical
+table. The only fixed numbers are the empirical
 constants of the Highland formula, `s_highland_e0` and `s_highland_log_coefficient` ([Process noise matrix Q](propagation.md#process-noise-matrix-q)).
 
 ## How a module uses it
@@ -247,7 +241,7 @@ then the fit of a whole track with the deterministic annealing filter:
 
 ```cpp
 #include <kalman_engine/engine.hpp>
-#include <kalman_engine/kalman_bridge/hypothesis.hpp>
+#include <particle_table/particle_table.hpp>
 
 using namespace sand::tracker::kalman;
 
@@ -258,13 +252,13 @@ if (!m_kf) {
   m_kf = instance<engine>().make_session();
 }
 auto const& cal = m_kf.calibration();
-auto const hyp  = hypothesis_from_pdg(instance<sand::particle_table>(), 13); // muon: mass and |q| = 1
+auto const& muon = instance<sand::particle_table>().at(13);
 
 wire_geometry const w(head, tail);   // ends from the wire description of the geometry service
 double tdc;                          // from the digit
 int side;                            // left-right hypothesis
 
-auto prop = m_kf.propagate(current, w.z(), hyp); // with the material of the job
+auto prop = m_kf.propagate(current, w.z(), muon); // with the material of the job
 if (!prop) {
   // track lost
 }
@@ -275,7 +269,7 @@ current = upd.out;
 
 // The whole track with the deterministic annealing filter (daf.md)
 track trk;
-trk.hypothesis = hyp;
+trk.particle = muon;
 for (...) {                          // one site per wire plane, along the motion
   site s{w.z(), {}};
   s.candidates.push_back({w, tdc, +1, digit_index}); // both sides of the wire
@@ -330,8 +324,8 @@ state needs and the sites alone do not give for a track of one site.
 The mass hypothesis is a condition of the fit, like the material model: it sets the energy loss, the multiple
 scattering and the time of flight. The track stores it as `fit_hypothesis`, the PDG code of the mass hypothesis
 **without sign** (13, 211, 321, 2212); the sign of the charge is the sign of q/p in the states. `to_tracker_track()`
-stores the absolute value of the code it is given and rejects zero. `hypothesis_from_pdg()` uses only the mass and
-\|q\| of the code, so the code without sign gives the same Kalman hypothesis as the signed one. Particle
+stores the absolute value of the code it is given and rejects zero. The fit uses only the mass and \|q\| of the
+particle, so the code without sign gives the same fit as the signed one. Particle
 identification comes later, in another object.
 
 **Hypothesis summaries.** The track also keeps a short summary of the fit with each mass hypothesis tried,
@@ -363,7 +357,7 @@ auto const outcome = m_kf.fit(trk, seed, dir);
 auto tt = to_tracker_track(trk, outcome, 13, seed.direction, dir, hits, m_kf.calibration());
 
 // the same sites fitted as a proton: its summary next to the muon fit
-kalman::track as_proton{hypothesis_from_pdg(instance<sand::particle_table>(), 2212), trk.sites, {}};
+kalman::track as_proton{instance<sand::particle_table>().at(2212), trk.sites, {}};
 add_hypothesis_fit(tt, as_proton, m_kf.fit(as_proton, seed, dir), 2212);
 ```
 
@@ -383,7 +377,7 @@ converts it and computes its quality, in `seeding/seed_fit_interface.hpp`, with 
   overload takes the store and `sand::geoinfo::tracker_info` and builds them) returns `{reason, chi2, ndf}`, the only
   source of the chi2 and ndf of a seed. Each hit is predicted with the measurement model of the DAF, `wire_time()` with
   the side the sign of the distance d (so the drift term is |d| / v_d: no left-right choice), on the state propagated to
-  its wire by `session::propagate_in_field()` at beta = 1 (`s_seed_time_hypothesis`, the hypothesis of the time of a
+  its wire by `session::propagate_in_field()` at beta = 1 (`s_seed_time_particle`, the particle of the time of a
   seed); chi2 is the sum of the squared TDC residuals over `time_resolution^2`, and ndf = hits - 6. The state is exact:
   no covariance, multiple scattering or energy loss. A seed with fewer than 7 hits is refused (`std::invalid_argument`),
   as are a hit twice, a state not finite and hits that do not match the keys. The failures that depend on the data are

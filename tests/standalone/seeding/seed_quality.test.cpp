@@ -89,7 +89,7 @@ namespace {
       for (int st = 0; st < 3; ++st) {
         for (int v = 0; v < 3; ++v) {
           double const z = 35. * st + 10. * v;
-          auto const p   = kfs.propagate_in_field(truth, z, sd::s_seed_time_hypothesis);
+          auto const p   = kfs.propagate_in_field(truth, z, sd::s_seed_time_particle);
           BOOST_TEST_REQUIRE(p.has_value());
           // Alternate sides: the offset along n changes sign from one wire to the next
           double const off = (wires.size() % 2 ? -1. : 1.) * s_offset;
@@ -228,7 +228,7 @@ BOOST_AUTO_TEST_CASE(the_distance_is_unsigned) {
     int plus = 0, minus = 0;
     for (std::size_t i = 0; i < c.wires.size(); ++i) {
       double const z = c.wires[i].z();
-      auto const p   = c.kfs.propagate_in_field(c.truth, z, sd::s_seed_time_hypothesis);
+      auto const p   = c.kfs.propagate_in_field(c.truth, z, sd::s_seed_time_particle);
       BOOST_TEST_REQUIRE(p.has_value());
       double const off = sign * (i % 2 ? -1. : 1.) * s_offset;
       c.wires[i]       = make_wire(angles[i % 3], p->out.par[kf::X], p->out.par[kf::Y], off, z);

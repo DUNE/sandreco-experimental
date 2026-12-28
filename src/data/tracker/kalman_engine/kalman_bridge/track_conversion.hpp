@@ -74,7 +74,7 @@ namespace sand::tracker::kalman {
    *
    * @param trk         The track after the fit: trk.fit is used only if the outcome is ok
    * @param outcome     Outcome of the fit (daf_fit() or session::fit())
-   * @param fit_hypothesis PDG code of the mass hypothesis of the fit (the one of trk.hypothesis); its absolute value
+   * @param fit_hypothesis PDG code of the mass hypothesis of the fit (the one of trk.particle); its absolute value
    *                    is stored
    * @param z_direction Sign of p_z along the motion (the direction of the seed): +1 or -1
    * @param dir         Direction of the fit, the one given to daf_fit() or session::fit()

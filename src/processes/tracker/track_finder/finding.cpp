@@ -174,7 +174,7 @@ namespace sand::tracker::finding {
       candidate out;
       out.prior            = c.prior;
       out.direction        = c.direction;
-      out.track.hypothesis = c.track.hypothesis;
+      out.track.particle   = c.track.particle;
       auto const& weights  = c.track.fit.weights;
       for (std::size_t k = 0; k < c.track.sites.size(); ++k) {
         kf::site s{c.track.sites[k].z, {}};

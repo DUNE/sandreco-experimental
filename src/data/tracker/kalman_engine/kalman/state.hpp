@@ -1,6 +1,5 @@
 #pragma once
 
-#include "particle.hpp"
 
 #include <common/sand.h>
 
@@ -23,8 +22,8 @@
  *    = 0.001).
  *
  * Physical constants come from CLHEP (Geant4/CLHEP/Units/PhysicalConstants.h and SystemOfUnits.h), with qualified
- * names; masses and charges come from the particle hypothesis (particle.hpp), which the bridge gets from
- * sand::particle_table. The curvature constant is not written as a number: it is derived as
+ * names; masses and charges are those of a sand::particle. The curvature constant is not written as a number: it is
+ * derived as
  *
  *   kappa = CLHEP::c_light * CLHEP::tesla = 0.299792458 MeV / (mm T)
  *
@@ -35,7 +34,7 @@
  *  - x, y   : position on the plane [mm]
  *  - tx, ty : slopes dx/dz, dy/dz
  *  - q/p    : charge over momentum [1/MeV], charge in units of e. The curvature depends on q/p only; the momentum
- *             p = |q| / |q/p| needs the absolute charge of the particle hypothesis (particle.hpp)
+ *             p = |q| / |q/p| needs the absolute charge of the particle
  *  - t      : time at which the particle crosses the plane [ns]
  *
  * The time parameter is the track time on the reference plane: the track t0, in the sense used by the
@@ -56,7 +55,7 @@
  * models, update and smoother. The measurement model applies to drift chambers and straw tubes alike.
  *
  * One library, sand_tracker_kalman_engine, in three parts. The core (kalman/) is independent of the digit format and
- * of the geometry service: it takes the field as a sand::magnetic_field, the particle as a particle_hypothesis, and the
+ * of the geometry service: it takes the field as a sand::magnetic_field, the particle as a sand::particle, and the
  * calibration and settings as values; sand::tracker::kalman::session holds them for one caller. The global
  * sand::tracker::kalman::engine (engine.hpp) holds the configuration of the job and makes the sessions with the field
  * of sand::geoinfo. The bridge (kalman_bridge/) converts PDG codes to hypotheses with sand::particle_table and the

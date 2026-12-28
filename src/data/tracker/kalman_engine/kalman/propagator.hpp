@@ -1,9 +1,9 @@
 #pragma once
 
 #include "material.hpp"
-#include "particle.hpp"
 #include "state.hpp"
 
+#include <particle_table/particle.hpp>
 #include <magnetic_field/magnetic_field.hpp>
 #include <material/material_model.hpp>
 
@@ -24,13 +24,13 @@
  *   dtx/dz = sigma * kappa * (q/p) * |v| * ( tx*ty*Bx - (1 + tx^2)*By + ty*Bz )
  *   dty/dz = sigma * kappa * (q/p) * |v| * ( (1 + ty^2)*Bx - tx*ty*By - tx*Bz )
  *   dqop/dz = 0                                       (no energy loss in the field: see the material overload)
- *   dt/dz  = sigma * |v| * sqrt(1 + (m/|q|)^2 (q/p)^2) / c   (time of flight for the hypothesis m, |q|)
+ *   dt/dz  = sigma * |v| * sqrt(1 + (m/|q|)^2 (q/p)^2) / c   (time of flight of a particle m, |q|)
  *
  * with q the charge in units of e. The curvature depends on q/p only and is valid for any charge; the charge enters
  * separately only the time of flight, through 1/beta = sqrt(1 + m^2/p^2) with p = |q| / |q/p|.
  *
  * These six derivatives form the right-hand side phi (f in the code) of dx/dz = phi(x, z), with x the state vector.
- * For a straight track (q/p = 0) the time of flight uses beta = 1 and the particle hypothesis has no effect.
+ * For a straight track (q/p = 0) the time of flight uses beta = 1 and the particle has no effect.
  *
  * The equations are integrated with the classical fourth-order Runge-Kutta scheme; the field is read through a
  * sand::magnetic_field at the position of each of the four stages, so the scheme is a true RK4 in a non-uniform field
@@ -87,12 +87,12 @@ namespace sand::tracker::kalman {
      * See docs/kalman/propagation.md, sections "Propagator f" and "Propagation matrix F".
      * @param s     State vector
      * @param sigma Sign of p_z
-     * @param hyp   Particle hypothesis (mass and |q|), used only for the time of flight
+     * @param particle Particle (mass and |q|), used only for the time of flight
      * @param b     Field at the position of s [T]
      * @param f     Output: phi = d(state)/dz
      * @param A     Output: A = dphi/d(state)
      */
-    void derivatives(const vector_t& s, int sigma, const particle_hypothesis& hyp, const sand::dir_3d& b, vector_t& f,
+    void derivatives(const vector_t& s, int sigma, const sand::particle& particle, const sand::dir_3d& b, vector_t& f,
                      matrix_t& A);
 
   } // namespace detail
@@ -101,29 +101,28 @@ namespace sand::tracker::kalman {
    * @brief Propagate a state to the plane z_target.
    * @param in      Input state (its covariance is transported).
    * @param z_target Target plane [mm]. May be upstream or downstream of in.z.
-   * @param hyp     Particle hypothesis (mass and |q|, see particle_hypothesis), used only for the time of flight
+   * @param particle Particle (mass and |q|), used only for the time of flight
    *                (no effect for q/p = 0, where beta = 1).
    * @param field   Magnetic field, read at each Runge-Kutta stage (field in T at a global position in mm)
    * @param cfg     Runge-Kutta settings (no default: from the configuration).
    * @return The propagated state and Jacobian, or nothing if the track becomes too steep.
    * @pre cfg passes check(const propagator_config&), max_step and max_slope finite and positive: not checked here, its
    *      owner (the engine) checks it on its configuration
-   * @pre hyp.abs_charge > 0 and hyp.mass >= 0 (particle_hypothesis), not checked: hypothesis_from_pdg() of the bridge
-   *      guarantees it
+   * @pre particle is charged, not checked
    *
    * The direction of motion is a property of the particle (in.direction) and is not changed by propagating to a
    * plane on the other side: propagating a forward-going track to smaller z simply runs the equations backwards.
    *
    * See docs/kalman/propagation.md, section "Propagator f".
    */
-  std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
+  std::optional<propagation_result> propagate(const state& in, double z_target, const sand::particle& particle,
                                               const sand::magnetic_field& field, const propagator_config& cfg);
 
   /**
    * @brief Propagate a state to the plane z_target through the magnetic field and the material.
    * @param in       Input state (its covariance is transported).
    * @param z_target Target plane [mm]. May be upstream or downstream of in.z.
-   * @param hyp      Particle hypothesis (mass and |q|): time of flight, momentum p = |q| / |q/p|, energy loss and
+   * @param particle Particle (mass and |q|): time of flight, momentum p = |q| / |q/p|, energy loss and
    *                 scattering angle.
    * @param field    Magnetic field, as in the field-only propagate().
    * @param material Material, queried once for the layers between in.z and z_target.
@@ -135,8 +134,8 @@ namespace sand::tracker::kalman {
    * @return The propagated state and Jacobian, or nothing if the track becomes too steep or stops in the material.
    * @pre cfg passes check(const propagator_config&), as for the field-only propagate()
    * @throws ufw::exception as the field-only propagate(); std::invalid_argument, before any
-   *         computation and whether layers are crossed or not, if hyp.mass is below s_min_heavy_particle_mass
-   *         (check_energy_loss_hypothesis(): electrons and positrons until issue 174) or if
+   *         computation and whether layers are crossed or not, for an electron or a
+   *         positron (reject_electron(), until issue 174) or if
    *         traversed_radiation_lengths is negative or not finite (check_traversed_radiation_lengths()).
    *
    * For each crossed layer, in order: propagate in the field (field-only propagate()) to the layer centre, apply the
@@ -150,7 +149,7 @@ namespace sand::tracker::kalman {
    *
    * See docs/kalman/propagation.md, section "Material effects".
    */
-  std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
+  std::optional<propagation_result> propagate(const state& in, double z_target, const sand::particle& particle,
                                               const sand::magnetic_field& field, const sand::material_model& material,
                                               double traversed_radiation_lengths, const propagator_config& cfg);
 

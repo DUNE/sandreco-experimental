@@ -19,7 +19,6 @@
 // Build against sand_tracker_kalman_engine, sand_particle_table (and ufw), ROOT and the edep-sim I/O library; see
 // docs/kalman/validation.md, section "Tests".
 
-#include <kalman_engine/kalman/particle.hpp>
 #include <kalman_engine/kalman/propagator.hpp>
 
 #include <magnetic_field/uniform_field.hpp>
@@ -98,8 +97,8 @@ int main(int argc, char** argv) {
       if (sign == 0) {
         continue; // neutral or not in the table: no hypothesis
       }
-      particle_hypothesis const hyp{table.mass(tr.PDGCode), std::abs(table.charge(tr.PDGCode))};
-      double const q = sign * hyp.abs_charge;
+      sand::particle const& particle = table.at(tr.PDGCode);
+      double const q                 = sign * std::abs(particle.charge);
       for (size_t k = 0; k + 1 < tr.Points.size(); ++k) {
         auto const& a = tr.Points[k];
         auto const& b = tr.Points[k + 1];
@@ -119,7 +118,7 @@ int main(int argc, char** argv) {
           s.par[TY]    = a.Momentum.Y() / a.Momentum.Z();
           s.par[QOP]   = q / p;
           s.par[T]     = a.Position.T();
-          auto const r = propagate(s, b.Position.Z(), hyp, field, cfg);
+          auto const r = propagate(s, b.Position.Z(), particle, field, cfg);
           if (!r) {
             continue;
           }

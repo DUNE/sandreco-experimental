@@ -8,7 +8,6 @@
 #include <kalman_engine/kalman/filter.hpp>
 #include <kalman_engine/kalman/material.hpp>
 #include <kalman_engine/kalman/measurement.hpp>
-#include <kalman_engine/kalman/particle.hpp>
 #include <kalman_engine/kalman/propagator.hpp>
 #include <kalman_engine/kalman/session.hpp>
 #include <kalman_engine/kalman/track.hpp>
@@ -219,10 +218,10 @@ namespace {
     return sites;
   }
 
-  /// daf_fit() on a track with hypothesis hyp and the settings of the toy, in the direction dir.
+  /// daf_fit() on a track with hypothesis particle and the settings of the toy, in the direction dir.
   fitted fit_in_direction(const state& seed, const std::vector<site>& sites, const sand::magnetic_field& bf,
-                          const sand::material_model& mb, fit_direction dir, const particle_hypothesis& hyp = mu) {
-    track trk{hyp, sites, {}};
+                          const sand::material_model& mb, fit_direction dir, const sand::particle& particle = mu) {
+    track trk{particle, sites, {}};
     auto outcome = daf_fit(trk, seed, bf, mb, cal, prop, standard_daf(), dir);
     return {std::move(outcome), std::move(trk.fit)};
   }
@@ -414,11 +413,10 @@ BOOST_AUTO_TEST_CASE(backward_track) {
   check_lr_and_pulls(st, clean_limits);
 }
 
-// A hypothesis outside the energy-loss model (an electron built by hand) is a usage error, not a failure of the track:
+// An electron, outside the energy-loss model, is a usage error, not a failure of the track:
 // daf_fit() and session::fit() throw before any propagation, with or without material. The muon is fitted.
-BOOST_AUTO_TEST_CASE(light_hypothesis_rejected) {
+BOOST_AUTO_TEST_CASE(electron_rejected) {
   small_case c(606);
-  particle_hypothesis const electron{CLHEP::electron_mass_c2, 1.};
   sand::material_map const empty({});
   auto rejected = [](auto&& f) {
     try {
@@ -680,15 +678,15 @@ BOOST_AUTO_TEST_CASE(session_fit_with_own_material) {
   BOOST_CHECK_THROW(unbound.fit(trk, c.prior), std::logic_error);
 }
 
-// The particle hypothesis comes from the track. One session fits the same proton track (1 GeV/c, true sides, weights
-// 1) with track.hypothesis = proton and = muon:
+// The particle comes from the track. One session fits the same proton track (1 GeV/c, true sides, weights
+// 1) with track.particle = proton and = muon:
 //  - each fit is identical, bit for bit, to daf_fit() with that hypothesis, the same field and the same
 //    settings;
 //  - the two fits differ, and the times move as the kinematics says. The TDC times are fixed, so with the slower
 //    hypothesis (the proton) the track must start earlier: its time on the first site is earlier, and on the last site
 //    later, than with the muon. The time elapsed from the first to the last site differs between the two fits by the
 //    difference of the times of flight, L (1/beta_p - 1/beta_mu) / c, computed here from the masses and the momentum.
-BOOST_AUTO_TEST_CASE(hypothesis_from_track) {
+BOOST_AUTO_TEST_CASE(particle_from_track) {
   sand::uniform_field const bf(sand::dir_3d(B, 0., 0.));
   sand::material_map const mb(toy_layers());
   daf_config cfg = standard_daf();
@@ -707,7 +705,7 @@ BOOST_AUTO_TEST_CASE(hypothesis_from_track) {
 
   // Identical to the free function with the hypothesis of the track
   for (auto const* t : {&as_proton, &as_muon}) {
-    track ref{t->hypothesis, sites, {}};
+    track ref{t->particle, sites, {}};
     auto const out = daf_fit(ref, prior, bf, mb, cal, prop, cfg);
     check_identical(fitted{daf_outcome{daf_status::ok, {}}, t->fit}, fitted{out, ref.fit});
   }
@@ -735,8 +733,8 @@ BOOST_AUTO_TEST_CASE(hypothesis_from_track) {
       double sum = 0.;
       for (auto const* x : {&st[k - 1], &st[k]}) {
         double const v = std::sqrt(1. + x->par[TX] * x->par[TX] + x->par[TY] * x->par[TY]);
-        double const p = momentum_of(*x, t.hypothesis);
-        sum += 0.5 * v * std::sqrt(1. + t.hypothesis.mass * t.hypothesis.mass / (p * p));
+        double const p = momentum_of(*x, t.particle);
+        sum += 0.5 * v * std::sqrt(1. + t.particle.mass * t.particle.mass / (p * p));
       }
       tof += std::abs(st[k].z - st[k - 1].z) * sum / CLHEP::c_light;
     }
@@ -758,7 +756,7 @@ BOOST_AUTO_TEST_CASE(hypothesis_from_track) {
   // from the true one by the resolution (about 2%) and the proton loses 3% of its momentum in the layers; each 1% on
   // p changes 1/beta_p by 0.0064, 1.7% of the difference. 5% covers both.
   BOOST_CHECK_CLOSE(expected, estimate, 5.);
-  // The elapsed times follow the hypothesis of each fit. If the fit ignored track.hypothesis the two fits would be
+  // The elapsed times follow the hypothesis of each fit. If the fit ignored track.particle the two fits would be
   // the same and elapsed would be 0. The trapezoidal rule is exact for the steps of the energy loss and has an error
   // of order (dz / R)^2 from the curvature, below 1e-4 here: 0.1% leaves a margin of ten.
   BOOST_CHECK_CLOSE(elapsed, expected, 0.1);

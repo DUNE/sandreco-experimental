@@ -42,8 +42,8 @@ namespace sand::tracker::kalman {
    * if (!m_kf) {
    *   m_kf = instance<sand::tracker::kalman::engine>().make_session();
    * }
-   * auto const hyp  = hypothesis_from_pdg(instance<sand::particle_table>(), 13); // kalman_bridge/hypothesis.hpp
-   * auto const prop = m_kf.propagate(current, w.z(), hyp);
+   * auto const& muon = instance<sand::particle_table>().at(13);
+   * auto const prop  = m_kf.propagate(current, w.z(), muon);
    * \endcode
    *
    * \par Field
@@ -103,7 +103,7 @@ namespace sand::tracker::kalman {
    * }
    * \endcode
    *
-   * sand::particle_table is needed only by the modules that call hypothesis_from_pdg(); the extra table only for the
+   * sand::particle_table is needed only by the modules that choose the particle of a fit; the extra table only for the
    * light nuclei. sand::material_table is needed only with the material "stations".
    *
    * See docs/kalman/usage.md, section "Engine and session".

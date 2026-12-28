@@ -44,7 +44,7 @@ namespace sand::tracker::kalman {
    * @param t              The tracker track, from to_tracker_track()
    * @param trk            The Kalman track of the other fit: the same sites as t, in the order of its fit
    * @param outcome        Outcome of the other fit
-   * @param fit_hypothesis PDG code of the mass hypothesis of the other fit (the one of trk.hypothesis); its absolute
+   * @param fit_hypothesis PDG code of the mass hypothesis of the other fit (the one of trk.particle); its absolute
    *                       value is stored
    * @throws std::invalid_argument if the code is zero, is the fit hypothesis of t or already has a summary in t; if
    *         the sites of trk are not those of t (number, z and number of candidates, in the order of the fit, or in

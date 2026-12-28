@@ -2,9 +2,9 @@
 
 #include "finding.hpp"
 #include "road_daf.hpp"
-#include <kalman_engine/kalman/particle.hpp>
 #include <kalman_engine/kalman/session.hpp>
 #include <kalman_engine/kalman/track.hpp>
+#include <particle_table/particle.hpp>
 
 #include <ufw/process.hpp>
 
@@ -41,7 +41,7 @@ namespace sand::tracker {
     finding::finder_config m_finder;
     bool m_prepared{false};               ///< Whether prepare() ran
     sand::tracker::kalman::session m_session;           ///< Propagations, fits and reseeding of the engine
-    sand::tracker::kalman::particle_hypothesis m_hyp{}; ///< The hypothesis of the fits, s_fit_hypothesis
+    sand::particle m_particle;                          ///< The hypothesis of the fits, s_fit_hypothesis
     finding::finder_counters m_counters;                ///< Totals of the job, logged at each event
     /// Seeds of the reseeding dropped by seeding::seed_quality() in the job, summed over the calls
     std::size_t m_reseed_quality_failed{0};

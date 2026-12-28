@@ -1,6 +1,5 @@
 #pragma once
 
-#include <kalman_engine/kalman/particle.hpp>
 #include <kalman_engine/kalman/session.hpp>
 
 #include <common/utils/settings_checks.h>

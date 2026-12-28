@@ -19,13 +19,13 @@ namespace sand::tracker::kalman {
 
   namespace detail {
 
-    void derivatives(const vector_t& s, int sigma, const particle_hypothesis& hyp, const sand::dir_3d& b, vector_t& f,
+    void derivatives(const vector_t& s, int sigma, const sand::particle& particle, const sand::dir_3d& b, vector_t& f,
                      matrix_t& A) {
       double const tx = s[TX], ty = s[TY], q = s[QOP];
       double const nv = std::sqrt(1. + tx * tx + ty * ty); // |v|, v = (tx, ty, 1)
       double const ax = tx * ty * b.x() - (1. + tx * tx) * b.y() + ty * b.z();
       double const ay = (1. + ty * ty) * b.x() - tx * ty * b.y() - tx * b.z();
-      double const mq = hyp.mass / hyp.abs_charge;       // m/|q|: 1/beta = sqrt(1 + m^2/p^2), p = |q|/|q/p|
+      double const mq = particle.mass / std::abs(particle.charge); // m/|q|: 1/beta = sqrt(1 + m^2/p^2), p = |q|/|q/p|
       double const g  = std::sqrt(1. + mq * mq * q * q); // 1/beta
       double const kq = sigma * s_kappa * q;
 
@@ -57,7 +57,7 @@ namespace sand::tracker::kalman {
 
   } // namespace detail
 
-  std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
+  std::optional<propagation_result> propagate(const state& in, double z_target, const sand::particle& particle,
                                               const sand::magnetic_field& field, const propagator_config& cfg) {
     propagation_result res;
     res.F           = ROOT::Math::SMatrixIdentity();
@@ -76,22 +76,22 @@ namespace sand::tracker::kalman {
     matrix_t A1, A2, A3, A4;
     for (int i = 0; i < nst; ++i) {
       auto const b1 = field.at(sand::pos_3d(s[X], s[Y], z));
-      detail::derivatives(s, sigma, hyp, b1, f1, A1);
+      detail::derivatives(s, sigma, particle, b1, f1, A1);
       matrix_t const J1 = A1 * res.F;
 
       vector_t const s2 = s + 0.5 * h * f1;
       auto const b2     = field.at(sand::pos_3d(s2[X], s2[Y], z + 0.5 * h));
-      detail::derivatives(s2, sigma, hyp, b2, f2, A2);
+      detail::derivatives(s2, sigma, particle, b2, f2, A2);
       matrix_t const J2 = A2 * (res.F + 0.5 * h * J1);
 
       vector_t const s3 = s + 0.5 * h * f2;
       auto const b3     = field.at(sand::pos_3d(s3[X], s3[Y], z + 0.5 * h));
-      detail::derivatives(s3, sigma, hyp, b3, f3, A3);
+      detail::derivatives(s3, sigma, particle, b3, f3, A3);
       matrix_t const J3 = A3 * (res.F + 0.5 * h * J2);
 
       vector_t const s4 = s + h * f3;
       auto const b4     = field.at(sand::pos_3d(s4[X], s4[Y], z + h));
-      detail::derivatives(s4, sigma, hyp, b4, f4, A4);
+      detail::derivatives(s4, sigma, particle, b4, f4, A4);
       matrix_t const J4 = A4 * (res.F + h * J3);
 
       s += h / 6. * (f1 + 2. * f2 + 2. * f3 + f4);
@@ -110,15 +110,15 @@ namespace sand::tracker::kalman {
     return res;
   }
 
-  std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
+  std::optional<propagation_result> propagate(const state& in, double z_target, const sand::particle& particle,
                                               const sand::magnetic_field& field, const sand::material_model& material,
                                               double traversed_radiation_lengths, const propagator_config& cfg) {
     // Before any computation, whether layers are crossed or not: the result must not depend on the material found
-    check_energy_loss_hypothesis(hyp, "sand::tracker::kalman::propagate");
+    reject_electron(particle, "sand::tracker::kalman::propagate");
     check_traversed_radiation_lengths(traversed_radiation_lengths, "sand::tracker::kalman::propagate");
     auto const layers = material.crossed_layers(in.position(), direction_of_motion(in), z_target);
     if (layers.empty()) {
-      return propagate(in, z_target, hyp, field, cfg);
+      return propagate(in, z_target, particle, field, cfg);
     }
     int const loss_sign = energy_loss_sign(in.direction, in.z, z_target);
 
@@ -126,11 +126,11 @@ namespace sand::tracker::kalman {
     res.F     = ROOT::Math::SMatrixIdentity();
     state cur = in;
     for (auto const& l : layers) {
-      auto const seg = propagate(cur, l.z, hyp, field, cfg);
+      auto const seg = propagate(cur, l.z, particle, field, cfg);
       if (!seg) {
         return std::nullopt;
       }
-      auto const mat = material_step(seg->out.par, l, hyp, loss_sign, traversed_radiation_lengths);
+      auto const mat = material_step(seg->out.par, l, particle, loss_sign, traversed_radiation_lengths);
       if (!mat) {
         return std::nullopt;
       }
@@ -139,7 +139,7 @@ namespace sand::tracker::kalman {
       cur.cov = ROOT::Math::Similarity(mat->F, seg->out.cov) + mat->noise;
       res.F   = mat->F * seg->F * res.F;
     }
-    auto const last = propagate(cur, z_target, hyp, field, cfg);
+    auto const last = propagate(cur, z_target, particle, field, cfg);
     if (!last) {
       return std::nullopt;
     }

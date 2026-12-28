@@ -3,11 +3,11 @@
 #include "daf.hpp"
 #include "material.hpp"
 #include "measurement.hpp"
-#include "particle.hpp"
 #include "propagator.hpp"
 #include "state.hpp"
 #include "track.hpp"
 
+#include <particle_table/particle.hpp>
 #include <magnetic_field/magnetic_field.hpp>
 
 #include <optional>
@@ -29,9 +29,9 @@ namespace sand::tracker::kalman {
    * arguments. The other operations (wire_position(), wire_time(), update(), smooth()) stay free functions; wire_time()
    * takes the calibration, which calibration() returns.
    *
-   * \par Particle hypothesis
-   * The session holds no particle hypothesis: propagate() takes it as an argument, and fit() takes it from the track
-   * (track::hypothesis). The same session fits tracks with different hypotheses.
+   * \par Particle
+   * The session holds no particle: propagate() takes it as an argument, and fit() takes it from the track
+   * (track::particle). The same session fits tracks of different particles.
    *
    * \par Material
    * A session made by engine::make_session() has the material of sand::tracker::tracker_material. The overloads that
@@ -62,18 +62,17 @@ namespace sand::tracker::kalman {
    * In a process:
    * \code{.cpp}
    * #include <kalman_engine/engine.hpp>
-   * #include <kalman_engine/kalman_bridge/hypothesis.hpp>
    *
    * sand::tracker::kalman::session m_kf; // a member of the process, unbound
    * ...
    * if (!m_kf) {
    *   m_kf = instance<sand::tracker::kalman::engine>().make_session();
    * }
-   * auto const hyp  = hypothesis_from_pdg(instance<sand::particle_table>(), 13);
-   * auto const prop = m_kf.propagate(current, w.z(), hyp);
+   * auto const& muon = instance<sand::particle_table>().at(13);
+   * auto const prop  = m_kf.propagate(current, w.z(), muon);
    *
    * sand::tracker::kalman::track trk;
-   * trk.hypothesis    = hyp;
+   * trk.particle    = particle;
    * trk.sites         = ...; // candidates on each wire plane, ordered along the motion
    * auto const result = m_kf.fit(trk, seed); // with the material of the job
    * if (result.ok()) {
@@ -116,27 +115,26 @@ namespace sand::tracker::kalman {
      * @brief Propagate a state to the plane z_target with the field, the material and the settings of the session.
      * @param in       Input state (its covariance is transported)
      * @param z_target Target plane [mm]
-     * @param hyp      Particle hypothesis: time of flight and, with material, energy loss and scattering angle
+     * @param particle Particle: time of flight and, with material, energy loss and scattering angle
      * @return As the material overload of sand::tracker::kalman::propagate() with the material of the session
      *         and the radiation lengths of this propagation (see Traversed radiation lengths above)
      * @throws std::logic_error if the session is unbound; otherwise as sand::tracker::kalman::propagate():
-     *         std::invalid_argument for a hypothesis lighter than s_min_heavy_particle_mass (electrons and positrons
-     *         until issue 174)
+     *         std::invalid_argument for an electron or a positron (until issue 174)
      */
-    std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp);
+    std::optional<propagation_result> propagate(const state& in, double z_target, const sand::particle& particle);
 
     /**
      * @brief Propagate a state to the plane z_target through the material, with the field and the settings of the
      * session.
      * @param in       Input state (its covariance is transported)
      * @param z_target Target plane [mm]
-     * @param hyp      Particle hypothesis: time of flight, energy loss and scattering angle
+     * @param particle Particle: time of flight, energy loss and scattering angle
      * @param material Material, given by the caller; the material of the session is not used
      * @return As the material overload of sand::tracker::kalman::propagate(), with the radiation lengths of this
      *         propagation in the material of the caller
      * @throws std::logic_error if the session is unbound; otherwise as sand::tracker::kalman::propagate()
      */
-    std::optional<propagation_result> propagate(const state& in, double z_target, const particle_hypothesis& hyp,
+    std::optional<propagation_result> propagate(const state& in, double z_target, const sand::particle& particle,
                                                 const sand::material_model& material);
 
     /**
@@ -144,46 +142,42 @@ namespace sand::tracker::kalman {
      * settings of the session.
      *
      * For the quantities that take the state as exact and ignore the material, as the seed quality
-     * (sand::tracker::seeding::seed_quality()): no energy loss, no multiple scattering, so any hypothesis with
-     * abs_charge > 0 and mass >= 0 is accepted, a massless one included (time of flight at beta = 1).
+     * (sand::tracker::seeding::seed_quality()): no energy loss, no multiple scattering, so any charged
+     * particle is accepted, a massless one included (time of flight at beta = 1).
      *
      * @param in       Input state (its covariance is transported)
      * @param z_target Target plane [mm]
-     * @param hyp      Particle hypothesis: time of flight only
+     * @param particle Particle: time of flight only
      * @return As the field-only sand::tracker::kalman::propagate()
      * @throws std::logic_error if the session is unbound; otherwise as the field-only
      *         sand::tracker::kalman::propagate()
      */
     std::optional<propagation_result> propagate_in_field(const state& in, double z_target,
-                                                         const particle_hypothesis& hyp);
+                                                         const sand::particle& particle);
 
     /**
      * @brief Fit a track with the deterministic annealing filter, with the field, the material and the settings of
      * the session.
-     * @param trk  Track: hypothesis and sites are the input, fit is overwritten with the result
+     * @param trk  Track: particle and sites are the input, fit is overwritten with the result
      * @param seed Seed (prior) with its covariance
      * @param dir  Direction of the fit: sites given along the motion (the default) or against it, as in daf_fit()
      * @return As sand::tracker::kalman::daf_fit() with the material of the session: trk.fit is valid only if
      *         the outcome is ok
-     * @throws std::logic_error if the session is unbound; std::invalid_argument, as daf_fit(), for a hypothesis
-     *         lighter than s_min_heavy_particle_mass (electrons and positrons until issue 174)
-     *
-     * The particle hypothesis is the one of the track.
+     * @throws std::logic_error if the session is unbound; std::invalid_argument, as daf_fit(), for an electron
+     *         or a positron (until issue 174)
      */
     daf_outcome fit(track& trk, const state& seed, fit_direction dir = fit_direction::along_motion);
 
     /**
      * @brief Fit a track with the deterministic annealing filter, with the field and the settings of the session
      * and the material given by the caller.
-     * @param trk      Track: hypothesis and sites are the input, fit is overwritten with the result
+     * @param trk      Track: particle and sites are the input, fit is overwritten with the result
      * @param seed     Seed (prior) with its covariance
      * @param material Material, given by the caller; the material of the session is not used
      * @param dir      Direction of the fit: sites given along the motion (the default) or against it, as in daf_fit()
      * @return As sand::tracker::kalman::daf_fit(): trk.fit is valid only if the outcome is ok
-     * @throws std::logic_error if the session is unbound; std::invalid_argument, as daf_fit(), for a hypothesis
-     *         lighter than s_min_heavy_particle_mass (electrons and positrons until issue 174)
-     *
-     * The particle hypothesis is the one of the track.
+     * @throws std::logic_error if the session is unbound; std::invalid_argument, as daf_fit(), for an electron
+     *         or a positron (until issue 174)
      */
     daf_outcome fit(track& trk, const state& seed, const sand::material_model& material,
                     fit_direction dir = fit_direction::along_motion);

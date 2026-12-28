@@ -4,7 +4,6 @@
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
 #include <kalman_engine/engine.hpp>
-#include <kalman_engine/kalman_bridge/hypothesis.hpp>
 #include <kalman_engine/kalman_bridge/hypothesis_summary.hpp>
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
 #include <kalman_engine/kalman_bridge/track_conversion.hpp>
@@ -131,9 +130,8 @@ namespace sand::tracker {
    * (5) The rule of docs/kalman/usage.md, section "Engine and session", with the truth in place of a reconstructed
    * test: against the motion if the true particle stops in the tracker, along it otherwise.
    *
-   * The configured hypotheses must be charged particles of the particle table
-   * (sand::tracker::kalman::hypothesis_from_pdg()), other than electrons and positrons: checked at configuration, which
-   * therefore needs the global sand::particle_table.
+   * The configured hypotheses must be charged particles of the particle table, other than electrons and
+   * positrons: checked at configuration, which therefore needs the global sand::particle_table.
    *
    * \subsection Dependencies
    * | Type                            | Comment                                                                  |
@@ -213,7 +211,7 @@ namespace sand::tracker {
                    fmt::format("{}: 'hypotheses' must hold non-zero integer PDG codes, got 0.", s_name));
       }
       code = std::abs(code);
-      if (kf::is_electron(code)) {
+      if (sand::is_electron(code)) {
         UFW_EXCEPT(std::invalid_argument,
                    fmt::format("{}: 'hypotheses' holds {}: electron and positron hypotheses are not supported until "
                                "the electron energy-loss model exists (issue 174).",
@@ -226,14 +224,11 @@ namespace sand::tracker {
                    fmt::format("{}: 'hypotheses' holds the hypothesis {} more than once.", s_name, m_hypotheses[i]));
       }
     }
-    // Each code must be a charged particle of the table (hypothesis_from_pdg()): checked here, so that the error stops
-    // the job at configuration, and given again with the name of the key
+    // Here, so that the error stops the job at configuration. at() rejects a code that is not in the table
     auto const& table = instance<sand::particle_table>();
     for (int code : m_hypotheses) {
-      try {
-        kf::hypothesis_from_pdg(table, code);
-      } catch (const std::invalid_argument& e) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: 'hypotheses' holds {}: {}", s_name, code, e.what()));
+      if (table.at(code).charge == 0.) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: 'hypotheses' holds {}, a neutral particle.", s_name, code));
       }
     }
   }
@@ -333,14 +328,14 @@ namespace sand::tracker {
 
       int const code = m_hypotheses.empty() ? std::abs(p.pdg) : m_hypotheses.front();
       ++m_tracks;
-      if (sand::tracker::kalman::is_electron(code)) {
+      if (sand::is_electron(code)) {
         auto t   = kf::to_tracker_track(trk, code, z_direction, direction, hits);
         t.status_reason = s_electron_reason;
         out.push_back(std::move(t));
         ++m_electrons;
         continue;
       }
-      trk.hypothesis = kf::hypothesis_from_pdg(table, code);
+      trk.particle = table.at(code);
 
       auto const& first    = sites.front(); // the first site of the fit order
       auto const& crossing = p.digit_states[first.first];
@@ -384,7 +379,7 @@ namespace sand::tracker {
                   outcome.reason);
       }
       for (std::size_t h = 1; h < m_hypotheses.size(); ++h) {
-        kf::track other{kf::hypothesis_from_pdg(table, m_hypotheses[h]), trk.sites, {}};
+        kf::track other{table.at(m_hypotheses[h]), trk.sites, {}};
         auto const other_outcome = m_kf.fit(other, seed, direction);
         kf::add_hypothesis_fit(t, other, other_outcome, m_hypotheses[h]);
       }

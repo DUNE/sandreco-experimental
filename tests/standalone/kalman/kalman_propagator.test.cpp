@@ -3,7 +3,6 @@
 
 #include <test_helpers.hpp>
 #include "kalman_test_helpers.hpp"
-#include <kalman_engine/kalman/particle.hpp>
 #include <kalman_engine/kalman/propagator.hpp>
 
 #include <magnetic_field/uniform_field.hpp>
@@ -93,7 +92,7 @@ BOOST_AUTO_TEST_CASE(helix_in_uniform_field) {
 // sqrt(1 + (m/|q|)^2 (q/p)^2), and its momentum is |q| / |q/p|. Both are compared with the exact kinematics.
 BOOST_AUTO_TEST_CASE(alpha_time_of_flight_and_momentum) {
   auto const he = alpha; // built from its mass, see kalman_test_helpers.hpp
-  BOOST_CHECK_EQUAL(he.abs_charge, 2.);
+  BOOST_CHECK_EQUAL(he.charge, 2.);
   BOOST_CHECK_CLOSE(he.mass, 3727.3794118, 1e-12);
   double const p = 1000., B = 0.6, z1 = 2000., q = +2.;
   sand::uniform_field const bf(sand::dir_3d(B, 0., 0.));
@@ -114,7 +113,7 @@ BOOST_AUTO_TEST_CASE(alpha_time_of_flight_and_momentum) {
   double const beta_unit = 1. / std::sqrt(1. + he.mass * he.mass * (q / p) * (q / p));
   BOOST_CHECK_GT(s / (beta_unit * CLHEP::c_light) / res->out.par[T], 1.9);
   // The mass and |q| enter only as m/|q|: an alpha and a unit charge of mass m/2 have the same time of flight
-  auto const half = propagate(in, z1, particle_hypothesis{he.mass / 2., 1.}, bf, {10., 1e3});
+  auto const half = propagate(in, z1, sand::particle{0, "", he.mass / 2., 1., ""}, bf, {10., 1e3});
   BOOST_REQUIRE(half);
   BOOST_CHECK_CLOSE(half->out.par[T], res->out.par[T], 1e-12);
   BOOST_CHECK_CLOSE(half->out.par[Y], res->out.par[Y], 1e-12);
@@ -126,7 +125,7 @@ BOOST_AUTO_TEST_CASE(alpha_time_of_flight_and_momentum) {
 BOOST_AUTO_TEST_CASE(derivatives_vs_finite_differences) {
   std::mt19937 rng(4321);
   std::uniform_real_distribution<double> u(-1., 1.);
-  particle_hypothesis const hyps[] = {mu, alpha, proton};
+  sand::particle const hyps[] = {mu, alpha, proton};
   for (int n = 0; n < 200; ++n) {
     vector_t s;
     s[X]   = 1000. * u(rng);
@@ -138,18 +137,18 @@ BOOST_AUTO_TEST_CASE(derivatives_vs_finite_differences) {
     // Braces: the three draws in this order
     sand::dir_3d const b{0.6 + 0.2 * u(rng), 0.2 * u(rng), 0.2 * u(rng)};
     int const sigma = n % 2 ? +1 : -1;
-    auto const& hyp = hyps[n % 3];
+    auto const& particle = hyps[n % 3];
     vector_t f;
     matrix_t A;
-    detail::derivatives(s, sigma, hyp, b, f, A);
+    detail::derivatives(s, sigma, particle, b, f, A);
     double const eps[s_dim] = {1e-2, 1e-2, 1e-6, 1e-6, 1e-9, 1e-3};
     for (unsigned int j = 0; j < s_dim; ++j) {
       vector_t up = s, dn = s, fu, fd;
       matrix_t Au, Ad;
       up[j] += eps[j];
       dn[j] -= eps[j];
-      detail::derivatives(up, sigma, hyp, b, fu, Au);
-      detail::derivatives(dn, sigma, hyp, b, fd, Ad);
+      detail::derivatives(up, sigma, particle, b, fu, Au);
+      detail::derivatives(dn, sigma, particle, b, fd, Ad);
       for (unsigned int i = 0; i < s_dim; ++i) {
         double const num = (fu[i] - fd[i]) / (2. * eps[j]);
         if (j == X || j == Y || j == T || i == QOP) {
@@ -159,9 +158,9 @@ BOOST_AUTO_TEST_CASE(derivatives_vs_finite_differences) {
         }
         // Truncation error of order eps^2, rounding of order 1e-16 |f| / eps
         double const tol = 1e-6 * std::abs(A(i, j)) + 1e-15 * std::max(1., std::abs(f[i])) / eps[j];
-        BOOST_CHECK_MESSAGE(std::abs(A(i, j) - num) <= tol, "A(" << i << "," << j << ") = " << A(i, j) << " vs " << num
-                                                                 << " (m " << hyp.mass << ", |q| " << hyp.abs_charge
-                                                                 << ", sigma " << sigma << ")");
+        BOOST_CHECK_MESSAGE(std::abs(A(i, j) - num) <= tol,
+                            "A(" << i << "," << j << ") = " << A(i, j) << " vs " << num << " (m " << particle.mass
+                                 << ", |q| " << std::abs(particle.charge) << ", sigma " << sigma << ")");
       }
     }
   }
@@ -278,7 +277,7 @@ BOOST_AUTO_TEST_CASE(straight_track_time_independent_of_mass) {
 BOOST_AUTO_TEST_CASE(helix_parametrisation) {
   double const B = 0.6, R = 2000., x0 = 100., zc = 300., yc = -50., dphi = 0.3;
   sand::uniform_field const bf(sand::dir_3d(B, 0., 0.));
-  for (auto const& hyp : {mu, alpha}) {
+  for (auto const& particle : {mu, alpha}) {
     for (int sq : {+1, -1}) {
       for (double tl : {0.4, -0.7, 0.}) {
         for (double phi0 : {-CLHEP::halfpi + 0.4, CLHEP::halfpi - 0.5, -2.5, 2.2}) {
@@ -295,14 +294,14 @@ BOOST_AUTO_TEST_CASE(helix_parametrisation) {
           in.par[T]    = 0.;
           in.direction = -sq * std::sin(phi0) > 0 ? +1 : -1;
           // p_perp = kappa |q| B R and p = p_perp / cos lambda_dip
-          BOOST_CHECK_CLOSE(momentum_of(in, hyp), kappa * hyp.abs_charge * B * R / cl, 1e-10);
+          BOOST_CHECK_CLOSE(momentum_of(in, particle), kappa * std::abs(particle.charge) * B * R / cl, 1e-10);
           // |v| = 1 / (cos lambda_dip |sin phi_h|)
           double const nv = std::sqrt(1. + in.par[TX] * in.par[TX] + in.par[TY] * in.par[TY]);
           BOOST_CHECK_CLOSE(nv, 1. / (cl * std::abs(std::sin(phi0))), 1e-10);
           // Propagate to the point of the helix at phi_h1
           double const phi1 = phi0 + sq * dphi;
           double const z1   = zc + R * std::cos(phi1);
-          auto const res    = propagate(in, z1, hyp, bf, {5., 1e3});
+          auto const res    = propagate(in, z1, particle, bf, {5., 1e3});
           BOOST_REQUIRE(res);
           auto const& o = res->out.par;
           BOOST_CHECK_SMALL(o[X] - (x0 + R * tl * dphi), 1e-5); // 10 nm: Runge-Kutta truncation with 5 mm steps
@@ -326,12 +325,11 @@ BOOST_AUTO_TEST_CASE(helix_parametrisation) {
   }
 }
 
-// A massless hypothesis is valid (time of flight at beta = 1). abs_charge > 0 and mass >= 0 are a precondition, not
-// checked by propagate(): hypothesis_from_pdg() guarantees them (framework test 042).
-BOOST_AUTO_TEST_CASE(massless_hypothesis) {
+// A massless particle is valid: time of flight at beta = 1
+BOOST_AUTO_TEST_CASE(massless_particle) {
   sand::uniform_field const bf(sand::dir_3d(0.6, 0., 0.));
   auto const in = make_state(0., 0., 0.1, 0.1, -1. / 1000., 0.);
-  BOOST_CHECK(propagate(in, 100., particle_hypothesis{0., 1.}, bf, cfg));
+  BOOST_CHECK(propagate(in, 100., sand::particle{0, "", 0., 1., ""}, bf, cfg));
 }
 
 // The settings have no defaults: a value-initialised config, or a non-positive value, fails the check of their owner

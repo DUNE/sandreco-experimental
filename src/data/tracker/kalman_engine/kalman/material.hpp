@@ -1,8 +1,8 @@
 #pragma once
 
-#include "particle.hpp"
 #include "state.hpp"
 
+#include <particle_table/particle.hpp>
 #include <material/material_model.hpp>
 #include <material/material_properties.hpp>
 
@@ -24,8 +24,8 @@
  * Material is described as a sequence of thin slabs perpendicular to z, sand::material_layer, with the properties of
  * their material, sand::material_properties (src/data/common/material). The core does not know where the material
  * comes from: the caller provides a sand::material_model, as it provides the field as a sand::magnetic_field. The
- * particle enters through its particle_hypothesis: the momentum is p = |q| / |q/p|, and the charge factors of the
- * formulas (|q| in Highland, q^2 in Bethe-Bloch) use its abs_charge.
+ * momentum is p = |q| / |q/p|, and the charge factors of the formulas (|q| in Highland, q^2 in Bethe-Bloch) use the
+ * absolute value of its charge.
  *
  * Units are those of the library (state.hpp), with two exceptions in sand::material_properties: the density in g/cm3
  * and <Z/A> in mol/g, the units of the PDG tables of atomic and nuclear properties.
@@ -63,7 +63,7 @@ namespace sand::tracker::kalman {
    * @brief RMS of the projected multiple scattering angle of one layer of a track, Highland formula with the
    * logarithm on the radiation lengths traversed by the track.
    * @param p      Momentum [MeV]
-   * @param hyp    Particle hypothesis: the mass gives beta, abs_charge the factor |q|
+   * @param particle Particle: the mass gives beta, the charge the factor |q|
    * @param length Path length L in the layer [mm]
    * @param x0     Radiation length X0 of the layer [mm]
    * @param traversed_radiation_lengths Radiation lengths T traversed by the track: in a fit, approximated by the
@@ -83,7 +83,7 @@ namespace sand::tracker::kalman {
    *
    * See docs/kalman/propagation.md, section "Process noise matrix Q".
    */
-  double highland_theta0(double p, const particle_hypothesis& hyp, double length, double x0,
+  double highland_theta0(double p, const sand::particle& particle, double length, double x0,
                          double traversed_radiation_lengths);
 
   /**
@@ -119,7 +119,7 @@ namespace sand::tracker::kalman {
   /**
    * @brief Mean energy loss per unit length, Bethe-Bloch formula with the density effect correction.
    * @param p   Momentum [MeV]
-   * @param hyp Particle hypothesis: the mass M gives beta, gamma and Tmax, abs_charge the factor q^2
+   * @param particle Particle: the mass M gives beta, gamma and Tmax, the charge the factor q^2
    * @param l   Layer (density, Z/A, I and the Sternheimer parameters of its material are used)
    * @return dE/dx = K q^2 (Z/A) rho / beta^2 * [ 0.5 ln(2 me beta^2 gamma^2 Tmax / I^2) - beta^2 - delta/2 ] [MeV/mm],
    *         with K = s_bethe_k, me = CLHEP::electron_mass_c2, Tmax = 2 me beta^2 gamma^2 / (1 + 2 gamma me/M +
@@ -132,32 +132,32 @@ namespace sand::tracker::kalman {
    *
    * See docs/kalman/propagation.md, section "Material effects".
    */
-  double bethe_bloch(double p, const particle_hypothesis& hyp, const sand::material_layer& l);
+  double bethe_bloch(double p, const sand::particle& particle, const sand::material_layer& l);
 
   /**
    * @brief Maximum energy transfer to a free electron in a single collision.
    * @param p   Momentum [MeV]
-   * @param hyp Particle hypothesis: the mass M
+   * @param particle Particle: the mass M
    * @return Tmax = 2 me beta^2 gamma^2 / (1 + 2 gamma me/M + (me/M)^2) [MeV], me = CLHEP::electron_mass_c2. The value
    *         used by bethe_bloch() and bohr_energy_variance().
    */
-  double max_energy_transfer(double p, const particle_hypothesis& hyp);
+  double max_energy_transfer(double p, const sand::particle& particle);
 
   /**
    * @brief Scale xi of the energy-loss fluctuations in a path through a layer.
    * @param p      Momentum [MeV]
-   * @param hyp    Particle hypothesis: the mass gives beta, abs_charge the factor q^2
+   * @param particle Particle: the mass gives beta, the charge the factor q^2
    * @param l      Layer (density and Z/A of its material are used)
    * @param length Path length in the material [mm]
    * @return xi = (K/2) q^2 <Z/A> rho length / beta^2 [MeV], with K = s_bethe_k (Particle Data Group, Review of Particle
    *         Physics, "Passage of particles through matter", most probable energy loss); zero for length <= 0.
    */
-  double landau_xi(double p, const particle_hypothesis& hyp, const sand::material_layer& l, double length);
+  double landau_xi(double p, const sand::particle& particle, const sand::material_layer& l, double length);
 
   /**
    * @brief Variance of the energy loss in a layer, Gaussian (Bohr) limit.
    * @param p      Momentum [MeV]
-   * @param hyp    Particle hypothesis
+   * @param particle Particle
    * @param l      Layer
    * @param length Path length in the material [mm]
    * @return var(E) = xi Tmax (1 - beta^2/2) [MeV^2], with xi from landau_xi() and Tmax from max_energy_transfer().
@@ -173,7 +173,7 @@ namespace sand::tracker::kalman {
    * range of energy transfers is the noise a Kalman filter needs (a Gaussian with the width of the Landau core was
    * compared and rejected, see docs/kalman/propagation.md, section "Energy-loss fluctuations").
    */
-  double bohr_energy_variance(double p, const particle_hypothesis& hyp, const sand::material_layer& l, double length);
+  double bohr_energy_variance(double p, const sand::particle& particle, const sand::material_layer& l, double length);
 
   /**
    * @brief Largest number of components of an energy-loss model, and so of the mixture of material effects of a layer.
@@ -210,45 +210,27 @@ namespace sand::tracker::kalman {
   using energy_loss_mixture = boost::container::static_vector<energy_loss_component, max_energy_loss_components>;
 
   /**
-   * @brief Smallest mass of a particle hypothesis that the material effects support, 10 MeV.
+   * @brief Reject electrons and positrons, for which the energy loss of the library does not hold.
    *
-   * The energy loss of the library is that of heavy charged particles: Bethe-Bloch with the maximum energy transfer to
-   * a free electron of a distinguishable particle, the Bohr variance, and no bremsstrahlung. For electrons and positrons
-   * none of this holds: their collisions with the atomic electrons follow the Moller and Bhabha cross sections, and
-   * their radiative loss, which scales as (m_e / M)^2, dominates above a critical energy of a few tens of MeV in the
-   * materials of the tracker. Their model is issue 174.
+   * The model is that of heavy charged particles: Bethe-Bloch with the maximum energy transfer to a free electron of a
+   * distinguishable particle, the Bohr variance, and no bremsstrahlung. Called where the model is chosen
+   * (energy_loss_model(), the material steps) and, so that the error comes before any computation, at the entry of
+   * propagate() with material and of daf_fit(), hence of every fit of a session.
    *
-   * No physical charged particle lies between the electron (0.511 MeV) and the muon (105.66 MeV, the lightest particle
-   * the model is meant for), so any threshold between them separates the two; 10 MeV is close to their geometric mean
-   * (7.3 MeV), with a margin of a factor of 10 on the muon side and of 20 on the electron side, where the radiative loss
-   * is already suppressed by (m_e / M)^2 < 3e-3. It also rejects the light entries of the particle table that are not
-   * tracks (u and d quarks and diquarks, the diffractive states of mass 0).
+   * @param particle The particle
+   * @param caller   Name of the calling function, for the message
+   * @throws std::invalid_argument if is_electron(particle.pdg), until their energy-loss model exists (issue 174)
    */
-  inline constexpr double s_min_heavy_particle_mass = 10. * CLHEP::MeV;
-
-  /**
-   * @brief Reject a particle hypothesis outside the energy-loss model of the library.
-   *
-   * Called where the model is chosen (energy_loss_model(), the material steps) and, so that the error comes before any
-   * computation, at the entry of propagate() with material and of daf_fit(), hence of every fit of a session.
-   *
-   * @param hyp    Particle hypothesis
-   * @param caller Name of the calling function, for the message
-   * @throws std::invalid_argument if hyp.mass < s_min_heavy_particle_mass: electrons and positrons are rejected until
-   *         their energy-loss model exists (issue 174). A NaN mass is not rejected here: abs_charge > 0 and mass >= 0
-   *         is a precondition (particle_hypothesis).
-   */
-  void check_energy_loss_hypothesis(const particle_hypothesis& hyp, const char* caller);
+  void reject_electron(const sand::particle& particle, const char* caller);
 
   /**
    * @brief Energy-loss model of a path through a layer, as a mixture of components.
-   * @param hyp    Particle hypothesis
+   * @param particle Particle
    * @param l      Layer
    * @param length Path length in the material [mm]
    * @return Today one component of weight 1, the ionisation with no discrete fraction, whatever the arguments: every
    *         particle supported today has one component.
-   * @throws std::invalid_argument if the hypothesis is lighter than s_min_heavy_particle_mass
-   *         (check_energy_loss_hypothesis()): electrons and positrons until issue 174.
+   * @throws std::invalid_argument for an electron or a positron (reject_electron()), until issue 174.
    *
    * The bremsstrahlung of e+- (issue 174) is the next process: its Bethe-Heitler mixture, a function of length / X0,
    * will be returned here for electrons and positrons, each component with the ionisation, and the rejection of light
@@ -256,7 +238,7 @@ namespace sand::tracker::kalman {
    *
    * See docs/kalman/propagation.md, section "Mixture of energy-loss components".
    */
-  energy_loss_mixture energy_loss_model(const particle_hypothesis& hyp, const sand::material_layer& l, double length);
+  energy_loss_mixture energy_loss_model(const sand::particle& particle, const sand::material_layer& l, double length);
 
   /// Direction of motion of the particle for sand::material_model: (tx, ty, 1) towards +z, (-tx, -ty, -1) towards -z
   sand::dir_3d direction_of_motion(const state& s);
@@ -284,8 +266,7 @@ namespace sand::tracker::kalman {
      * the explicit start overshoots. See docs/kalman/propagation.md, section "Material effects".
      *
      * @param energy         Energy before the layer [MeV]
-     * @param hyp            Particle hypothesis, not checked: abs_charge > 0 and mass >= 0, and a heavy particle
-     *                       (the material step checks it, check_energy_loss_hypothesis())
+     * @param particle Particle, charged and not an electron: the material step checks the latter
      * @param l              The layer
      * @param length         Path length in the material [mm]
      * @param loss_sign      +1 to lose energy, -1 to gain it (see energy_loss_sign())
@@ -295,7 +276,7 @@ namespace sand::tracker::kalman {
      *         falls to the mass (the particle stops), or if the iteration does not converge within max_iterations
      *         (logged with UFW_DEBUG). The material step treats both as a particle that stops: no result.
      */
-    std::optional<double> midpoint_iteration(double energy, const particle_hypothesis& hyp,
+    std::optional<double> midpoint_iteration(double energy, const sand::particle& particle,
                                              const sand::material_layer& l, double length, double loss_sign,
                                              int max_iterations);
   } // namespace detail
@@ -346,17 +327,17 @@ namespace sand::tracker::kalman {
    * its fluctuations as noise on q/p and multiple scattering noise on the slopes.
    * @param par       State parameters at the layer
    * @param l         The layer
-   * @param hyp       Particle hypothesis: p = |q| / |q/p|, and the mass and |q| of Highland and Bethe-Bloch
+   * @param particle Particle: p = |q| / |q/p|, and the mass and |q| of Highland and Bethe-Bloch
    * @param loss_sign +1 to lose energy, -1 to gain it (see energy_loss_sign())
    * @param model     Energy-loss model of the path through the layer at the slopes of par, normally
-   *                  energy_loss_model(hyp, l, layer_path_length(l, par[TX], par[TY]))
+   *                  energy_loss_model(particle, l, layer_path_length(l, par[TX], par[TY]))
    * @param traversed_radiation_lengths Radiation lengths T traversed by the track, for the logarithm of the Highland
    *                  formula [X0] (see highland_theta0())
    * @return One component for each component of the model, in the same order and with the same weight; the effects
    *         of a component are nothing if the particle stops in the layer with that component, or if the implicit
    *         midpoint iteration does not converge for it (detail::midpoint_iteration()).
-   * @pre hyp.abs_charge > 0 and hyp.mass >= 0 (particle_hypothesis), not checked
-   * @throws std::invalid_argument if hyp.mass is below s_min_heavy_particle_mass (check_energy_loss_hypothesis()); if
+   * @pre particle is charged, not checked
+   * @throws std::invalid_argument for an electron or a positron (reject_electron()); if
    *         the model is empty, or
    *         one of its components has a weight that is not positive and finite, a kept fraction that is not positive
    *         and finite or a negative or not finite variance of it; if traversed_radiation_lengths is negative or
@@ -378,7 +359,7 @@ namespace sand::tracker::kalman {
    *
    * Multiple scattering is the same for all components: the Highland angle at the mean midpoint momentum of the
    * components that do not stop, weighted by their weights (for one component, its own midpoint momentum), with the
-   * logarithm on the radiation lengths traversed by the track, highland_theta0(pm, hyp, L, X0,
+   * logarithm on the radiation lengths traversed by the track, highland_theta0(pm, particle, L, X0,
    * traversed_radiation_lengths). Since the midpoint and T are the same for the two directions, a forward and a
    * backward step through the layer add the same scattering noise.
    *
@@ -391,7 +372,7 @@ namespace sand::tracker::kalman {
    * See docs/kalman/propagation.md, sections "Material effects" and "Mixture of energy-loss components".
    */
   material_mixture material_step_mixture(const vector_t& par, const sand::material_layer& l,
-                                         const particle_hypothesis& hyp, int loss_sign,
+                                         const sand::particle& particle, int loss_sign,
                                          const energy_loss_mixture& model, double traversed_radiation_lengths);
 
   /**
@@ -420,22 +401,22 @@ namespace sand::tracker::kalman {
    * @brief Effect of one thin layer on the state, reduced to one Gaussian: the material effect of the propagator.
    * @param par       State parameters at the layer
    * @param l         The layer
-   * @param hyp       Particle hypothesis: p = |q| / |q/p|, and the mass and |q| of Highland and Bethe-Bloch
+   * @param particle Particle: p = |q| / |q/p|, and the mass and |q| of Highland and Bethe-Bloch
    * @param loss_sign +1 to lose energy, -1 to gain it (see energy_loss_sign())
    * @param traversed_radiation_lengths Radiation lengths T traversed by the track, for the logarithm of the Highland
    *                  formula [X0] (see highland_theta0())
-   * @return reduce_material_mixture() of material_step_mixture() with energy_loss_model(hyp, l, L), L =
+   * @return reduce_material_mixture() of material_step_mixture() with energy_loss_model(particle, l, L), L =
    *         layer_path_length(l, par[TX], par[TY]): the new parameters, Jacobian and noise, or nothing if the particle
    *         stops in the layer or the implicit midpoint iteration does not converge. With one component (every
    *         particle supported today) they are those of that component.
-   * @pre hyp.abs_charge > 0 and hyp.mass >= 0 (particle_hypothesis), not checked
-   * @throws std::invalid_argument if hyp.mass is below s_min_heavy_particle_mass (check_energy_loss_hypothesis()); if
+   * @pre particle is charged, not checked
+   * @throws std::invalid_argument for an electron or a positron (reject_electron()); if
    *         traversed_radiation_lengths is negative or not finite (check_traversed_radiation_lengths()).
    *
    * See material_step_mixture() for the step and docs/kalman/propagation.md, section "Material effects".
    */
   std::optional<material_effects> material_step(const vector_t& par, const sand::material_layer& l,
-                                                const particle_hypothesis& hyp, int loss_sign,
+                                                const sand::particle& particle, int loss_sign,
                                                 double traversed_radiation_lengths);
 
 } // namespace sand::tracker::kalman

@@ -3,12 +3,12 @@
 # target:
 #  - kalman/, the core, headers reachable as <kalman_engine/kalman/...>, namespace sand::tracker::kalman: state,
 #    propagator, material, measurement models, update, smoother, deterministic annealing filter on a kalman::track,
-#    and session. It takes the field as a sand::magnetic_field, the particle as a particle_hypothesis and the material
-#    as a sand::material_model, and includes neither the geometry nor the tracker types;
+#    and session. It takes the field as a sand::magnetic_field, the particle as a sand::particle and the material as a
+#    sand::material_model, and includes neither the geometry nor the tracker types;
 #  - kalman_bridge/, the bridge between the tracker types and the core, headers reachable as
 #    <kalman_engine/kalman_bridge/...>: the conversion of a Kalman track to a sand::tracker::track and the one copy of
 #    a stored state (track_conversion.hpp), the summary of a fit for one hypothesis (hypothesis_summary.hpp), the
-#    hypothesis of a PDG code (hypothesis.hpp), the wires of sand::geoinfo and located_hit (kalman_wire.hpp);
+#    wires of sand::geoinfo and located_hit (kalman_wire.hpp);
 #  - the global itself, <kalman_engine/engine.hpp>, configured once in "globals", which makes the sessions with the
 #    field of sand::geoinfo, the material of sand::tracker::tracker_material and the constants of
 #    sand::tracker::tracker_calibration.
@@ -16,9 +16,9 @@
 # step (kalman/filter.hpp), used by the deterministic annealing filter only, is not installed; the tests reach it in the
 # build tree.
 
-set(CORE_HDRS kalman/state.hpp kalman/particle.hpp kalman/propagator.hpp kalman/material.hpp
+set(CORE_HDRS kalman/state.hpp kalman/propagator.hpp kalman/material.hpp
               kalman/measurement.hpp kalman/track.hpp kalman/daf.hpp kalman/session.hpp)
-set(BRIDGE_HDRS kalman_bridge/track_conversion.hpp kalman_bridge/hypothesis_summary.hpp kalman_bridge/hypothesis.hpp
+set(BRIDGE_HDRS kalman_bridge/track_conversion.hpp kalman_bridge/hypothesis_summary.hpp
                 kalman_bridge/kalman_wire.hpp)
 
 sandreco_add_complex_data(sand_tracker_kalman_engine EXPORT_HEADERS engine.hpp ${CORE_HDRS} ${BRIDGE_HDRS})
@@ -27,7 +27,7 @@ target_sources(sand_tracker_kalman_engine
                PRIVATE kalman/filter.hpp engine.cpp kalman/propagator.cpp
                        kalman/material.cpp kalman/measurement.cpp kalman/filter.cpp kalman/daf.cpp kalman/session.cpp
                        kalman_bridge/track_conversion.cpp kalman_bridge/hypothesis_summary.cpp
-                       kalman_bridge/hypothesis.cpp kalman_bridge/kalman_wire.cpp)
+                       kalman_bridge/kalman_wire.cpp)
 
 # CLHEP units and constants (header only), from the Geant4 installation, as in genie_reader. The headers are part of
 # the public interface (kalman/state.hpp), so the include path is PUBLIC.

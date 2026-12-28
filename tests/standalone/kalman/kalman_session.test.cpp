@@ -17,6 +17,7 @@
 #include <vector>
 
 using namespace sand::tracker::kalman;
+using sand::tracker::kalman::test::electron;
 using sand::tracker::kalman::test::mu;
 using sand::tracker::kalman::test::segment_radiation_lengths;
 using sand::tracker::kalman::test::standard_daf;
@@ -126,7 +127,7 @@ BOOST_AUTO_TEST_CASE(propagate_matches_free_function) {
   BOOST_CHECK_NE(a->out.par[X], b->out.par[X]);
 }
 
-// With a material of its own, session.propagate(in, z, hyp) is the free propagate with the same material and
+// With a material of its own, session.propagate(in, z, particle) is the free propagate with the same material and
 // the radiation lengths of that propagation (segment_radiation_lengths()), in both directions; without layers,
 // the field-only propagate (propagate_matches_free_function). The overload with a material uses it and ignores that of
 // the session.
@@ -155,20 +156,21 @@ BOOST_AUTO_TEST_CASE(propagate_with_own_material) {
 }
 
 // propagate_in_field ignores the material of the session: it is the field-only free propagate, with or without a
-// material in the session, and accepts a massless hypothesis (time of flight at beta = 1), which the propagation
-// through the material rejects.
+// material in the session. It accepts a massless particle (time of flight at beta = 1) and an electron, which the
+// propagation through the material rejects.
 BOOST_AUTO_TEST_CASE(propagate_in_field_ignores_the_material) {
   sand::material_map const mb(ten_layers());
   session with_material(field, mb, prop, cal, standard_daf());
   session without_material(field, test::no_material, prop, cal, standard_daf());
   auto const in = make_state();
-  particle_hypothesis const massless{0., 1.};
+  sand::particle const massless{0, "", 0., 1., ""};
   for (double z : {1100., -300.}) {
     check_identical(with_material.propagate_in_field(in, z, mu), propagate(in, z, mu, field, prop));
     check_identical(without_material.propagate_in_field(in, z, mu), propagate(in, z, mu, field, prop));
     check_identical(with_material.propagate_in_field(in, z, massless), propagate(in, z, massless, field, prop));
   }
-  BOOST_CHECK_THROW(with_material.propagate(in, 1100., massless), std::invalid_argument);
+  check_identical(with_material.propagate_in_field(in, 1100., electron), propagate(in, 1100., electron, field, prop));
+  BOOST_CHECK_THROW(with_material.propagate(in, 1100., electron), std::invalid_argument);
   session unbound;
   BOOST_CHECK_THROW(unbound.propagate_in_field(in, 1100., mu), std::logic_error);
 }

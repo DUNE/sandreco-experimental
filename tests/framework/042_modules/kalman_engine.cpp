@@ -1,6 +1,5 @@
 #include <kalman_engine/kalman/daf.hpp>
 #include <kalman_engine/engine.hpp>
-#include <kalman_engine/kalman_bridge/hypothesis.hpp>
 #include <kalman_engine/kalman/material.hpp>
 #include <kalman_engine/kalman/measurement.hpp>
 #include <kalman_engine/kalman/propagator.hpp>
@@ -36,7 +35,7 @@ namespace sand::test {
    * The session is a member, made at the first event and kept across the events of the job, as a reconstruction
    * module keeps it. The checks are those of the standalone tests of the core with the same numbers and tolerances:
    * the session against the free functions with the same field, the analytic helix, the settings of the
-   * engine, the calibration, and hypothesis_from_pdg(). The DAF settings of the engine reach the session, and a
+   * engine and the calibration. The DAF settings of the engine reach the session, and a
    * simple fit with session::fit() succeeds. The job has no material: session::fit() gives the same result, bit for
    * bit, as with an empty sand::material_map passed by hand.
    *
@@ -52,11 +51,10 @@ namespace sand::test {
 
    private:
     void check_engine_settings(const engine& kf) const;
-    void check_propagation(const particle_hypothesis& mu);
-    void check_settings_used(const particle_hypothesis& mu);
+    void check_propagation(const sand::particle& mu);
+    void check_settings_used(const sand::particle& mu);
     void check_calibration();
-    void check_hypotheses(const sand::particle_table& table) const;
-    void check_fit(const particle_hypothesis& mu);
+    void check_fit(const sand::particle& mu);
 
     session m_kf; ///< Unbound until the first event, kept across events
   };
@@ -88,17 +86,6 @@ namespace sand::test {
       s.cov(X, TX) = 1e-4;
       return s;
     }
-
-    /// Whether f throws std::invalid_argument
-    template <typename F>
-    bool throws_invalid_argument(F&& f) {
-      try {
-        f();
-      } catch (const std::invalid_argument&) {
-        return true;
-      }
-      return false;
-    }
   } // namespace
 
   void kalman_engine::configure(const ufw::config& cfg) { process::configure(cfg); }
@@ -119,8 +106,7 @@ namespace sand::test {
     check_engine_settings(kf);
 
     auto const& table = instance<sand::particle_table>();
-    check_hypotheses(table);
-    auto const mu = hypothesis_from_pdg(table, 13);
+    auto const& mu    = table.at(13);
     check_propagation(mu);
     check_settings_used(mu);
     check_calibration();
@@ -158,7 +144,7 @@ namespace sand::test {
                "the DAF settings of the session differ from the ones of the engine");
   }
 
-  void kalman_engine::check_propagation(const particle_hypothesis& mu) {
+  void kalman_engine::check_propagation(const sand::particle& mu) {
     // The session must be the free propagate() with the same field and the settings of the engine: same
     // code, so identical results. The field of geoinfo is the only field of the session.
     sand::uniform_field const bf(dir_3d(B, 0., 0.));
@@ -203,7 +189,7 @@ namespace sand::test {
   }
 
   // The settings of the engine are used by the session
-  void kalman_engine::check_settings_used(const particle_hypothesis& mu) {
+  void kalman_engine::check_settings_used(const sand::particle& mu) {
     sand::uniform_field const bf(dir_3d(B, 0., 0.));
     auto const in = make_state();
     // With a coarser step the result differs (Runge-Kutta truncation)
@@ -236,7 +222,7 @@ namespace sand::test {
   // plane with a loose covariance. The fit must succeed, choose the true side where the track is not close to the
   // wire, and find the momentum. The session has no material ("none"): the fit is the same, bit for bit, as with an
   // empty material map passed by hand.
-  void kalman_engine::check_fit(const particle_hypothesis& mu) {
+  void kalman_engine::check_fit(const sand::particle& mu) {
     state truth;
     truth.z                   = 100.;
     truth.par[X]              = 30.;
@@ -310,51 +296,6 @@ namespace sand::test {
     UFW_ASSERT(trk.fit.ndf > 0., "ndf {}", trk.fit.ndf);
     UFW_INFO("sand::tracker::kalman::engine: DAF fit through the session: {} passes, chi2 {} for ndf {}, q/p pull {}.",
              trk.fit.iterations, trk.fit.chi2, trk.fit.ndf, pull);
-  }
-
-  // Masses and charges from the particle table of the job, with the light nuclei of the extra table
-  void kalman_engine::check_hypotheses(const sand::particle_table& table) const {
-    auto const h_mu = hypothesis_from_pdg(table, 13);
-    UFW_ASSERT(h_mu.mass == table.mass(13), "muon mass {}, table {}", h_mu.mass, table.mass(13));
-    UFW_ASSERT(hypothesis_from_pdg(table, -13).mass == table.mass(13), "mu+ mass");
-    UFW_ASSERT(std::abs(h_mu.mass - 105.6584) < 1e-9, "muon mass {} MeV, expected ROOT's 105.6584 MeV", h_mu.mass);
-    UFW_ASSERT(hypothesis_from_pdg(table, 2212).mass > hypothesis_from_pdg(table, 211).mass, "m_p > m_pi");
-    UFW_ASSERT(hypothesis_from_pdg(table, 211).mass > hypothesis_from_pdg(table, 13).mass, "m_pi > m_mu");
-    for (int pdg : {13, -13, 211, -211, 321, -321, 2212, -2212}) {
-      auto const h = hypothesis_from_pdg(table, pdg);
-      UFW_ASSERT(h.abs_charge == 1., "|q| of {} is {}", pdg, h.abs_charge);
-      UFW_ASSERT(h.mass == table.mass(pdg), "mass of {}: {}, table {}", pdg, h.mass, table.mass(pdg));
-      UFW_ASSERT(h.mass >= s_min_heavy_particle_mass, "mass of {}: {} MeV, below the threshold of the material model",
-                 pdg, h.mass);
-    }
-    // The light nuclei of the extra table: unchanged, with their charge
-    for (auto const [pdg, charge] :
-         {std::pair{1000010020, 1.}, std::pair{1000010030, 1.}, std::pair{1000020030, 2.}, std::pair{1000020040, 2.}}) {
-      auto const h = hypothesis_from_pdg(table, pdg);
-      UFW_ASSERT(h.abs_charge == charge, "|q| of {} is {}", pdg, h.abs_charge);
-      UFW_ASSERT(h.mass == table.mass(pdg), "mass of {}: {}, table {}", pdg, h.mass, table.mass(pdg));
-    }
-    // The alpha, from the extra table: CODATA 2022 alpha particle mass energy equivalent
-    auto const alpha = hypothesis_from_pdg(table, 1000020040);
-    UFW_ASSERT(alpha.abs_charge == 2., "|q| of the alpha is {}", alpha.abs_charge);
-    UFW_ASSERT(close(alpha.mass, 3727.3794118, 1e-12), "alpha mass {} MeV", alpha.mass);
-    // Electrons and positrons are in the table but rejected until their energy-loss model exists (issue 174)
-    for (int pdg : {11, -11}) {
-      UFW_ASSERT(table.contains(pdg), "{} is not in the particle table", pdg);
-      std::string message;
-      try {
-        hypothesis_from_pdg(table, pdg);
-      } catch (const std::invalid_argument& e) {
-        message = e.what();
-      }
-      UFW_ASSERT(message.find("electron energy-loss model is not implemented yet (issue 174)") != std::string::npos,
-                 "PDG code {} not rejected with the message of issue 174: \"{}\"", pdg, message);
-    }
-    // An unknown code, and neutral particles, which cannot be fitted
-    UFW_ASSERT(throws_invalid_argument([&] { hypothesis_from_pdg(table, 999999); }), "no error for an unknown code");
-    for (int pdg : {22, 2112, 111, 14}) {
-      UFW_ASSERT(throws_invalid_argument([&] { hypothesis_from_pdg(table, pdg); }), "no error for neutral {}", pdg);
-    }
   }
 
 } // namespace sand::test

@@ -9,7 +9,6 @@
 #include <kalman_engine/kalman/daf.hpp>
 #include <kalman_engine/kalman/material.hpp>
 #include <kalman_engine/kalman/measurement.hpp>
-#include <kalman_engine/kalman/particle.hpp>
 #include <kalman_engine/kalman/propagator.hpp>
 #include <kalman_engine/kalman/track.hpp>
 
@@ -108,7 +107,7 @@ namespace sand::tracker::kalman::test {
    */
   inline std::vector<toy_hit> make_track(const state& start, const sand::magnetic_field& field,
                                          const sand::material_model& mb, std::mt19937& rng,
-                                         const particle_hypothesis& hyp = mu) {
+                                         const sand::particle& particle = mu) {
     std::normal_distribution<double> g(0., 1.);
     std::vector<toy_hit> hits;
     state truth = start;
@@ -119,9 +118,9 @@ namespace sand::tracker::kalman::test {
       double const z = plane_z(i);
       if (j > 0) {
         for (auto const& l : mb.crossed_layers(truth.position(), direction_of_motion(truth), z)) {
-          auto const r = propagate(truth, l.z, hyp, field, prop);
+          auto const r = propagate(truth, l.z, particle, field, prop);
           BOOST_REQUIRE(r);
-          auto const m = material_step(r->out.par, l, hyp, +1, t_line);
+          auto const m = material_step(r->out.par, l, particle, +1, t_line);
           BOOST_REQUIRE(m);
           truth          = r->out;
           truth.par      = m->par;
@@ -131,7 +130,7 @@ namespace sand::tracker::kalman::test {
           truth.par[TX] += l11 * g1;
           truth.par[TY] += l21 * g1 + l22 * g2;
         }
-        auto const r = propagate(truth, z, hyp, field, prop);
+        auto const r = propagate(truth, z, particle, field, prop);
         BOOST_REQUIRE(r);
         truth = r->out;
       }
@@ -226,11 +225,11 @@ namespace sand::tracker::kalman::test {
     bool ok() const { return outcome.ok(); }
   };
 
-  /// Fit the sites with daf_fit() on a track with hypothesis hyp, with the settings of the toy unless given.
+  /// Fit the sites with daf_fit() on a track with hypothesis particle, with the settings of the toy unless given.
   inline fitted fit_sites(const state& seed, const std::vector<site>& sites, const sand::magnetic_field& field,
                           const sand::material_model& mb, const daf_config& cfg, const propagator_config& pc = prop,
-                          const particle_hypothesis& hyp = mu) {
-    track trk{hyp, sites, {}};
+                          const sand::particle& particle = mu) {
+    track trk{particle, sites, {}};
     auto outcome = daf_fit(trk, seed, field, mb, cal, pc, cfg);
     return {std::move(outcome), std::move(trk.fit)};
   }

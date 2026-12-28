@@ -239,7 +239,7 @@ namespace {
 
   const sand::tracker::wire_calibration s_cal{0.05, 200., 3.5, 12.};
   const kf::propagator_config s_prop{50., 1000.};
-  constexpr kf::particle_hypothesis s_massless{0., 1.};
+  sand::particle const s_massless{0, "", 0., 1., ""};
 
   /// The wires of three stations (z = 0, 35, 70, views 10 mm apart) crossed by a state on the seed plane, the wire of
   /// each view nearest to the track, with the TDC of the measurement model, exact (no smearing) or smeared

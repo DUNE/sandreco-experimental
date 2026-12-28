@@ -43,22 +43,22 @@ namespace sand::tracker::kalman {
   }
 
   std::optional<propagation_result> session::propagate(const state& in, double z_target,
-                                                       const particle_hypothesis& hyp) {
+                                                       const sand::particle& particle) {
     check_bound();
-    return propagate(in, z_target, hyp, *m_material);
+    return propagate(in, z_target, particle, *m_material);
   }
 
-  std::optional<propagation_result> session::propagate(const state& in, double z_target, const particle_hypothesis& hyp,
+  std::optional<propagation_result> session::propagate(const state& in, double z_target, const sand::particle& particle,
                                                        const sand::material_model& material) {
     check_bound();
     double const t = propagation_radiation_lengths(material, in, z_target);
-    return kalman::propagate(in, z_target, hyp, *m_field, material, t, m_propagator);
+    return kalman::propagate(in, z_target, particle, *m_field, material, t, m_propagator);
   }
 
   std::optional<propagation_result> session::propagate_in_field(const state& in, double z_target,
-                                                                const particle_hypothesis& hyp) {
+                                                                const sand::particle& particle) {
     check_bound();
-    return kalman::propagate(in, z_target, hyp, *m_field, m_propagator);
+    return kalman::propagate(in, z_target, particle, *m_field, m_propagator);
   }
 
   daf_outcome session::fit(track& trk, const state& seed, fit_direction dir) {

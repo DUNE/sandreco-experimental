@@ -4,7 +4,6 @@
 #include <common/utils/settings_reader.h>
 #include <geoinfo/geoinfo.hpp>
 #include <kalman_engine/engine.hpp>
-#include <kalman_engine/kalman_bridge/hypothesis.hpp>
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
 #include <kalman_engine/kalman/measurement.hpp>
 #include <kalman_engine/kalman_bridge/track_conversion.hpp>
@@ -244,7 +243,7 @@ namespace sand::tracker {
   void track_finder::prepare() {
     namespace kf        = sand::tracker::kalman;
     m_session  = instance<kf::engine>().make_session();
-    m_hyp      = kf::hypothesis_from_pdg(instance<sand::particle_table>(), s_fit_hypothesis);
+    m_particle          = instance<sand::particle_table>().at(s_fit_hypothesis);
     m_prepared = true;
   }
 
@@ -278,7 +277,7 @@ namespace sand::tracker {
     }
     finding::algorithm_step const step = [&](const seed& sd, const finding::window_hits& wh,
                                              const std::vector<bool>& available, kf::session& kfs) {
-      return finding::road_daf(sd, planes, wh, available, kfs, m_hyp, m_direction, m_road);
+      return finding::road_daf(sd, planes, wh, available, kfs, m_particle, m_direction, m_road);
     };
     std::size_t const before = m_tracks;
     for (std::size_t iw = 0; iw < windows.size(); ++iw) {

@@ -1,12 +1,12 @@
 #pragma once
 
+#include <particle_table/particle.hpp>
 #include <tracker/wire_hit.h>
 #include <tracker/seed.h>
 
 #include <geoinfo/tracker_info.hpp>
 #include <kalman_engine/kalman/measurement.hpp>
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
-#include <kalman_engine/kalman/particle.hpp>
 #include <kalman_engine/kalman/session.hpp>
 #include <kalman_engine/kalman/state.hpp>
 
@@ -27,16 +27,15 @@
 namespace sand::tracker::seeding {
 
   /**
-   * @brief The particle hypothesis of the time of a seed: massless, |q| = 1, so that the time of flight between two
-   *        planes is at beta = 1 (path length / c).
+   * @brief The particle of the time of a seed: massless, |q| = 1, so that the time of flight between two planes is at
+   *        beta = 1 (path length / c).
    *
-   * The time T of a seed is the crossing time at its plane z; its time on another plane follows with this
-   * hypothesis. Every seeder and seed_quality() use it, so that the time of a seed means the same whoever made it.
+   * The time T of a seed is the crossing time at its plane z; its time on another plane follows with this particle.
+   * Every seeder and seed_quality() use it, so that the time of a seed means the same whoever made it.
+   *
+   * Not a particle of sand::particle_table: PDG code 0. It goes away with the new seed_finder.
    */
-  inline constexpr kalman::particle_hypothesis s_seed_time_hypothesis{0., 1.};
-  // The precondition of the library on a hypothesis (particle_hypothesis), which it does not check
-  static_assert(s_seed_time_hypothesis.abs_charge > 0. && s_seed_time_hypothesis.mass >= 0.,
-                "s_seed_time_hypothesis must have abs_charge > 0 and mass >= 0");
+  inline const sand::particle s_seed_time_particle{0, "massless", 0., 1., ""};
 
   /**
    * @brief The state of a seed as a Kalman state: z, direction (z_direction), parameters and covariance, with the
@@ -69,7 +68,7 @@ namespace sand::tracker::seeding {
    *        taken as exact. The only definition of the chi2 and ndf stored in a seed (include/tracker/seed.h).
    *
    * For each hit of the seed: the state of the seed is propagated in the field to the plane of the wire
-   * (kalman::session::propagate_in_field(), s_seed_time_hypothesis: no material, no energy loss, no multiple
+   * (kalman::session::propagate_in_field(), s_seed_time_particle: no material, no energy loss, no multiple
    * scattering); the measured TDC is compared with the model of the fit, kalman::wire_time() with the calibration of
    * the session,
    *

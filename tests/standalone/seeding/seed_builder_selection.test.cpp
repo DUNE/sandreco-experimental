@@ -115,7 +115,7 @@ namespace {
     for (auto const s : stations) {
       auto const& planes = tracker().planes(*tracker().get_station_by_z_order(s));
       for (std::size_t ip = 0; ip < planes.size() && ip < planes_per_station; ++ip) {
-        auto const at_plane = kfs.propagate_in_field(truth, planes[ip].z, sd::s_seed_time_hypothesis);
+        auto const at_plane = kfs.propagate_in_field(truth, planes[ip].z, sd::s_seed_time_particle);
         BOOST_TEST_REQUIRE(at_plane.has_value());
         const geoinfo::tracker_info::wire* nearest = nullptr;
         double best                                = HUGE_VAL;
@@ -130,7 +130,7 @@ namespace {
         BOOST_TEST_REQUIRE(nearest != nullptr);
         BOOST_TEST_REQUIRE(best < nearest->max_radius);
         auto const wg   = kf::to_wire_geometry(*nearest);
-        auto const on_w = kfs.propagate_in_field(truth, wg.z(), sd::s_seed_time_hypothesis);
+        auto const on_w = kfs.propagate_in_field(truth, wg.z(), sd::s_seed_time_particle);
         BOOST_TEST_REQUIRE(on_w.has_value());
         auto const tdc = kf::wire_time(on_w->out, wg, kf::wire_side(on_w->out, wg), calibration().at(*nearest)).value;
         out.push_back({nearest, tdc});
@@ -245,7 +245,7 @@ BOOST_AUTO_TEST_CASE(one_track_gives_one_seed_on_its_hits) {
   BOOST_TEST(wires_of(s, hits) == wires_of(in), boost::test_tools::per_element());
   // The state of the seed against the true state on the same z, in units of the seed covariance
   auto kfs           = engine().make_session();
-  auto const true_at = kfs.propagate_in_field(truth, s.z, sd::s_seed_time_hypothesis);
+  auto const true_at = kfs.propagate_in_field(truth, s.z, sd::s_seed_time_particle);
   BOOST_TEST_REQUIRE(true_at.has_value());
   auto const seed_state = sd::to_kalman_state(s);
   for (std::size_t i = 0; i < 6; ++i) {

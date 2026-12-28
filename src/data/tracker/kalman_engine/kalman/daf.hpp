@@ -91,7 +91,7 @@ namespace sand::tracker::kalman {
 
   /**
    * @brief Fit a track with the deterministic annealing filter.
-   * @param trk      The track: hypothesis and sites are the input, fit is overwritten with the result. The sites are
+   * @param trk      The track: particle and sites are the input, fit is overwritten with the result. The sites are
    *                 strictly monotonic in z, in the order given by dir: along the motion of the particle (z
    *                 increasing for a seed with direction +1, decreasing for direction -1), or against it (the
    *                 reverse). Precondition: the wires of the candidates of a site are on its plane (not checked: the
@@ -112,13 +112,12 @@ namespace sand::tracker::kalman {
    * @return The outcome. If it is ok, trk.fit holds the smoothed states and the weights, in the order of the sites as
    *         given, and the direction of the fit; otherwise trk.fit is empty and the outcome has a status and a reason.
    *         Failures are reported in the outcome, not with exceptions.
-   * @throws std::invalid_argument, before any propagation and whatever the material (also without layers), if
-   * trk.hypothesis.mass is below s_min_heavy_particle_mass
-   *         (check_energy_loss_hypothesis(): electrons and positrons until issue 174). An unsupported hypothesis is a
-   *         usage error and not an outcome. abs_charge > 0 and mass >= 0 of the hypothesis are a precondition
-   *         (particle_hypothesis), not checked.
+   * @throws std::invalid_argument, before any propagation and whatever the material (also
+   *         without layers), for an electron or a positron (reject_electron(), until issue 174): a usage error and
+   *         not an outcome
+   * @pre trk.particle is charged, not checked
    *
-   * The particle hypothesis of the track (trk.hypothesis) enters every propagation: time of flight, energy loss and
+   * The particle of the track (trk.particle) enters every propagation: time of flight, energy loss and
    * multiple scattering.
    *
    * Multiple scattering uses the Highland formula with the logarithm on the radiation lengths T traversed by the

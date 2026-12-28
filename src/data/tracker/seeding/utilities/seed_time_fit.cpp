@@ -34,7 +34,7 @@ namespace sand::tracker::seeding {
       e.H.reserve(wires.size());
       e.sides.reserve(wires.size());
       for (auto const& h : wires) {
-        auto const res = kfs.propagate_in_field(s, h.wire.z(), s_seed_time_hypothesis);
+        auto const res = kfs.propagate_in_field(s, h.wire.z(), s_seed_time_particle);
         if (!res) {
           return std::nullopt;
         }

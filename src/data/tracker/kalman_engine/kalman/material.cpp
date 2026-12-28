@@ -15,13 +15,13 @@ namespace sand::tracker::kalman {
     return l.thickness * std::sqrt(1. + tx * tx + ty * ty);
   }
 
-  double highland_theta0(double p, const particle_hypothesis& hyp, double length, double x0,
+  double highland_theta0(double p, const sand::particle& particle, double length, double x0,
                          double traversed_radiation_lengths) {
     if (length <= 0. || p <= 0. || !std::isfinite(p)) {
       return 0.;
     }
-    double const z    = hyp.abs_charge;
-    double const beta = p / std::sqrt(p * p + hyp.mass * hyp.mass);
+    double const z    = std::abs(particle.charge);
+    double const beta = p / std::sqrt(p * p + particle.mass * particle.mass);
     double const t    = length / x0;
     // The logarithm on the radiation lengths traversed by the track, at least this layer: with T <= t, the formula of
     // the layer alone
@@ -66,14 +66,14 @@ namespace sand::tracker::kalman {
     return d.delta0 * std::pow(10., 2. * (x - d.x0));
   }
 
-  double bethe_bloch(double p, const particle_hypothesis& hyp, const sand::material_layer& l) {
+  double bethe_bloch(double p, const sand::particle& particle, const sand::material_layer& l) {
     double const me    = CLHEP::electron_mass_c2;
-    double const mass  = hyp.mass;
-    double const z2    = hyp.abs_charge * hyp.abs_charge;
+    double const mass  = particle.mass;
+    double const z2    = std::abs(particle.charge) * std::abs(particle.charge);
     double const e     = std::sqrt(p * p + mass * mass);
     double const beta2 = p * p / (e * e);
     double const bg2   = p * p / (mass * mass);
-    double const tmax  = max_energy_transfer(p, hyp);
+    double const tmax  = max_energy_transfer(p, particle);
     double const arg   = 2. * me * bg2 * tmax / (l.material.mean_excitation * l.material.mean_excitation);
     double const delta = density_effect_delta(p / mass, l.material.sternheimer);
     // K [MeV mm2/mol] * Z/A [mol/g] * rho [g/cm3] is in MeV mm2/cm3: dividing by CLHEP::cm3 (mm3 per cm3) gives MeV/mm.
@@ -81,9 +81,9 @@ namespace sand::tracker::kalman {
     return k_rho * z2 / beta2 * (0.5 * std::log(arg) - beta2 - 0.5 * delta);
   }
 
-  double max_energy_transfer(double p, const particle_hypothesis& hyp) {
+  double max_energy_transfer(double p, const sand::particle& particle) {
     double const me    = CLHEP::electron_mass_c2;
-    double const mass  = hyp.mass;
+    double const mass  = particle.mass;
     double const e     = std::sqrt(p * p + mass * mass);
     double const bg2   = p * p / (mass * mass);
     double const gamma = e / mass;
@@ -91,19 +91,19 @@ namespace sand::tracker::kalman {
     return 2. * me * bg2 / (1. + 2. * gamma * r + r * r);
   }
 
-  double landau_xi(double p, const particle_hypothesis& hyp, const sand::material_layer& l, double length) {
+  double landau_xi(double p, const sand::particle& particle, const sand::material_layer& l, double length) {
     if (!(length > 0.)) {
       return 0.;
     }
-    double const beta2 = p * p / (p * p + hyp.mass * hyp.mass);
+    double const beta2 = p * p / (p * p + particle.mass * particle.mass);
     // As in bethe_bloch(): K Z/A rho / CLHEP::cm3 is in MeV/mm
     double const k_rho = s_bethe_k * l.material.z_over_a * l.material.density / CLHEP::cm3;
-    return 0.5 * k_rho * hyp.abs_charge * hyp.abs_charge * length / beta2;
+    return 0.5 * k_rho * std::abs(particle.charge) * std::abs(particle.charge) * length / beta2;
   }
 
-  double bohr_energy_variance(double p, const particle_hypothesis& hyp, const sand::material_layer& l, double length) {
-    double const beta2 = p * p / (p * p + hyp.mass * hyp.mass);
-    return landau_xi(p, hyp, l, length) * max_energy_transfer(p, hyp) * (1. - 0.5 * beta2);
+  double bohr_energy_variance(double p, const sand::particle& particle, const sand::material_layer& l, double length) {
+    double const beta2 = p * p / (p * p + particle.mass * particle.mass);
+    return landau_xi(p, particle, l, length) * max_energy_transfer(p, particle) * (1. - 0.5 * beta2);
   }
 
   void mixture_capacity_exceeded(std::size_t capacity) {
@@ -111,20 +111,18 @@ namespace sand::tracker::kalman {
                fmt::format("sand::tracker::kalman::add_component: the mixture has already {} components", capacity));
   }
 
-  void check_energy_loss_hypothesis(const particle_hypothesis& hyp, const char* caller) {
-    // Not written with !: the mass of a hypothesis is never NaN, hypothesis_from_pdg() makes every hypothesis
-    if (hyp.mass < s_min_heavy_particle_mass) {
+  void reject_electron(const sand::particle& particle, const char* caller) {
+    if (is_electron(particle.pdg)) {
       UFW_EXCEPT(
           std::invalid_argument,
-          fmt::format("{}: the particle hypothesis has mass {} MeV, below {} MeV: the energy loss of the "
-                      "library is that of heavy charged particles, and electrons and positrons are not supported "
-                      "until their energy-loss model exists (issue 174)",
-                      caller, hyp.mass / CLHEP::MeV, s_min_heavy_particle_mass / CLHEP::MeV));
+          fmt::format("{}: electrons and positrons (PDG code {}) are not supported until their energy-loss model "
+                      "exists (issue 174)",
+                      caller, particle.pdg));
     }
   }
 
-  energy_loss_mixture energy_loss_model(const particle_hypothesis& hyp, const sand::material_layer&, double) {
-    check_energy_loss_hypothesis(hyp, "sand::tracker::kalman::energy_loss_model");
+  energy_loss_mixture energy_loss_model(const sand::particle& particle, const sand::material_layer&, double) {
+    reject_electron(particle, "sand::tracker::kalman::energy_loss_model");
     // Ionisation, the only process today: one component. Issue 174 returns the Bethe-Heitler mixture for e+-.
     return {energy_loss_component{1.}};
   }
@@ -155,14 +153,14 @@ namespace sand::tracker::kalman {
 
   namespace detail {
 
-    std::optional<double> midpoint_iteration(double ea, const particle_hypothesis& hyp, const sand::material_layer& l,
+    std::optional<double> midpoint_iteration(double ea, const sand::particle& particle, const sand::material_layer& l,
                                              double len, double s, int max_iterations) {
-      double const mass = hyp.mass;
+      double const mass = particle.mass;
       auto dedx_at      = [&](double e) -> double {
         if (e <= mass) {
           return -1.;
         }
-        return bethe_bloch(std::sqrt(e * e - mass * mass), hyp, l);
+        return bethe_bloch(std::sqrt(e * e - mass * mass), particle, l);
       };
       double f0 = dedx_at(ea);
       if (!(f0 > 0.) || !std::isfinite(f0)) {
@@ -206,18 +204,18 @@ namespace sand::tracker::kalman {
     // F, the q/p element of the noise, energy_change and energy_variance. Returns the midpoint energy of the continuous
     // part [MeV], or s_stopped if the particle stops in the layer (res is then unspecified). The effects are written
     // in place, so that the 6 x 6 matrices are not copied.
-    double energy_loss_step(const vector_t& par, const sand::material_layer& l, const particle_hypothesis& hyp,
+    double energy_loss_step(const vector_t& par, const sand::material_layer& l, const sand::particle& particle,
                             double s, double len, const energy_loss_component& c, material_effects& res) {
       res.par           = par;
       res.F             = ROOT::Math::SMatrixIdentity();
       double const qop0 = par[QOP];
       double const tx   = par[TX];
       double const ty   = par[TY];
-      double const mass = hyp.mass;
+      double const mass = particle.mass;
       double const z    = c.kept_fraction;
       double const vz   = c.kept_fraction_variance;
-      double const q    = qop0 > 0 ? hyp.abs_charge : -hyp.abs_charge; // signed charge [e]
-      double const p0   = hyp.abs_charge / std::abs(qop0);             // p = |q| / |q/p|
+      double const q    = qop0 > 0 ? std::abs(particle.charge) : -std::abs(particle.charge); // signed charge [e]
+      double const p0   = std::abs(particle.charge) / std::abs(qop0);                        // p = |q| / |q/p|
       double const e0   = std::sqrt(p0 * p0 + mass * mass);
       // Energy at the start of the continuous part: along the motion the fraction z applies after it, against the
       // motion it is inverted first
@@ -230,10 +228,10 @@ namespace sand::tracker::kalman {
         if (e <= mass) {
           return -1.;
         }
-        return bethe_bloch(std::sqrt(e * e - mass * mass), hyp, l);
+        return bethe_bloch(std::sqrt(e * e - mass * mass), particle, l);
       };
 
-      std::optional<double> const mid = detail::midpoint_iteration(ea, hyp, l, len, s, s_max_midpoint_iterations);
+      std::optional<double> const mid = detail::midpoint_iteration(ea, particle, l, len, s, s_max_midpoint_iterations);
       if (!mid) {
         return s_stopped;
       }
@@ -272,7 +270,7 @@ namespace sand::tracker::kalman {
       // var(q/p) = (d(q/p)/dE)^2 var(E)
       double const pm     = std::sqrt(em * em - mass * mass);
       double const dq_de  = -q * em / (pm * pm * pm);
-      res.energy_variance = bohr_energy_variance(pm, hyp, l, len);
+      res.energy_variance = bohr_energy_variance(pm, particle, l, len);
       res.noise(QOP, QOP) = dq_de * dq_de * res.energy_variance;
       if (vz > 0.) {
         // Fluctuations of z, var(E) = Ec^2 var(z) on the energy Ec that z multiplies along the motion. Along the
@@ -289,7 +287,7 @@ namespace sand::tracker::kalman {
 
     // material_step_mixture() for a hypothesis, a model and traversed radiation lengths already checked
     material_mixture checked_step_mixture(const vector_t& par, const sand::material_layer& l,
-                                          const particle_hypothesis& hyp, int loss_sign,
+                                          const sand::particle& particle, int loss_sign,
                                           const energy_loss_mixture& model, double traversed_radiation_lengths) {
       material_mixture res;
       double const tx  = par[TX];
@@ -315,7 +313,7 @@ namespace sand::tracker::kalman {
       for (auto const& m : model) {
         auto& c          = res.emplace_back();
         c.weight         = m.weight;
-        double const emk = energy_loss_step(par, l, hyp, loss_sign, len, m, c.effects.emplace());
+        double const emk = energy_loss_step(par, l, particle, loss_sign, len, m, c.effects.emplace());
         if (emk != s_stopped) {
           ++alive;
           em = emk;
@@ -331,8 +329,8 @@ namespace sand::tracker::kalman {
       if (alive > 1) {
         em = w_em / w_sum;
       }
-      double const pm    = std::sqrt(em * em - hyp.mass * hyp.mass);
-      double const theta = highland_theta0(pm, hyp, len, l.material.radiation_length, traversed_radiation_lengths);
+      double const pm    = std::sqrt(em * em - particle.mass * particle.mass);
+      double const theta = highland_theta0(pm, particle, len, l.material.radiation_length, traversed_radiation_lengths);
       for (auto& c : res) {
         if (c.effects) {
           double const qq            = c.effects->noise(QOP, QOP);
@@ -346,9 +344,9 @@ namespace sand::tracker::kalman {
   } // namespace
 
   material_mixture material_step_mixture(const vector_t& par, const sand::material_layer& l,
-                                         const particle_hypothesis& hyp, int loss_sign,
+                                         const sand::particle& particle, int loss_sign,
                                          const energy_loss_mixture& model, double traversed_radiation_lengths) {
-    check_energy_loss_hypothesis(hyp, "sand::tracker::kalman::material_step");
+    reject_electron(particle, "sand::tracker::kalman::material_step");
     check_traversed_radiation_lengths(traversed_radiation_lengths, "sand::tracker::kalman::material_step_mixture");
     if (model.empty()) {
       UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::material_step_mixture: the energy-loss model is empty");
@@ -361,7 +359,7 @@ namespace sand::tracker::kalman {
                    "a positive kept fraction and a variance >= 0, all finite");
       }
     }
-    return checked_step_mixture(par, l, hyp, loss_sign, model, traversed_radiation_lengths);
+    return checked_step_mixture(par, l, particle, loss_sign, model, traversed_radiation_lengths);
   }
 
   std::optional<material_effects> reduce_material_mixture(const material_mixture& mixture) {
@@ -431,14 +429,14 @@ namespace sand::tracker::kalman {
   }
 
   std::optional<material_effects> material_step(const vector_t& par, const sand::material_layer& l,
-                                                const particle_hypothesis& hyp, int loss_sign,
+                                                const sand::particle& particle, int loss_sign,
                                                 double traversed_radiation_lengths) {
-    check_energy_loss_hypothesis(hyp, "sand::tracker::kalman::material_step");
+    reject_electron(particle, "sand::tracker::kalman::material_step");
     check_traversed_radiation_lengths(traversed_radiation_lengths, "sand::tracker::kalman::material_step");
     // The model of energy_loss_model() is valid by construction: it is not checked again
     double const len = layer_path_length(l, par[TX], par[TY]);
-    return reduce_material_mixture(
-        checked_step_mixture(par, l, hyp, loss_sign, energy_loss_model(hyp, l, len), traversed_radiation_lengths));
+    return reduce_material_mixture(checked_step_mixture(
+        par, l, particle, loss_sign, energy_loss_model(particle, l, len), traversed_radiation_lengths));
   }
 
 } // namespace sand::tracker::kalman

@@ -43,7 +43,7 @@ namespace {
   constexpr double s_angles[3] = {0., -0.087266463, 0.087266463}; // wire angles of the three views [rad]
   const sand::tracker::wire_calibration s_cal{0.05, 200., 3.5, 0.};
   const kf::propagator_config s_prop{50., 1000.};
-  constexpr kf::particle_hypothesis s_pion{139.57039, 1.}; // PDG mass [MeV]
+  sand::particle const s_pion{211, "pi+", 139.57039, 1., "Meson"}; // PDG mass [MeV]
 
   /// Key of the hit at position i of a store of 1000 hits: seeds hold keys, which only a store can make (the finder
   /// uses only their positions)

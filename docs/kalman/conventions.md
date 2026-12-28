@@ -54,11 +54,11 @@ the others are defined where they appear.
 |--------|---------|------|-----------|------------------|
 | x, y, z | global coordinates; z is also the independent variable and labels the planes | mm | | `state::par[X]`, `state::par[Y]`, `state::z`; read: `x()`, `y()`, `position()` |
 | tx, ty | slopes dx/dz, dy/dz | | | `state::par[TX]`, `state::par[TY]`; read: `tx()`, `ty()` |
-| q, \|q\| | charge, in units of e; its absolute value, part of the particle hypothesis | e | | sign of `state::par[QOP]`; `particle_hypothesis::abs_charge` |
-| p, p_{perp} | momentum, p = \|q\| / \|q/p\|; its component perpendicular to the field | MeV | | `particle_hypothesis::abs_charge / std::abs(state::par[QOP])`; — |
+| q, \|q\| | charge, in units of e; its absolute value, from the particle | e | | sign of `state::par[QOP]`; absolute value of `sand::particle::charge` |
+| p, p_{perp} | momentum, p = \|q\| / \|q/p\|; its component perpendicular to the field | MeV | | `std::abs(particle.charge) / std::abs(state::par[QOP])`; — |
 | q/p | charge over momentum | 1/MeV | | `state::par[QOP]`; read: `qop()` |
 | t | time at which the track crosses a plane | ns | | `state::par[T]`; read: `t()` |
-| m | mass of the particle hypothesis | MeV | | `particle_hypothesis::mass`; argument `hyp` of `propagate()`, from `hypothesis_from_pdg()` (bridge) |
+| m | mass of the particle | MeV | | `sand::particle::mass`; argument `particle` of `propagate()`, from `sand::particle_table::at()` |
 | beta, E | velocity over c; energy | MeV (E) | | 1/beta: `g` (`detail::derivatives()`) |
 | c, kappa | `CLHEP::c_light`; curvature constant `CLHEP::c_light * CLHEP::tesla` | mm/ns, MeV/(mm T) | | `CLHEP::c_light`; `s_kappa` (`propagator.hpp`) |
 | B = (Bx, By, Bz) | magnetic field | T | 3 | `sand::dir_3d`, from `sand::magnetic_field::at()` to `detail::derivatives()` |
@@ -147,26 +147,25 @@ p = |q| / |q/p|
 The state alone does not know |q|: an alpha (|q| = 2) and a unit charge with the same q/p have momenta that differ by
 a factor 2. The sign of q/p is the sign of the charge.
 
-**Particle hypothesis.** The struct `particle_hypothesis` (`particle.hpp`) holds the mass m [MeV] and the absolute
-charge |q| [e] of the particle assumed by the fit. The core takes it as a value and does not know where it comes from:
-it is an argument of `propagate()` and `session::propagate()`, and the material functions ([Material effects](propagation.md#material-effects)) take it too. |q| > 0 and m >= 0 are a
-precondition of the core, which does not check them: in a job every hypothesis comes from `hypothesis_from_pdg()`
-(below), which checks both, and the seeds use a constant with |q| = 1 and m = 0 (`static_assert`).
+**Particle.** The struct `sand::particle` (`particle_table/particle.hpp`) holds the PDG code, the mass m [MeV] and the
+charge q [e] of the particle assumed by the fit. It is an argument of `propagate()` and `session::propagate()`, and
+the material functions ([Material effects](propagation.md#material-effects)) take it too. They use the absolute value
+of the charge: the sign is that of q/p. That the particle is charged is a precondition, not checked by the core.
 
-In a job the hypothesis of a species comes from the bridge: `hypothesis_from_pdg(particle_table, pdg)`
-(`kalman_bridge/hypothesis.hpp`) reads `sand::particle_table`, with m = `particle_table::mass()` (MeV) and |q| =
-|`particle_table::charge()`| (e). It throws `std::invalid_argument` for a code that is not in the table, for a neutral
-particle, for a negative mass, and for electrons and positrons until their energy-loss model exists ([Supported particle hypotheses](usage.md#supported-particle-hypotheses)). The table copies ROOT's, which has no nuclei: the alpha (1000020040) and the other
-light nuclei come from the extra table `particle_table/light_nuclei.json` (key `extra_table` of
-`sand::particle_table`). Tests and standalone tools build the `particle_hypothesis` directly.
+In a job the particle comes from `particle_table::at(pdg)`, which throws `particle_table::unknown_pdg` for a code that
+is not in the table. The table copies ROOT's, which has no nuclei: the alpha (1000020040) and the other light nuclei
+come from the extra table `particle_table/light_nuclei.json` (key `extra_table` of `sand::particle_table`). Electrons
+and positrons are rejected by the core until their energy-loss model exists
+([Supported particle hypotheses](usage.md#supported-particle-hypotheses)). The time of the seeds uses a massless
+particle of its own, `seeding::s_seed_time_particle`.
 
 **Straight tracks.** A straight track has q/p = 0: infinite momentum and no charge sign; its time of flight is
 described in [Propagator f](propagation.md#propagator-f).
 
 **Implementation.** `state.hpp`: struct `state` (`z`, `par`, `cov`, `direction`, and the named accessors `x()`,
 `y()`, `tx()`, `ty()`, `qop()`, `t()` and `position()`, which read `par` and `z`: `par` is the only way to write the
-parameters, and the matrix algebra uses it with the indices), the index enum `par` and the matrix types `vector_t`, `matrix_t`, `sym_matrix_t`. `particle.hpp`: `particle_hypothesis`. Bridge: `kalman_bridge/hypothesis.hpp`,
-`hypothesis.cpp`: `hypothesis_from_pdg()`.
+parameters, and the matrix algebra uses it with the indices), the index enum `par` and the matrix types `vector_t`,
+`matrix_t`, `sym_matrix_t`. `particle_table/particle.hpp`: `sand::particle`.
 
 ## Relation to the helix parametrisation
 

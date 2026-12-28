@@ -5,7 +5,6 @@
 #include "kalman_test_helpers.hpp"
 #include <kalman_engine/kalman/filter.hpp>
 #include <kalman_engine/kalman/measurement.hpp>
-#include <kalman_engine/kalman/particle.hpp>
 #include <kalman_engine/kalman/propagator.hpp>
 
 #include <magnetic_field/uniform_field.hpp>

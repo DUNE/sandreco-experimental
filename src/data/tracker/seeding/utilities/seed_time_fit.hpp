@@ -70,7 +70,7 @@ namespace sand::tracker::seeding {
    *
    * For a crossing time t on the seed plane, the expected TDC of a wire is the one of
    * sand::tracker::kalman::wire_time() on the state propagated to the plane of the wire, at beta = 1 (a massless
-   * particle hypothesis: the time of flight along the seed is its length over c):
+   * particle: the time of flight along the seed is its length over c):
    *
    *     TDC = t - tof + L / v_w + |d| / v_d + t0
    *
@@ -90,7 +90,7 @@ namespace sand::tracker::seeding {
    *                triplets::detail::circle_state()); its T is not used
    * @param wires   The hits of the seed, one per wire
    * @param kfs     Session of the Kalman engine: field-only propagation (session::propagate_in_field(), hypothesis
-   *                s_seed_time_hypothesis of seed_fit_interface.hpp) and the calibration (velocities, offset, and the
+   *                s_seed_time_particle of seed_fit_interface.hpp) and the calibration (velocities, offset, and the
    *                time resolution, the error of a TDC)
    * @param cfg     Settings
    * @param shift   Unit vector of the starting offsets, in the xy plane (its z is not used): the bending coordinate,

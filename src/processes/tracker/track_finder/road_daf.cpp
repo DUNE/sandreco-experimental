@@ -114,7 +114,7 @@ namespace sand::tracker::finding {
     road_stop walk(const kf::state& start, const std::vector<std::size_t>& order, const std::vector<kf::state>& ahead,
                    int sense, const plane_list& planes, const window_hits& hits,
                    const std::vector<std::vector<std::size_t>>& by_plane, kf::session& kfs,
-                   const kf::particle_hypothesis& hyp, const road_config& cfg, int max_stations,
+                   const sand::particle& particle, const road_config& cfg, int max_stations,
                    std::vector<kf::site>& sites) {
       std::optional<kf::state> current = start;
       std::size_t next_anchor          = 0;
@@ -151,7 +151,7 @@ namespace sand::tracker::finding {
         if (on_plane.empty() || !current) {
           continue;
         }
-        auto const prop = kfs.propagate(*current, pl.z, hyp);
+        auto const prop = kfs.propagate(*current, pl.z, particle);
         if (!prop) {
           if (!anchor_ahead) {
             return road_stop::propagation_failed;
@@ -184,7 +184,7 @@ namespace sand::tracker::finding {
      * The anchors are sorted by z; the walk starts from the first one (smallest z). Downstream (towards larger z) it
      * visits the planes at or after it in z order, upstream the planes before it in reverse order. On each plane with
      * available hits the current state is propagated to the plane with the session (field and material of the
-     * session, hypothesis hyp); the hits of the plane that pass the distance gate and the time gate
+     * session, hypothesis particle); the hits of the plane that pass the distance gate and the time gate
      * (in_distance_gate(), in_closed_interval() with the predicted time) make a site, each hit with its
      * two side candidates (id: the position of the hit in the store). A plane without gated hit has no site: it is
      * crossed. When the walk passes an anchor, the current state becomes that anchor, whose covariance is the narrower
@@ -201,7 +201,7 @@ namespace sand::tracker::finding {
      * @param hits      The hits of the window
      * @param available Flag of each hit of the window: whether the road may use it
      * @param kfs       Session
-     * @param hyp       Particle hypothesis of the propagation
+     * @param particle Particle of the propagation
      * @param cfg       Settings (gates and max_missing_stations)
      * @param max_stations Stations walked at most in each direction, the start station included; 0: no limit
      * @pre cfg passes check(): its owner, the module or the global that reads the configuration, checks it there
@@ -209,7 +209,7 @@ namespace sand::tracker::finding {
      *         in planes
      */
     road build_road(const std::vector<kf::state>& anchors, const plane_list& planes, const window_hits& hits,
-                    const std::vector<bool>& available, kf::session& kfs, const kf::particle_hypothesis& hyp,
+                    const std::vector<bool>& available, kf::session& kfs, const sand::particle& particle,
                     const road_config& cfg, int max_stations = 0) {
       if (anchors.empty()) {
         UFW_EXCEPT(std::invalid_argument, "sand::tracker::finding::build_road: no state to start from.");
@@ -236,8 +236,9 @@ namespace sand::tracker::finding {
             fmt::format("sand::tracker::finding::build_road: max_stations is {}, it must be >= 0.", max_stations));
       }
       out.downstream =
-          walk(sorted.front(), down, ahead, +1, planes, hits, by_plane, kfs, hyp, cfg, max_stations, out.sites);
-      out.upstream = walk(sorted.front(), up, {}, -1, planes, hits, by_plane, kfs, hyp, cfg, max_stations, out.sites);
+          walk(sorted.front(), down, ahead, +1, planes, hits, by_plane, kfs, particle, cfg, max_stations, out.sites);
+      out.upstream =
+          walk(sorted.front(), up, {}, -1, planes, hits, by_plane, kfs, particle, cfg, max_stations, out.sites);
       std::stable_sort(out.sites.begin(), out.sites.end(),
                        [](const kf::site& a, const kf::site& b) { return a.z < b.z; });
       return out;
@@ -258,13 +259,13 @@ namespace sand::tracker::finding {
 
   std::optional<candidate> road_daf(const seed& sd, const plane_list& planes, const window_hits& hits,
                                     const std::vector<bool>& available, kf::session& kfs,
-                                    const kf::particle_hypothesis& hyp, kf::fit_direction dir, const road_config& cfg) {
+                                    const sand::particle& particle, kf::fit_direction dir, const road_config& cfg) {
     auto const seed_state = seeding::to_kalman_state(sd);
     std::vector<kf::state> anchors{seed_state};
     std::optional<candidate> best;
     std::set<std::size_t> previous;
     for (int pass = 0; pass < cfg.passes; ++pass) {
-      auto r = build_road(anchors, planes, hits, available, kfs, hyp, cfg, pass == 0 ? cfg.first_stations : 0);
+      auto r = build_road(anchors, planes, hits, available, kfs, particle, cfg, pass == 0 ? cfg.first_stations : 0);
       UFW_DEBUG("sand::tracker::finding::road_daf: pass {}: {} sites from z {} to {}, stops downstream {} upstream {}",
                 pass, r.sites.size(), r.sites.empty() ? 0. : r.sites.front().z, r.sites.empty() ? 0. : r.sites.back().z,
                 static_cast<int>(r.downstream), static_cast<int>(r.upstream));
@@ -283,7 +284,7 @@ namespace sand::tracker::finding {
       }
       candidate c;
       c.direction        = dir;
-      c.track.hypothesis = hyp;
+      c.track.particle   = particle;
       c.track.sites      = std::move(r.sites);
       // The prior: the seed in the first pass, then the smoothed state of the previous fit closest to the new first
       // site. It is moved to the first site of the fit order, as daf_fit() expects it: far from it, the covariance
@@ -294,7 +295,7 @@ namespace sand::tracker::finding {
         auto const& st = best->track.fit.states;
         from           = std::abs(st.back().z - z_first) < std::abs(st.front().z - z_first) ? st.back() : st.front();
       }
-      auto const moved = kfs.propagate(from, z_first, hyp);
+      auto const moved = kfs.propagate(from, z_first, particle);
       if (!moved) {
         c.prior   = from;
         c.outcome = {kf::daf_status::propagation_failed, "the propagation of the prior to the first site failed"};

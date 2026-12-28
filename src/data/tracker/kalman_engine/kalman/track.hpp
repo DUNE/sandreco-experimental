@@ -1,15 +1,15 @@
 #pragma once
 
 #include "measurement.hpp"
-#include "particle.hpp"
 #include "state.hpp"
 
+#include <particle_table/particle.hpp>
 #include <cstddef>
 #include <vector>
 
 /**
  * @file track.hpp
- * @brief The track that the core of the Kalman library fits: particle hypothesis, sites with competing candidates,
+ * @brief The track that the core of the Kalman library fits: particle, sites with competing candidates,
  * and the fit result.
  *
  * See docs/kalman/daf.md, and docs/kalman/usage.md, section "Engine and session".
@@ -85,27 +85,25 @@ namespace sand::tracker::kalman {
   };
 
   /**
-   * @brief A track as the core of the Kalman library fits it: particle hypothesis, sites, and the fit result.
+   * @brief A track as the core of the Kalman library fits it: particle, sites, and the fit result.
    *
    * Internal to the Kalman library: it is not ufw data and does not pass between modules. The reconstruction module
    * that fits converts it to its own output type.
    *
    * \par Input
-   * hypothesis and sites, set by the caller before the fit, and optionally initial_weights. The particle hypothesis belongs to the track, not to the
-   * session: the same session fits tracks with different hypotheses. It is used by every propagation of the fit (time
-   * of flight, energy loss, multiple scattering). The sites are ordered along the motion of the particle, or against
-   * it for a fit against the motion (fit_direction), strictly in z.
+   * particle and sites, set by the caller before the fit, and optionally initial_weights. The particle belongs to the
+   * track, not to the session: the same session fits tracks of different particles. It is used by every propagation of
+   * the fit (time of flight, energy loss, multiple scattering). The sites are ordered along the motion of the particle,
+   * or against it for a fit against the motion (fit_direction), strictly in z.
    *
    * \par Result
    * fit, written by daf_fit() (or session::fit()), which overwrites it at each call. It is valid only if the outcome
    * returned by the fit is ok (daf_outcome::ok()); after a failure it is empty (a value-initialised daf_result).
    *
-   * No default values for the hypothesis, as for particle_hypothesis: code that builds a track sets it.
-   *
    * See docs/kalman/usage.md, section "Engine and session", paragraph "Track".
    */
   struct track {
-    particle_hypothesis hypothesis; ///< Input: particle hypothesis (mass and |q|)
+    sand::particle particle;        ///< Input: the particle assumed by the fit
     std::vector<site> sites;        ///< Input: sites ordered along (or, fitting against it, against) the motion
     daf_result fit;                 ///< Result of the last fit, valid only if its outcome is ok
     /**

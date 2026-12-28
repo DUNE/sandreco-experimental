@@ -27,7 +27,7 @@ namespace sand::tracker::kalman {
     struct fit_inputs {
       const state& initial;
       const std::vector<site>& sites;
-      const particle_hypothesis& hyp;
+      const sand::particle& particle;
       const sand::magnetic_field& field;
       const sand::material_model& material;
       /// Radiation lengths traversed by the track, for the logarithm of the Highland formula: the same in every
@@ -71,7 +71,7 @@ namespace sand::tracker::kalman {
         if (in.initial.z == sites.front().z) {
           current_ref = reference->front().par;
         } else {
-          auto const back = propagate(reference->front(), in.initial.z, in.hyp, in.field, in.material,
+          auto const back = propagate(reference->front(), in.initial.z, in.particle, in.field, in.material,
                                       in.traversed_radiation_lengths, in.prop_cfg);
           if (!back) {
             return pass_failure(daf_status::propagation_failed,
@@ -89,8 +89,8 @@ namespace sand::tracker::kalman {
         if (reference) {
           base.par = current_ref;
         }
-        auto const prop =
-            propagate(base, sites[k].z, in.hyp, in.field, in.material, in.traversed_radiation_lengths, in.prop_cfg);
+        auto const prop = propagate(base, sites[k].z, in.particle, in.field, in.material,
+                                    in.traversed_radiation_lengths, in.prop_cfg);
         if (!prop) {
           return pass_failure(daf_status::propagation_failed, "propagation to site " + std::to_string(k) + " failed");
         }
@@ -199,7 +199,7 @@ namespace sand::tracker::kalman {
       double const variance = in.cal.time_resolution * in.cal.time_resolution;
       state current         = in.initial;
       for (std::size_t k = 0; k < in.sites.size(); ++k) {
-        auto const prop = propagate(current, in.sites[k].z, in.hyp, in.field, in.material,
+        auto const prop = propagate(current, in.sites[k].z, in.particle, in.field, in.material,
                                     in.traversed_radiation_lengths, in.prop_cfg);
         if (!prop) {
           return pass_failure(daf_status::propagation_failed,
@@ -357,9 +357,9 @@ namespace sand::tracker::kalman {
     if (auto const problem = check_input(seed, trk, dir)) {
       return fail(daf_status::invalid_input, *problem);
     }
-    // A hypothesis outside the energy-loss model is a usage error, not a failure of this track: an exception, before
+    // An electron, outside the energy-loss model, is a usage error, not a failure of this track: an exception, before
     // any propagation, whatever the material
-    check_energy_loss_hypothesis(trk.hypothesis, "sand::tracker::kalman::daf_fit");
+    reject_electron(trk.particle, "sand::tracker::kalman::daf_fit");
     if (!positive_definite(seed.cov)) {
       return fail(daf_status::not_positive_definite, "the covariance of the seed is not positive definite");
     }
@@ -374,8 +374,7 @@ namespace sand::tracker::kalman {
         material.radiation_lengths(first, direction_of_motion(seed), sites.back().z);
     res.traversed_radiation_lengths = traversed_radiation_lengths;
     auto const make_inputs          = [&](const state& initial) {
-      return fit_inputs{initial,  sites, trk.hypothesis, field, material, traversed_radiation_lengths, cal,
-                        prop_cfg, cfg};
+      return fit_inputs{initial, sites, trk.particle, field, material, traversed_radiation_lengths, cal, prop_cfg, cfg};
     };
     fit_inputs const in   = make_inputs(seed);
     double const variance = cal.time_resolution * cal.time_resolution;

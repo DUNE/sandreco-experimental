@@ -1,7 +1,7 @@
 #include <track_validation.hpp>
 #include <track_validation_internal.hpp>
 
-#include <kalman_engine/kalman_bridge/hypothesis.hpp>
+#include <particle_table/particle.hpp>
 #include <validation/output_files.hpp>
 #include <validation/statistics.hpp>
 
@@ -199,7 +199,7 @@ namespace sand::tracker {
     // Electrons and positrons
     std::vector<const particle_row*> e_particles;
     for (auto const& q : m_particle_rows) {
-      if (sand::tracker::kalman::is_electron(q.pdg)) {
+      if (sand::is_electron(q.pdg)) {
         e_particles.push_back(&q);
       }
     }
@@ -216,7 +216,7 @@ namespace sand::tracker {
       return static_cast<int>((f - rf.min) / (rf.max - rf.min) * rf.bins);
     };
     for (auto const& r : m_track_rows) {
-      if (!sand::tracker::kalman::is_electron(r.pdg) || r.track_class == static_cast<int>(val::track_class::fake)) {
+      if (!sand::is_electron(r.pdg) || r.track_class == static_cast<int>(val::track_class::fake)) {
         continue;
       }
       ++e_tracks;

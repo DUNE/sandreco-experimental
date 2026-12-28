@@ -6,7 +6,7 @@
 #include <genie_reader/genie_reader.hpp>
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
-#include <kalman_engine/kalman_bridge/hypothesis.hpp>
+#include <particle_table/particle.hpp>
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
 #include <kalman_engine/kalman/measurement.hpp>
 #include <mc_truth/mc_truth.hpp>
@@ -543,7 +543,7 @@ namespace sand::tracker {
           m_h1["chi2_ndf"]->Fill(r.chi2 / r.ndf);
         }
         m_h2["dp_over_p_vs_p"]->Fill(r.p_start, r.dp_over_p);
-        if (sand::tracker::kalman::is_electron(r.pdg)) {
+        if (sand::is_electron(r.pdg)) {
           m_h2["electron_dp_over_p_vs_photon_fraction"]->Fill(r.photon_fraction, r.dp_over_p);
           m_h2["electron_dp_over_p_vs_loss_fraction"]->Fill(r.loss_fraction, r.dp_over_p);
         }
@@ -633,7 +633,7 @@ namespace sand::tracker {
         m_eff["efficiency_p"]->Fill(q.found, q.p_production);
         m_eff["efficiency_theta"]->Fill(q.found, q.theta_production);
       }
-      if (sand::tracker::kalman::is_electron(q.pdg)) {
+      if (sand::is_electron(q.pdg)) {
         m_h1["electron_photon_fraction"]->Fill(q.photon_fraction);
         m_h1["electron_loss_fraction"]->Fill(q.loss_fraction);
       }

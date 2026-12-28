@@ -19,7 +19,7 @@ flowchart TD
     MT --> SMB
     SMB -->|material| ENG
     ENG -->|make_session at the first event| SES[Session, one per module and thread, field, material, settings]
-    PT -->|hypothesis_from_pdg| TRK[kalman track with the particle hypothesis and the sites with their candidates]
+    PT -->|at| TRK[kalman track with the particle and the sites with their candidates]
     TRK --> FIT[session fit with the seed, once per track]
     SES --> FIT
     FIT --> RES[daf_outcome, and daf_result in the track]

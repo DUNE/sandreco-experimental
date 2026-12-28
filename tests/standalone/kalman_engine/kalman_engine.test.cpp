@@ -30,8 +30,8 @@
 // The configuration of sand::tracker::kalman::engine: required and unknown keys, invalid values, the "field" key
 // that moved to sand::geoinfo. These cases stop a job, so they are tested here, with a ufw
 // context whose globals hold the geometry, a sand::geoinfo with a general uniform field and the material of the
-// stations. Here too: a fit through that material. The engine in a job (sessions, propagation, hypothesis_from_pdg(),
-// no material) is tested in tests/framework/042_kalman_engine.json; sand::geoinfo without a field in
+// stations. Here too: a fit through that material. The engine in a job (sessions, propagation, no material) is
+// tested in tests/framework/042_kalman_engine.json; sand::geoinfo without a field in
 // kalman_engine_no_field.test.cpp.
 #ifndef SAND_IMAGE_DATA_DIR
 #  error "SAND_IMAGE_DATA_DIR must be defined"
@@ -66,8 +66,8 @@ namespace {
     (void)initialized;
   }
 
-  /// Muon hypothesis: the value does not matter here (see tests/standalone/kalman/kalman_test_helpers.hpp)
-  particle_hypothesis const mu{105.6583755, 1.};
+  /// Muon: the value of the mass does not matter here (see tests/standalone/kalman/kalman_test_helpers.hpp)
+  sand::particle const mu{13, "mu-", 105.6583755, -1., "Lepton"};
 
   state make_state() {
     state s;

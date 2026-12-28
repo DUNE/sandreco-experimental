@@ -339,7 +339,6 @@ The DAF states "the candidates of a site lie on the plane of the site" as a prec
 | File | Purpose |
 |---|---|
 | `state.hpp` | The 6-parameter state (x, y, tx, ty, t, q/p at z) and its covariance |
-| `particle.hpp` | Mass and charge of the hypothesis of a fit |
 | `measurement.hpp/.cpp` | The measurement model: the geometry of a wire (`wire_geometry`, ends as `pos_3d`, the normal), the predictions (`wire_position`, `wire_distance`, `wire_time`) and their inverses (the drift radius from a time, the side) |
 | `propagator.hpp/.cpp` | RK4 propagation of the state and its Jacobian in the field, with the material steps |
 | `material.hpp/.cpp` | Material effects: multiple scattering, energy loss and its models, mixtures; the mixtures in a `boost::container::static_vector` |
@@ -397,7 +396,6 @@ name because it holds the global `sand::tracker::kalman::engine`, whose class an
 |---|---|
 | `track_conversion.hpp/.cpp` | A fit as a file track (`to_tracker_track`), the enums (direction, status, side) and the one copy of state and covariance between the two layouts (`write_stored_state`, `read_stored_state`), before step 3 written four times |
 | `hypothesis_summary.hpp/.cpp` | The composition of the summary of a fit for one hypothesis (`hypothesis_summary`, with the stored code `stored_hypothesis`), used by `to_tracker_track` for the fit of the track and by `add_hypothesis_fit` for the other hypotheses |
-| `hypothesis.hpp/.cpp` | The hypothesis of a PDG code (`hypothesis_from_pdg`) and the one decision "this is an electron" (`is_electron(pdg)`), today in seven places (inventory D7) |
 | `kalman_wire.hpp/.cpp` | The wire of geoinfo as a Kalman wire (`to_wire_geometry`), and `located_hit`: a hit with its wire and its place in the geometry, built by `make_located_hit` from a key of the store, which replaces `seeding::seed_hit` and `finding::finder_hit` |
 
 Moved out of the engine library at step 3 (`crossing_time` at step 1): `seed_quality` and the seed state
@@ -445,7 +443,7 @@ The rest of the library:
 |---|---|
 | `triplet_seeding.hpp/.cpp` | The triplet seeder: three stations, the circle in the bending plane, the seed state (`triplet_settings`, `build_triplet_seeds`; `detail::circle_state`, the triplets internal) |
 | `seed_builder.hpp/.cpp` | The seed service, a ufw global: reads and checks the seeding settings once and builds the seeds of a window |
-| `seed_fit_interface.hpp/.cpp` | How a seed enters the fit: the seed state conversions (`to_kalman_state(seed)`, `set_seed_state`), `seed_quality` with its result, on the located hits of the seed, and `s_seed_time_hypothesis` |
+| `seed_fit_interface.hpp/.cpp` | How a seed enters the fit: the seed state conversions (`to_kalman_state(seed)`, `set_seed_state`), `seed_quality` with its result, on the located hits of the seed, and `s_seed_time_particle` |
 
 `seeding_utilities.hpp/.cpp` disappears (done at step 7b). Before, it held the layout, the groups, the points, the
 bending frame, the time fit, the window test, `seed_hit`, the check helpers and the sentinels (inventory M4). The
@@ -605,7 +603,7 @@ One meaning per term, in the whole chain.
 | seed | A starting state for the fit (position, direction, time, q/p at a z) with its covariance and the keys of its hits |
 | seed fit interface | How a seed enters the fit: free functions (state conversions, `seed_quality`) and a result type, in `seed_fit_interface.hpp`. Not an abstract class: every seeder fills a `seed`, and the fit takes it through these functions |
 | track | The fitted track of the file format (`sand::tracker::track`): sites, hits on the track and a summary per hypothesis |
-| hypothesis | The particle assumed by a fit (PDG code, mass, charge), from `hypothesis_from_pdg`; electrons are not a fit hypothesis (`is_electron`) |
+| hypothesis | The particle assumed by a fit (PDG code, mass, charge), from `sand::particle_table`; electrons are not a fit hypothesis (`sand::is_electron`) |
 | fit service | The `engine` global: the fit settings and the sessions |
 | seed service | The `seed_builder` global: the seeding settings and the seeds of a window |
 | precondition | What a function relies on and does not check, stated in its contract; the producer of the setting or datum checks it, once |
@@ -839,6 +837,8 @@ Kalman filter. The first piece of the new design gives each of them its own plac
   `material_model` of the engine. One class, `sand::material_map`, a sorted list of layers, replaces
   `station_material_budget` and `fixed_material_budget`; `material_probe` is removed. The type `"none"` is a map
   without layers.
+- **Particle**: `sand::particle`, with its PDG code, instead of `particle_hypothesis`; `hypothesis_from_pdg()` is
+  removed, and `sand::particle_table::at()` rejects an unknown code. The Kalman filter rejects electrons by their code.
 
 ## Open items
 
