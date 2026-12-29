@@ -167,7 +167,7 @@ Targets and folders, bottom to top:
 | 0 | tracker types | header only, no target | `include/tracker` |
 | 1 | `sand_geoinfo` (`tracker_info`) | library, on main | `src/data/common/geoinfo` |
 | 2, 3 | `sand_tracker_kalman_engine`, global `sand::tracker::kalman::engine` | library | `src/data/tracker/kalman_engine`: the annealing filter in `kalman/`, the bridge in `kalman_bridge/` |
-| 2 | `sand_tracker_tracker_kalman` | library | `src/data/tracker/tracker_kalman` |
+| 2 | `sand_tracker_tracker_kalman`, global `sand::tracker::tracker_kalman` | library | `src/data/tracker/tracker_kalman` |
 | below | `sand_tracker_tracker_calibration`, global `sand::tracker::tracker_calibration` | library | `src/data/tracker/tracker_calibration` |
 | below | `sand_tracker_tracker_material`, global `sand::tracker::tracker_material` | library | `src/data/tracker/tracker_material` |
 | 4 | `sand_tracker_seeding`, global `sand::tracker::seeding::seed_builder` | library | `src/data/tracker/seeding`, utilities in `seeding/utilities` |
@@ -346,7 +346,7 @@ name because it holds the global `sand::tracker::kalman::engine`, whose class an
 
 | File | Purpose |
 |---|---|
-| `engine.hpp/.cpp` | The `engine` global: reads and checks `max_step` and the DAF settings once |
+| `engine.hpp/.cpp` | The `engine` global: reads and checks the DAF settings once (and `max_step` until issue 212) |
 
 **Conversions and geometry for the Kalman** (folder `src/data/tracker/kalman_engine/kalman_bridge`, headers
 `<kalman_engine/kalman_bridge/...>`, namespace `sand::tracker::kalman`; the target `sand_tracker_kalman_bridge` in
@@ -831,6 +831,14 @@ spill slicer divides them once, and the other processes read the result. Hits, s
   still has it stops. The product and the requirement `timeranges` are now `slices`.
 
 The seeds keep the index of their slice in `seed::window` until the new seed finder.
+
+### Issue 212: the global tracker_kalman and a seed that contains a state
+
+Preparation of the new seed finder. Hits, slices, seeds and tracks do not change:
+
+- **Propagation**: the global `sand::tracker::tracker_kalman` reads `max_step`, takes the field and the material from
+  their globals and gives the three as a `propagation_setup`. The seeds, the track finder and `ideal_tracks` collected
+  them one by one. The engine has only the block `daf`, and a job that still has `max_step` there stops.
 
 ## Open items
 

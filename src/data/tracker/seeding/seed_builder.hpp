@@ -16,6 +16,10 @@ namespace sand {
   class geoinfo;
 }
 
+namespace sand::tracker::kalman {
+  struct propagation_setup;
+}
+
 namespace sand::tracker::seeding::triplets {
   struct triplet_settings;
 }
@@ -197,8 +201,9 @@ namespace sand::tracker::seeding {
   class seed_builder : ufw::data::base<ufw::data::complex_tag, ufw::data::unique_tag, ufw::data::global_tag> {
    public:
     /**
-     * @brief Build the seed builder from its configuration, with the tracker and the field of sand::geoinfo, the
-     *        calibration of sand::tracker::tracker_calibration and the step of sand::tracker::kalman::engine.
+     * @brief Build the seed builder from its configuration, with the tracker of sand::geoinfo, the
+     *        calibration of sand::tracker::tracker_calibration, and the field and the step of
+     *        sand::tracker::tracker_kalman.
      * @throws std::invalid_argument on an invalid configuration
      * @throws sand::geoinfo::field_not_configured if sand::geoinfo has no field
      */
@@ -229,9 +234,9 @@ namespace sand::tracker::seeding {
     /// The settings, behind a pointer so that this header does not include triplet_seeding.hpp (rule 11 of
     /// docs/tracker/architecture.md): the users of the global see neither the seeder nor its settings
     std::unique_ptr<const triplets::triplet_settings> m_settings;
-    const sand::geoinfo& m_geo;                              ///< Its tracker and its field
+    const sand::geoinfo& m_geo;                              ///< Its tracker
     const sand::tracker::tracker_calibration& m_calibration; ///< The constants of the wires
-    double m_max_step;                                       ///< Maximum Runge-Kutta step, of the engine [mm]
+    const kalman::propagation_setup& m_propagation;          ///< The field and the step of the propagations
   };
 
 } // namespace sand::tracker::seeding

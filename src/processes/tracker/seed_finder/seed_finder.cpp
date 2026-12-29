@@ -79,7 +79,7 @@ namespace sand::tracker {
    * | Type                                   | Comment                                                       |
    * |----------------------------------------|---------------------------------------------------------------|
    * | `sand::tracker::seeding::seed_builder` | The seed building: settings, stations of sand::geoinfo        |
-   * | `sand::tracker::kalman::engine`        | The step of the propagations of the seeds                     |
+   * | `sand::tracker::tracker_kalman`        | The field and the step of the propagations of the seeds       |
    * | `sand::tracker::tracker_calibration`   | The constants of the wires                                    |
    *
    * \subsection Requirements

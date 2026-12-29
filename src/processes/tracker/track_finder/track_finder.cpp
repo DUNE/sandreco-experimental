@@ -8,7 +8,7 @@
 #include <particle_table/particle_table.hpp>
 #include <seeding/seed_builder.hpp>
 #include <tracker_calibration/tracker_calibration.hpp>
-#include <tracker_material/tracker_material.hpp>
+#include <tracker_kalman/tracker_kalman.hpp>
 #include <tracker/wire_hit.h>
 #include <tracker/seed.h>
 #include <tracker/spill_slice.h>
@@ -171,9 +171,9 @@ namespace sand::tracker {
    * |----------------------------------------|---------------------------------------------------------------|
    * | `sand::geoinfo`                        | Planes and wires of the tracker                               |
    * | `sand::tracker::seeding::seed_builder` | The reseeding, and the stations of the tracker by z           |
-   * | `sand::tracker::kalman::engine`        | Settings of the propagations and of the fits                  |
+   * | `sand::tracker::kalman::engine`        | Settings of the fits                                          |
    * | `sand::tracker::tracker_calibration`   | The constants of the wires                                    |
-   * | `sand::tracker::tracker_material`      | The material of the propagations and of the fits              |
+   * | `sand::tracker::tracker_kalman`        | Field, material and step of the propagations and of the fits  |
    * | `sand::particle_table`                 | The pion hypothesis of the fits                               |
    *
    * \subsection Requirements
@@ -254,10 +254,7 @@ namespace sand::tracker {
     auto const& calibration = instance<tracker_calibration>();
     auto const& builder     = instance<seeding::seed_builder>();
     auto const& particle    = instance<sand::particle_table>().at(s_fit_hypothesis);
-    auto const& engine      = instance<kf::engine>();
-    kf::fit_setup const setup{
-        {instance<sand::geoinfo>().field(), instance<tracker_material>().model(), engine.max_step()},
-        engine.daf_settings()};
+    kf::fit_setup const setup{instance<tracker_kalman>().propagation(), instance<kf::engine>().daf_settings()};
     // The planes along z, for this call only: the position of a plane in the list is wire_place::plane_along_z of its
     // wires. The module keeps no pointer to the geometry between events.
     finding::plane_list planes;

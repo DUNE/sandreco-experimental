@@ -53,8 +53,8 @@ Two Mermaid flowcharts, rendered by GitLab only and not part of the Doxygen docu
 
 - [Job flow](https://baltig.infn.it/dune/sandreco/-/blob/main/docs/kalman/diagram_job.md): what a job configures and
   builds before a module fits a track: the geometry, `sand::geoinfo` with the field and `tracker_info`,
-  `sand::material_table`, the material, the calibration of the wires, the engine with the settings, the fit of each
-  track.
+  `sand::material_table`, the material, the calibration of the wires, `sand::tracker::tracker_kalman` with the step, the
+  engine with the settings, the fit of each track.
 - [Fit flow](https://baltig.infn.it/dune/sandreco/-/blob/main/docs/kalman/diagram_fit.md): what `daf_fit()` does
   with one track: the checks, the initial weights, one filter and smoother per temperature, the passes at
   T = 1 until the weights converge, the final pass and the `daf_status` of the outcome.

@@ -1,10 +1,10 @@
 #include <geoinfo/geoinfo.hpp>
-#include <kalman_engine/engine.hpp>
 #include <seeding/seed_fit_interface.hpp>
 #include <tracker/wire_hit.h>
 #include <tracker/seed.h>
 #include <tracker/spill_slice.h>
 #include <tracker_calibration/tracker_calibration.hpp>
+#include <tracker_kalman/tracker_kalman.hpp>
 
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>
@@ -128,7 +128,7 @@ namespace sand::test {
     auto const& seeds   = get<sand::tracker::seeds>("seeds");
     auto const& geo         = instance<sand::geoinfo>();
     auto const& calibration = instance<sand::tracker::tracker_calibration>();
-    double const max_step   = instance<sand::tracker::kalman::engine>().max_step();
+    auto const& propagation = instance<sand::tracker::tracker_kalman>().propagation();
 
     std::vector<std::string> lines;
     for (std::size_t i = 0; i < seeds.size(); ++i) {
@@ -166,7 +166,8 @@ namespace sand::test {
       // The contract of the quality: ndf >= 1 and the values of seed_quality(), bit for bit
       UFW_ASSERT(s.ndf >= 1 && s.hits.size() == static_cast<std::size_t>(s.ndf) + sand::tracker::state::s_dim,
                  "Context {}: seed {} has ndf {} with {} hits.", ctx, i, s.ndf, s.hits.size());
-      auto const q = sand::tracker::seeding::seed_quality(s, hits, geo.tracker(), calibration, geo.field(), max_step);
+      auto const q = sand::tracker::seeding::seed_quality(s, hits, geo.tracker(), calibration, propagation.field,
+                                                          propagation.max_step);
       UFW_ASSERT(q.ok(), "Context {}: seed_quality fails on stored seed {}: {}", ctx, i, q.reason);
       UFW_ASSERT(q.chi2 == s.chi2 && q.ndf == s.ndf,
                  "Context {}: seed {} stores chi2 {} ndf {}, seed_quality gives chi2 {} ndf {}.", ctx, i, s.chi2, s.ndf,

@@ -1,6 +1,5 @@
 #include <kalman_engine/engine.hpp>
 
-#include <common/utils/settings_checks.h>
 #include <common/utils/settings_reader.h>
 
 #include <ufw/config.hpp>
@@ -40,12 +39,9 @@ namespace sand::tracker::kalman {
   } // namespace
 
   engine::engine(const ufw::config& cfg) {
-    su::known_keys(cfg, s_name, {"max_step", "daf"});
-    m_max_step = su::number(cfg, s_name, "max_step");
-    su::check(s_name, su::number("max_step", m_max_step, 0., false));
+    su::known_keys(cfg, s_name, {"daf"});
     m_daf = read_daf(cfg);
 
-    UFW_INFO("{}: max step {} mm.", s_name, m_max_step);
     UFW_INFO("{}: DAF with temperatures [{}], chi2 cut {}, at most {} extra passes, convergence threshold {}, minimum "
              "weight {}, variance annealing {}, {} initial weights, final prior scale {}.",
              s_name, fmt::join(m_daf.temperatures, ", "), m_daf.chi2_cut, m_daf.max_iterations,

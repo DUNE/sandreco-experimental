@@ -13,8 +13,9 @@
 
 #include <string>
 
-// sand::tracker::seeding::seed_builder takes the field from sand::geoinfo: with a sand::geoinfo that has no field, the
-// construction fails with the error of sand::geoinfo::field(), whose message says how to configure it.
+// sand::tracker::seeding::seed_builder takes the field of sand::geoinfo from sand::tracker::tracker_kalman: with a
+// sand::geoinfo that has no field, the construction fails with the error of sand::geoinfo::field(),
+// whose message says how to configure it.
 // sand::geoinfo is a global of the context, built once per program, so this case has its own test program.
 #ifndef SAND_IMAGE_DATA_DIR
 #  error "SAND_IMAGE_DATA_DIR must be defined"
@@ -33,7 +34,8 @@ namespace {
                           {{"sand::root_tgeomanager", {{"geometry", edep}}},
                            {"sand::geoinfo", ufw::json::object()},
                            {"sand::tracker::tracker_calibration", sand::test::tracker_calibration_config()},
-                           {"sand::tracker::kalman::engine", sand::test::tracker_engine_config()}}},
+                           {"sand::tracker::tracker_material", {{"type", "none"}}},
+                           {"sand::tracker::tracker_kalman", sand::test::tracker_kalman_config()}}},
                          {"contexts", {{"keys", 1}}}});
       ctx.before_run();
       return true;

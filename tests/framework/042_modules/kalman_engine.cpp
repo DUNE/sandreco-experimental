@@ -3,13 +3,12 @@
 #include <tracker_kalman/material_step.hpp>
 #include <tracker_kalman/expected_measurement.hpp>
 #include <tracker_kalman/propagation.hpp>
-#include <geoinfo/geoinfo.hpp>
 #include <tracker/state.h>
 #include <kalman_engine/kalman/track.hpp>
 
 #include <magnetic_field/uniform_field.hpp>
 #include <tracker_calibration/tracker_calibration.hpp>
-#include <tracker_material/tracker_material.hpp>
+#include <tracker_kalman/tracker_kalman.hpp>
 #include <particle_table/particle_table.hpp>
 
 #include <ufw/config.hpp>
@@ -69,10 +68,7 @@ namespace sand::test {
 
   void kalman_engine::run() {
     check_settings();
-    auto const& kf = instance<engine>();
-    fit_setup const setup{
-        {instance<sand::geoinfo>().field(), instance<sand::tracker::tracker_material>().model(), kf.max_step()},
-        kf.daf_settings()};
+    fit_setup const setup{instance<sand::tracker::tracker_kalman>().propagation(), instance<engine>().daf_settings()};
     auto const& mu = instance<sand::particle_table>().at(13);
     check_propagation(setup.propagation, mu);
     check_fit(setup, mu);
@@ -82,7 +78,8 @@ namespace sand::test {
   // The configured values
   void kalman_engine::check_settings() {
     auto const& kf = instance<engine>();
-    UFW_ASSERT(kf.max_step() == 10., "largest step of the engine: {}", kf.max_step());
+    double const max_step = instance<sand::tracker::tracker_kalman>().propagation().max_step;
+    UFW_ASSERT(max_step == 10., "largest step of the propagations: {}", max_step);
     auto const& d = kf.daf_settings();
     UFW_ASSERT(d.temperatures == std::vector<double>({81., 81., 9., 4., 1., 1.}) && d.chi2_cut == 9.
                    && d.max_iterations == 10 && d.convergence_threshold == 1e-3 && d.min_weight == 1e-3
@@ -96,8 +93,8 @@ namespace sand::test {
 
   void kalman_engine::check_propagation(const propagation_setup& setup, const sand::particle& mu) {
     // Helix in the field of geoinfo against the analytic solution, as helix_in_uniform_field in
-    // tests/standalone/kalman/kalman_propagator.test.cpp: same numbers, same step (10 mm, the max_step of the engine
-    // in the configuration) and same tolerances.
+    // tests/standalone/kalman/kalman_propagator.test.cpp: same numbers, same step (10 mm, the max_step of
+    // sand::tracker::tracker_kalman in the configuration) and same tolerances.
     double const p = 1000., z1 = 2000.;
     for (int q : {-1, +1}) {
       state s;
