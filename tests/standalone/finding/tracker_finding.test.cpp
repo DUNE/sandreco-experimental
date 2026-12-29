@@ -12,7 +12,6 @@
 #include <tracker_kalman/wire_axes.hpp>
 #include <tracker/state.h>
 #include <magnetic_field/uniform_field.hpp>
-#include <seeding/seed_fit_interface.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -189,7 +188,7 @@ namespace {
       st.cov(k, k) = sigma[k] * sigma[k];
     }
     sand::tracker::seed sd;
-    sand::tracker::seeding::set_seed_state(sd, st);
+    sd.state = st;
     for (auto const& h : hits) {
       sd.hits.push_back(key(h.hit));
     }
@@ -534,15 +533,15 @@ BOOST_AUTO_TEST_CASE(road_daf_with_a_short_first_road) {
       (first.par[state::QOP] - at->state.par[state::QOP]) / std::sqrt(first.cov(state::QOP, state::QOP));
   BOOST_TEST(std::abs(pull) < 3.);
   // The prior of the second fit is the first fit, not the seed: its q/p is not the seed's
-  BOOST_TEST(c->prior.par[state::QOP] != sand::tracker::seeding::to_kalman_state(sd).par[state::QOP]);
+  BOOST_TEST(c->prior.par[state::QOP] != sd.state.par[state::QOP]);
 }
 
 // The order of the seeds, seen through find_tracks(): the algorithm step of the test records the seeds it receives (by
-// their window, used as a tag) and finds nothing, so every seed is tried, in the order of the finder.
+// their slice, used as a tag) and finds nothing, so every seed is tried, in the order of the finder.
 BOOST_AUTO_TEST_CASE(seed_order) {
   auto make = [](std::size_t tag, double chi2, int ndf, std::vector<std::size_t> keys) {
     sand::tracker::seed s;
-    s.window = tag;
+    s.slice  = tag;
     s.chi2   = chi2;
     s.ndf    = ndf;
     for (auto k : keys) {
@@ -570,7 +569,7 @@ BOOST_AUTO_TEST_CASE(seed_order) {
     std::vector<std::size_t> tried;
     fd::algorithm_step const record = [&](const sand::tracker::seed& s, const fd::window_hits&,
                                           const std::vector<bool>&) {
-      tried.push_back(s.window);
+      tried.push_back(s.slice);
       return std::optional<fd::candidate>{};
     };
     fd::finder_counters n;
@@ -726,13 +725,13 @@ BOOST_AUTO_TEST_CASE(assigned_hits_and_distinct_wires) {
 
 // The used hits of a seed, through find_tracks(): once track a is accepted its hits are used; a seed with a fraction of
 // used hits equal to max_used_fraction is tried, one with more is skipped, a seed without hits is tried. The step of
-// the test fits track a and records the other seeds (by their window, used as a tag) without finding anything.
+// the test fits track a and records the other seeds (by their slice, used as a tag) without finding anything.
 BOOST_AUTO_TEST_CASE(used_fraction_of_a_seed) {
   two_tracks t;
   fd::reseeder const none = [](const std::vector<std::size_t>&) { return std::vector<sand::tracker::seed>{}; };
   auto probe              = [&](std::size_t tag, std::vector<std::size_t> keys) {
     sand::tracker::seed s;
-    s.window = tag;
+    s.slice  = tag;
     s.chi2   = 100.; // after the seed of a (chi2 / ndf 1/3)
     s.ndf    = 3;
     for (auto k : keys) {
@@ -741,7 +740,7 @@ BOOST_AUTO_TEST_CASE(used_fraction_of_a_seed) {
     return s;
   };
   auto seed_a   = t.seed_a;
-  seed_a.window = 0;
+  seed_a.slice  = 0;
   // Seed 1: one hit of a (used) and three of b (free): 1/4 used. Seed 2: two of a and two of b: 1/2. Seed 3: no hit
   std::vector<sand::tracker::seed> const input{seed_a, probe(1, {t.a[3].hit, t.b[3].hit, t.b[4].hit, t.b[5].hit}),
                                                probe(2, {t.a[3].hit, t.a[4].hit, t.b[4].hit, t.b[5].hit}),
@@ -749,10 +748,10 @@ BOOST_AUTO_TEST_CASE(used_fraction_of_a_seed) {
   std::vector<std::size_t> tried;
   fd::algorithm_step const step = [&](const sand::tracker::seed& s, const fd::window_hits& wh,
                                       const std::vector<bool>& available) {
-    if (s.window == 0) {
+    if (s.slice == 0) {
       return t.step()(s, wh, available);
     }
-    tried.push_back(s.window);
+    tried.push_back(s.slice);
     return std::optional<fd::candidate>{};
   };
   auto cfg              = finder_settings(1);

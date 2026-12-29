@@ -59,9 +59,9 @@ namespace sand::tracker {
    * - for every matched seed (primary match or clone): residuals and pulls of x, y, tx, ty, q/p and t on the seed
    *   plane against the true state of the particle there (its crossing of the plane closest in time to the seed time),
    *   dp/p and the sign of the charge;
-   * - per window, for each pair of matched seeds: the difference of their times against the square root of the sum of
+   * - per slice, for each pair of matched seeds: the difference of their times against the square root of the sum of
    *   their time variances, and the true difference; the pairs of seeds of different interactions (the interaction of
-   *   the top ancestor of the particle) measure how well the seed time separates interactions that share a window.
+   *   the top ancestor of the particle) measure how well the seed time separates interactions that share a slice.
    *
    * For validation only: it reads the truth library sand_tracker_mc_truth (ctest mc_truth_boundary).
    *
@@ -208,7 +208,7 @@ namespace sand::tracker {
     auto& r      = m_seed_row;
     m_seeds_tree->Branch("event", &r.event);
     m_seeds_tree->Branch("index", &r.index);
-    m_seeds_tree->Branch("window", &r.window);
+    m_seeds_tree->Branch("slice", &r.slice);
     m_seeds_tree->Branch("hits", &r.hits);
     m_seeds_tree->Branch("particle", &r.particle);
     m_seeds_tree->Branch("owned", &r.owned);
@@ -248,10 +248,10 @@ namespace sand::tracker {
     m_particles_tree->Branch("found", &q.found);
     m_particles_tree->Branch("seeds", &q.seeds);
 
-    m_pairs_tree = new TTree("pairs", "Pairs of matched seeds of one window");
+    m_pairs_tree = new TTree("pairs", "Pairs of matched seeds of one slice");
     auto& pr     = m_pair_row;
     m_pairs_tree->Branch("event", &pr.event);
-    m_pairs_tree->Branch("window", &pr.window);
+    m_pairs_tree->Branch("slice", &pr.slice);
     m_pairs_tree->Branch("interaction_a", &pr.interaction_a);
     m_pairs_tree->Branch("interaction_b", &pr.interaction_b);
     m_pairs_tree->Branch("same_interaction", &pr.same_interaction);
@@ -272,7 +272,7 @@ namespace sand::tracker {
     auto& navigator     = *instance<sand::root_tgeomanager>().navigator();
     long const event    = static_cast<long>(ufw::context::current()->id());
     ++m_events;
-    m_windows += static_cast<long>(slices.size());
+    m_slices += static_cast<long>(slices.size());
 
     auto const truth = mc::make_event_truth(tree, digits, geo, navigator, table);
 
@@ -334,20 +334,20 @@ namespace sand::tracker {
       r             = seed_row{};
       r.event       = event;
       r.index       = static_cast<int>(i);
-      r.window      = static_cast<int>(s.window);
+      r.slice       = static_cast<int>(s.slice);
       r.hits        = static_cast<int>(a.hits);
       r.particle    = a.particle;
       r.owned       = static_cast<int>(a.owned);
       r.purity      = a.purity;
       r.seed_class  = static_cast<int>(classes[i]);
       r.views_min   = least_views(s, hits, tracker);
-      r.z           = s.z;
+      r.z           = s.state.z;
       r.truth.fill(val::s_nan);
       r.residuals.fill(val::s_nan);
       r.pulls.fill(val::s_nan);
       for (std::size_t k = 0; k < tt::state_size; ++k) {
-        r.state[k] = s.state[k];
-        r.sigma[k] = std::sqrt(s.cov(k, k));
+        r.state[k] = s.state.par[k];
+        r.sigma[k] = std::sqrt(s.state.cov(k, k));
       }
       r.chi2        = s.chi2;
       r.ndf         = s.ndf;
@@ -361,7 +361,7 @@ namespace sand::tracker {
         if (classes[i] != val::track_class::fake) {
           ++seeds_of[a.particle];
           // The crossing of the seed plane closest in time to the seed; the seed plane is a wire plane
-          auto const* c = pi.truth->crossing_at(s.z, s.state[tt::T]);
+          auto const* c = pi.truth->crossing_at(s.state.z, s.state.t());
           if (c != nullptr) {
             auto const cmp   = val::compare_seed(s, *c, pi.truth->charge);
             r.truth          = {c->x, c->y, c->tx, c->ty, c->qop, c->t};
@@ -378,23 +378,23 @@ namespace sand::tracker {
       m_seed_rows.push_back(r);
     }
 
-    // Pairs of matched seeds of one window
-    std::map<std::size_t, std::set<int>> interactions_of_window;
+    // Pairs of matched seeds of one slice
+    std::map<std::size_t, std::set<int>> interactions_of_slice;
     for (std::size_t i = 0; i < seeds.size(); ++i) {
       auto const& ri = m_seed_rows[row_of[i]];
       if (ri.seed_class == static_cast<int>(val::track_class::fake)) {
         continue;
       }
-      interactions_of_window[seeds[i].window].insert(ri.interaction);
+      interactions_of_slice[seeds[i].slice].insert(ri.interaction);
       for (std::size_t j = i + 1; j < seeds.size(); ++j) {
         auto const& rj = m_seed_rows[row_of[j]];
-        if (seeds[j].window != seeds[i].window || rj.seed_class == static_cast<int>(val::track_class::fake)) {
+        if (seeds[j].slice != seeds[i].slice || rj.seed_class == static_cast<int>(val::track_class::fake)) {
           continue;
         }
         auto& pr            = m_pair_row;
         pr                  = pair_row{};
         pr.event            = event;
-        pr.window           = static_cast<int>(seeds[i].window);
+        pr.slice            = static_cast<int>(seeds[i].slice);
         pr.interaction_a    = ri.interaction;
         pr.interaction_b    = rj.interaction;
         pr.same_interaction = ri.interaction == rj.interaction;
@@ -405,8 +405,8 @@ namespace sand::tracker {
         m_pair_rows.push_back(pr);
       }
     }
-    for (auto const& [w, ints] : interactions_of_window) {
-      m_windows_two_interactions += ints.size() >= 2;
+    for (auto const& [slice, ints] : interactions_of_slice) {
+      m_slices_two_interactions += ints.size() >= 2;
     }
 
     // Reconstructable particles

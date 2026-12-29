@@ -90,8 +90,9 @@ layer from its thickness and the slopes ([Material effects](#material-effects)).
 **Implementation.** `propagation.hpp`, `propagation.cpp`: `propagate_to_plane_without_material()` does the Runge-Kutta
 loop and returns a `propagation` (`state`, `jacobian`), or nothing if the track becomes too steep (|tx| or |ty| above
 `s_max_slope`, 1000); `detail::derivatives()` computes phi (output `f`) and A, with m/|q| in the local `mq`. The
-largest step `max_step` is checked by the engine ([Configuration](usage.md#configuration)). The comparison with the
-edep-sim truth is in [Propagator against the edep-sim truth](validation.md#propagator-against-the-edep-sim-truth).
+largest step `max_step` is checked by `sand::tracker::tracker_kalman` ([Configuration](usage.md#configuration)). The
+comparison with the edep-sim truth is in
+[Propagator against the edep-sim truth](validation.md#propagator-against-the-edep-sim-truth).
 
 **Approximations.** The field propagation has no material. `propagate_to_plane()` applies the mean
 energy loss to q/p at the centre of each layer crossed, between field propagations ([Material effects](#material-effects)).

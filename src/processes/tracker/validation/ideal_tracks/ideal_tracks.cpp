@@ -11,7 +11,7 @@
 #include <particle_table/particle_table.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
 #include <tracker_calibration/tracker_calibration.hpp>
-#include <tracker_material/tracker_material.hpp>
+#include <tracker_kalman/tracker_kalman.hpp>
 
 #include <common/utils/settings_reader.h>
 
@@ -140,12 +140,12 @@ namespace sand::tracker {
    * | Type                            | Comment                                                                  |
    * |---------------------------------|--------------------------------------------------------------------------|
    * | `sand::edep_reader`             | Truth of the event, a local of "contexts"                                |
-   * | `sand::geoinfo`                 | Wires of the tracker, and the field                                      |
+   * | `sand::geoinfo`                 | Wires of the tracker                                                     |
    * | `sand::root_tgeomanager`        | Volume of the end of each particle (does it stop in the tracker?)        |
    * | `sand::particle_table`          | Charges of the true particles and the mass hypotheses                    |
    * | `sand::tracker::kalman::engine` | Settings of the fits                                                     |
    * | `sand::tracker::tracker_calibration` | The constants of the wires                                          |
-   * | `sand::tracker::tracker_material` | The material of the fits                                               |
+   * | `sand::tracker::tracker_kalman` | Field, material and step of the fits                                     |
    *
    * \subsection Requirements
    * | Name   | Type                          | Comment                                                                       |
@@ -260,9 +260,7 @@ namespace sand::tracker {
     auto const& geo         = instance<sand::geoinfo>();
     auto const& tracker     = geo.tracker();
     auto const& calibration = instance<tracker_calibration>();
-    auto const& engine      = instance<kf::engine>();
-    kf::fit_setup const setup{{geo.field(), instance<tracker_material>().model(), engine.max_step()},
-                              engine.daf_settings()};
+    kf::fit_setup const setup{instance<tracker_kalman>().propagation(), instance<kf::engine>().daf_settings()};
     auto const truth    = mc_truth::make_event_truth(instance<sand::edep_reader>(), digits, geo,
                                                      *instance<sand::root_tgeomanager>().navigator(), table);
 

@@ -38,10 +38,8 @@
 //   about 1000 ns the error of k sigma is below 1e-12 ns, so the chi2 matches k^2 within 1e-9.
 // - The distance is unsigned: TDC written out from |d| (no side) fit with chi2 0 up to rounding, for the wires of the
 //   track and for the same wires on the other side of it.
-// - The conversions of the seed state: to_kalman_state() and set_seed_state() map the six parameters and the
-//   covariance through the same table, both ways, bit for bit.
 // - The errors of the call throw: fewer than 7 hits, hits that are not one per key of the seed in its order, a hit
-//   twice, a state that is not finite, a bad direction.
+//   twice, a state that is not finite.
 // - The failures that depend on the data are returned with a reason, and do not throw: a propagation that
 //   fails (a state too steep for the propagator; a momentum so low that the track curls before the planes of the
 //   wires) and a residual that is not finite (a TDC that is not finite).
@@ -125,7 +123,7 @@ namespace {
     /// The seed of the true state on the hits of a store
     sand::tracker::seed seed(const sand::tracker::tracker_hits& hits) const {
       sand::tracker::seed s;
-      sd::set_seed_state(s, truth);
+      s.state = truth;
       for (std::size_t i = 0; i < hits.size(); ++i) {
         s.hits.push_back(hits.key(i));
       }
@@ -216,7 +214,7 @@ BOOST_AUTO_TEST_CASE(known_shifts_give_their_chi2) {
   {
     auto const hits = c.store(c.tdc);
     auto s          = c.seed(hits);
-    s.state[sand::tracker::track::T] += sigma;
+    s.state.par[state::T] += sigma;
     auto const q = c.quality(s, c.located(hits, s));
     BOOST_TEST(std::abs(q.chi2 - 9.) < 1e-9, "chi2 " << q.chi2);
   }
@@ -250,43 +248,6 @@ BOOST_AUTO_TEST_CASE(the_distance_is_unsigned) {
     BOOST_TEST(q.chi2 < 1e-9, "sign " << sign << ": chi2 " << q.chi2);
     BOOST_TEST(q.ndf == 3);
   }
-}
-
-BOOST_AUTO_TEST_CASE(seed_state_conversions) {
-  using tt = sand::tracker::track;
-  state st;
-  st.z         = 123.25;
-  st.motion    = z_direction::upstream;
-  for (unsigned a = 0; a < state::s_dim; ++a) {
-    st.par[a] = 0.5 + a;
-    for (unsigned b = 0; b <= a; ++b) {
-      st.cov(a, b) = (a == b ? 10. : 0.1) * (1 + a + 10 * b);
-    }
-  }
-  sand::tracker::seed s;
-  sd::set_seed_state(s, st);
-  BOOST_TEST(s.z == st.z);
-  BOOST_TEST(s.z_direction == -1);
-  // The named indices of the stored state
-  BOOST_TEST(s.state[tt::X] == st.par[state::X]);
-  BOOST_TEST(s.state[tt::Y] == st.par[state::Y]);
-  BOOST_TEST(s.state[tt::TX] == st.par[state::TX]);
-  BOOST_TEST(s.state[tt::TY] == st.par[state::TY]);
-  BOOST_TEST(s.state[tt::QOP] == st.par[state::QOP]);
-  BOOST_TEST(s.state[tt::T] == st.par[state::T]);
-  BOOST_TEST(s.cov(tt::QOP, tt::T) == st.cov(state::QOP, state::T));
-  BOOST_TEST(s.cov(tt::X, tt::TY) == st.cov(state::TY, state::X));
-  auto const back = sd::to_kalman_state(s);
-  BOOST_TEST(back.z == st.z);
-  BOOST_TEST((back.motion == st.motion));
-  for (unsigned a = 0; a < state::s_dim; ++a) {
-    BOOST_TEST(back.par[a] == st.par[a]);
-    for (unsigned b = 0; b < state::s_dim; ++b) {
-      BOOST_TEST(back.cov(a, b) == st.cov(a, b));
-    }
-  }
-  s.z_direction = 2;
-  BOOST_CHECK_THROW(sd::to_kalman_state(s), std::invalid_argument);
 }
 
 BOOST_AUTO_TEST_CASE(errors) {
@@ -335,16 +296,13 @@ BOOST_AUTO_TEST_CASE(errors) {
     s.hits.push_back(s.hits.front());
     BOOST_CHECK_THROW(check(s), std::invalid_argument);
   }
-  // A state that is not finite, a bad direction
+  // A state that is not finite
   {
     auto s                             = good;
-    s.state[sand::tracker::track::QOP] = std::numeric_limits<double>::quiet_NaN();
+    s.state.par[state::QOP]            = std::numeric_limits<double>::quiet_NaN();
     BOOST_CHECK_THROW(check(s), std::invalid_argument);
     s   = good;
-    s.z = std::numeric_limits<double>::infinity();
-    BOOST_CHECK_THROW(check(s), std::invalid_argument);
-    s             = good;
-    s.z_direction = 0;
+    s.state.z = std::numeric_limits<double>::infinity();
     BOOST_CHECK_THROW(check(s), std::invalid_argument);
   }
 }
@@ -360,7 +318,7 @@ BOOST_AUTO_TEST_CASE(failures_of_the_data_are_a_status) {
   // A state too steep for the propagator: a slope above its limit
   {
     auto s                            = good;
-    s.state[sand::tracker::track::TX] = 2. * kf::s_max_slope;
+    s.state.par[state::TX]            = 2. * kf::s_max_slope;
     sd::seed_quality_result q;
     BOOST_CHECK_NO_THROW(q = check(s));
     BOOST_TEST(!q.ok());
@@ -372,7 +330,7 @@ BOOST_AUTO_TEST_CASE(failures_of_the_data_are_a_status) {
   // of the wires, 35 to 90 mm upstream of the seed
   {
     auto s                             = good;
-    s.state[sand::tracker::track::QOP] = -1.;
+    s.state.par[state::QOP]            = -1.;
     sd::seed_quality_result q;
     BOOST_CHECK_NO_THROW(q = check(s));
     BOOST_TEST(!q.ok());
@@ -426,7 +384,7 @@ BOOST_AUTO_TEST_CASE(overload_with_the_geometry) {
   st.motion          = z_direction::downstream;
   st.par[state::QOP] = 1. / 1000.;
   sand::tracker::seed s;
-  sd::set_seed_state(s, st);
+  s.state = st;
   std::vector<kf::located_hit> located;
   for (std::size_t i = 0; i < hits.size(); ++i) {
     s.hits.push_back(hits.key(i));

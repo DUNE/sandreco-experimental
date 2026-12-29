@@ -11,9 +11,9 @@
 
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
-#include <kalman_engine/engine.hpp>
 #include <tracker_kalman/expected_measurement.hpp>
 #include <tracker_kalman/propagation.hpp>
+#include <tracker_kalman/tracker_kalman.hpp>
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
 #include <seeding/seed_builder.hpp>
 #include <tracker_calibration/tracker_calibration.hpp>
@@ -33,10 +33,10 @@
 #include <vector>
 
 // The selection of the triplets through the public interface of the seeding, seed_builder::build(), on the drift
-// geometry of the sandreco test data, with the field of sand::geoinfo (0.6 T along x) and the settings of the Kalman
-// engine. The hits are on the wires of the geometry: for each plane of the stations crossed, the wire nearest to a
-// known track, with the TDC that the measurement model of the fit predicts for that track (no smearing), and the
-// crossing interval that the hit builder computes from the TDC.
+// geometry of the sandreco test data, with the field of sand::geoinfo (0.6 T along x) and the step of
+// sand::tracker::tracker_kalman. The hits are on the wires of the geometry: for each plane of the stations crossed, the
+// wire nearest to a known track, with the TDC that the measurement model of the fit predicts for that track (no
+// smearing), and the crossing interval that the hit builder computes from the TDC.
 // - One track on three stations gives one seed, on all its hits, with a state within three standard deviations of
 //   the seed covariance from the true state (the seed covariance is the uncertainty that the seeder declares).
 // - Two tracks apart give two seeds, each on the hits of one track.
@@ -49,7 +49,7 @@
 // positions (the points do not use the drift distance) can start the time fit far from the true state, and the fit
 // can then converge to another minimum, rejected by max_chi2_ndf: the true state has chi2 0 on the same hits. A track
 // on more stations has more triplets to try.
-// The context is made here: the one of tracker_test_context.hpp has no engine.
+// The context is made here: the t0 of the calibration is zero, unlike in tracker_test_context.hpp.
 
 namespace kf = sand::tracker::kalman;
 using sand::tracker::state;
@@ -59,8 +59,8 @@ using sand::geoinfo;
 
 namespace {
 
-  /// The context of the test: geometry, sand::geoinfo, the calibration, the engine and the seed
-  /// builder, with the configurations of the framework tests
+  /// The context of the test: geometry, sand::geoinfo, the calibration, the propagation and the
+  /// seed builder, with the configurations of the framework tests
   ufw::context& context() {
     static ufw::context ctx;
     static bool const initialized = [] {
@@ -72,7 +72,8 @@ namespace {
              {{"geometry", data_dir + "/test/SAND_opt3_DRIFT1.sand-events-in-sand_inner_volume.2.edep.root"}}},
             {"sand::geoinfo", sand::test::tracker_geoinfo_config()},
             {"sand::tracker::tracker_calibration", sand::test::tracker_calibration_config(0.)},
-            {"sand::tracker::kalman::engine", sand::test::tracker_engine_config()},
+            {"sand::tracker::tracker_material", {{"type", "none"}}},
+            {"sand::tracker::tracker_kalman", sand::test::tracker_kalman_config()},
             {"sand::tracker::seeding::seed_builder", sand::test::tracker_seed_builder_config()}}},
           {"contexts", {{"keys", 1}}}});
       ctx.before_run();
@@ -86,13 +87,15 @@ namespace {
   const sand::tracker::tracker_calibration& calibration() {
     return context().instance<sand::tracker::tracker_calibration>();
   }
-  const kf::engine& engine() { return context().instance<kf::engine>(); }
+  const kf::propagation_setup& propagation() {
+    return context().instance<sand::tracker::tracker_kalman>().propagation();
+  }
   const sd::seed_builder& builder() { return context().instance<sd::seed_builder>(); }
 
   /// The true track on the plane z, propagated as the seeding does
   std::optional<kf::propagation> on_plane(const state& truth, double z) {
-    return kf::propagate_to_plane_without_material(truth, z, sd::s_seed_time_particle,
-                                                   context().instance<geoinfo>().field(), engine().max_step());
+    return kf::propagate_to_plane_without_material(truth, z, sd::s_seed_time_particle, propagation().field,
+                                                   propagation().max_step);
   }
 
   /// The window of the hits: their times are about s_t0
@@ -213,16 +216,16 @@ namespace {
                  const sand::tracker::tracker_hits& hits_b) {
     BOOST_TEST((wires_of(a, hits_a) == wires_of(b, hits_b)));
     BOOST_TEST(a.hits.size() == b.hits.size());
-    BOOST_TEST(a.z == b.z);
+    BOOST_TEST(a.state.z == b.state.z);
     BOOST_TEST(a.ndf == b.ndf);
     BOOST_TEST(std::abs(a.chi2 - b.chi2) <= s_order_tolerance);
-    for (std::size_t i = 0; i < sand::tracker::track::state_size; ++i) {
-      double const sigma = std::sqrt(a.cov(i, i));
-      BOOST_TEST_INFO("parameter " << i << ": " << a.state[i] << ", " << b.state[i]);
-      BOOST_TEST(std::abs(a.state[i] - b.state[i]) <= s_order_tolerance * sigma);
+    for (std::size_t i = 0; i < state::s_dim; ++i) {
+      double const sigma = std::sqrt(a.state.cov(i, i));
+      BOOST_TEST_INFO("parameter " << i << ": " << a.state.par[i] << ", " << b.state.par[i]);
+      BOOST_TEST(std::abs(a.state.par[i] - b.state.par[i]) <= s_order_tolerance * sigma);
       for (std::size_t j = 0; j <= i; ++j) {
-        double const scale = sigma * std::sqrt(a.cov(j, j));
-        BOOST_TEST(std::abs(a.cov(i, j) - b.cov(i, j)) <= s_order_tolerance * scale);
+        double const scale = sigma * std::sqrt(a.state.cov(j, j));
+        BOOST_TEST(std::abs(a.state.cov(i, j) - b.state.cov(i, j)) <= s_order_tolerance * scale);
       }
     }
   }
@@ -239,13 +242,13 @@ BOOST_AUTO_TEST_CASE(one_track_gives_one_seed_on_its_hits) {
   BOOST_TEST(r.quality_failed == 0u);
   BOOST_TEST_REQUIRE(r.seeds.size() == 1u);
   auto const& s = r.seeds.front();
-  BOOST_TEST(s.window == 0u);
+  BOOST_TEST(s.slice == 0u);
   BOOST_TEST(s.hits.size() == in.size());
   BOOST_TEST(wires_of(s, hits) == wires_of(in), boost::test_tools::per_element());
   // The state of the seed against the true state on the same z, in units of the seed covariance
-  auto const true_at = on_plane(truth, s.z);
+  auto const true_at = on_plane(truth, s.state.z);
   BOOST_TEST_REQUIRE(true_at.has_value());
-  auto const seed_state = sd::to_kalman_state(s);
+  auto const& seed_state = s.state;
   for (std::size_t i = 0; i < 6; ++i) {
     double const sigma = std::sqrt(seed_state.cov(i, i));
     double const pull  = (seed_state.par[i] - true_at->state.par[i]) / sigma;

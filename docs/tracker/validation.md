@@ -278,9 +278,9 @@ justification, are in the Configuration section of the Doxygen block of the modu
   beyond 3 core sigmas, as in the track validation (until issue 207 the seed validation counted every tail on the
   values, so beyond 3 mm, 3 ns or 3 1/MeV for the residuals). Also: **dp/p** with p = |q| / |q/p| and the fraction
   within 20%, **charge correct** (sign of q/p), and the fractions of seeds with |t - t_true| within 2 and 5 ns.
-- **Time separation.** For each pair of matched seeds of one window, the time difference dt against
+- **Time separation.** For each pair of matched seeds of one slice, the time difference dt against
   sigma = sqrt(C_tt,a + C_tt,b), and the true difference. Pairs of seeds of different interactions (the interaction of
-  the top ancestor of the particle) measure how well the seed time separates interactions that share a window: median
+  the top ancestor of the particle) measure how well the seed time separates interactions that share a slice: median
   |dt|, median sigma, median significance |dt| / sigma, and the fractions above 3 and 5 sigma. Pairs of the same
   interaction give the reference.
 
@@ -288,7 +288,7 @@ The ROOT file holds the ntuples `seeds` (one row per seed: association, class, s
 of each parameter, dp/p, quality), `particles` (one row per reconstructable particle: species, origin, interaction,
 digits, stations, momentum and angle at production, found, seeds) and `pairs`, and the efficiencies `efficiency_p` and
 `efficiency_theta`. The JSON summary holds `seeds`, `efficiency` by group, `efficiency_versus_momentum` and
-`efficiency_versus_theta`, `matched` by group, `matched_versus_momentum`, `windows`, `windows_with_two_interactions`
-(windows with matched seeds of two or more interactions),
+`efficiency_versus_theta`, `matched` by group, `matched_versus_momentum`, `slices`, `slices_with_two_interactions`
+(slices with matched seeds of two or more interactions),
 `pairs_same_interaction` and `pairs_different_interactions`. The framework test `512_tracker_seed_finder` runs the
 module on the test sample of the image and `512_tracker_seed_validation_output` checks the two files.

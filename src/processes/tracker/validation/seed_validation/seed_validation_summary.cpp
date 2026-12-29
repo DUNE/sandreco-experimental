@@ -62,7 +62,7 @@ namespace sand::tracker {
     ufw::json s   = ufw::json::object();
     s["label"]    = m_label;
     s["events"]   = m_events;
-    s["windows"]  = m_windows;
+    s["slices"]   = m_slices;
     s["settings"] = {{"min_purity", m_min_purity},
                      {"min_hits", m_cut.min_hits},
                      {"min_stations_with_digits", m_cut.min_stations_with_digits}};
@@ -195,7 +195,7 @@ namespace sand::tracker {
     }
     s["matched_versus_momentum"] = qp;
 
-    // Pairs of seeds in one window
+    // Pairs of seeds in one slice
     auto const pairs = [](const std::vector<const pair_row*>& rows) {
       std::vector<double> dt, sig, signif, dtt;
       for (auto const* p : rows) {
@@ -218,7 +218,7 @@ namespace sand::tracker {
     for (auto const& p : m_pair_rows) {
       (p.same_interaction ? same : different).push_back(&p);
     }
-    s["windows_with_two_interactions"] = m_windows_two_interactions;
+    s["slices_with_two_interactions"]  = m_slices_two_interactions;
     s["pairs_same_interaction"]        = pairs(same);
     s["pairs_different_interactions"]  = pairs(different);
 

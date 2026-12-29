@@ -3,7 +3,6 @@
 #include <tracker_kalman/expected_measurement.hpp>
 #include <tracker_kalman/propagation.hpp>
 #include <tracker_kalman/wire_axes.hpp>
-#include <seeding/seed_fit_interface.hpp>
 
 #include <ufw/utils.hpp>
 
@@ -267,8 +266,7 @@ namespace sand::tracker::finding {
   std::optional<candidate> road_daf(const seed& sd, const plane_list& planes, const window_hits& hits,
                                     const std::vector<bool>& available, const kf::fit_setup& setup,
                                     const sand::particle& particle, kf::fit_direction dir, const road_config& cfg) {
-    auto const seed_state = seeding::to_kalman_state(sd);
-    std::vector<state> anchors{seed_state};
+    std::vector<state> anchors{sd.state};
     std::optional<candidate> best;
     std::set<std::size_t> previous;
     for (int pass = 0; pass < cfg.passes; ++pass) {
@@ -286,7 +284,7 @@ namespace sand::tracker::finding {
         break;
       }
       // Along the motion: z increasing for a particle moving towards larger z
-      bool const forward = (seed_state.motion == z_direction::downstream) == (dir == kf::fit_direction::along_motion);
+      bool const forward = (sd.state.motion == z_direction::downstream) == (dir == kf::fit_direction::along_motion);
       if (!forward) {
         std::reverse(r.sites.begin(), r.sites.end());
       }
@@ -298,7 +296,7 @@ namespace sand::tracker::finding {
       // site. It is moved to the first site of the fit order, as daf_fit() expects it: far from it, the covariance
       // that the final pass inflates would be transported over that distance in every pass
       double const z_first = c.track.sites.front().z;
-      state from           = seed_state;
+      state from           = sd.state;
       if (pass > 0) {
         auto const& st = best->track.fit.states;
         from           = std::abs(st.back().z - z_first) < std::abs(st.front().z - z_first) ? st.back() : st.front();

@@ -22,8 +22,7 @@
  * position of its hit in the `tracker_hits` store, which is the position of the digit, since the store holds one hit
  * per digit in digit order.
  *
- * The seed (sand::tracker::seed) is converted by the seed library (seeding/seed_fit_interface.hpp) with the state
- * copy of this file. See docs/kalman/usage.md, sections "Conversion to tracker::track" and "Seeds".
+ * See docs/kalman/usage.md, section "Conversion to tracker::track".
  */
 
 namespace sand::tracker::kalman {
@@ -106,7 +105,7 @@ namespace sand::tracker::kalman {
 
   /**
    * @brief Write the parameters and the covariance of a Kalman state into the arrays of a stored state, those of
-   *        sand::tracker::track::site and sand::tracker::seed, through the table of the two layouts.
+   *        sand::tracker::track::site, through the table of the two layouts.
    * @param st         The state; its z and direction are not written
    * @param values     The parameters, indexed by sand::tracker::track::state_index
    * @param covariance The covariance, lower triangle by rows (sand::tracker::track::covariance_index())

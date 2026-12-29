@@ -21,14 +21,16 @@ What the library does not do:
   (`geoinfo::tracker_info::wire`);
 - no configuration in the functions: they take field, material, constants of the wire and settings as arguments. Each of
   them has its own global in a job: the field `sand::geoinfo`, the material `sand::tracker::tracker_material`, the
-  constants of the wires `sand::tracker::tracker_calibration`, the step of the propagation and the settings of the
-  deterministic annealing filter the engine ([The fit](#the-fit)).
+  constants of the wires `sand::tracker::tracker_calibration`, the settings of the deterministic annealing filter the
+  engine. `sand::tracker::tracker_kalman` has the step of the propagation, and gives it together with the field and the
+  material ([The fit](#the-fit)).
 
-The library is two targets: the formulas, `sand_tracker_tracker_kalman`, in `src/data/tracker/tracker_kalman/`
-(`<tracker_kalman/...>`), and the fit, `sand_tracker_kalman_engine`, in `src/data/tracker/kalman_engine/`, offered by
-the global `sand::tracker::kalman::engine` (rule 12 of [the architecture of the chain](../tracker/architecture.md)). The
-second has the annealing filter in `kalman/` (`<kalman_engine/kalman/...>`), the bridge to the tracker types in
-`kalman_bridge/` (`<kalman_engine/kalman_bridge/...>`) and the global itself (`<kalman_engine/engine.hpp>`):
+The library is two targets: the formulas and the global `sand::tracker::tracker_kalman`,
+`sand_tracker_tracker_kalman`, in `src/data/tracker/tracker_kalman/` (`<tracker_kalman/...>`), and the fit,
+`sand_tracker_kalman_engine`, in `src/data/tracker/kalman_engine/`, offered by the global
+`sand::tracker::kalman::engine` (rule 12 of [the architecture of the chain](../tracker/architecture.md)). The second has
+the annealing filter in `kalman/` (`<kalman_engine/kalman/...>`), the bridge to the tracker types in `kalman_bridge/`
+(`<kalman_engine/kalman_bridge/...>`) and the global itself (`<kalman_engine/engine.hpp>`):
 
 - the formulas, plain functions, one file per concept: `propagation.hpp`, `multiple_scattering.hpp`, `energy_loss.hpp`,
   `material_step.hpp`, `expected_measurement.hpp` and `update.hpp`. They work on `sand::tracker::state`
@@ -39,8 +41,9 @@ second has the annealing filter in `kalman/` (`<kalman_engine/kalman/...>`), the
   Geant4 installation (header only), on `sand_geoinfo`, on `sand_magnetic_field` and on the types of the material
   component, `sand_material` ([src/data/common/material](../../src/data/common/material/README.md)); not on the material
   table (`sand_material_table`, which links the Geant4 materials library);
+- the global of the propagations, `tracker_kalman.hpp`;
 - the fit: `smoother.hpp`, `track.hpp` and `daf.hpp`;
-- the global: `engine.hpp`, the complex data object with the settings;
+- the global of the fit: `engine.hpp`, the complex data object with the settings;
 - the bridge: `track_conversion.hpp` (the conversions between `kalman::track` and
   `sand::tracker::track`, [Conversion to tracker::track](#conversion-to-trackertrack), and the copy of a state into
   the arrays of a stored state), `hypothesis_summary.hpp` (`add_hypothesis_fit()`)
@@ -54,19 +57,17 @@ tests reach it in the build tree. A module links `sand_tracker_kalman_engine` an
 ## The fit
 
 **Engine.** Header `engine.hpp`, target `sand_tracker_kalman_engine`. `sand::tracker::kalman::engine` is a global,
-unique complex data object: configured once per job, and every module sees the same instance. It has the settings of the
-fit only: the largest step of the propagation (`max_step()`) and the settings of the deterministic annealing filter
-(`daf_settings()`). It is immutable after construction, so many modules and threads can read it at once.
+unique complex data object: configured once per job, and every module sees the same instance. It has only the settings
+of the deterministic annealing filter (`daf_settings()`). It is immutable after construction, so many modules and
+threads can read it at once.
 
-**Arguments that go together.** The field, the material and the step are the same in every propagation of a job. A
-module puts them in a `propagation_setup` (`propagation.hpp`), and adds the settings of the annealing filter in a
-`fit_setup` (`daf.hpp`):
+**Arguments that go together.** The field, the material and the step are the same in every propagation of a job. The
+global `sand::tracker::tracker_kalman` (`tracker_kalman.hpp`) gives them as a `propagation_setup` (`propagation.hpp`),
+and a module adds the settings of the annealing filter in a `fit_setup` (`daf.hpp`):
 
 ```cpp
-auto const& engine = instance<sand::tracker::kalman::engine>();
-fit_setup const setup{
-    {instance<sand::geoinfo>().field(), instance<sand::tracker::tracker_material>().model(), engine.max_step()},
-    engine.daf_settings()};
+fit_setup const setup{instance<sand::tracker::tracker_kalman>().propagation(),
+                      instance<sand::tracker::kalman::engine>().daf_settings()};
 ```
 
 The setup refers to the field and to the material of the globals. The constants of the wires are not in it: each
@@ -141,12 +142,12 @@ Issue 174 lifts the rejection. The limit is listed in
 
 ## Configuration
 
-The engine is configured in the `"globals"` section of the job. A fit also needs `sand::geoinfo` with a field,
-`sand::tracker::tracker_calibration` for the constants of the wires,
+The engine is configured in the `"globals"` section of the job. A fit also needs `sand::tracker::tracker_kalman` for
+the propagations, `sand::geoinfo` with a field, `sand::tracker::tracker_calibration` for the constants of the wires,
 `sand::tracker::tracker_material` for the material, which with `"map"` needs `sand::material_table`, and
 `sand::root_tgeomanager` for the geometry;
 modules that choose the particle of a fit need `sand::particle_table`, with the extra table for the light nuclei.
-Every key of the engine is required:
+Every key of `sand::tracker::tracker_kalman` and of the engine is required:
 
 ```json
 "globals" : {
@@ -157,8 +158,8 @@ Every key of the engine is required:
   "sand::tracker::tracker_calibration" : { "drift_velocity" : 0.05, "wire_velocity" : 200.0,
                                            "time_resolution" : 3.5, "t0" : 0.0 },
   "sand::tracker::tracker_material" : { "type" : "map" },
+  "sand::tracker::tracker_kalman" : { "max_step" : 50.0 },
   "sand::tracker::kalman::engine" : {
-    "max_step" : 50.0,
     "daf" : { "temperatures" : [81, 81, 9, 4, 1, 1], "chi2_cut" : 9.0, "max_iterations" : 10,
               "convergence_threshold" : 0.001, "min_weight" : 0.001, "anneal_variance" : true,
               "initial_weights" : "equal", "final_prior_scale" : 1e4 }
@@ -166,9 +167,13 @@ Every key of the engine is required:
 }
 ```
 
+The key of `sand::tracker::tracker_kalman` is `max_step` [mm], the largest Runge-Kutta step. A job of before issue 212,
+with `max_step` in the engine, stops: `sand::tracker::kalman::engine: unknown key 'max_step'`.
+
+The keys of the engine:
+
 | Parameter Name                | Type       | Unit  | Description                                                       |
 |-------------------------------|------------|-------|-------------------------------------------------------------------|
-| `max_step`                    | `double`   | mm    | Maximum Runge-Kutta step.                                         |
 | `daf.temperatures`            | `double[]` |       | Annealing schedule, one pass per temperature ([Deterministic annealing filter](daf.md)).      |
 | `daf.chi2_cut`                | `double`   |       | Cutoff chi2 of the weights.                                       |
 | `daf.max_iterations`          | `int`      |       | Maximum number of extra passes at T = 1.                          |
@@ -197,7 +202,7 @@ values.
 
 **No defaults in the code.** The struct `daf_config` has no default values: its members start not set (NaN,
 `s_unset_int`, no temperature), which its `check()` rejects. `propagate_to_plane()` has no default step. The settings
-are checked once, by their owner: the engine reads and checks every key (`common/utils/settings_reader.h`);
+are checked once, by their owner: the two globals read and check every key (`common/utils/settings_reader.h`);
 `propagate_to_plane()` and `daf_fit()` do not check them again (their precondition). Every key of the configuration is
 required: a missing key is a `std::invalid_argument` that names it with its full path (for example `daf.chi2_cut`), and
 unknown keys are rejected, so a misspelt key is an error and not a silent default. Code that builds the structs directly
@@ -208,7 +213,7 @@ fixed numbers are the empirical constants of the Highland formula, `s_highland_e
 
 ## How a module uses it
 
-A process links `sand_tracker_kalman_engine` and `sand_tracker_tracker_material` in its CMakeLists. One step of a
+A process links `sand_tracker_kalman_engine` and `sand_tracker_tracker_kalman` in its CMakeLists. One step of a
 forward fit, as a reconstruction module would write it (steps 1 to 3 of
 [The Kalman filter in brief](kalman_in_brief.md)), and then the fit of a whole track with the deterministic annealing
 filter:
@@ -336,13 +341,10 @@ The conversion to `sand::reco::track` (`include/common/track.h`) waits for a con
 ## Seeds
 
 `sand::tracker::seed` (`include/tracker/seed.h`) is the contract between the seeders and the fit (see
-`docs/tracker/pattern_recognition.md`, section "Seeds"): a state on a plane z, its covariance, its time window, the
-keys of its hits, and a chi2 and ndf. The seed library (`sand_tracker_seeding`, namespace `sand::tracker::seeding`)
-converts it and computes its quality, in `seeding/seed_fit_interface.hpp`, with the state copy of the bridge
-(`write_stored_state()` and `read_stored_state()` of `track_conversion.hpp`):
+`docs/tracker/pattern_recognition.md`, section "Seeds"): the `sand::tracker::state` that starts the fit, the index of
+its slice, the keys of its hits, and a chi2 and ndf. The seed library (`sand_tracker_seeding`, namespace
+`sand::tracker::seeding`) computes its quality, in `seeding/seed_fit_interface.hpp`:
 
-- `to_kalman_state(seed)` gives the `sand::tracker::state` that starts the fit (the same layout table as the tracks);
-  `set_seed_state(seed, state)` writes a state into a seed;
 - `seed_quality(seed, located_hits, field, max_step)` (the hits as `located_hit`, one per key of the seed and in its
   order; an overload takes the store, `sand::geoinfo::tracker_info` and the calibration of the wires and builds them)
   returns `{reason, chi2, ndf}`, the only source of the chi2 and ndf of a seed. Each hit is predicted with the
@@ -366,11 +368,12 @@ of a seed is massless: it has a time of flight, at beta = 1, but no energy loss.
 using namespace sand::tracker::seeding;
 
 seed sd;
-set_seed_state(sd, fitted_state);
+sd.state = fitted_state;
 sd.hits = keys_of_the_hits; // sorted, each once
 auto const& geo = instance<sand::geoinfo>();
-auto const q = seed_quality(sd, hits, geo.tracker(), instance<sand::tracker::tracker_calibration>(), geo.field(),
-                            instance<sand::tracker::kalman::engine>().max_step());
+auto const& propagation = instance<sand::tracker::tracker_kalman>().propagation();
+auto const q = seed_quality(sd, hits, geo.tracker(), instance<sand::tracker::tracker_calibration>(),
+                            propagation.field, propagation.max_step);
 if (!q.ok()) {
   UFW_DEBUG("{}", q.reason); // drop the seed
 } else {

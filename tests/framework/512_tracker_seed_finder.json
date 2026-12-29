@@ -17,14 +17,7 @@
       "drift_velocity" : 0.05, "wire_velocity" : 200.0, "time_resolution" : 3.5, "t0" : 0.0
     },
     "sand::tracker::tracker_material" : { "type" : "none" },
-    "sand::tracker::kalman::engine" : {
-      "max_step" : 50.0,
-      "daf" : {
-        "temperatures" : [81.0, 81.0, 9.0, 4.0, 1.0, 1.0], "chi2_cut" : 9.0, "max_iterations" : 10,
-        "convergence_threshold" : 0.001, "min_weight" : 0.001, "anneal_variance" : true,
-        "initial_weights" : "equal", "final_prior_scale" : 10000.0
-      }
-    },
+    "sand::tracker::tracker_kalman" : { "max_step" : 50.0 },
     "sand::tracker::seeding::seed_builder" : {
       "points" : { "max_chi2" : 9.0, "min_crossing" : 0.05 },
       "triplets" : { "max_gap" : 1, "max_slope" : 2.0, "max_line_chi2" : 9.0 },

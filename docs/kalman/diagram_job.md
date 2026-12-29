@@ -11,13 +11,15 @@ flowchart TD
     CFG --> PT[sand particle_table with the light nuclei]
     TGEO --> GEO[sand geoinfo, field from the field_model key, tracker_info with the station layers]
     TGEO --> MT[sand material_table, properties of every material]
-    CFG --> ENG[Kalman engine, max_step and daf settings]
+    CFG --> PROP[tracker_kalman: max_step, with the field and the material]
+    CFG --> ENG[Kalman engine, daf settings]
     CFG --> CAL[tracker_calibration, the constants of the wires]
     CFG --> MAT
     GEO -->|tracker_info| MAT[tracker_material, the layers of the stations]
     MT --> MAT
-    GEO -->|field| SET[fit_setup: field, material, max_step, daf settings]
-    MAT -->|material| SET
+    GEO -->|field| PROP
+    MAT -->|material| PROP
+    PROP -->|propagation| SET[fit_setup: field, material, max_step, daf settings]
     ENG --> SET
     PT -->|at| TRK[kalman track with the particle and the sites with their candidates]
     CAL -->|at the wire of each candidate| TRK

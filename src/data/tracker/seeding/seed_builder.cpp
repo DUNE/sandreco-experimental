@@ -2,9 +2,9 @@
 #include "triplet_seeding.hpp"
 
 #include <geoinfo/geoinfo.hpp>
-#include <kalman_engine/engine.hpp>
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
 #include <tracker_calibration/tracker_calibration.hpp>
+#include <tracker_kalman/tracker_kalman.hpp>
 #include <tracker/state.h>
 
 #include <common/utils/settings_reader.h>
@@ -65,23 +65,23 @@ namespace sand::tracker::seeding {
     : m_settings(std::make_unique<const triplets::triplet_settings>(read_settings(cfg))),
       m_geo(ufw::context::current()->instance<sand::geoinfo>()),
       m_calibration(ufw::context::current()->instance<tracker_calibration>()),
-      m_max_step(ufw::context::current()->instance<kalman::engine>().max_step()) {
+      m_propagation(ufw::context::current()->instance<tracker_kalman>().propagation()) {
     UFW_INFO("{}: {} stations; field of sand::geoinfo: {}.", s_name, m_geo.tracker().stations().size(),
-             m_geo.field().description());
+             m_propagation.field.description());
   }
 
   seed_builder::~seed_builder() = default;
 
   build_result seed_builder::build(const tracker_hits& hits, const std::vector<tracker_hits_index>& keys,
-                                   std::size_t window, const reco::timerange& range) const {
+                                   std::size_t slice, const reco::timerange& range) const {
     std::vector<kalman::located_hit> located;
     located.reserve(keys.size());
     for (auto const& key : keys) {
       located.push_back(kalman::make_located_hit(key, hits, m_geo.tracker(), m_calibration));
     }
     build_result r;
-    r.seeds = triplets::build_triplet_seeds(hits, located, window, range, m_geo.field(), m_max_step, *m_settings,
-                                            r.quality_failed);
+    r.seeds = triplets::build_triplet_seeds(hits, located, slice, range, m_propagation.field, m_propagation.max_step,
+                                            *m_settings, r.quality_failed);
     return r;
   }
 
