@@ -25,14 +25,14 @@ namespace sand::tracker::validation {
                                 double charge) {
     using tt = sand::tracker::track;
     state_comparison c;
-    double const qop = s.state[tt::QOP];
+    double const qop = s.state.qop();
     double const p   = qop != 0. ? std::abs(charge) / std::abs(qop) : HUGE_VAL;
     c.dp_over_p      = (p - truth.p) / truth.p;
     c.charge_correct = qop != 0. && (qop > 0.) == (truth.qop > 0.);
     std::array<double, tt::state_size> const true_par{truth.x, truth.y, truth.tx, truth.ty, truth.qop, truth.t};
     for (std::size_t k = 0; k < tt::state_size; ++k) {
-      double const var = s.cov(k, k);
-      c.residuals[k]   = s.state[k] - true_par[k];
+      double const var = s.state.cov(k, k);
+      c.residuals[k]   = s.state.par[k] - true_par[k];
       c.pulls[k]       = var > 0. ? c.residuals[k] / std::sqrt(var) : s_nan;
     }
     return c;

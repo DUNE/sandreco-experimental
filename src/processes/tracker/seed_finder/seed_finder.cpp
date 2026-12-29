@@ -21,7 +21,7 @@ namespace sand::tracker {
    *        wide covariance, its momentum from a circle in the bending plane and its time from the TDC of its wires.
    *
    * The second step of the tracker pattern recognition, after the slices of sand::tracker::spill_slicer and before
-   * the track finding. In each slice, called window in the settings and in the seeds:
+   * the track finding. In each slice, called window in the settings:
    *
    * 1. **Station points.** In each view of each station, hits on adjacent wires (sand::geoinfo::tracker_info::wire::
    *    is_adjacent(), restricted to one view) form a group. The groups of three views cross in a point if they agree
@@ -79,7 +79,7 @@ namespace sand::tracker {
    * | Type                                   | Comment                                                       |
    * |----------------------------------------|---------------------------------------------------------------|
    * | `sand::tracker::seeding::seed_builder` | The seed building: settings, stations of sand::geoinfo        |
-   * | `sand::tracker::kalman::engine`        | The step of the propagations of the seeds                     |
+   * | `sand::tracker::tracker_kalman`        | The field and the step of the propagations of the seeds       |
    * | `sand::tracker::tracker_calibration`   | The constants of the wires                                    |
    *
    * \subsection Requirements

@@ -41,7 +41,7 @@ BOOST_AUTO_TEST_CASE(summary) {
   auto const s = read_summary();
   BOOST_TEST(s.at("label").get<std::string>() == "512 test sample");
   BOOST_TEST(s.at("events").get<int>() == 3);
-  BOOST_TEST(s.at("windows").get<int>() == 3);
+  BOOST_TEST(s.at("slices").get<int>() == 3);
   BOOST_TEST(s.at("settings").at("min_hits").get<int>() == 10);
   BOOST_TEST(s.at("settings").at("min_stations_with_digits").get<int>() == 2);
   BOOST_TEST(s.at("settings").at("min_purity").get<double>() == 0.5);
@@ -86,7 +86,7 @@ BOOST_AUTO_TEST_CASE(root_file) {
   BOOST_REQUIRE(pairs);
   BOOST_TEST(seeds->GetEntries() == 11);
   BOOST_TEST(particles->GetEntries() == 5);
-  // Pairs of matched seeds in one window: 3 and 8 seeds in the windows of events 0 and 1, if all are matched
+  // Pairs of matched seeds in one slice: 3 and 8 seeds in the slices of events 0 and 1, if all are matched
   auto const s = read_summary();
   BOOST_TEST(pairs->GetEntries()
              == s.at("pairs_same_interaction").at("pairs").get<int>()

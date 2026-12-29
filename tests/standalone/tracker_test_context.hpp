@@ -38,15 +38,8 @@ namespace sand::test {
     return {{"drift_velocity", 0.05}, {"wire_velocity", 200.}, {"time_resolution", 3.5}, {"t0", t0}};
   }
 
-  /// The configuration of sand::tracker::kalman::engine of the tests: that of the framework tests
-  inline ufw::json tracker_engine_config() {
-    return ufw::json::parse(R"({
-      "max_step" : 50.0,
-      "daf" : { "temperatures" : [81.0, 81.0, 9.0, 4.0, 1.0, 1.0], "chi2_cut" : 9.0, "max_iterations" : 10,
-                "convergence_threshold" : 0.001, "min_weight" : 0.001, "anneal_variance" : true,
-                "initial_weights" : "equal", "final_prior_scale" : 10000.0 }
-    })");
-  }
+  /// The configuration of sand::tracker::tracker_kalman of the tests: that of the framework tests
+  inline ufw::json tracker_kalman_config() { return {{"max_step", 50.}}; }
 
   /// The crossing interval of a hit, as sand::tracker::hit_builder makes it
   inline sand::reco::timerange crossing_interval(double tdc, double max_radius, double wire_length,
@@ -87,7 +80,8 @@ namespace sand::test {
              {{"geometry", data_dir + "/test/SAND_opt3_DRIFT1.sand-events-in-sand_inner_volume.2.edep.root"}}},
             {"sand::geoinfo", tracker_geoinfo_config()},
             {"sand::tracker::tracker_calibration", tracker_calibration_config()},
-            {"sand::tracker::kalman::engine", tracker_engine_config()},
+            {"sand::tracker::tracker_material", {{"type", "none"}}},
+            {"sand::tracker::tracker_kalman", tracker_kalman_config()},
             {"sand::tracker::seeding::seed_builder", tracker_seed_builder_config()}}},
           {"contexts", {{"keys", 1}}}});
       ctx.before_run();

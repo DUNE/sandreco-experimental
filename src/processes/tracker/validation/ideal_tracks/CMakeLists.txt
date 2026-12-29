@@ -4,4 +4,4 @@ target_sources(sand_tracker_ideal_tracks PRIVATE ideal_tracks.cpp)
 
 target_link_libraries(sand_tracker_ideal_tracks PRIVATE sand_edep_reader sand_geoinfo sand_particle_table
                                                         sand_root_tgeomanager sand_tracker_kalman_engine
-                                                        sand_tracker_mc_truth sand_tracker_tracker_material)
+                                                        sand_tracker_mc_truth sand_tracker_tracker_kalman)

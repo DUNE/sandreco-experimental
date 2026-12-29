@@ -44,6 +44,8 @@ namespace {
   /// Field of sand::geoinfo [T]: three components, so that each of them is checked
   double constexpr bx = 0.6, by = 0.05, bz = -0.02;
 
+  double constexpr max_step = 20.; ///< Largest Runge-Kutta step [mm]
+
   /// The job context: geometry, geoinfo with a field and the material table, as globals. One for the whole test
   /// program.
   void context() {
@@ -68,7 +70,6 @@ namespace {
 
   ufw::config full_config() {
     return ufw::json::parse(R"({
-      "max_step" : 20.0,
       "daf" : { "temperatures" : [50, 5, 1], "chi2_cut" : 12.0, "max_iterations" : 4, "convergence_threshold" : 0.01,
                 "min_weight" : 0.0001, "anneal_variance" : false, "initial_weights" : "prediction",
                 "final_prior_scale" : 100.0 }
@@ -100,11 +101,9 @@ BOOST_AUTO_TEST_CASE(missing_keys) {
     BOOST_CHECK_MESSAGE(contains(what, "sand::tracker::kalman::engine: missing required key '" + name + "'"),
                         "the error for a missing '" << name << "' does not name it: '" << what << "'");
   };
-  for (std::string const key : {"max_step", "daf"}) {
-    ufw::config cfg = full_config();
-    cfg.erase(key);
-    check_missing(cfg, key);
-  }
+  ufw::config without_daf = full_config();
+  without_daf.erase("daf");
+  check_missing(without_daf, "daf");
   for (std::string const key : {"temperatures", "chi2_cut", "max_iterations", "convergence_threshold", "min_weight",
                                 "anneal_variance", "initial_weights", "final_prior_scale"}) {
     ufw::config cfg = full_config();
@@ -116,7 +115,6 @@ BOOST_AUTO_TEST_CASE(missing_keys) {
 // The engine has the configured values.
 BOOST_AUTO_TEST_CASE(configured_values) {
   engine const kf(full_config());
-  BOOST_CHECK_EQUAL(kf.max_step(), 20.);
   auto const& ds = kf.daf_settings();
   BOOST_CHECK(ds.temperatures == std::vector<double>({50., 5., 1.}));
   BOOST_CHECK_EQUAL(ds.chi2_cut, 12.);
@@ -144,9 +142,6 @@ BOOST_AUTO_TEST_CASE(wrong_type_and_out_of_range) {
     ufw::json value;
   };
   bad const cases[] = {
-      {"max_step", "50"},
-      {"max_step", 0.},
-      {"max_step", -1.},
       {"daf.temperatures", 9.},
       {"daf.temperatures", ufw::json::array()},
       {"daf.temperatures", ufw::json::parse("[9, 0]")},
@@ -174,11 +169,7 @@ BOOST_AUTO_TEST_CASE(wrong_type_and_out_of_range) {
     std::string const key = c.key;
     BOOST_TEST_CONTEXT(key << " = " << c.value.dump()) {
       ufw::config cfg = full_config();
-      if (key.rfind("daf.", 0) == 0) {
-        cfg.at("daf")[key.substr(4)] = c.value;
-      } else {
-        cfg[key] = c.value;
-      }
+      cfg.at("daf")[key.substr(std::string("daf.").size())] = c.value;
       auto const what = error_of(cfg);
       BOOST_CHECK_MESSAGE(contains(what, "sand::tracker::kalman::engine: '" + key + "'"), "unexpected: " << what);
     }
@@ -186,9 +177,9 @@ BOOST_AUTO_TEST_CASE(wrong_type_and_out_of_range) {
 }
 
 // An unknown key is rejected and named, so that a misspelt key is not silently ignored. Among them the keys of the
-// field, the calibration and the material, which are globals of their own.
+// step, the field, the calibration and the material, which are in globals of their own.
 BOOST_AUTO_TEST_CASE(unknown_keys) {
-  for (std::string const key : {"max_steps", "propagator", "calibration", "material_model", "field"}) {
+  for (std::string const key : {"max_step", "max_steps", "propagator", "calibration", "material_model", "field"}) {
     ufw::config cfg = full_config();
     cfg[key]        = ufw::json::object();
     BOOST_CHECK_MESSAGE(contains(error_of(cfg), "sand::tracker::kalman::engine: unknown key '" + key + "'"),
@@ -223,7 +214,7 @@ BOOST_AUTO_TEST_CASE(fit_with_station_material) {
   engine const kf(full_config());
   auto const layers = all_layers();
   sand::tracker::wire_calibration const calibration{0.05, 200., 3.5, 12.};
-  fit_setup const setup{{ufw::context::current()->instance<sand::geoinfo>().field(), material(), kf.max_step()},
+  fit_setup const setup{{ufw::context::current()->instance<sand::geoinfo>().field(), material(), max_step},
                         kf.daf_settings()};
 
   state truth;

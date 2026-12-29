@@ -8,8 +8,8 @@ steps that follow will add their sections.
 
 A spill lasts about 10 µs: the tracker sees the particles of the interactions in its targets and of interactions in the
 rest of the detector (the ECAL, the magnet, the rock), at different times. Seed and track finding work on groups of
-hits compatible in time: the slices of the spill. The studies on this page, the settings of the seeds and the summaries
-of the validation call a slice a *time window*.
+hits compatible in time: the slices of the spill. The studies on this page and the settings of the seeds
+call a slice a *time window*.
 
 ### Module
 
@@ -159,16 +159,12 @@ and the track fit: plain ROOT-streamable data, with no dependence on the Kalman 
 algorithm that made it (one collection per seeder). A new seeder fills it and the Kalman fit consumes it with no change
 of interface.
 
-- `z` [mm]: the plane of the state, a global z; `z_direction`: +1 or -1, the sign of p_z (the seed finder of this
-  page sets +1: motion downstream).
-- `state`: the global frame of `sand::geoinfo`, at `z`, in the layout of `sand::tracker::track`, named indices
-  `track::X`, `track::Y` [mm], `track::TX`, `track::TY` (dx/dz, dy/dz), `track::QOP` [1/MeV, q in units of e],
-  `track::T` [ns]: the time at which the particle crosses `z`, with the time of flight at beta = 1
-  (`seeding::s_seed_time_particle`) between the seed plane and its wires.
-- `covariance`: the uncertainty of the state that the seeder gives the fit, the prior and search window of the track
-  finding, not the error of a fit (it may be wider); lower triangle by rows, `cov(i, j)`, `set_cov(i, j, v)`; it may
-  be non-diagonal.
-- `window`: the index of its slice in the slices of the spill; `hits`: the keys of its hits in the `tracker_hits` store,
+- `state`: a `sand::tracker::state` ([State x and covariance C](../kalman/conventions.md#state-x-and-covariance-c)), in
+  the global frame of `sand::geoinfo`, on the plane of the most downstream wires for the seed finder of this page, which
+  sets the motion downstream. The time follows on another plane with the time of flight at beta = 1
+  (`seeding::s_seed_time_particle`). Its covariance is the uncertainty of the state that the seeder gives the fit, the
+  prior and search window of the track finding, not the error of a fit (it may be wider); it may be non-diagonal.
+- `slice`: the index of its slice in the slices of the spill; `hits`: the keys of its hits in the `tracker_hits` store,
   sorted, each once, exactly the hits of its quality (a hit may belong to several seeds).
 - `chi2`, `ndf`: the quality of the state on its hits, computed only by `seeding::seed_quality()` (below); ndf >= 1,
   so a seed has at least 7 hits.
@@ -180,10 +176,9 @@ views of the stations of a seed).
 ### Quality of a seed: seeding::seed_quality()
 
 `sand::tracker::seeding::seed_quality(seed, located_hits, field, max_step)` (`seeding/seed_fit_interface.hpp`, library
-`sand_tracker_seeding`, next to the seed conversions `to_kalman_state(seed)` and `set_seed_state()`) returns
-{reason, chi2, ndf}. The hits are `kalman::located_hit`, one per key of the seed and in the order of `seed.hits`, so
-that the chi2 is summed in that order; the triplet seeder has them already. An overload takes the store,
-`sand::geoinfo::tracker_info` and the calibration of the wires, checks the keys and builds them with
+`sand_tracker_seeding`) returns {reason, chi2, ndf}. The hits are `kalman::located_hit`, one per key of the seed and in
+the order of `seed.hits`, so that the chi2 is summed in that order; the triplet seeder has them already. An overload
+takes the store, `sand::geoinfo::tracker_info` and the calibration of the wires, checks the keys and builds them with
 `make_located_hit()`. For each hit the seed state is propagated in the field only
 (`kalman::propagate_to_plane_without_material()`, beta = 1), to the plane of its wire, and the TDC is compared with the
 measurement model of the DAF:
@@ -226,7 +221,7 @@ library is organised by role:
 | `utilities/wire_groups.hpp`, `utilities/station_points.hpp`, `utilities/bending_frame.hpp`, `utilities/seed_time_fit.hpp` | `sand::tracker::seeding` | the parts common to any seeder, one file per concept: the groups of adjacent wires, the station points, the bending frame of the field and the fit of the TDC of the wires (`fit_seed()`, from any starting state) |
 | `triplet_seeding.hpp` | `sand::tracker::seeding::triplets` | the triplet seeder: its settings (`triplet_settings`) and `build_triplet_seeds()`, the chaining of the steps on the hits of one window; the triplets of station points are internal to `triplet_seeding.cpp`, their circle is `detail::circle_state()`, tested on its own (rule 10) |
 | `seed_builder.hpp` | `sand::tracker::seeding` | the global, which reads the settings and runs the triplet seeder |
-| `seed_fit_interface.hpp` | `sand::tracker::seeding` | the seed as the Kalman fit takes it: `to_kalman_state(seed)`, `set_seed_state()`, `s_seed_time_particle` and `seed_quality()`, used by every seeder, the track finding and the validation |
+| `seed_fit_interface.hpp` | `sand::tracker::seeding` | the quality of a seed, `seed_quality()`, and the particle of its time, `s_seed_time_particle`, used by every seeder |
 
 Another seeder goes in its own pair of files and namespace, next to the triplets, and uses the utilities only. Only
 `seed_builder.hpp` and `seed_fit_interface.hpp` are installed, what the modules use (rule 11 of
@@ -431,9 +426,10 @@ study material is outside the repository (issue 189).
   configuration read into its settings, other values, missing keys, invalid values (`std::invalid_argument`),
   `min_wires` 6 refused and 7 accepted.
 - `seed_builder_selection` (same folder): the selection of the triplets through `seed_builder::build()`, in a context
-  with `sand::geoinfo`, the engine and the global, on hits computed from known tracks on the wires of the test geometry
-  (in each plane the wire nearest to the track, the TDC that the measurement model predicts, the crossing interval of
-  the hit builder): a track on three stations gives one seed on its nine hits, its state within three standard
+  with `sand::geoinfo`, `sand::tracker::tracker_kalman` and the global, on hits computed from known tracks on the wires
+  of the test geometry (in each plane the wire nearest to the track, the TDC that the measurement model predicts, the
+  crossing interval of the hit builder): a track on three stations gives one seed on its nine hits, its state within
+  three standard
   deviations of the seed covariance from the true state and the sign of its charge right; two tracks apart give two
   seeds, each on the hits of one track; two planes per station (six wires, below `min_wires`) and nine wires on
   stations two apart (no triplet with `max_gap` 1) give no seed; the keys in other orders and the hits in the reverse
@@ -455,7 +451,7 @@ study material is outside the repository (issue 189).
 - `validation_truth_comparison` (`tests/standalone/validation`): residuals, pulls, dp/p and charge of a seed.
 - `512_tracker_seed_finder`, `513_tracker_seed_finder_rerun` and `512_tracker_seed_validation_output` (framework):
   digitization, hit builder, slicer and seed finder on the first three events of the test sample of the image; the seeds
-  agree with an independent check (hits in their window, finite state, positive diagonal covariance, time in the window;
+  agree with an independent check (hits in their slice, finite state, positive diagonal covariance, time in the window;
   ndf >= 1, ndf = hits - 6, `seed_quality()` recomputed ok and its chi2 and ndf equal bit
   for bit, chi2 / ndf within `max_chi2_ndf`), are written to ROOT; a second run of the chain and the seeds read back
   from the ROOT file are identical bit for bit; the validation of the seeds runs on them and found no seed whose
@@ -475,8 +471,8 @@ will plug into the same `algorithm` key.
 `sand::tracker::spill_slicer` and the seeds of `sand::tracker::seed_finder`, and produces the tracks. The common part is
 in `finding.hpp`, the step "road_daf" in `road_daf.hpp`, both files of the module (rule 1 of
 [architecture.md](architecture.md): code used by one module only is in its folder) and usable without the framework; the
-propagations and the fits use the field, the material, the constants of the wires and the settings of
-`sand::tracker::kalman::engine` from their globals: the finder has no copy of them.
+propagations and the fits use the field, the material and the step of `sand::tracker::tracker_kalman`, the constants
+of the wires and the settings of `sand::tracker::kalman::engine` from their globals: the finder has no copy of them.
 
 ```json
 {
@@ -548,7 +544,7 @@ acceptance, iterations, output) is common.
 
 `sand::tracker::finding::road_daf()`:
 
-1. **Road.** From the seed state with its covariance (`seeding::to_kalman_state(seed)`), the state is propagated plane
+1. **Road.** From the seed state with its covariance (`seed.state`), the state is propagated plane
    by plane, downstream and upstream (field, material, pion), only to the planes that have free
    hits (`build_road()`). Each hit of the plane passes two gates and then gives its two side candidates to the site of
    the plane:

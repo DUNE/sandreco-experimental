@@ -1,7 +1,7 @@
 // First: it includes common/version.h (through the sandreco data headers) before the ufw headers
 #include "seed_fit_interface.hpp"
 
-#include <kalman_engine/kalman_bridge/track_conversion.hpp>
+#include <kalman_engine/kalman/daf.hpp>
 #include <tracker_kalman/expected_measurement.hpp>
 #include <tracker_kalman/propagation.hpp>
 
@@ -17,33 +17,6 @@
 #include <vector>
 
 namespace sand::tracker::seeding {
-
-  namespace {
-
-    z_direction to_z_direction(int sign_of_pz) {
-      if (sign_of_pz != +1 && sign_of_pz != -1) {
-        UFW_EXCEPT(
-            std::invalid_argument,
-            fmt::format("sand::tracker::seeding: the direction of p_z of a seed must be +1 or -1, got {}", sign_of_pz));
-      }
-      return static_cast<z_direction>(sign_of_pz);
-    }
-
-  } // namespace
-
-  state to_kalman_state(const sand::tracker::seed& s) {
-    state out;
-    out.z         = s.z;
-    out.motion    = to_z_direction(s.z_direction);
-    kalman::read_stored_state(s.state, s.covariance, out);
-    return out;
-  }
-
-  void set_seed_state(sand::tracker::seed& s, const state& st) {
-    s.z           = st.z;
-    s.z_direction = sign(st.motion);
-    kalman::write_stored_state(st, s.state, s.covariance);
-  }
 
   seed_quality_result seed_quality(const sand::tracker::seed& s,
                                    const std::vector<sand::tracker::kalman::located_hit>& hits,
@@ -72,9 +45,8 @@ namespace sand::tracker::seeding {
     if (std::adjacent_find(positions.begin(), positions.end()) != positions.end()) {
       UFW_EXCEPT(std::invalid_argument, fmt::format("{}: the seed has a hit twice", name));
     }
-    state const st = to_kalman_state(s);
-    if (!std::isfinite(st.z)
-        || std::any_of(s.state.begin(), s.state.end(), [](double x) { return !std::isfinite(x); })) {
+    auto const& par = s.state.par;
+    if (!std::isfinite(s.state.z) || std::any_of(par.begin(), par.end(), [](double x) { return !std::isfinite(x); })) {
       UFW_EXCEPT(std::invalid_argument, fmt::format("{}: the state of the seed is not finite", name));
     }
     seed_quality_result q;
@@ -87,11 +59,11 @@ namespace sand::tracker::seeding {
     };
     for (auto const& h : hits) {
       double const z   = h.wire->z();
-      auto const there = kalman::propagate_to_plane_without_material(st, z, s_seed_time_particle, field, max_step);
+      auto const there = kalman::propagate_to_plane_without_material(s.state, z, s_seed_time_particle, field, max_step);
       if (!there) {
         return failure(fmt::format("{}: the propagation of the seed from z = {} mm to the plane z = {} mm of the wire "
                                    "of hit {} failed",
-                                   name, st.z, z, h.hit));
+                                   name, s.state.z, z, h.hit));
       }
       // The unsigned distance: the side is the one of the state
       int const side = kalman::wire_side(there->state, *h.wire);

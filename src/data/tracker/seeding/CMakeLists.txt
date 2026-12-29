@@ -7,11 +7,11 @@
 #  - triplet_seeding.hpp (sand::tracker::seeding::triplets): the triplet seeder: triplets of station points, its
 #    settings and build_triplet_seeds(), the chaining of the steps on the hits of one time window;
 #  - seed_builder.hpp: the global, configured once in "globals", with the settings;
-#  - seed_fit_interface.hpp (sand::tracker::seeding): the seed as the Kalman fit takes it, to_kalman_state(),
-#    set_seed_state() and seed_quality(), used by every seeder, the track finding and the validation.
+#  - seed_fit_interface.hpp (sand::tracker::seeding): seed_quality() and the particle of the time of a seed, used by
+#    every seeder.
 # A further seeder goes in its own pair of files and namespace, as the triplets. Each file holds the check() of its
 # settings structures, with the shared checks of common/utils/settings_checks.h.
-# Installed headers (rule 11 of docs/tracker/architecture.md): the global and the seed as the fit takes it, what the
+# Installed headers (rule 11 of docs/tracker/architecture.md): the global and the quality of a seed, what the
 # modules use. The seeders and utilities/ are files of the library: seed_builder holds the settings of the seeder behind
 # a pointer, so its header does not include them; the tests reach them in the build tree.
 

@@ -122,7 +122,8 @@ pass and the site. Failures do not throw. The result is valid only if the outcom
 `track::fit` is empty.
 
 The settings are not checked here: they must pass the `check()` of `daf_config` and
-the step must be positive, which their owner, the engine, checks on its configuration (precondition of `daf_fit()`).
+the step must be positive, which their owners, the engine and `sand::tracker::tracker_kalman`, check on their
+configuration (precondition of `daf_fit()`).
 There is therefore no status for invalid settings; the value `invalid_config` of `sand::tracker::track::fit_status`
 stays in the file format and is not produced.
 
