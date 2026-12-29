@@ -7,8 +7,9 @@ of the engine. The symbols are those of [Notation](conventions.md#notation).
 ## Propagator f
 
 **Definition.** The propagator f_k gives the state on plane k from the state on plane k - 1 by integrating the
-equations of motion of a charged particle in the magnetic field. `propagate(state, z_target, hyp, probe, config)`
-moves a state to another plane with a fourth-order Runge-Kutta in z and transports its covariance ([Propagation matrix F](#propagation-matrix-f)).
+equations of motion of a charged particle in the magnetic field.
+`propagate_to_plane_without_material(state, z, particle, field, max_step)` moves a state to another plane with a
+fourth-order Runge-Kutta in z and transports its covariance ([Propagation matrix F](#propagation-matrix-f)).
 
 **Equations of motion.** For a particle of charge q (in units of e) and momentum p in a static magnetic field, with s
 the path length, P the position and `tau = dP/ds` the unit tangent, the Lorentz force gives
@@ -76,23 +77,23 @@ phi_4 = phi(x(z) + step phi_3,   z + step)
 x(z + step) = x(z) + step/6 (phi_1 + 2 phi_2 + 2 phi_3 + phi_4)
 ```
 
-The field B_i of each stage is read through the `sand::field_probe` at the position (x, y) of the stage state and its
+The field B_i of each stage is read from the `sand::magnetic_field` at the position (x, y) of the stage state and its
 z, so there are four field queries per step. The two middle stages are at different positions (they differ by order step^2), so reading the
 field at both is what makes the scheme a true fourth-order Runge-Kutta also in a non-uniform field: with the field of
 stage 2 reused for stage 3 the error would decrease only as step^2 (the test `fourth_order_in_non_uniform_field`
 checks the order). For a uniform field the two are identical. A negative step propagates towards smaller z.
 
-**Time of flight.** The time t is integrated with the other components, so `propagate()` returns the time on the
-target plane for the particle hypothesis. The path length is not computed: the material step takes the path in each
+**Time of flight.** The time t is integrated with the other components, so `propagate_to_plane()` returns the time on
+the target plane for the particle hypothesis. The path length is not computed: the material step takes the path in each
 layer from its thickness and the slopes ([Material effects](#material-effects)).
 
-**Implementation.** `propagator.hpp`, `propagator.cpp`: `propagate()` does the Runge-Kutta loop and returns a
-`propagation_result` (`out`, `F`), or nothing if the track becomes too steep (|tx| or |ty| above
-`max_slope`); `detail::derivatives()` computes phi (output `f`) and A, with m/|q| in the local `mq`. `propagate()`
-throws `std::invalid_argument` if `max_step` or `max_slope` is not positive ([Configuration](usage.md#configuration)). The comparison with the
+**Implementation.** `propagation.hpp`, `propagation.cpp`: `propagate_to_plane_without_material()` does the Runge-Kutta
+loop and returns a `propagation` (`state`, `jacobian`), or nothing if the track becomes too steep (|tx| or |ty| above
+`s_max_slope`, 1000); `detail::derivatives()` computes phi (output `f`) and A, with m/|q| in the local `mq`. The
+largest step `max_step` is checked by the engine ([Configuration](usage.md#configuration)). The comparison with the
 edep-sim truth is in [Propagator against the edep-sim truth](validation.md#propagator-against-the-edep-sim-truth).
 
-**Approximations.** The field propagation has no material. The overload with a `sand::material_probe` applies the mean
+**Approximations.** The field propagation has no material. `propagate_to_plane()` applies the mean
 energy loss to q/p at the centre of each layer crossed, between field propagations ([Material effects](#material-effects)).
 
 ## Propagation matrix F
@@ -161,10 +162,10 @@ is |v|, `kq` is sigma kappa (q/p) and `g` is the square root; the terms in paren
 
 F transports the covariance as in step 1 of [The Kalman filter in brief](kalman_in_brief.md).
 
-**Implementation.** `propagate()` integrates F together with the state and returns it in `propagation_result::F`;
-the transported covariance is `propagation_result::out.cov`. `A` is computed analytically by `detail::derivatives()`.
-The caller keeps F in `filter_step::F` for the smoother. The pulls of the [toy fits](validation.md#toy-fits) check the transported
-covariance as a whole.
+**Implementation.** `propagate_to_plane()` integrates F together with the state and returns it in
+`propagation::jacobian`; the transported covariance is `propagation::state.cov`. `A` is computed analytically by
+`detail::derivatives()`. The caller keeps F in `filter_step::F` for the smoother. The pulls of the
+[toy fits](validation.md#toy-fits) check the transported covariance as a whole.
 
 **Approximations.** The field is read at every stage, but its derivatives with respect to the position (the field
 gradients) are neglected in A, which is exact for a uniform field.
@@ -174,7 +175,8 @@ gradients) are neglected in A, which is exact for a uniform field.
 **Definition.** Q_k is the 6 x 6 covariance added to the predicted state on plane k for the material crossed from
 plane k - 1. It is the multiple scattering and the fluctuations of the energy loss in the layers of the material
 ([Material effects](#material-effects)). Scattering spreads the slopes, and through them the positions on the following
-planes; the energy-loss fluctuations spread q/p. Without material, or with the field-only `propagate()`, Q_k = 0.
+planes; the energy-loss fluctuations spread q/p. Without material, or with `propagate_to_plane_without_material()`,
+Q_k = 0.
 
 **Formula.** In a layer of radiation length X0, crossed over the path Delta s = Delta z |v| ([Relation to the helix parametrisation](conventions.md#relation-to-the-helix-parametrisation)), the rms of the
 projected scattering angle is the Highland formula (reference [4]) with its logarithm on the radiation lengths T
@@ -214,35 +216,34 @@ All the other elements are zero. The noise of a layer is added after the layer a
 the field propagation that follows ([Material effects](#material-effects)).
 
 **Traversed radiation lengths.** T is approximated by the material crossed along a straight line, given by the
-material model: `sand::material_budget::radiation_lengths(st, position, tx, ty, direction, z_target)` (through a
-`sand::material_probe`), the sum of Delta s / X0 of the layers crossed from the plane of `position` to `z_target`, with
-Delta s = thickness x sqrt(1 + tx^2 + ty^2) at the slopes of the line. As in `crossed_layers()`, the line starts at
-`position`, on its plane z = `position.z()`. The base class implements it on top of `crossed_layers()`, so every model
-has it; a model that walks the geometry can override it. The layers on the two planes follow the interval rule of
+material model: `sand::material_model::radiation_lengths(position, direction, z_target)`, the sum of Delta s / X0 of the
+layers crossed from the plane of `position` to `z_target`, with Delta s = thickness x sqrt(1 + tx^2 + ty^2) at the
+slopes of the line. As in `crossed_layers()`, the line starts at
+`position`, on its plane z = `position.z()`. The layers on the two planes follow the interval rule of
 [Material effects](#material-effects), which depends on the direction of motion only: the same line between the same
 planes gives the same T whichever plane is the start. A straight line is enough: T enters only through 0.038 ln T, and
 an error of 10% on T is about 0.4% on theta0. Where T comes from:
 
-- in a fit, `daf_fit()` (and so `session::fit()`) computes it once, before the first pass, along the straight line of
+- in a fit, `daf_fit()` computes it once, before the first pass, along the straight line of
   the seed (its slopes and direction of motion) from the point of the line on the first site to the last site. This is
   the only place where T is set: no fit function takes it from the caller. The fit uses the same T in every pass and
   propagation and returns it in `daf_result::traversed_radiation_lengths`. A fit along the motion and one against it
   count the same layers; their seeds are at the two ends of the track, so in a field their slopes differ and T differs
   by the change of the path-length factor (a few percent in the toy of `kalman_daf`, 0.3% on theta0);
-- in a propagation outside a fit, `session::propagate()`, T is the radiation lengths of that propagation: the material
-  from the plane of the input state to the target plane, along the straight line of the input state. This is the
-  material that the propagation crosses, which is what the formula asks for;
-- the free `propagate(state, z_target, hyp, probe, material, traversed_radiation_lengths, config)` and the material
-  steps take T as a plain argument, `traversed_radiation_lengths`; nothing in the library holds it.
+- in the track finder, T is the radiation lengths of each propagation: the material from the plane of the input state to
+  the target plane, along the straight line of the input state;
+- `propagate_to_plane(state, z, particle, radiation_lengths, setup)` and the material steps take T as a plain argument;
+  nothing in the library holds it.
 
 There is no configuration key for T. With `"none"` there is no material and no scattering.
 
-**Implementation.** `material.hpp`, `material.cpp`: `highland_theta0(p, hyp, length, x0, traversed_radiation_lengths)`
-gives theta0, the only form of the formula (a single slab is T = its own Delta s / X0), and `scattering_noise(theta0,
-tx, ty)` the matrix. `material_step()` evaluates them at the centre of the layer with the midpoint momentum
-([Material effects](#material-effects)); since the midpoint and T are the same in the two directions, a forward and a
-backward step through a layer add the same noise. A negative or not finite T is rejected with `std::invalid_argument`
-(`check_traversed_radiation_lengths()`). The empirical constants are `s_highland_e0` (13.6 MeV) and
+**Implementation.** `multiple_scattering.hpp`, `multiple_scattering.cpp`: `highland_theta0(p, particle, length, x0,
+traversed_radiation_lengths)` gives theta0, the only form of the formula (a single slab is T = its own Delta s / X0),
+and `scattering_noise(theta0, tx, ty)` the matrix. `material_step()` evaluates them at the centre of the layer with the
+midpoint momentum ([Material effects](#material-effects)); since the midpoint and T are the same in the two directions,
+a forward and a backward step through a layer add the same noise. A negative or not finite T is rejected with
+`std::invalid_argument` (`check_traversed_radiation_lengths()`). The empirical constants are `s_highland_e0` (13.6 MeV)
+and
 `s_highland_log_coefficient` (0.038). theta0 is set to zero where the bracket is negative (T' below about 4e-12).
 
 **Approximations.**
@@ -270,13 +271,12 @@ backward step through a layer add the same noise. A negative or not finite T is 
 
 ## Material effects
 
-**Definition.** The material is a sequence of thin layers perpendicular to z. The overload
-`propagate(state, z_target, hyp, probe, material, traversed_radiation_lengths, config)` crosses the layers between the
-two planes. At the centre of each layer the mean energy loss changes q/p, and multiple scattering and the fluctuations
-of the energy loss add the noise Q of [Process noise matrix Q](#process-noise-matrix-q), with the radiation lengths T
-traversed by the track, `traversed_radiation_lengths`. `session::propagate(state, z_target, hyp, material)` calls it
-with the field probe and the settings of the session and the radiation lengths of this propagation in that material;
-`session::propagate(state, z_target, hyp)` with the material of the session.
+**Definition.** The material is a sequence of thin layers perpendicular to z.
+`propagate_to_plane(state, z, particle, radiation_lengths, setup)` crosses the layers between the two planes, with the
+field, the material and the step of the `propagation_setup`. At the centre of each layer the mean energy loss changes
+q/p, and multiple scattering and the fluctuations of the energy loss add the noise Q of
+[Process noise matrix Q](#process-noise-matrix-q), with the radiation lengths T traversed by the track,
+`radiation_lengths`. Between the layers it is `propagate_to_plane_without_material()`.
 
 **Layers.** The types of the material are in the material component, `src/data/common/material`
 ([README](../../src/data/common/material/README.md)), library `sand_material`, which the core links; the core has no
@@ -307,16 +307,11 @@ properties of the materials of the geometry come from `sand::material_table` (I 
 Geant4 used in the simulation, computed from the composition of each material; see the README of the component); the
 core does not use it.
 
-**Material budget and probe.** `sand::material_budget` is the source of the layers, shared by its callers and
-immutable; each caller keeps a `sand::material_probe` bound to it, as it keeps a `sand::field_probe` for the field. The
-probe holds the lookup state of the caller (made by `material_budget::make_lookup_state()`): an implementation that
-walks the geometry will keep its navigator there, while for a fixed list of layers the probe simply forwards the
-query. `material_probe::crossed_layers(position, tx, ty, direction, z_target)` returns the layers crossed, ordered
-from `position.z()` towards z_target. The material does not know the state of the fit: the propagator passes the
-position (x, y, z), the slopes and the direction sigma of the state, which an implementation that steps through the
-geometry needs. `sand::fixed_material_budget` is a fixed list of layers, independent of x, y and of the slopes, with
-no lookup state, used by the tests. The rules on threads and lifetime of the probe are those of `sand::field_probe`:
-one per caller and per thread, not outliving the budget; an unbound probe throws.
+**Material model.** `sand::material_model` is the source of the layers, immutable and shared by its users.
+`crossed_layers(position, direction, z_target)` returns the layers crossed, ordered from `position.z()` towards
+z_target. `direction` is the direction of motion of the particle, (tx, ty, 1) for sigma = +1 and (-tx, -ty, -1) for
+sigma = -1 (`state::direction()`); it is not that of the propagation. `sand::material_map` is the model that is
+a list of layers, independent of x, y and of the slopes.
 
 **Interval of the layers.** With lo and hi the smaller and the larger of the two planes, a layer is crossed if its
 centre is in
@@ -341,8 +336,8 @@ F  = F_f,last F_m,n F_f,n ... F_m,1 F_f,1
 ```
 
 F has no noise. It is the derivative of the propagated state, which the smoother needs ([Smoother](measurement_update.md#smoother)). The noise is in
-the predicted covariance that the filter stores. With no layer crossed the result is the one of the field-only
-`propagate()`, bit for bit. The function returns nothing if the particle stops in a layer.
+the predicted covariance that the filter stores. With no layer crossed the result is the one of
+`propagate_to_plane_without_material()`, bit for bit. The function returns nothing if the particle stops in a layer.
 
 **Energy loss.** The mean energy loss is the Bethe-Bloch formula with the density effect correction (reference [4]):
 
@@ -373,7 +368,7 @@ graphite.
 motion, sign(z_to - z_from) = sigma, and -1 otherwise. The particle loses energy along the motion. Against the motion
 (backward fit, smoother) it gains back the energy it lost.
 
-**Material step.** `material_step(par, layer, hyp, eta, traversed_radiation_lengths)`. The momentum is
+**Material step.** `material_step(par, layer, particle, eta, traversed_radiation_lengths)`. The momentum is
 p0 = |q| / |q/p| and E0 = sqrt(p0^2 + m^2).
 The energy after the layer solves the implicit midpoint equation
 
@@ -381,7 +376,7 @@ The energy after the layer solves the implicit midpoint equation
 E1 = E0 - eta Delta s dE/dx(Em),    Em = (E0 + E1) / 2
 ```
 
-by fixed-point iteration (`detail::midpoint_iteration()`), starting from the explicit step and stopped when two
+by fixed-point iteration (`detail::energy_after_layer()`), starting from the explicit step and stopped when two
 successive iterates differ by less than 1e-14 E0. It converges when the contraction factor Delta s |f'| / 2 at the
 solution is below 1 (f' = d(dE/dx)/dE): in a few iterations for thin layers (3 for a 1 GeV/c muon and 7 for a
 500 MeV/c proton in 4 mm of graphite). Near the end of the range it converges slowly: the explicit start overshoots,
@@ -394,10 +389,6 @@ gives back E0 to the precision of the iteration, so a forward and a backward pro
 The new q/p is sign(q) |q| / p1. theta0 ([Process noise matrix Q](#process-noise-matrix-q)) and the noise of q/p
 ([Energy-loss fluctuations](#energy-loss-fluctuations)) use the momentum at Em. The time is not changed by the step. A
 straight track (q/p = 0) is unchanged and gets no noise.
-
-The step is computed for each component of the energy-loss model and the results are reduced to one Gaussian
-([Mixture of energy-loss components](#mixture-of-energy-loss-components)). Every particle supported today has one
-component, so `material_step()` returns the step described here, unchanged.
 
 Accuracy: on the layers crossed by the simulated protons of 100 and 200 MeV
 ([With the material of the stations](validation.md#with-the-material-of-the-stations)), the energy loss of one step is compared with a reference
@@ -438,15 +429,14 @@ d(q/p)_1 / dty      = d(q/p)/dE (at E1) dE1/d(Delta s) Delta z ty / |v|
 
 The noise is not differentiated.
 
-**Implementation.** `material.hpp`, `material.cpp`: `layer_path_length()`, `highland_theta0()`, `scattering_noise()`,
-`density_effect_delta()`, `bethe_bloch()`, `max_energy_transfer()`, `landau_xi()`, `bohr_energy_variance()`,
+**Implementation.** `multiple_scattering.hpp`, `energy_loss.hpp`, `material_step.hpp` and their `.cpp`:
+`layer_path_length()`, `highland_theta0()`, `scattering_noise()`, `density_effect_delta()`, `bethe_bloch()`,
+`max_energy_transfer()`, `landau_xi()`, `bohr_energy_variance()`,
 `energy_loss_sign()` and `material_step()`, which take a `sand::material_layer`, and the
-constants `s_bethe_k` and `s_highland_*`; the output of `material_step()` is `material_effects` (`par`, `F`, `noise`,
-`energy_change`, `energy_variance`). The mixture and its reduction are described in
-[Mixture of energy-loss components](#mixture-of-energy-loss-components). The overload of `propagate()` is in `propagator.cpp`, the
-one of `session::propagate()` in `session.cpp`. `material_step()` throws `std::invalid_argument` for a hypothesis
-lighter than `s_min_heavy_particle_mass`, as `propagate()` with material, and for traversed radiation lengths that
-are negative or not finite (`check_traversed_radiation_lengths()`).
+constants `s_bethe_k` and `s_highland_*`; the output of `material_step()` is `material_effects` (`par`, `F`, `noise`).
+`propagate_to_plane()` is in `propagation.cpp`. `material_step()` throws `std::invalid_argument` for an electron or a
+positron, as `propagate_to_plane()`, and for traversed radiation lengths that are negative or not finite
+(`check_traversed_radiation_lengths()`).
 
 **Approximations.**
 
@@ -510,110 +500,20 @@ beyond 3 sigma, and brings the q/p pulls of the stopping protons fitted against 
 1.45; the momentum bias and resolution of every sample change by at most 0.04 percentage points. It is the model of the
 library.
 
-**Implementation.** The ionisation term of the energy-loss model is the mean dE/dx, `bethe_bloch(p, hyp, layer)`, and
-var(E), `bohr_energy_variance(p, hyp, layer, length)` (from `landau_xi()` and `max_energy_transfer()`); every caller
-needs one of the two, and calls it. `material_step()` integrates the rate and puts the variance in the noise;
-`material_effects::energy_variance` is the var(E) used. The other energy-loss processes, such as the bremsstrahlung of
-electrons (issue [174](https://baltig.infn.it/dune/sandreco/-/issues/174)), enter as components of a mixture
-([Mixture of energy-loss components](#mixture-of-energy-loss-components)).
-
-### Mixture of energy-loss components
-
-The energy-loss model of a layer is a weighted mixture of components; the material step computes the effect of each
-component on the state, and the propagator uses their reduction to one Gaussian. Every particle supported today
-(muons, pions, kaons, protons, nuclei) has one component of weight 1, the ionisation of
-[Energy-loss fluctuations](#energy-loss-fluctuations): the mixture is the step of
-[Material effects](#material-effects), and the results of the library are the same, bit for bit, as without it. The
-mixture is there so that the bremsstrahlung of electrons (issue [174](https://baltig.infn.it/dune/sandreco/-/issues/174))
-and a Gaussian-sum filter can be added without changing the material step, the propagator or the filter. Until then
-`energy_loss_model()` rejects electrons and positrons, as every hypothesis lighter than `s_min_heavy_particle_mass`
-([Supported particle hypotheses](usage.md#supported-particle-hypotheses)).
-
-**Components.** A component (`energy_loss_component`) has a weight and a kept fraction; the ionisation is the same
-for all components and the material step applies it to each:
-
-- the ionisation (`bethe_bloch()` for the rate, `bohr_energy_variance()` for the variance) is integrated through the
-  layer with the implicit midpoint, and its variance gives the noise of q/p at the midpoint energy Em, as in
-  [Material effects](#material-effects);
-- the kept fraction z (`kept_fraction`, mean of z, and `kept_fraction_variance`, var(z); 1 and 0 by default) is a
-  discrete loss, E_out = z E_in: along the motion it multiplies the energy Ec left after the ionisation,
-
-```
-eta = +1:   Ec = E0 - Delta s dE/dx(Em),    Em = (E0 + Ec) / 2,    E1 = z Ec
-eta = -1:   Ec = E0 / z,                    E1 = Ec + Delta s dE/dx(Em),    Em = (Ec + E1) / 2
-```
-
-  Against the motion the energy is first divided by z and the ionisation loss is then given back, so that a forward
-  and a backward step through the layer are inverse to each other, as for the ionisation alone. The noise of z is
-  var(E) = Ec^2 var(z) on the energy that z multiplies: along the motion it is added on E1, Q(q/p, q/p) +=
-  (d(q/p)/dE (E1))^2 Ec^2 var(z); against the motion it is var(E0 / z) = E0^2 var(z) / z^4 on Ec, carried to E1 by
-  dE1/dEc. In the Jacobian, dE1/dE0 and dE1/d(Delta s) of the continuous part are multiplied by z along the motion,
-  and dE1/dE0 is divided by z against it.
-
-The components of a Bethe-Heitler mixture differ only in the weight and in z, which is why a component carries no
-continuous loss of its own. Multiple scattering is the same for all components: theta0 at the mean of the midpoint
-energies Em of the components that do not stop, weighted by their weights (for one component, its own Em).
-
-**Processes.** The model of the layer is `energy_loss_model(hyp, layer, length)`. The ionisation is not a component:
-it is applied to every component. Today the model is one component of weight 1 and z = 1, the ionisation alone; for
-electrons and positrons issue 174 returns the components of the bremsstrahlung, each with the ionisation. There is no
-other discrete process, so there is no combination of mixtures.
-
-**Capacity.** The mixtures (`energy_loss_mixture`, `material_mixture`) are `boost::container::static_vector` of
-capacity `max_energy_loss_components` = 6, with the storage inside the object: a layer crossed allocates nothing on
-the heap. 6 is the largest Bethe-Heitler mixture issue 174 needs (the Gaussian-mixture approximations of the
-Bethe-Heitler distribution used by Gaussian-sum filters have up to 6 components). A component is added with
-`add_component()`: a seventh throws `std::length_error`. Past the capacity, `push_back()` and the construction from a
-list throw the `std::bad_alloc` of Boost.
-
-**Reduction.** `reduce_material_mixture()` collapses the effects of the components to one, by moment matching. The
-components that stop in the layer are dropped and the weights w_k of the others renormalised to sum to 1; if all stop,
-there is no result, and the propagation fails as for a particle that stops today. Then
-
-```
-q/p             = sum_k w_k (q/p)_k
-Q               = sum_k w_k Q_k,    Q(q/p, q/p) += sum_k w_k ((q/p)_k - q/p)^2
-F               = sum_k w_k F_k
-energy_change   = sum_k w_k dE_k
-energy_variance = sum_k w_k var_k + sum_k w_k (dE_k - energy_change)^2
-```
-
-The other parameters are the same for all components. The mean and the variance of q/p are those of the mixture. The
-mean Jacobian is exact for one component and the standard approximation of the Gaussian-sum filters otherwise (it is
-not the derivative of the mean when the weights depend on the state). With one component left, the reduction returns
-it unchanged, without arithmetic, so the results of today do not change.
-
-**Bremsstrahlung and Gaussian-sum filter.** Issue [174](https://baltig.infn.it/dune/sandreco/-/issues/174) adds a
-bremsstrahlung process for electrons and positrons in `energy_loss_model()`, with the ionisation applied to each of
-its components:
-
-- as one Gaussian, a component with a kept fraction of mean and variance those of the Bethe-Heitler distribution of z
-  for t = Delta s / X0; the reduction is then the single-Gaussian electron model;
-- as a mixture, the Bethe-Heitler distribution approximated by at most 6 Gaussians in z (weights, means and
-  variances, as functions of t), each one a component.
-
-In both cases the material step, its output and the propagator are unchanged: the propagator, and therefore the
-filter, the smoother and the DAF, use the reduced effects. A Gaussian-sum filter (step 33 of the plan) will instead
-call `material_step_mixture()` and keep one Kalman filter per component, with the weights of the components.
-
-**Implementation.** `material.hpp`, `material.cpp`: `energy_loss_component`, `energy_loss_mixture`,
-`max_energy_loss_components`, `add_component()`, `energy_loss_model()`, `material_step_mixture(par, layer, hyp,
-eta, model, traversed_radiation_lengths)`, whose output is a `material_mixture` of `material_component` (`weight`, and
-`effects`, empty if the component stops), and `reduce_material_mixture()`. `material_step(par, layer, hyp, eta,
-traversed_radiation_lengths)` is the reduction of `material_step_mixture()` with `energy_loss_model()`. Electrons and
-positrons have, like the other particles, the ionisation component only: nothing rejects them, and their results are not
-physical (no bremsstrahlung, and the Bethe-Bloch formula of heavy particles).
+**Implementation.** The mean dE/dx is `bethe_bloch(p, particle, layer)`, and var(E),
+`bohr_energy_variance(p, particle, layer, length)` (from `landau_xi()` and `max_energy_transfer()`); every caller needs
+one of the two, and calls it.
+`material_step()` integrates the rate and puts the variance in the noise.
 
 ## Material models
 
-The `"material_model"` key of the engine ([Configuration](usage.md#configuration)) chooses the material that
-the sessions propagate through: `"stations"`, the layers of the tracker stations described below, or `"none"`, no
-material, so that the sessions propagate in the field only.
+The global `sand::tracker::tracker_material` gives the material of the job, a `sand::material_map`. Its key `"type"`
+([Configuration](usage.md#configuration)) chooses the layers: `"map"`, those of the tracker stations described
+below, or `"none"`, no layers, so that the propagation is in the field only.
 
-**Material of the tracker stations.** `station_material_budget` (`station_material.hpp`, a file of the engine) is the
-material of the engine with `"material_model" : { "type" : "stations" }` ([Configuration](usage.md#configuration)). It
-is built once from the layers of every station of `geoinfo::tracker_info` (`docs/geoinfo_tracker_materials.md`) and the
-properties of `sand::material_table`: each layer becomes a `sand::material_layer` with
+**Material of the tracker stations.** The list is built once from the layers of every station of
+`geoinfo::tracker_info` (`docs/geoinfo_tracker_materials.md`) and the properties of `sand::material_table`: each layer
+becomes a `sand::material_layer` with
 
 ```
 z         = (z_min + z_max) / 2
@@ -621,28 +521,21 @@ thickness = z_max - z_min
 material  = sand::material_table::at(material name of the layer)
 ```
 
-taken as they are (the table and the layers agree on units). The layers of all stations are kept in one list sorted
-by z; `crossed_layers()` finds those of an interval by binary search on the centres and applies the interval rule
-of [Material effects](#material-effects). A layer is a thin scatterer at its centre, so a layer whose slab contains an end of the interval is crossed
-whole if its centre is in the interval, and not at all otherwise. Only z, the direction and z_target are used: the
-layers cover the whole plane, also outside the transverse extent of the station. The construction stops the job for
-a material that is not in the table (the message names it), a layer without thickness, or a radiation length that
-differs from that of the table for the same material (both come from the same `TGeoMaterial`, so a difference means
-two different geometries). The budget has no lookup state and is immutable: one object serves every probe and thread.
+taken as they are (the table and the layers agree on units). `crossed_layers()` finds the layers of an interval by
+binary search on the centres and applies the interval rule of [Material effects](#material-effects). A layer is a thin
+scatterer at its centre, so a layer whose slab contains an end of the interval is crossed whole if its centre is in the
+interval, and not at all otherwise. The layers cover the whole plane, also outside the transverse extent of the
+station. The construction stops the job for a material that is not in the table (the message names it).
 
 - The gaps between stations are not described: `tracker_info` samples the material inside the station boxes only, so
-  there is no layer between two stations (nor before the first or after the last). Describing them is outside this
-  budget.
+  there is no layer between two stations (nor before the first or after the last).
 - The layers are those of `tracker_info`, not merged or simplified: 645 in the drift chambers of the test geometry,
   about 230 per STT radiator station. See [Propagator against the edep-sim truth](validation.md#propagator-against-the-edep-sim-truth) for the cost.
-
-Planned: a `"geometry"` type, an implementation of `sand::material_budget` that walks the ROOT geometry, with its
-navigator in the lookup state of the probe, which would also describe the gaps between the stations.
 
 ## Known limits and planned extensions
 
 - Tracks that stop in the tracker: fitted along the motion, the protons of 100 and 200 MeV mostly fail with
-  `"stations"`. The energy loss amplifies the q/p error of the seed, and when the momentum of the fit is slightly low
+  `"map"`. The energy loss amplifies the q/p error of the seed, and when the momentum of the fit is slightly low
   the energy-loss step stops the particle before the last site, correctly for that energy; the energy-loss step itself
   is accurate ([Material effects](#material-effects)). Fitted against the motion, where the energy only grows, 99.6-99.7%
   succeed ([Fit direction](daf.md#fit-direction), results in [Fit direction](validation.md#fit-direction)). The
@@ -657,18 +550,16 @@ navigator in the lookup state of the probe, which would also describe the gaps b
   100 MeV (pull width 0.48) and slightly small at 200 MeV (1.45), with tails beyond 3 sigma in 10-12% of the fits; the
   Landau tail is not modelled (a Gaussian-sum filter would).
 - Electrons and positrons: outside the model (Moller and Bhabha ionisation, bremsstrahlung, issue
-  [174](https://baltig.infn.it/dune/sandreco/-/issues/174)), which is ready for them as a mixture of components
-  ([Mixture of energy-loss components](#mixture-of-energy-loss-components)). Until then they are rejected with
-  `std::invalid_argument`: by PDG code (11, -11) in `hypothesis_from_pdg()`, and in the core for any hypothesis lighter
-  than `s_min_heavy_particle_mass` = 10 MeV, at the entry of `daf_fit()` and of `propagate()` with material and in
-  `energy_loss_model()` and the material steps ([Supported particle hypotheses](usage.md#supported-particle-hypotheses)).
+  [174](https://baltig.infn.it/dune/sandreco/-/issues/174)). Until then they are rejected with
+  `std::invalid_argument`, by PDG code (11, -11), at the entry of `daf_fit()` and of `propagate_to_plane()` and in
+  `material_step()` ([Supported particle hypotheses](usage.md#supported-particle-hypotheses)).
 - Field map: the field comes from `sand::geoinfo` ([Units, frame and field](conventions.md#units-frame-and-field)). A
-  non-uniform map will be another type of `sand::magnetic_field`, read through the same `sand::field_probe`. The
+  non-uniform map will be another type of `sand::magnetic_field`. The
   bias of dy in the comparison with the edep-sim truth ([Open: the dy bias](validation.md#open-the-dy-bias)) will be
   revisited with it.
-- Material between the stations: not described by `"stations"` ([Material models](#material-models)). Along z it is
+- Material between the stations: not described by `"map"` ([Material models](#material-models)). Along z it is
   only the air of the gaps between supermodules (0.00033 X0 over the tracker); outside the extent of the stations
-  there are the graphite frames of the supermodules, where `"stations"` keeps the station layers. The wires of the
+  there are the graphite frames of the supermodules, where `"map"` keeps the station layers. The wires of the
   drift planes are not in the layers either: 0.0016 X0 per station on average, 13% of the X0 and 1.1% of the mean
   energy loss of a track ([Material scan and Highland per layer](validation.md#material-scan-and-highland-per-layer)).
 

@@ -59,10 +59,9 @@ are written once, in the Configuration section of the Doxygen block of the modul
   "one line per key, straight into the struct" is checked in review, not by a test.
 
 The same convention holds for the Kalman engine, `sand::tracker::kalman::engine` (`daf_config` and the other blocks
-of `docs/kalman/usage.md`): its structs `reco_calibration`, `propagator_config` and `daf_config` start at NaN or a
-sentinel, and `check()` of each struct is called by the engine only. `propagate()` and `daf_fit()` do not check their
-settings: valid settings are a precondition of their contracts. The engine keeps its own unknown-key check, which
-also throws `std::invalid_argument`.
+of `docs/kalman/usage.md`): its struct `daf_config` starts at NaN or a
+sentinel, and its `check()` is called by the engine only. `propagate_to_plane()` and `daf_fit()` do not check their
+settings: valid settings are a precondition of their contracts.
 
 ## Where the reference values are
 
@@ -127,8 +126,9 @@ The seeds are built by the global complex data `sand::tracker::seeding::seed_bui
 ```
 
 Its constructor reads the settings (`seeding::triplets::triplet_settings`) and gets the tracker and the field from
-`sand::geoinfo`, so a job needs `sand::geoinfo` with a field in `globals`. Its one function, `build()`, is const: it
-builds the seeds of a window from the given hits with the caller's Kalman session and returns the seeds and the
+`sand::geoinfo`, the constants of the wires from `sand::tracker::tracker_calibration` and the step of the propagation
+from `sand::tracker::kalman::engine`, so a job needs the three in `globals`, `sand::geoinfo` with a field. Its one
+function, `build()`, is const: it builds the seeds of a window from the given hits and returns the seeds and the
 count of the seeds of that call dropped by `seed_quality()`. It has no mutable state, so several threads may share it.
 
 Two modules use it:
@@ -190,8 +190,8 @@ configure it with the values of their own scenario and check, for each key, a mi
 and a value out of its range (the values read are checked too, except by `track_finder_config`: the module
 keeps them private): each case checks that the exception is `std::invalid_argument`
 and that its message names the key. They also check the consistency checks of the module (for example `min_wires` 6
-rejected). The fit service has the same tests in `kalman_engine`, and the seed builder and the fit service each have a
-test of the missing field (`tracker_seed_builder_no_field`, `kalman_engine_no_field`). The reader and the checks have
+rejected). The fit service has the same tests in `kalman_engine`, and the seed builder has a
+test of the missing field (`tracker_seed_builder_no_field`). The reader and the checks have
 their own tests, `settings_reader` and `settings_checks`. The configuration tests of the
 seed builder and of the track finder, and `track_validation` for the cuts of a reconstructable particle, also check
 that settings not set fail the `check()` that their owner calls. No test checks that every key is required, nor that

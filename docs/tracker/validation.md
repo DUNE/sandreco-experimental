@@ -266,7 +266,7 @@ justification, are in the Configuration section of the Doxygen block of the modu
 - **Seeds per particle**: the matched seeds of each reconstructable particle (mean and median). **Fake seeds**: seeds
   not matched; the fake rate is their fraction of all seeds.
 - **Chi2 and ndf** of each seed are those that the seed finder stored (`seeding::seed_quality()`); the module does not
-  recompute them and needs no session of the engine. The check of `512_tracker_seed_finder` verifies them on every
+  recompute them. The check of `512_tracker_seed_finder` verifies them on every
   stored seed. Until issue 207 the summary had `seeds.quality_failures`, the stored seeds whose quality, recomputed,
   failed (always 0); the key no longer exists.
 - **Residuals and pulls.** For every matched seed (primary match or clone) whose particle crosses the seed plane: seed

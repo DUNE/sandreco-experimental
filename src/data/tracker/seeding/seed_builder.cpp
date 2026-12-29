@@ -2,7 +2,10 @@
 #include "triplet_seeding.hpp"
 
 #include <geoinfo/geoinfo.hpp>
-#include <kalman_engine/kalman/state.hpp>
+#include <kalman_engine/engine.hpp>
+#include <kalman_engine/kalman_bridge/kalman_wire.hpp>
+#include <tracker_calibration/tracker_calibration.hpp>
+#include <tracker/state.h>
 
 #include <common/utils/settings_reader.h>
 
@@ -60,28 +63,25 @@ namespace sand::tracker::seeding {
 
   seed_builder::seed_builder(const ufw::config& cfg)
     : m_settings(std::make_unique<const triplets::triplet_settings>(read_settings(cfg))),
-      m_geo(&ufw::context::current()->instance<sand::geoinfo>()) {
-    // The bending plane of each triplet is orthogonal to the field
-    if (!m_geo->has_field()) {
-      UFW_EXCEPT(std::invalid_argument,
-                 fmt::format("{}: sand::geoinfo has no magnetic field. Configure the \"field_model\" key of "
-                             "sand::geoinfo, e.g. \"field_model\" : {}.",
-                             s_name, R"({ "type" : "uniform", "value" : [0.6, 0.0, 0.0] })"));
-    }
-    UFW_INFO("{}: {} stations; field of sand::geoinfo: {}.", s_name, m_geo->tracker().stations().size(),
-             m_geo->field().description());
+      m_geo(ufw::context::current()->instance<sand::geoinfo>()),
+      m_calibration(ufw::context::current()->instance<tracker_calibration>()),
+      m_max_step(ufw::context::current()->instance<kalman::engine>().max_step()) {
+    UFW_INFO("{}: {} stations; field of sand::geoinfo: {}.", s_name, m_geo.tracker().stations().size(),
+             m_geo.field().description());
   }
 
   seed_builder::~seed_builder() = default;
 
   build_result seed_builder::build(const tracker_hits& hits, const std::vector<tracker_hits_index>& keys,
-                                   std::size_t window, const reco::timerange& range,
-                                   sand::tracker::kalman::session& kfs) const {
+                                   std::size_t window, const reco::timerange& range) const {
+    std::vector<kalman::located_hit> located;
+    located.reserve(keys.size());
+    for (auto const& key : keys) {
+      located.push_back(kalman::make_located_hit(key, hits, m_geo.tracker(), m_calibration));
+    }
     build_result r;
-    // A probe for this call only: the builder keeps no lookup state
-    auto probe = m_geo->make_field_probe();
-    r.seeds    = triplets::build_triplet_seeds(hits, keys, window, range, m_geo->tracker(), probe, kfs, *m_settings,
-                                               r.quality_failed);
+    r.seeds = triplets::build_triplet_seeds(hits, located, window, range, m_geo.field(), m_max_step, *m_settings,
+                                            r.quality_failed);
     return r;
   }
 

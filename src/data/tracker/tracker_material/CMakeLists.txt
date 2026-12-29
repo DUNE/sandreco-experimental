@@ -1,0 +1,5 @@
+sandreco_add_complex_data(sand_tracker_tracker_material EXPORT_HEADERS tracker_material.hpp)
+
+target_sources(sand_tracker_tracker_material PRIVATE tracker_material.cpp)
+
+target_link_libraries(sand_tracker_tracker_material PUBLIC sand_material PRIVATE sand_geoinfo sand_material_table)

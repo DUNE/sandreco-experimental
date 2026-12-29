@@ -85,6 +85,7 @@ BOOST_AUTO_TEST_CASE(same_values_as_tdatabasepdg) {
       // Bit-identical to the conversion the processes did before (GeV * 1000)
       BOOST_TEST(entry.mass == p->Mass() * 1000.);
       BOOST_TEST(entry.charge == p->Charge() / 3.0);
+      BOOST_TEST(entry.pdg == p->PdgCode());
       BOOST_TEST(entry.name == p->GetName());
       BOOST_TEST(entry.particle_class == p->ParticleClass());
       // The processes working in GeV get back the float they had before
@@ -105,6 +106,14 @@ BOOST_AUTO_TEST_CASE(muon_proton_electron) {
   BOOST_TEST(table.charge(2212) == 1.);
   BOOST_TEST(table.particle_class(11) == "Lepton");
   BOOST_TEST(table.at(11).name == "e-");
+}
+
+BOOST_AUTO_TEST_CASE(is_electron) {
+  BOOST_TEST(sand::is_electron(11));
+  BOOST_TEST(sand::is_electron(-11));
+  for (int pdg : {0, 1, -1, 12, -12, 13, -13, 22, 111, 211, -211, 2212, 1000010020}) {
+    BOOST_TEST(!sand::is_electron(pdg), "PDG code " << pdg);
+  }
 }
 
 BOOST_AUTO_TEST_CASE(unknown_code) {

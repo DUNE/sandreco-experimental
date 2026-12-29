@@ -14,15 +14,14 @@
 //   gun_propagation_check <edep-sim file> [B_x in T, default 0.6] [max events, default all]
 //
 // The magnetic field is uniform inside the region used, as in the GDML of nd_hall_with_lar_tms_sand_drift1
-// (MagIntVol_volume, 0.6 T along global x): a sand::uniform_field along x, read through a sand::field_probe.
+// (MagIntVol_volume, 0.6 T along global x): a sand::uniform_field along x.
 //
 // Build against sand_tracker_kalman_engine, sand_particle_table (and ufw), ROOT and the edep-sim I/O library; see
 // docs/kalman/validation.md, section "Tests".
 
-#include <kalman_engine/kalman/particle.hpp>
-#include <kalman_engine/kalman/propagator.hpp>
+#include <tracker_kalman/propagation.hpp>
 
-#include <magnetic_field/magnetic_field.hpp>
+#include <magnetic_field/uniform_field.hpp>
 #include <particle_table/particle_table.hpp>
 
 #include <ufw/config.hpp>
@@ -37,6 +36,8 @@
 #include <vector>
 
 using namespace sand::tracker::kalman;
+using sand::tracker::state;
+using sand::tracker::z_direction;
 
 namespace {
   // Centre of volSAND in the global frame [mm], and the cylinder (axis along x) used to select tracker points
@@ -80,11 +81,10 @@ int main(int argc, char** argv) {
   TG4Event* ev      = nullptr;
   t->SetBranchAddress("Event", &ev);
   sand::uniform_field const field(sand::dir_3d(bx, 0., 0.));
-  sand::field_probe bf(field);
   // ROOT's particles; no extra table: the samples are muons, pions and protons
   sand::particle_table const table(ufw::config(ufw::json::object()));
-  // Runge-Kutta settings of the check (the library has no defaults)
-  propagator_config const cfg{50., 1e3};
+  // Largest Runge-Kutta step of the check [mm] (the library has no default)
+  double constexpr max_step = 50.;
 
   // index 0: momentum at the start point, 1: average momentum of the two points
   stats dx[2], dy[2], dt[2], dtx[2], dty[2], step, path;
@@ -99,8 +99,8 @@ int main(int argc, char** argv) {
       if (sign == 0) {
         continue; // neutral or not in the table: no hypothesis
       }
-      particle_hypothesis const hyp{table.mass(tr.PDGCode), std::abs(table.charge(tr.PDGCode))};
-      double const q = sign * hyp.abs_charge;
+      sand::particle const& particle = table.at(tr.PDGCode);
+      double const q                 = sign * std::abs(particle.charge);
       for (size_t k = 0; k + 1 < tr.Points.size(); ++k) {
         auto const& a = tr.Points[k];
         auto const& b = tr.Points[k + 1];
@@ -113,22 +113,22 @@ int main(int argc, char** argv) {
           double const p = w == 0 ? a.Momentum.Mag() : 0.5 * (a.Momentum.Mag() + b.Momentum.Mag());
           state s;
           s.z          = a.Position.Z();
-          s.direction  = a.Momentum.Z() > 0 ? +1 : -1;
-          s.par[X]     = a.Position.X();
-          s.par[Y]     = a.Position.Y();
-          s.par[TX]    = a.Momentum.X() / a.Momentum.Z();
-          s.par[TY]    = a.Momentum.Y() / a.Momentum.Z();
-          s.par[QOP]   = q / p;
-          s.par[T]     = a.Position.T();
-          auto const r = propagate(s, b.Position.Z(), hyp, bf, cfg);
+          s.motion          = a.Momentum.Z() > 0 ? z_direction::downstream : z_direction::upstream;
+          s.par[state::X]   = a.Position.X();
+          s.par[state::Y]   = a.Position.Y();
+          s.par[state::TX]  = a.Momentum.X() / a.Momentum.Z();
+          s.par[state::TY]  = a.Momentum.Y() / a.Momentum.Z();
+          s.par[state::QOP] = q / p;
+          s.par[state::T]   = a.Position.T();
+          auto const r      = propagate_to_plane_without_material(s, b.Position.Z(), particle, field, max_step);
           if (!r) {
             continue;
           }
-          dx[w].add(r->out.par[X] - b.Position.X());
-          dy[w].add(r->out.par[Y] - b.Position.Y());
-          dt[w].add(r->out.par[T] - b.Position.T());
-          dtx[w].add(r->out.par[TX] - b.Momentum.X() / b.Momentum.Z());
-          dty[w].add(r->out.par[TY] - b.Momentum.Y() / b.Momentum.Z());
+          dx[w].add(r->state.par[state::X] - b.Position.X());
+          dy[w].add(r->state.par[state::Y] - b.Position.Y());
+          dt[w].add(r->state.par[state::T] - b.Position.T());
+          dtx[w].add(r->state.par[state::TX] - b.Momentum.X() / b.Momentum.Z());
+          dty[w].add(r->state.par[state::TY] - b.Momentum.Y() / b.Momentum.Z());
         }
       }
     }

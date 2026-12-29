@@ -2,18 +2,16 @@
 #include <boost/test/included/unit_test.hpp>
 
 #include <kalman_engine/engine.hpp>
-#include <kalman_engine/kalman/measurement.hpp>
-#include <kalman_engine/kalman/propagator.hpp>
-#include <kalman_engine/kalman/session.hpp>
-#include <kalman_engine/station_material.hpp>
+#include <tracker_kalman/expected_measurement.hpp>
+#include <tracker_kalman/propagation.hpp>
+#include <kalman_engine/kalman/daf.hpp>
 #include <kalman_engine/kalman/track.hpp>
 #include <test_helpers.hpp>
 
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
-#include <magnetic_field/magnetic_field.hpp>
-#include <material/material_budget.hpp>
-#include <material/material_table.hpp>
+#include <material/material_model.hpp>
+#include <tracker_material/tracker_material.hpp>
 
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>
@@ -21,24 +19,23 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <deque>
 #include <exception>
-#include <random>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-// The configuration of sand::tracker::kalman::engine: required and unknown keys, invalid values, the "field" key
-// that moved to sand::geoinfo, the "material_model" key. These cases stop a job, so they are tested here, with a ufw
-// context whose globals hold the geometry, a sand::geoinfo with a general uniform field and the sand::material_table of
-// the geometry. Here too: station_material_budget on the tracker of the test geometry, and a fit with the material of
-// the stations. The engine in a job (sessions, propagation, hypothesis_from_pdg(), the "none" material model) is
-// tested in tests/framework/042_kalman_engine.json; sand::geoinfo without a field in
-// kalman_engine_no_field.test.cpp.
+// The configuration of sand::tracker::kalman::engine: required and unknown keys, invalid values. These cases stop a
+// job, so they are tested here. Here too: a fit with the settings of the engine, the field of sand::geoinfo and the
+// material of the stations, in a ufw context with those globals. The engine in a job is tested in
+// tests/framework/042_kalman_engine.json.
 #ifndef SAND_IMAGE_DATA_DIR
 #  error "SAND_IMAGE_DATA_DIR must be defined"
 #endif
 
 using namespace sand::tracker::kalman;
+using sand::tracker::state;
+using sand::tracker::z_direction;
 
 namespace {
   std::string const data_dir = SAND_IMAGE_DATA_DIR;
@@ -57,7 +54,8 @@ namespace {
           {"globals",
            {{"sand::root_tgeomanager", {{"geometry", edep}}},
             {"sand::geoinfo", {{"field_model", {{"type", "uniform"}, {"value", ufw::json::array({bx, by, bz})}}}}},
-            {"sand::material_table", ufw::json::object()}}},
+            {"sand::material_table", ufw::json::object()},
+            {"sand::tracker::tracker_material", {{"type", "map"}}}}},
           {"contexts", {{"keys", 1}}}});
       ctx.before_run();
       return true;
@@ -65,42 +63,16 @@ namespace {
     (void)initialized;
   }
 
-  /// Muon hypothesis: the value does not matter here (see tests/standalone/kalman/kalman_test_helpers.hpp)
-  particle_hypothesis const mu{105.6583755, 1.};
-
-  state make_state() {
-    state s;
-    s.z        = 0.;
-    s.par[X]   = 10.;
-    s.par[Y]   = -20.;
-    s.par[TX]  = 0.3;
-    s.par[TY]  = -0.2;
-    s.par[QOP] = -1. / 700.;
-    s.par[T]   = 5.;
-    for (unsigned int i = 0; i < s_dim; ++i) {
-      s.cov(i, i) = 1e-2 * (i + 1);
-    }
-    s.cov(X, TX) = 1e-4;
-    return s;
-  }
+  /// Muon: the value of the mass does not matter here (see tests/standalone/kalman/kalman_test_helpers.hpp)
+  sand::particle const mu{13, "mu-", 105.6583755, -1., "Lepton"};
 
   ufw::config full_config() {
-    context();
     return ufw::json::parse(R"({
-      "calibration" : { "drift_velocity" : 0.04, "wire_velocity" : 180.0, "time_resolution" : 2.5, "t0_offset" : 12.0 },
-      "propagator" : { "max_step" : 20.0, "max_slope" : 50.0 },
+      "max_step" : 20.0,
       "daf" : { "temperatures" : [50, 5, 1], "chi2_cut" : 12.0, "max_iterations" : 4, "convergence_threshold" : 0.01,
                 "min_weight" : 0.0001, "anneal_variance" : false, "initial_weights" : "prediction",
-                "final_prior_scale" : 100.0 },
-      "material_model" : { "type" : "none" }
+                "final_prior_scale" : 100.0 }
     })");
-  }
-
-  /// full_config() with the material of the stations
-  ufw::config stations_config() {
-    ufw::config cfg               = full_config();
-    cfg["material_model"]["type"] = "stations";
-    return cfg;
   }
 
   /// The message of the std::invalid_argument (the exception of a configuration error) thrown by building an engine
@@ -119,61 +91,32 @@ namespace {
 
 BOOST_AUTO_TEST_SUITE(engine_tests)
 
-// Every calibration, propagator and DAF key is required: removing any one of them, or a whole section, is a
+// Every key is required: removing any one of them, or the whole block of the annealing filter, is a
 // std::invalid_argument that names the engine and the missing key.
 BOOST_AUTO_TEST_CASE(missing_keys) {
-  struct missing {
-    const char* section;
-    const char* key; // nullptr: the whole section is removed
-    const char* name;
-  };
-  missing const cases[] = {
-      {"calibration", "drift_velocity", "calibration.drift_velocity"},
-      {"calibration", "wire_velocity", "calibration.wire_velocity"},
-      {"calibration", "time_resolution", "calibration.time_resolution"},
-      {"calibration", "t0_offset", "calibration.t0_offset"},
-      {"propagator", "max_step", "propagator.max_step"},
-      {"propagator", "max_slope", "propagator.max_slope"},
-      {"daf", "temperatures", "daf.temperatures"},
-      {"daf", "chi2_cut", "daf.chi2_cut"},
-      {"daf", "max_iterations", "daf.max_iterations"},
-      {"daf", "convergence_threshold", "daf.convergence_threshold"},
-      {"daf", "min_weight", "daf.min_weight"},
-      {"daf", "anneal_variance", "daf.anneal_variance"},
-      {"daf", "initial_weights", "daf.initial_weights"},
-      {"daf", "final_prior_scale", "daf.final_prior_scale"},
-      {"calibration", nullptr, "calibration"},
-      {"propagator", nullptr, "propagator"},
-      {"daf", nullptr, "daf"},
-      {"material_model", "type", "material_model.type"},
-      {"material_model", nullptr, "material_model"},
-  };
-  // The full configuration is valid
   BOOST_CHECK_NO_THROW(engine{full_config()});
-  for (auto const& c : cases) {
-    ufw::config cfg = full_config();
-    if (c.key) {
-      cfg.at(c.section).erase(c.key);
-    } else {
-      cfg.erase(c.section);
-    }
+  auto const check_missing = [](const ufw::config& cfg, const std::string& name) {
     auto const what = error_of(cfg);
-    BOOST_CHECK_MESSAGE(
-        contains(what, "sand::tracker::kalman::engine: missing required key '" + std::string(c.name) + "'"),
-        "the error for a missing '" << c.name << "' does not name it: '" << what << "'");
+    BOOST_CHECK_MESSAGE(contains(what, "sand::tracker::kalman::engine: missing required key '" + name + "'"),
+                        "the error for a missing '" << name << "' does not name it: '" << what << "'");
+  };
+  for (std::string const key : {"max_step", "daf"}) {
+    ufw::config cfg = full_config();
+    cfg.erase(key);
+    check_missing(cfg, key);
+  }
+  for (std::string const key : {"temperatures", "chi2_cut", "max_iterations", "convergence_threshold", "min_weight",
+                                "anneal_variance", "initial_weights", "final_prior_scale"}) {
+    ufw::config cfg = full_config();
+    cfg.at("daf").erase(key);
+    check_missing(cfg, "daf." + key);
   }
 }
 
-// The configured values, and the field of sand::geoinfo in the sessions: a session of the engine propagates as the
-// free propagate() with a probe of the same field (all three components) and the settings of the engine.
+// The engine has the configured values.
 BOOST_AUTO_TEST_CASE(configured_values) {
   engine const kf(full_config());
-  BOOST_CHECK_EQUAL(kf.calibration().drift.velocity, 0.04);
-  BOOST_CHECK_EQUAL(kf.calibration().wire_velocity, 180.);
-  BOOST_CHECK_EQUAL(kf.calibration().time_resolution, 2.5);
-  BOOST_CHECK_EQUAL(kf.calibration().t0_offset, 12.);
-  BOOST_CHECK_EQUAL(kf.propagator_settings().max_step, 20.);
-  BOOST_CHECK_EQUAL(kf.propagator_settings().max_slope, 50.);
+  BOOST_CHECK_EQUAL(kf.max_step(), 20.);
   auto const& ds = kf.daf_settings();
   BOOST_CHECK(ds.temperatures == std::vector<double>({50., 5., 1.}));
   BOOST_CHECK_EQUAL(ds.chi2_cut, 12.);
@@ -183,459 +126,124 @@ BOOST_AUTO_TEST_CASE(configured_values) {
   BOOST_CHECK(!ds.anneal_variance);
   BOOST_CHECK(ds.initial_weights == daf_initial_weights::prediction);
   BOOST_CHECK_EQUAL(ds.final_prior_scale, 100.);
-
-  auto s = kf.make_session();
-  BOOST_REQUIRE(static_cast<bool>(s));
-  // The session has a copy of the DAF settings of the engine
-  BOOST_CHECK(s.daf_settings().temperatures == ds.temperatures);
-  BOOST_CHECK_EQUAL(s.daf_settings().chi2_cut, ds.chi2_cut);
-  BOOST_CHECK_EQUAL(s.daf_settings().max_iterations, ds.max_iterations);
-  BOOST_CHECK_EQUAL(s.daf_settings().convergence_threshold, ds.convergence_threshold);
-  BOOST_CHECK_EQUAL(s.daf_settings().min_weight, ds.min_weight);
-  BOOST_CHECK_EQUAL(s.daf_settings().anneal_variance, ds.anneal_variance);
-  BOOST_CHECK(s.daf_settings().initial_weights == ds.initial_weights);
-  BOOST_CHECK_EQUAL(s.daf_settings().final_prior_scale, ds.final_prior_scale);
-  sand::uniform_field const field(sand::dir_3d(bx, by, bz));
-  sand::field_probe probe(field);
-  auto const in = make_state();
-  auto const a  = s.propagate(in, 1500., mu);
-  auto const b  = propagate(in, 1500., mu, probe, kf.propagator_settings());
-  BOOST_REQUIRE(a && b);
-  for (unsigned int i = 0; i < s_dim; ++i) {
-    BOOST_CHECK_EQUAL(a->out.par[i], b->out.par[i]);
-  }
-  // Each component of the field matters: without it the result differs
-  for (int k = 0; k < 3; ++k) {
-    double c[3] = {bx, by, bz};
-    c[k]        = 0.;
-    sand::uniform_field const f(sand::dir_3d(c[0], c[1], c[2]));
-    sand::field_probe pk(f);
-    auto const r = propagate(in, 1500., mu, pk, kf.propagator_settings());
-    BOOST_REQUIRE(r);
-    BOOST_CHECK_MESSAGE(r->out.par[X] != a->out.par[X] || r->out.par[Y] != a->out.par[Y],
-                        "component " << k << " of the field of sand::geoinfo is not used");
-  }
 }
 
-BOOST_AUTO_TEST_CASE(invalid_configurations) {
+BOOST_AUTO_TEST_CASE(not_an_object) {
   BOOST_CHECK_THROW(engine(ufw::json::parse(R"({})")), std::invalid_argument);
-  // The field is not a key of the engine any more, in any form
-  BOOST_CHECK_THROW(engine(ufw::json::parse(R"({ "field" : [0.6, 0.0] })")), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(ufw::json::parse(R"({ "field" : 0.6 })")), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(ufw::json::parse(R"({ "field" : [0.6, 0.0, 0.0] })")), std::invalid_argument);
-  // Each of the following is the full configuration with one change
-  auto with = [](const char* section, const char* key, const ufw::json& value) {
-    ufw::config cfg = full_config();
-    if (key) {
-      cfg.at(section)[key] = value;
-    } else {
-      cfg[section] = value;
-    }
-    return cfg;
-  };
-  BOOST_CHECK_THROW(engine(with("fields", nullptr, 1)), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("calibration", "drift_vel", 1)), std::invalid_argument);
-  // The old name of the time resolution is an unknown key, so a configuration that still uses it fails
-  BOOST_CHECK_THROW(engine(with("calibration", "tdc_resolution", 3.5)), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("calibration", "drift_velocity", 0)), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("calibration", "wire_velocity", "fast")), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("calibration", "t0_offset", nullptr)), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("propagator", "max_step", -1)), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("propagator", nullptr, 3)), std::invalid_argument);
-  // DAF settings: the section must be an object, with valid values
-  BOOST_CHECK_THROW(engine(with("daf", nullptr, 3)), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("daf", "temperatures", ufw::json::array())), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("daf", "temperatures", 4)), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("daf", "temperatures", ufw::json::parse(R"([9, "1"])"))), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("daf", "temperatures", ufw::json::parse("[9, -1]"))), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("daf", "chi2_cut", 0)), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("daf", "max_iterations", -1)), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("daf", "max_iterations", 2.5)), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("daf", "convergence_threshold", -0.1)), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("daf", "min_weight", 1.0)), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("daf", "min_weight", -0.1)), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("daf", "anneal_variance", 1)), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("daf", "initial_weights", "none")), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("daf", "initial_weights", 1)), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("daf", "final_prior_scale", 0.5)), std::invalid_argument);
-  BOOST_CHECK_THROW(engine(with("daf", "final_prior_scale", "big")), std::invalid_argument);
+  BOOST_CHECK_THROW(engine(ufw::json::parse(R"([20.0])")), std::invalid_argument);
+  ufw::config cfg = full_config();
+  cfg["daf"]      = 3;
+  BOOST_CHECK_THROW(engine{cfg}, std::invalid_argument);
 }
 
 // A value of the wrong type or out of its range, for each key: a std::invalid_argument that names the engine and the
 // key. Integers are not converted: 2.5, true and 4294967297 (which ufw::json::get<int>() reads as 1) are rejected.
 BOOST_AUTO_TEST_CASE(wrong_type_and_out_of_range) {
   struct bad {
-    const char* section;
-    const char* key;
-    ufw::json wrong;   ///< A value of the wrong type
-    ufw::json invalid; ///< A value of the right type out of the range (null for none)
+    const char* key; ///< Dotted path
+    ufw::json value;
   };
   bad const cases[] = {
-      {"calibration", "drift_velocity", "0.05", 0.},
-      {"calibration", "wire_velocity", true, -1.},
-      {"calibration", "time_resolution", nullptr, 0.},
-      {"calibration", "t0_offset", "0", nullptr},
-      {"propagator", "max_step", "50", 0.},
-      {"propagator", "max_slope", ufw::json::array(), -1.},
-      {"daf", "temperatures", 9., ufw::json::parse("[9, 0]")},
-      {"daf", "chi2_cut", "9", 0.},
-      {"daf", "max_iterations", 2.5, -1},
-      {"daf", "convergence_threshold", false, 0.},
-      {"daf", "min_weight", "0", 1.},
-      {"daf", "anneal_variance", 1, nullptr},
-      {"daf", "initial_weights", 1, "none"},
-      {"daf", "final_prior_scale", "1e4", 0.5},
+      {"max_step", "50"},
+      {"max_step", 0.},
+      {"max_step", -1.},
+      {"daf.temperatures", 9.},
+      {"daf.temperatures", ufw::json::array()},
+      {"daf.temperatures", ufw::json::parse("[9, 0]")},
+      {"daf.temperatures", ufw::json::parse("[9, -1]")},
+      {"daf.temperatures", ufw::json::parse(R"([9, "1"])")},
+      {"daf.chi2_cut", "9"},
+      {"daf.chi2_cut", 0.},
+      {"daf.max_iterations", 2.5},
+      {"daf.max_iterations", -1},
+      {"daf.max_iterations", true},
+      {"daf.max_iterations", 4294967297LL},
+      {"daf.convergence_threshold", false},
+      {"daf.convergence_threshold", 0.},
+      {"daf.convergence_threshold", -0.1},
+      {"daf.min_weight", "0"},
+      {"daf.min_weight", 1.},
+      {"daf.min_weight", -0.1},
+      {"daf.anneal_variance", 1},
+      {"daf.initial_weights", 1},
+      {"daf.initial_weights", "none"},
+      {"daf.final_prior_scale", "1e4"},
+      {"daf.final_prior_scale", 0.5},
   };
   for (auto const& c : cases) {
-    std::string const name = std::string(c.section) + "." + c.key;
-    BOOST_TEST_CONTEXT(name) {
-      ufw::config cfg          = full_config();
-      cfg.at(c.section)[c.key] = c.wrong;
-      auto const wrong         = error_of(cfg);
-      BOOST_CHECK_MESSAGE(contains(wrong, "sand::tracker::kalman::engine: '" + name + "'"), "unexpected: " << wrong);
-      if (!c.invalid.is_null()) {
-        cfg.at(c.section)[c.key] = c.invalid;
-        auto const range         = error_of(cfg);
-        BOOST_CHECK_MESSAGE(contains(range, "sand::tracker::kalman::engine: '" + name + "'"), "unexpected: " << range);
+    std::string const key = c.key;
+    BOOST_TEST_CONTEXT(key << " = " << c.value.dump()) {
+      ufw::config cfg = full_config();
+      if (key.rfind("daf.", 0) == 0) {
+        cfg.at("daf")[key.substr(4)] = c.value;
+      } else {
+        cfg[key] = c.value;
       }
+      auto const what = error_of(cfg);
+      BOOST_CHECK_MESSAGE(contains(what, "sand::tracker::kalman::engine: '" + key + "'"), "unexpected: " << what);
     }
   }
-  for (auto const& v : {ufw::json(2.5), ufw::json(true), ufw::json(4294967297LL)}) {
-    ufw::config cfg                 = full_config();
-    cfg.at("daf")["max_iterations"] = v;
-    BOOST_CHECK_MESSAGE(contains(error_of(cfg), "'daf.max_iterations' must be an integer"), v.dump());
-  }
 }
 
-// An unknown key in the "daf" section is rejected and named, so that a misspelt key is not silently ignored.
-BOOST_AUTO_TEST_CASE(daf_unknown_key) {
-  for (auto const* key : {"temperature", "chi2cut", "field"}) {
+// An unknown key is rejected and named, so that a misspelt key is not silently ignored. Among them the keys of the
+// field, the calibration and the material, which are globals of their own.
+BOOST_AUTO_TEST_CASE(unknown_keys) {
+  for (std::string const key : {"max_steps", "propagator", "calibration", "material_model", "field"}) {
+    ufw::config cfg = full_config();
+    cfg[key]        = ufw::json::object();
+    BOOST_CHECK_MESSAGE(contains(error_of(cfg), "sand::tracker::kalman::engine: unknown key '" + key + "'"),
+                        "unexpected error for '" << key << "': '" << error_of(cfg) << "'");
+  }
+  for (std::string const key : {"temperature", "chi2cut", "field"}) {
     ufw::config cfg    = full_config();
     cfg.at("daf")[key] = 1;
-    auto const what    = error_of(cfg);
-    BOOST_CHECK_MESSAGE(contains(what, "Unknown key '" + std::string(key) + "' in the daf configuration"),
-                        "unexpected error for '" << key << "': '" << what << "'");
-  }
-}
-
-// A "field" key in the engine is an unknown key, whatever its value, and the message says where the field goes.
-BOOST_AUTO_TEST_CASE(field_key_rejected) {
-  for (auto const& value : {ufw::json::parse("[0.6, 0.0, 0.0]"),
-                            ufw::json::parse(R"({ "type" : "uniform", "value" : [0.6, 0.0, 0.0] })")}) {
-    ufw::config cfg = full_config();
-    cfg["field"]    = value;
-    auto const what = error_of(cfg);
-    BOOST_CHECK_MESSAGE(contains(what, "Unknown key 'field'"), "unexpected error: '" << what << "'");
-    BOOST_CHECK_MESSAGE(contains(what, R"("field_model" key of sand::geoinfo)"),
-                        "the error does not point to the \"field_model\" key of sand::geoinfo: " << what);
-  }
-}
-
-// The "material_model" key: an object with a known "type" and no other key. The message names the problem.
-BOOST_AUTO_TEST_CASE(material_model_errors) {
-  struct bad {
-    ufw::json value;
-    const char* expected;
-  };
-  bad const cases[] = {
-      {ufw::json::parse(R"({ "type" : "geometry" })"), R"('material_model.type' must be one of "stations", "none")"},
-      {ufw::json::parse(R"({ "type" : "Stations" })"), R"('material_model.type' must be one of "stations", "none")"},
-      {ufw::json::parse(R"({ "type" : 3 })"), R"('material_model.type' must be one of "stations", "none")"},
-      {ufw::json::parse(R"({ "type" : "stations", "merge" : true })"),
-       "Unknown key 'merge' in the material_model configuration"},
-      {ufw::json::parse(R"({ "type" : "none", "file" : "x" })"),
-       "Unknown key 'file' in the material_model configuration"},
-      {ufw::json::parse(R"("stations")"), "The material_model configuration of sand::tracker::kalman::engine must be "
-                                          "an object"},
-      {ufw::json::parse(R"({})"), "missing required key 'material_model.type'"},
-  };
-  for (auto const& c : cases) {
-    ufw::config cfg       = full_config();
-    cfg["material_model"] = c.value;
-    auto const what       = error_of(cfg);
-    BOOST_CHECK_MESSAGE(contains(what, c.expected),
-                        "material_model " << c.value.dump() << ": unexpected error '" << what << "'");
+    BOOST_CHECK_MESSAGE(
+        contains(error_of(cfg), "sand::tracker::kalman::engine, block 'daf': unknown key '" + key + "'"),
+        "unexpected error for '" << key << "': '" << error_of(cfg) << "'");
   }
 }
 
 namespace {
-  /// The tracker of the test geometry and the material table of the context
-  const sand::geoinfo::tracker_info& tracker() {
+  const sand::material_model& material() {
     context();
-    return ufw::context::current()->instance<sand::geoinfo>().tracker();
-  }
-  const sand::material_table& table() {
-    context();
-    return ufw::context::current()->instance<sand::material_table>();
+    return ufw::context::current()->instance<sand::tracker::tracker_material>().model();
   }
 
-  std::size_t n_tracker_layers() {
-    std::size_t n = 0;
-    for (auto const& st : tracker().stations()) {
-      n += st->layers.size();
-    }
-    return n;
+  /// All the layers of the tracker, by increasing z
+  std::vector<sand::material_layer> all_layers() {
+    return material().crossed_layers(sand::pos_3d(0., 0., -1e9), sand::dir_3d(0., 0., 1.), 1e9);
   }
-
-  /// The z of the layers, in order
-  std::vector<double> centres(const std::vector<sand::material_layer>& v) {
-    std::vector<double> z;
-    for (auto const& l : v) {
-      z.push_back(l.z);
-    }
-    return z;
-  }
-
-  bool same_properties(const sand::material_properties& a, const sand::material_properties& b) {
-    return a.name == b.name && a.density == b.density && a.radiation_length == b.radiation_length
-        && a.z_over_a == b.z_over_a && a.mean_excitation == b.mean_excitation && a.sternheimer.a == b.sternheimer.a
-        && a.sternheimer.k == b.sternheimer.k && a.sternheimer.x0 == b.sternheimer.x0
-        && a.sternheimer.x1 == b.sternheimer.x1 && a.sternheimer.c_bar == b.sternheimer.c_bar
-        && a.sternheimer.delta0 == b.sternheimer.delta0;
-  }
-
-  /// crossed_layers() of a budget without lookup state
-  std::vector<sand::material_layer> crossed(const sand::material_budget& b, double z_from, double z_to, int direction) {
-    return b.crossed_layers(nullptr, sand::pos_3d(0., 0., z_from), 0., 0., direction, z_to);
-  }
-
-  /// All the layers of a budget: those crossed along the motion from far upstream to far downstream of the tracker
-  std::vector<sand::material_layer> all_layers(const sand::material_budget& b) { return crossed(b, -1e9, 1e9, +1); }
 } // namespace
 
-// The layers of the budget are those of tracker_info, one for one, sorted by z, with the properties of the material
-// table for their material name.
-BOOST_AUTO_TEST_CASE(station_budget_layers) {
-  station_material_budget const b(tracker(), table());
-  auto const layers = all_layers(b);
-  BOOST_REQUIRE_GT(n_tracker_layers(), 0u);
-  BOOST_CHECK_EQUAL(layers.size(), n_tracker_layers());
-  BOOST_CHECK(std::is_sorted(layers.begin(), layers.end(),
-                             [](const sand::material_layer& a, const sand::material_layer& c) { return a.z < c.z; }));
-  BOOST_CHECK_EQUAL(b.description(), "stations (" + std::to_string(n_tracker_layers()) + " layers)");
-  BOOST_CHECK(b.make_lookup_state() == nullptr);
-
-  // Every tracker layer has its counterpart: same centre and thickness, properties of the table
-  std::size_t checked = 0;
-  for (auto const& st : tracker().stations()) {
-    for (auto const& m : st->layers) {
-      double const zc = 0.5 * (m.z_min + m.z_max);
-      auto const it   = std::find_if(layers.begin(), layers.end(), [&](const sand::material_layer& l) {
-        return l.z == zc && l.thickness == m.thickness() && l.material.name == m.material;
-      });
-      BOOST_REQUIRE_MESSAGE(it != layers.end(),
-                            "no layer for '" << m.material << "' at z = [" << m.z_min << ", " << m.z_max << "] mm");
-      BOOST_CHECK(same_properties(it->material, table().at(m.material)));
-      BOOST_CHECK_EQUAL(it->material.radiation_length, m.radiation_length);
-      ++checked;
-    }
-  }
-  BOOST_CHECK_EQUAL(checked, layers.size());
-
-  // A graphite target of the drift geometry (docs/geoinfo_tracker_materials.md): 4 mm, X0 191.5 mm
-  auto const graphite = std::find_if(layers.begin(), layers.end(), [](const sand::material_layer& l) {
-    return l.material.name == "Graphite" && std::abs(l.thickness - 4.) < 1e-9;
-  });
-  BOOST_REQUIRE(graphite != layers.end());
-  BOOST_CHECK_CLOSE(graphite->material.radiation_length, 191.5, 0.1);
-  BOOST_CHECK(graphite->material.sternheimer.enabled());
-}
-
-// crossed_layers: the layers between two planes, in the direction of travel; a layer whose slab contains an end of the
-// interval is crossed if its centre is in the interval (half-open as layer_in_interval()); nothing between two points
-// of the same gap.
-BOOST_AUTO_TEST_CASE(station_budget_crossed_layers) {
-  station_material_budget const b(tracker(), table());
-  auto const L = all_layers(b);
-  BOOST_REQUIRE_GT(L.size(), 20u);
-  // Two layers at least 1 mm thick, at a quarter and three quarters of the list
-  auto thick_from = [&](std::size_t k) {
-    while (k < L.size() && L[k].thickness < 1.) {
-      ++k;
-    }
-    BOOST_REQUIRE(k < L.size());
-    return k;
-  };
-  std::size_t const i = thick_from(L.size() / 4);
-  std::size_t const j = thick_from(3 * L.size() / 4);
-  BOOST_REQUIRE_LT(i, j);
-  std::vector<double> expected;
-  for (std::size_t k = i; k <= j; ++k) {
-    expected.push_back(L[k].z);
-  }
-  std::vector<double> reversed(expected.rbegin(), expected.rend());
-
-  // Both ends inside a layer, on the side that includes it: from before the centre of i to after the centre of j
-  double const a = L[i].z - 0.25 * L[i].thickness;
-  double const c = L[j].z + 0.25 * L[j].thickness;
-  BOOST_CHECK(centres(crossed(b, a, c, +1)) == expected);
-  BOOST_CHECK(centres(crossed(b, c, a, -1)) == reversed);
-  // Both ends inside a layer, on the other side: i and j are not crossed
-  double const a2 = L[i].z + 0.25 * L[i].thickness;
-  double const c2 = L[j].z - 0.25 * L[j].thickness;
-  std::vector<double> const inner(expected.begin() + 1, expected.end() - 1);
-  BOOST_CHECK(centres(crossed(b, a2, c2, +1)) == inner);
-  BOOST_CHECK(centres(crossed(b, c2, a2, -1)) == std::vector<double>(inner.rbegin(), inner.rend()));
-  // Ends on the centres: the layer on the starting plane is excluded, that on the target plane included
-  BOOST_CHECK(centres(crossed(b, L[i].z, L[j].z, +1)) == std::vector<double>(expected.begin() + 1, expected.end()));
-  BOOST_CHECK(centres(crossed(b, L[j].z, L[i].z, -1)) == std::vector<double>(reversed.begin() + 1, reversed.end()));
-  // The layers carry their thickness and properties
-  auto const all = crossed(b, a, c, +1);
-  for (std::size_t k = 0; k < all.size(); ++k) {
-    BOOST_CHECK_EQUAL(all[k].thickness, L[i + k].thickness);
-    BOOST_CHECK(same_properties(all[k].material, L[i + k].material));
-  }
-
-  // A gap between two stations: the largest distance between the slabs of two consecutive layers
-  std::size_t g  = 0;
-  double largest = 0.;
-  for (std::size_t k = 0; k + 1 < L.size(); ++k) {
-    double const gap = (L[k + 1].z - 0.5 * L[k + 1].thickness) - (L[k].z + 0.5 * L[k].thickness);
-    if (gap > largest) {
-      largest = gap;
-      g       = k;
-    }
-  }
-  BOOST_REQUIRE_GT(largest, 1.);
-  double const g1 = L[g].z + 0.5 * L[g].thickness + 0.25 * largest;
-  double const g2 = L[g].z + 0.5 * L[g].thickness + 0.75 * largest;
-  BOOST_CHECK(crossed(b, g1, g2, +1).empty());
-  BOOST_CHECK(crossed(b, g2, g1, -1).empty());
-  BOOST_CHECK(crossed(b, g1, g1, +1).empty());
-  // Outside the tracker
-  BOOST_CHECK(crossed(b, L.front().z - 1000., L.front().z - 500., +1).empty());
-  BOOST_CHECK(crossed(b, L.back().z + 500., L.back().z + 1000., +1).empty());
-  // The whole tracker, both ways
-  BOOST_CHECK_EQUAL(crossed(b, L.front().z - 1., L.back().z + 1., +1).size(), L.size());
-  BOOST_CHECK_EQUAL(crossed(b, L.back().z + 1., L.front().z - 1., -1).size(), L.size());
-}
-
-// The binary search of station_material_budget gives the layers of the linear scan of sand::fixed_material_budget on
-// the same layers, for random intervals in both directions (including a direction against the order of the planes,
-// as in the smoother).
-BOOST_AUTO_TEST_CASE(station_budget_matches_fixed_budget) {
-  station_material_budget const b(tracker(), table());
-  auto const L = all_layers(b);
-  sand::fixed_material_budget const f(L);
-  double const lo = L.front().z - 50., hi = L.back().z + 50.;
-  std::mt19937 rng(158);
-  std::uniform_real_distribution<double> z(lo, hi);
-  for (int k = 0; k < 2000; ++k) {
-    double const from = z(rng), to = (k % 10 == 0) ? L[k % L.size()].z : z(rng);
-    for (int direction : {+1, -1}) {
-      BOOST_CHECK(centres(crossed(b, from, to, direction)) == centres(crossed(f, from, to, direction)));
-    }
-  }
-}
-
-// Construction errors: a material that is not in the table (named in the message), a layer without thickness, an X0
-// different from that of the table.
-BOOST_AUTO_TEST_CASE(station_budget_errors) {
-  using layer              = sand::geoinfo::tracker_info::material_layer;
-  double const x0_graphite = table().at("Graphite").radiation_length;
-  BOOST_CHECK_NO_THROW(station_material_budget(std::vector<layer>{{100., 104., "Graphite", x0_graphite}}, table()));
-  auto const error = [](const std::vector<layer>& v) {
-    try {
-      station_material_budget const b(v, table());
-    } catch (const std::exception& e) {
-      return std::string(e.what());
-    }
-    return std::string();
-  };
-  auto const unknown = error({{100., 104., "Graphite", x0_graphite}, {200., 201., "Unobtainium", 10.}});
-  BOOST_CHECK_MESSAGE(contains(unknown, "material 'Unobtainium'") && contains(unknown, "not in sand::material_table"),
-                      "unexpected error: '" << unknown << "'");
-  auto const flat = error({{100., 100., "Graphite", x0_graphite}});
-  BOOST_CHECK_MESSAGE(contains(flat, "must be positive"), "unexpected error: '" << flat << "'");
-  auto const other_x0 = error({{100., 104., "Graphite", 1.001 * x0_graphite}});
-  BOOST_CHECK_MESSAGE(contains(other_x0, "do not describe the same geometry"),
-                      "unexpected error: '" << other_x0 << "'");
-}
-
-// "stations": every session of the engine has a probe of a station_material_budget with all the layers of the tracker:
-// session.propagate() is the free propagate() with a probe of a station_material_budget built from the same tracker and
-// table, and the radiation lengths of that propagation, bit for bit.
-BOOST_AUTO_TEST_CASE(material_model_stations) {
-  engine const kf(stations_config());
-  auto s = kf.make_session();
-  BOOST_REQUIRE(static_cast<bool>(s));
-
-  station_material_budget const budget(tracker(), table());
-  auto const L = all_layers(budget);
-  sand::uniform_field const field(sand::dir_3d(bx, by, bz));
-  sand::field_probe probe(field);
-  sand::material_probe material(budget);
-  state in              = make_state();
-  in.z                  = L.front().z - 10.;
-  in.par[Y]             = -2384.73;
-  double const z_end    = L.front().z + 1000.;
-  auto const a          = s.propagate(in, z_end, mu);
-  // The traversed radiation lengths of this propagation: the material along the straight line of in, to z_end
-  double const t =
-      material.radiation_lengths(sand::pos_3d(in.par[X], in.par[Y], in.z), in.par[TX], in.par[TY], in.direction, z_end);
-  auto const b          = propagate(in, z_end, mu, probe, material, t, kf.propagator_settings());
-  auto const field_only = propagate(in, z_end, mu, probe, kf.propagator_settings());
-  BOOST_REQUIRE(a && b && field_only);
-  for (unsigned int i = 0; i < s_dim; ++i) {
-    BOOST_CHECK_EQUAL(a->out.par[i], b->out.par[i]);
-    BOOST_CHECK_EQUAL(a->out.cov(i, i), b->out.cov(i, i));
-  }
-  // The material is crossed: energy loss and scattering noise
-  BOOST_CHECK_GT(std::abs(a->out.par[QOP]), std::abs(field_only->out.par[QOP]));
-  BOOST_CHECK_GT(a->out.cov(TX, TX), field_only->out.cov(TX, TX));
-}
-
-// "none": the engine owns no material, and its sessions propagate in the field only: through the layers of the tracker,
-// as the field-only propagate(), bit for bit. (That a session without material fits as with an empty
-// sand::fixed_material_budget is checked in kalman_daf and in the framework test 042.)
-BOOST_AUTO_TEST_CASE(material_model_none) {
-  engine const kf(full_config());
-  auto s = kf.make_session();
-  BOOST_REQUIRE(static_cast<bool>(s));
-  auto const L = all_layers(station_material_budget(tracker(), table()));
-  sand::uniform_field const field(sand::dir_3d(bx, by, bz));
-  sand::field_probe probe(field);
-  state in           = make_state();
-  in.z               = L.front().z - 10.;
-  in.par[Y]          = -2384.73;
-  double const z_end = L.front().z + 1000.;
-  auto const a       = s.propagate(in, z_end, mu);
-  auto const b       = propagate(in, z_end, mu, probe, kf.propagator_settings());
-  BOOST_REQUIRE(a && b);
-  for (unsigned int i = 0; i < s_dim; ++i) {
-    BOOST_CHECK_EQUAL(a->out.par[i], b->out.par[i]);
-    for (unsigned int j = 0; j < s_dim; ++j) {
-      BOOST_CHECK_EQUAL(a->out.cov(i, j), b->out.cov(i, j));
-    }
-  }
-}
-
-// A fit through the material of the stations: a 1 GeV/c muon simulated with the session of a "stations" engine (mean
-// energy loss at every layer, no scattering), crossing wire planes at the centre of the gas layers of the first metre
+// A fit through the material of the stations: a 1 GeV/c muon propagated through it (mean energy
+// loss at every layer, no scattering), crossing wire planes at the centre of the gas layers of the first metre
 // of the tracker, in three views (0, -5 and +5 degrees), with exact TDC times and both sides of each wire as
-// candidates. The fit with the same session must succeed.
+// candidates. The fit with the settings of the engine must succeed.
 BOOST_AUTO_TEST_CASE(fit_with_station_material) {
-  engine const kf(stations_config());
-  auto s        = kf.make_session();
-  auto const L  = all_layers(station_material_budget(tracker(), table()));
+  engine const kf(full_config());
+  auto const layers = all_layers();
+  sand::tracker::wire_calibration const calibration{0.05, 200., 3.5, 12.};
+  fit_setup const setup{{ufw::context::current()->instance<sand::geoinfo>().field(), material(), kf.max_step()},
+                        kf.daf_settings()};
 
   state truth;
-  truth.z         = L.front().z - 10.;
-  truth.direction = +1;
-  truth.par[X]    = 30.;
-  truth.par[Y]    = -2384.73;
-  truth.par[TX]   = 0.05;
-  truth.par[TY]   = -0.1;
-  truth.par[QOP]  = -1. / 1000.;
-  truth.par[T]    = 20.;
+  truth.z               = layers.front().z - 10.;
+  truth.motion          = z_direction::downstream;
+  truth.par[state::X]   = 30.;
+  truth.par[state::Y]   = -2384.73;
+  truth.par[state::TX]  = 0.05;
+  truth.par[state::TY]  = -0.1;
+  truth.par[state::QOP] = -1. / 1000.;
+  truth.par[state::T]   = 20.;
 
   track trk{mu, {}, {}};
+  std::deque<sand::geoinfo::tracker_info::wire> wires; // the candidates point to them
   double const pi        = std::acos(-1.);
   double const angles[3] = {0., -5. * pi / 180., 5. * pi / 180.};
   state current          = truth;
   state first;
-  for (auto const& l : L) {
-    if (l.z > L.front().z + 1000.) {
+  for (auto const& l : layers) {
+    if (l.z > layers.front().z + 1000.) {
       break;
     }
     if (l.material.name != "driftGas") {
@@ -643,33 +251,38 @@ BOOST_AUTO_TEST_CASE(fit_with_station_material) {
     }
     // The wire plane a little downstream of the gas layer centre, so that the layer is crossed before it
     double const z = l.z + 0.1;
-    auto const r   = s.propagate(current, z, mu);
+    double const radiation_lengths = material().radiation_lengths(current.position(), current.direction(), z);
+    auto const r                   = propagate_to_plane(current, z, mu, radiation_lengths, setup.propagation);
     BOOST_REQUIRE(r);
-    current = r->out;
+    current = r->state;
     if (trk.sites.empty()) {
       first = current;
     }
     double const ang = angles[trk.sites.size() % 3];
     double const ux = std::cos(ang), uy = std::sin(ang);
-    double const across = -uy * current.par[X] + ux * current.par[Y];
+    double const across = -uy * current.par[state::X] + ux * current.par[state::Y];
     double const c      = 10. * std::round(across / 10.);
     double const x0 = -c * uy, y0 = c * ux;
-    wire_geometry const w{{x0 - 2000. * ux, y0 - 2000. * uy, z}, {x0 + 2000. * ux, y0 + 2000. * uy, z}};
+    sand::geoinfo::tracker_info::wire w{};
+    w.head = sand::pos_3d(x0 - 2000. * ux, y0 - 2000. * uy, z);
+    w.tail = sand::pos_3d(x0 + 2000. * ux, y0 + 2000. * uy, z);
+    wires.push_back(w);
     double d, len;
     detail::wire_distance(current.par, w, d, len);
-    double const tdc    = wire_time(current, w, d >= 0 ? +1 : -1, s.calibration()).value;
+    double const tdc    = expected_tdc(current, w, d >= 0 ? +1 : -1, calibration).value;
     std::size_t const k = trk.sites.size();
-    trk.sites.push_back({z, {{w, tdc, +1, 2u * k + 1u}, {w, tdc, -1, 2u * k}}});
+    trk.sites.push_back(
+        {z, {{&wires.back(), calibration, tdc, +1, 2u * k + 1u}, {&wires.back(), calibration, tdc, -1, 2u * k}}});
   }
   BOOST_REQUIRE_GE(trk.sites.size(), 12u);
 
   state seed                = first;
-  double const sigma[s_dim] = {1., 1., 0.01, 0.01, 1e-4, 2.};
-  seed.cov                  = sym_matrix_t();
-  for (unsigned int i = 0; i < s_dim; ++i) {
+  double const sigma[state::s_dim] = {1., 1., 0.01, 0.01, 1e-4, 2.};
+  seed.cov                         = state::sym_matrix_t();
+  for (unsigned int i = 0; i < state::s_dim; ++i) {
     seed.cov(i, i) = sigma[i] * sigma[i];
   }
-  auto const outcome = s.fit(trk, seed);
+  auto const outcome = daf_fit(trk, seed, setup);
   BOOST_CHECK_MESSAGE(outcome.ok(), "fit through the station material failed: " << outcome.reason);
   BOOST_TEST_MESSAGE("fit with the station material: " << trk.sites.size() << " sites, " << trk.fit.iterations
                                                        << " passes, chi2 " << trk.fit.chi2 << " for ndf "

@@ -1,15 +1,15 @@
 /**
  * @file
- * @brief Implementation of @ref sand::magnetic_field (uniform field) and of @ref sand::field_probe.
+ * @brief Implementation of @ref sand::magnetic_field.
  */
 
 #include <magnetic_field/magnetic_field.hpp>
+#include <magnetic_field/uniform_field.hpp>
 
 #include <ufw/config.hpp>
 #include <ufw/utils.hpp>
 
 #include <initializer_list>
-#include <utility>
 
 namespace sand {
 
@@ -43,9 +43,6 @@ namespace sand {
 
   } // namespace
 
-  // ---------------------------------------------------------------------------------------------------------------
-  // magnetic_field
-
   magnetic_field::~magnetic_field() = default;
 
   std::unique_ptr<const magnetic_field> magnetic_field::create(const ufw::json& f) {
@@ -77,37 +74,6 @@ namespace sand {
 
     UFW_ERROR("sand::magnetic_field: unknown 'field_model.type' {}; accepted types: {}; expected {}, got {}.",
               type.dump(), accepted_types, expected_field, f.dump());
-  }
-
-  // ---------------------------------------------------------------------------------------------------------------
-  // uniform_field
-
-  std::string uniform_field::description() const {
-    return fmt::format("uniform field ({}, {}, {}) T", m_b.X(), m_b.Y(), m_b.Z());
-  }
-
-  // ---------------------------------------------------------------------------------------------------------------
-  // field_probe
-
-  field_probe::field_probe()  = default;
-  field_probe::~field_probe() = default;
-
-  field_probe::field_probe(const magnetic_field& f) : m_field(&f) {}
-
-  field_probe::field_probe(field_probe&& other) noexcept : m_field(std::exchange(other.m_field, nullptr)) {}
-
-  field_probe& field_probe::operator= (field_probe&& other) noexcept {
-    if (this != &other) {
-      m_field = std::exchange(other.m_field, nullptr);
-    }
-    return *this;
-  }
-
-  dir_3d field_probe::field_at(const pos_3d& p) {
-    if (!m_field) {
-      UFW_ERROR("sand::field_probe: unbound probe; obtain one from sand::geoinfo::make_field_probe().");
-    }
-    return m_field->at(p);
   }
 
 } // namespace sand

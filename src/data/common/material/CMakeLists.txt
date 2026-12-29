@@ -1,15 +1,15 @@
 # Two libraries in this directory, both with headers reachable as <material/...>:
-#  - sand_material, the types: material properties, layers, the material budget interface, its per-caller probe and
-#    the fixed budget. No geometry and no Geant4 libraries, so the core of the tracker Kalman filter links it without
+#  - sand_material, the types: material properties, layers, the material model interface and the list of layers. No
+#    geometry and no Geant4 libraries, so the core of the tracker Kalman filter links it without
 #    loading a geometry.
 #  - sand_material_table, the global complex data sand::material_table: the properties of the materials of the
 #    geometry, with the mean excitation energy and the density effect parameters from the Geant4 materials library.
 
-set(TYPE_HDRS material_properties.hpp material_budget.hpp)
+set(TYPE_HDRS material_properties.hpp material_model.hpp material_map.hpp)
 
 sandreco_add_complex_data(sand_material EXPORT_HEADERS ${TYPE_HDRS})
 
-target_sources(sand_material PRIVATE material_budget.cpp)
+target_sources(sand_material PRIVATE material_model.cpp material_map.cpp)
 
 # sand::pos_3d (common/sand.h)
 target_link_libraries(sand_material PUBLIC ROOT::GenVector)

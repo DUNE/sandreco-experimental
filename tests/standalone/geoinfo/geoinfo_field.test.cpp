@@ -4,19 +4,17 @@
 #include <test_helpers.hpp>
 
 #include <geoinfo/geoinfo.hpp>
-#include <magnetic_field/magnetic_field.hpp>
+#include <magnetic_field/uniform_field.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
 
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>
 
 #include <exception>
-#include <random>
 #include <string>
 
-// What concerns sand::geoinfo: its "field_model" key, the error without it, the rejection of its former name "field",
-// and field_at against a probe. The field types
-// alone are tested in tests/standalone/magnetic_field/magnetic_field.test.cpp.
+// What concerns sand::geoinfo: its "field_model" key, the error without it and the rejection of its former name
+// "field". The field types alone are tested in tests/standalone/magnetic_field/magnetic_field.test.cpp.
 //
 // Geometry of the sandreco data in the image (the same file as the framework tests): sand::geoinfo inspects the
 // loaded geometry when it is built.
@@ -65,12 +63,6 @@ namespace {
   /// Configuration of a uniform field [T].
   ufw::json uniform_config(const ufw::json& value) { return {{"type", "uniform"}, {"value", value}}; }
 
-  /// geoinfo with a uniform field of 0.6 T along x, built once and shared by the probe test case.
-  const geoinfo& uniform_geoinfo() {
-    static geoinfo const g = make_geoinfo(uniform_config(ufw::json::array({0.6, 0., 0.})));
-    return g;
-  }
-
   /// Expected form of the "field_model" configuration, as given by the error messages
   char const* const expected_form = R"({ "type" : "uniform", "value" : [Bx, By, Bz] } (T))";
 
@@ -85,32 +77,26 @@ namespace {
 
 BOOST_AUTO_TEST_SUITE(configuration)
 
-// The "field_model" key reaches the field of geoinfo: the same value everywhere, in SAND, outside it and outside the world,
-// from field_at and a probe.
+// The "field_model" key reaches the field of geoinfo: the same value everywhere, in SAND, outside it and
+// outside the world.
 BOOST_AUTO_TEST_CASE(uniform) {
   auto const g = make_geoinfo(uniform_config(ufw::json::array({0.1, -0.2, 0.3})));
-  BOOST_REQUIRE(g.has_field());
   auto const* u = dynamic_cast<const sand::uniform_field*>(&g.field());
   BOOST_REQUIRE(u);
   check_field(u->value(), 0.1, -0.2, 0.3);
   BOOST_CHECK_EQUAL(g.field().description(), "uniform field (0.1, -0.2, 0.3) T");
-  auto probe = g.make_field_probe();
   for (auto const& p : {pos_3d(0., cy, cz), pos_3d(0., cy, cz + 2100.), pos_3d(0., cy, cz + 3000.),
                         pos_3d(0., cy, cz + 6000.), pos_3d(0., 0., 1e9), pos_3d(-1e9, 1e9, -1e9)}) {
-    check_field(g.field_at(p), 0.1, -0.2, 0.3);
-    check_field(probe.field_at(p), 0.1, -0.2, 0.3);
+    check_field(g.field().at(p), 0.1, -0.2, 0.3);
   }
 }
 
-// Without a "field_model" key: no field, a clear error from field, field_at and make_field_probe, nothing else changes.
+// Without a "field_model" key: no field, a clear error from field(), nothing else changes.
 BOOST_AUTO_TEST_CASE(missing_key) {
   auto const g = make_geoinfo_without_field();
-  BOOST_CHECK(!g.has_field());
   BOOST_CHECK_THROW(g.field(), geoinfo::field_not_configured);
-  BOOST_CHECK_THROW(g.field_at(pos_3d(0., cy, cz)), geoinfo::field_not_configured);
-  BOOST_CHECK_THROW(g.make_field_probe(), geoinfo::field_not_configured);
   try {
-    g.field_at(pos_3d(0., cy, cz));
+    g.field();
   } catch (const std::exception& e) {
     BOOST_CHECK(contains(e.what(), "no magnetic field configured"));
     BOOST_CHECK(contains(e.what(), "\"field_model\""));
@@ -154,32 +140,6 @@ BOOST_AUTO_TEST_CASE(old_field_key_rejected) {
     BOOST_CHECK(contains(message, "'field_model'"));
     BOOST_CHECK(contains(message, R"("field_model" : { "type" : "uniform", "value" : [Bx, By, Bz] } (T))"));
   }
-}
-
-BOOST_AUTO_TEST_SUITE_END()
-
-BOOST_AUTO_TEST_SUITE(probe)
-
-// A probe and field_at agree on random points in and around SAND, visited in random order and along lines.
-BOOST_AUTO_TEST_CASE(same_as_field_at) {
-  auto const& g = uniform_geoinfo();
-  auto probe    = g.make_field_probe();
-  std::mt19937_64 rng(12345);
-  std::uniform_real_distribution<double> u(-4000., 4000.);
-  int different = 0;
-  for (int i = 0; i < 10000; ++i) {
-    pos_3d const p(u(rng), cy + u(rng), cz + u(rng));
-    different += g.field_at(p) != probe.field_at(p);
-  }
-  for (int line = 0; line < 20; ++line) {
-    double const x = -1500. + 150. * line, y = cy - 1500. + 150. * line, tx = 0.3 - 0.03 * line, ty = -0.2;
-    for (double z = cz - 4000.; z < cz + 4000.; z += 10.) {
-      pos_3d const p(x + tx * (z - cz), y + ty * (z - cz), z);
-      different += g.field_at(p) != probe.field_at(p);
-    }
-  }
-  BOOST_CHECK_EQUAL(different, 0);
-  check_field(probe.field_at(pos_3d(0., cy, cz)), 0.6, 0., 0.);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

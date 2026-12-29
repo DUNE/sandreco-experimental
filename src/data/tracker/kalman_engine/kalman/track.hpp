@@ -1,28 +1,32 @@
 #pragma once
 
-#include "measurement.hpp"
-#include "particle.hpp"
-#include "state.hpp"
+#include <tracker/state.h>
+
+#include <geoinfo/tracker_info.hpp>
+#include <particle_table/particle.hpp>
+#include <tracker_calibration/wire_calibration.hpp>
 
 #include <cstddef>
 #include <vector>
 
 /**
  * @file track.hpp
- * @brief The track that the core of the Kalman library fits: particle hypothesis, sites with competing candidates,
+ * @brief The track that the core of the Kalman library fits: particle, sites with competing candidates,
  * and the fit result.
  *
- * See docs/kalman/daf.md, and docs/kalman/usage.md, section "Engine and session".
+ * See docs/kalman/daf.md, and docs/kalman/usage.md, section "The fit".
  */
 
 namespace sand::tracker::kalman {
 
   /// One competing measurement on a site: a wire, its TDC and a left-right hypothesis.
   struct measurement_candidate {
-    wire_geometry wire; ///< The wire; precondition: its plane is that of the site (not checked)
-    double tdc{0};      ///< Measured TDC time [ns]
-    int side{+1};       ///< Left-right hypothesis: +1 or -1, the sign of the distance of closest approach
-    std::size_t id{0};  ///< Opaque identifier, not used by the fit (for example the index of the digit)
+    const geoinfo::tracker_info::wire*
+        wire;                     ///< The wire, not owned; precondition: in the plane of the site (not checked)
+    wire_calibration calibration; ///< The constants of the wire
+    double tdc{0};                ///< Measured TDC time [ns]
+    int side{+1};                 ///< Left-right hypothesis: +1 or -1, the sign of the distance of closest approach
+    std::size_t id{0};            ///< Opaque identifier, not used by the fit (for example the index of the digit)
   };
 
   /**
@@ -41,8 +45,8 @@ namespace sand::tracker::kalman {
    * @brief Order of the sites of a track with respect to the motion of the particle, which is the direction of the
    * fit: the filter runs through the sites in the order given.
    *
-   * The motion itself is the direction of the seed (state::direction, the sign of p_z), as for propagate(). Along the
-   * motion the propagation from site to site loses energy; against it, it gains energy (energy_loss_sign()). The
+   * The motion itself is the direction of the seed (state::motion, the sign of p_z), as for propagate_to_plane(). Along
+   * the motion the propagation from site to site loses energy; against it, it gains energy (energy_loss_sign()). The
    * direction is declared by the caller and checked against the order of the sites, never inferred from it.
    *
    * See docs/kalman/daf.md, section "Fit direction".
@@ -77,7 +81,7 @@ namespace sand::tracker::kalman {
     double smoothed_chi2{0};
     double ndf{0};         ///< Sum of all the weights minus 6, the number of track parameters
     /// Radiation lengths T traversed by the track, for the logarithm of the Highland formula, the same in every
-    /// pass: approximated by sand::material_probe::radiation_lengths() along the straight line of the seed from the
+    /// pass: approximated by sand::material_model::radiation_lengths() along the straight line of the seed from the
     /// first to the last site (zero without material)
     double traversed_radiation_lengths{0};
     int iterations{0};     ///< Number of passes (filter and smoother) done, the final pass included
@@ -85,27 +89,25 @@ namespace sand::tracker::kalman {
   };
 
   /**
-   * @brief A track as the core of the Kalman library fits it: particle hypothesis, sites, and the fit result.
+   * @brief A track as the core of the Kalman library fits it: particle, sites, and the fit result.
    *
    * Internal to the Kalman library: it is not ufw data and does not pass between modules. The reconstruction module
    * that fits converts it to its own output type.
    *
    * \par Input
-   * hypothesis and sites, set by the caller before the fit, and optionally initial_weights. The particle hypothesis belongs to the track, not to the
-   * session: the same session fits tracks with different hypotheses. It is used by every propagation of the fit (time
-   * of flight, energy loss, multiple scattering). The sites are ordered along the motion of the particle, or against
-   * it for a fit against the motion (fit_direction), strictly in z.
+   * particle and sites, set by the caller before the fit, and optionally initial_weights. The particle belongs to the
+   * track, not to the settings of the fit. It is used by every propagation of
+   * the fit (time of flight, energy loss, multiple scattering). The sites are ordered along the motion of the particle,
+   * or against it for a fit against the motion (fit_direction), strictly in z.
    *
    * \par Result
-   * fit, written by daf_fit() (or session::fit()), which overwrites it at each call. It is valid only if the outcome
+   * fit, written by daf_fit(), which overwrites it at each call. It is valid only if the outcome
    * returned by the fit is ok (daf_outcome::ok()); after a failure it is empty (a value-initialised daf_result).
    *
-   * No default values for the hypothesis, as for particle_hypothesis: code that builds a track sets it.
-   *
-   * See docs/kalman/usage.md, section "Engine and session", paragraph "Track".
+   * See docs/kalman/usage.md, section "The fit", paragraph "Track".
    */
   struct track {
-    particle_hypothesis hypothesis; ///< Input: particle hypothesis (mass and |q|)
+    sand::particle particle;        ///< Input: the particle assumed by the fit
     std::vector<site> sites;        ///< Input: sites ordered along (or, fitting against it, against) the motion
     daf_result fit;                 ///< Result of the last fit, valid only if its outcome is ok
     /**

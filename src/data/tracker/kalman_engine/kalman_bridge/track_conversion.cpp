@@ -2,6 +2,8 @@
 #include "track_conversion.hpp"
 #include "hypothesis_summary.hpp"
 
+#include <tracker_kalman/expected_measurement.hpp>
+
 #include <array>
 #include <cmath>
 #include <cstdlib>
@@ -17,56 +19,50 @@ namespace sand::tracker::kalman {
     using tracker_track = sand::tracker::track;
 
     // The state of sand::tracker::track (include/tracker/track.h, enum track::state_index) is a file format; the
-    // Kalman state (kalman/state.hpp, s_dim and enum par) is internal to the library. They are defined apart on
-    // purpose, and must describe the same parameters in the same order: checked here, the only place that sees both.
+    // state of the fit is sand::tracker::state (include/tracker/state.h). They are defined apart on purpose, and must
+    // describe the same parameters in the same order: checked here, the only place that sees both.
 
     /// The parameter of the Kalman state stored at each position of tracker::track::state
     struct state_parameter {
       tracker_track::state_index stored; ///< Position in tracker::track::state
-      par kalman;                        ///< Position in the Kalman state vector
+      state::component kalman;           ///< Position in the Kalman state vector
     };
     constexpr state_parameter s_state_layout[] = {
-        {tracker_track::X, X},   {tracker_track::Y, Y},     {tracker_track::TX, TX},
-        {tracker_track::TY, TY}, {tracker_track::QOP, QOP}, {tracker_track::T, T},
+        {tracker_track::X, state::X},   {tracker_track::Y, state::Y},     {tracker_track::TX, state::TX},
+        {tracker_track::TY, state::TY}, {tracker_track::QOP, state::QOP}, {tracker_track::T, state::T},
     };
 
     /// Whether a position of tracker::track::state and one of the Kalman state are the same position
-    constexpr bool same_position(tracker_track::state_index stored, par kalman) {
+    constexpr bool same_position(tracker_track::state_index stored, state::component kalman) {
       return static_cast<std::size_t>(stored) == static_cast<std::size_t>(kalman);
     }
 
 #define SAND_LAYOUT_MESSAGE                                                                                            \
-  " (include/tracker/track.h and src/data/tracker/kalman/state.hpp): the Kalman state layout changed: update "         \
+  " (include/tracker/track.h and include/tracker/state.h): the Kalman state layout changed: update "                   \
   "tracker::track, a change of the file format, see the comment of tracker::track::state_index in "                    \
   "include/tracker/track.h"
 
-    static_assert(tracker_track::state_size == s_dim,
-                  "the size of the state of tracker::track is not the Kalman s_dim" SAND_LAYOUT_MESSAGE);
-    static_assert(tracker_track::covariance_size == s_dim * (s_dim + 1) / 2,
-                  "the size of the covariance of tracker::track is not s_dim (s_dim + 1) / 2" SAND_LAYOUT_MESSAGE);
-    static_assert(std::size(s_state_layout) == s_dim,
+    static_assert(tracker_track::state_size == state::s_dim,
+                  "the size of the state of tracker::track is not the Kalman state::s_dim" SAND_LAYOUT_MESSAGE);
+    static_assert(
+        tracker_track::covariance_size == state::s_dim * (state::s_dim + 1) / 2,
+        "the size of the covariance of tracker::track is not state::s_dim (state::s_dim + 1) / 2" SAND_LAYOUT_MESSAGE);
+    static_assert(std::size(s_state_layout) == state::s_dim,
                   "the table of the state parameters does not list every parameter" SAND_LAYOUT_MESSAGE);
-    static_assert(same_position(tracker_track::X, X),
+    static_assert(same_position(tracker_track::X, state::X),
                   "x is not at the same position in both states" SAND_LAYOUT_MESSAGE);
-    static_assert(same_position(tracker_track::Y, Y),
+    static_assert(same_position(tracker_track::Y, state::Y),
                   "y is not at the same position in both states" SAND_LAYOUT_MESSAGE);
-    static_assert(same_position(tracker_track::TX, TX),
+    static_assert(same_position(tracker_track::TX, state::TX),
                   "tx is not at the same position in both states" SAND_LAYOUT_MESSAGE);
-    static_assert(same_position(tracker_track::TY, TY),
+    static_assert(same_position(tracker_track::TY, state::TY),
                   "ty is not at the same position in both states" SAND_LAYOUT_MESSAGE);
-    static_assert(same_position(tracker_track::QOP, QOP),
+    static_assert(same_position(tracker_track::QOP, state::QOP),
                   "q/p is not at the same position in both states" SAND_LAYOUT_MESSAGE);
-    static_assert(same_position(tracker_track::T, T),
+    static_assert(same_position(tracker_track::T, state::T),
                   "t is not at the same position in both states" SAND_LAYOUT_MESSAGE);
 
 #undef SAND_LAYOUT_MESSAGE
-
-    void check_z_direction(int z_direction) {
-      if (z_direction != +1 && z_direction != -1) {
-        UFW_EXCEPT(std::invalid_argument,
-                   fmt::format("sand::tracker::kalman: the direction of p_z must be +1 or -1, got {}", z_direction));
-      }
-    }
 
     tracker_track::wire_side to_wire_side(int side) {
       if (side == +1) {
@@ -85,13 +81,12 @@ namespace sand::tracker::kalman {
     }
 
     /// The sites and hits of trk in the order of the motion, without fit quantities
-    tracker_track sites_only(const track& trk, int fit_hypothesis, int z_direction, fit_direction order,
+    tracker_track sites_only(const track& trk, int fit_hypothesis, z_direction motion, fit_direction order,
                              const sand::tracker::tracker_hits& hits) {
-      check_z_direction(z_direction);
       tracker_track out;
       out.fit_hypothesis = stored_hypothesis(fit_hypothesis);
       out.direction   = to_tracker_direction(order);
-      out.z_direction = z_direction;
+      out.z_direction    = sign(motion);
       auto const n    = trk.sites.size();
       out.sites.resize(n);
       for (std::size_t k = 0; k < n; ++k) {
@@ -108,7 +103,23 @@ namespace sand::tracker::kalman {
       return out;
     }
 
+    /// The residual over its error, sqrt(V - H C H^T); NaN if V - H C H^T is not positive
+    double pull(const state& s, const measurement_candidate& candidate, double residual) {
+      auto const& calibration = candidate.calibration;
+      auto const derivatives  = expected_tdc(s, *candidate.wire, candidate.side, calibration).derivatives;
+      double const variance =
+          calibration.time_resolution * calibration.time_resolution - ROOT::Math::Dot(derivatives, s.cov * derivatives);
+      return variance > 0. ? residual / std::sqrt(variance) : std::numeric_limits<double>::quiet_NaN();
+    }
+
   } // namespace
+
+  double drift_radius(const state& s, const measurement_candidate& candidate) {
+    auto const& calibration = candidate.calibration;
+    double distance, along;
+    detail::wire_distance(s.par, *candidate.wire, distance, along);
+    return (candidate.tdc - s.t() - along / calibration.wire_velocity - calibration.t0) * calibration.drift_velocity;
+  }
 
   tracker_track::fit_direction to_tracker_direction(fit_direction dir) {
     return dir == fit_direction::against_motion ? tracker_track::fit_direction::against_motion
@@ -132,15 +143,14 @@ namespace sand::tracker::kalman {
                fmt::format("sand::tracker::kalman::to_tracker_status: unknown status {}", static_cast<int>(status)));
   }
 
-  tracker_track to_tracker_track(const track& trk, int fit_hypothesis, int z_direction, fit_direction order,
+  tracker_track to_tracker_track(const track& trk, int fit_hypothesis, z_direction motion, fit_direction order,
                                  const sand::tracker::tracker_hits& hits) {
-    return sites_only(trk, fit_hypothesis, z_direction, order, hits);
+    return sites_only(trk, fit_hypothesis, motion, order, hits);
   }
 
-  tracker_track to_tracker_track(const track& trk, const daf_outcome& outcome, int fit_hypothesis, int z_direction,
-                                 fit_direction dir, const sand::tracker::tracker_hits& hits,
-                                 const reco_calibration& cal) {
-    tracker_track out = sites_only(trk, fit_hypothesis, z_direction, dir, hits);
+  tracker_track to_tracker_track(const track& trk, const daf_outcome& outcome, int fit_hypothesis, z_direction motion,
+                                 fit_direction dir, const sand::tracker::tracker_hits& hits) {
+    tracker_track out = sites_only(trk, fit_hypothesis, motion, dir, hits);
     out.status        = to_tracker_status(outcome.status);
     if (outcome.ok() && trk.fit.direction != dir) {
       UFW_EXCEPT(std::invalid_argument,
@@ -158,16 +168,15 @@ namespace sand::tracker::kalman {
       UFW_EXCEPT(std::invalid_argument,
                  "sand::tracker::kalman::to_tracker_track: the fit result does not have one entry per site");
     }
-    out.chi2              = fit.chi2;
-    out.ndf               = fit.ndf;
-    double const variance = cal.time_variance();
+    out.chi2 = fit.chi2;
+    out.ndf  = fit.ndf;
     for (std::size_t k = 0; k < n; ++k) {
       auto const& in = trk.sites[k];
       auto const& st = fit.states[k];
-      if (st.direction != z_direction) {
+      if (st.motion != motion) {
         UFW_EXCEPT(std::invalid_argument,
                    fmt::format("sand::tracker::kalman::to_tracker_track: the direction of p_z of the fit is {}, not {}",
-                               st.direction, z_direction));
+                               sign(st.motion), sign(motion)));
       }
       if (fit.weights[k].size() != in.candidates.size() || fit.residuals[k].size() != in.candidates.size()) {
         UFW_EXCEPT(std::invalid_argument,
@@ -180,12 +189,10 @@ namespace sand::tracker::kalman {
       for (std::size_t i = 0; i < in.candidates.size(); ++i) {
         auto const& c = in.candidates[i];
         auto& h       = s.hits[i];
-        h.weight      = fit.weights[k][i];
-        h.residual    = fit.residuals[k][i];
-        h.drift_radius  = drift_radius(st, c.wire, c.tdc, cal);
-        auto const p    = wire_time(st, c.wire, c.side, cal);
-        double const rv = variance - ROOT::Math::Dot(p.H, st.cov * p.H);
-        h.pull          = rv > 0. ? h.residual / std::sqrt(rv) : std::numeric_limits<double>::quiet_NaN();
+        h.weight       = fit.weights[k][i];
+        h.residual     = fit.residuals[k][i];
+        h.drift_radius = drift_radius(st, c);
+        h.pull         = pull(st, c, h.residual);
       }
     }
     return out;

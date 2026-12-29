@@ -4,13 +4,14 @@
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
 #include <kalman_engine/engine.hpp>
-#include <kalman_engine/kalman_bridge/hypothesis.hpp>
 #include <kalman_engine/kalman_bridge/hypothesis_summary.hpp>
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
 #include <kalman_engine/kalman_bridge/track_conversion.hpp>
 #include <mc_truth/mc_truth.hpp>
 #include <particle_table/particle_table.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
+#include <tracker_calibration/tracker_calibration.hpp>
+#include <tracker_material/tracker_material.hpp>
 
 #include <common/utils/settings_reader.h>
 
@@ -23,6 +24,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -55,7 +57,7 @@ namespace sand::tracker {
    * - **Direction.** Key `direction`: `"along"` the motion, `"against"` it, or `"truth_rule"`: against the motion if
    *   the true particle stops in the tracker (sand::tracker::mc_truth::particle_truth::stops_in_tracker(): it ends at
    *   rest, not in an inelastic interaction nor in a decay in flight, anywhere inside the tracker envelope, targets and
-   *   frames included), along it otherwise. This is the rule of docs/kalman/usage.md, section "Engine and session",
+   *   frames included), along it otherwise. This is the rule of docs/kalman/usage.md, section "The fit",
    *   with the truth in place of a reconstructed test.
    * - **Seed.** On the first site of the fit order (the first along the motion for a fit along it, the last for a fit
    *   against it): the true state of the particle on that plane, from the deposit that set the TDC of the first digit
@@ -128,21 +130,22 @@ namespace sand::tracker {
    * measure the fit, not the particle identification. Before issue 193 this was the meaning of the absent key; the key
    * is now required, and [] asks for the true particle.
    *
-   * (5) The rule of docs/kalman/usage.md, section "Engine and session", with the truth in place of a reconstructed
+   * (5) The rule of docs/kalman/usage.md, section "The fit", with the truth in place of a reconstructed
    * test: against the motion if the true particle stops in the tracker, along it otherwise.
    *
-   * The configured hypotheses must be charged particles of the particle table
-   * (sand::tracker::kalman::hypothesis_from_pdg()), other than electrons and positrons: checked at configuration, which
-   * therefore needs the global sand::particle_table.
+   * The configured hypotheses must be charged particles of the particle table, other than electrons and
+   * positrons: checked at configuration, which therefore needs the global sand::particle_table.
    *
    * \subsection Dependencies
    * | Type                            | Comment                                                                  |
    * |---------------------------------|--------------------------------------------------------------------------|
    * | `sand::edep_reader`             | Truth of the event, a local of "contexts"                                |
-   * | `sand::geoinfo`                 | Wires of the tracker                                                     |
+   * | `sand::geoinfo`                 | Wires of the tracker, and the field                                      |
    * | `sand::root_tgeomanager`        | Volume of the end of each particle (does it stop in the tracker?)        |
    * | `sand::particle_table`          | Charges of the true particles and the mass hypotheses                    |
-   * | `sand::tracker::kalman::engine` | Field, material, calibration and fit settings; configured in "globals"   |
+   * | `sand::tracker::kalman::engine` | Settings of the fits                                                     |
+   * | `sand::tracker::tracker_calibration` | The constants of the wires                                          |
+   * | `sand::tracker::tracker_material` | The material of the fits                                               |
    *
    * \subsection Requirements
    * | Name   | Type                          | Comment                                                                       |
@@ -213,7 +216,7 @@ namespace sand::tracker {
                    fmt::format("{}: 'hypotheses' must hold non-zero integer PDG codes, got 0.", s_name));
       }
       code = std::abs(code);
-      if (kf::is_electron(code)) {
+      if (sand::is_electron(code)) {
         UFW_EXCEPT(std::invalid_argument,
                    fmt::format("{}: 'hypotheses' holds {}: electron and positron hypotheses are not supported until "
                                "the electron energy-loss model exists (issue 174).",
@@ -226,14 +229,11 @@ namespace sand::tracker {
                    fmt::format("{}: 'hypotheses' holds the hypothesis {} more than once.", s_name, m_hypotheses[i]));
       }
     }
-    // Each code must be a charged particle of the table (hypothesis_from_pdg()): checked here, so that the error stops
-    // the job at configuration, and given again with the name of the key
+    // Here, so that the error stops the job at configuration. at() rejects a code that is not in the table
     auto const& table = instance<sand::particle_table>();
     for (int code : m_hypotheses) {
-      try {
-        kf::hypothesis_from_pdg(table, code);
-      } catch (const std::invalid_argument& e) {
-        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: 'hypotheses' holds {}: {}", s_name, code, e.what()));
+      if (table.at(code).charge == 0.) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: 'hypotheses' holds {}, a neutral particle.", s_name, code));
       }
     }
   }
@@ -257,11 +257,12 @@ namespace sand::tracker {
     }
 
     auto const& table = instance<sand::particle_table>();
-    if (!m_kf) {
-      m_kf = instance<kf::engine>().make_session();
-    }
-    auto const& geo     = instance<sand::geoinfo>();
-    auto const& tracker = geo.tracker();
+    auto const& geo         = instance<sand::geoinfo>();
+    auto const& tracker     = geo.tracker();
+    auto const& calibration = instance<tracker_calibration>();
+    auto const& engine      = instance<kf::engine>();
+    kf::fit_setup const setup{{geo.field(), instance<tracker_material>().model(), engine.max_step()},
+                              engine.daf_settings()};
     auto const truth    = mc_truth::make_event_truth(instance<sand::edep_reader>(), digits, geo,
                                                      *instance<sand::root_tgeomanager>().navigator(), table);
 
@@ -271,7 +272,7 @@ namespace sand::tracker {
       if (p.digits.size() < m_min_hits) {
         continue;
       }
-      std::array<double, kf::s_dim> dev{};
+      std::array<double, state::s_dim> dev{};
       for (auto& d : dev) {
         d = gauss(random_engine());
       }
@@ -283,7 +284,7 @@ namespace sand::tracker {
         std::vector<std::size_t> digits; // positions in the digit collection
       };
       std::vector<site_digits> sites;
-      int z_direction = 0;
+      std::optional<z_direction> motion;
       for (std::size_t k = 0; k < p.digits.size(); ++k) {
         std::size_t const i = p.digits[k];
         auto const& w       = tracker.wire_at(hits[i].channel());
@@ -293,10 +294,10 @@ namespace sand::tracker {
           continue;
         }
         if (!sites.empty()) {
-          int const step = z > sites.back().z ? +1 : -1;
-          if (z_direction == 0) {
-            z_direction = step;
-          } else if (step != z_direction) {
+          auto const step = z > sites.back().z ? z_direction::downstream : z_direction::upstream;
+          if (!motion) {
+            motion = step;
+          } else if (step != *motion) {
             ++m_truncated;
             UFW_DEBUG("{}: particle {} turns back in z at z = {} mm; its track stops at the site before.", s_name,
                       p.track_id, z);
@@ -305,9 +306,9 @@ namespace sand::tracker {
         }
         sites.push_back({z, k, {i}});
       }
-      if (z_direction == 0) {
+      if (!motion) {
         auto const& state = p.digit_states[sites.front().first];
-        z_direction       = state ? state->direction : +1;
+        motion            = state && state->direction < 0 ? z_direction::upstream : z_direction::downstream;
       }
 
       bool const stops     = p.stops_in_tracker();
@@ -324,55 +325,55 @@ namespace sand::tracker {
       for (auto const& s : sites) {
         kf::site ks{s.z, {}};
         for (std::size_t i : s.digits) {
-          auto const w = kf::to_wire_geometry(tracker.wire_at(hits[i].channel()));
-          ks.candidates.push_back({w, hits[i].tdc(), +1, i});
-          ks.candidates.push_back({w, hits[i].tdc(), -1, i});
+          auto const& wire = tracker.wire_at(hits[i].channel());
+          ks.candidates.push_back({&wire, calibration.at(wire), hits[i].tdc(), +1, i});
+          ks.candidates.push_back({&wire, calibration.at(wire), hits[i].tdc(), -1, i});
         }
         trk.sites.push_back(std::move(ks));
       }
 
       int const code = m_hypotheses.empty() ? std::abs(p.pdg) : m_hypotheses.front();
       ++m_tracks;
-      if (sand::tracker::kalman::is_electron(code)) {
-        auto t   = kf::to_tracker_track(trk, code, z_direction, direction, hits);
+      if (sand::is_electron(code)) {
+        auto t          = kf::to_tracker_track(trk, code, *motion, direction, hits);
         t.status_reason = s_electron_reason;
         out.push_back(std::move(t));
         ++m_electrons;
         continue;
       }
-      trk.hypothesis = kf::hypothesis_from_pdg(table, code);
+      trk.particle = table.at(code);
 
       auto const& first    = sites.front(); // the first site of the fit order
       auto const& crossing = p.digit_states[first.first];
       if (!crossing) {
-        auto t   = kf::to_tracker_track(trk, code, z_direction, direction, hits);
+        auto t          = kf::to_tracker_track(trk, code, *motion, direction, hits);
         t.status_reason = s_no_seed_reason;
         out.push_back(std::move(t));
         ++m_no_seed;
         continue;
       }
-      double const sigma[kf::s_dim] = {m_sigma_position,
-                                       m_sigma_position,
-                                       m_sigma_slope,
-                                       m_sigma_slope,
-                                       m_sigma_qop_relative * std::abs(crossing->qop),
-                                       m_sigma_time};
-      kf::state seed;
+      double const sigma[state::s_dim] = {m_sigma_position,
+                                          m_sigma_position,
+                                          m_sigma_slope,
+                                          m_sigma_slope,
+                                          m_sigma_qop_relative * std::abs(crossing->qop),
+                                          m_sigma_time};
+      state seed;
       seed.z            = first.z;
-      seed.direction    = z_direction;
-      seed.par[kf::X]   = crossing->x;
-      seed.par[kf::Y]   = crossing->y;
-      seed.par[kf::TX]  = crossing->tx;
-      seed.par[kf::TY]  = crossing->ty;
-      seed.par[kf::QOP] = crossing->qop;
-      seed.par[kf::T]   = crossing->t;
-      for (unsigned int k = 0; k < kf::s_dim; ++k) {
+      seed.motion          = *motion;
+      seed.par[state::X]   = crossing->x;
+      seed.par[state::Y]   = crossing->y;
+      seed.par[state::TX]  = crossing->tx;
+      seed.par[state::TY]  = crossing->ty;
+      seed.par[state::QOP] = crossing->qop;
+      seed.par[state::T]   = crossing->t;
+      for (unsigned int k = 0; k < state::s_dim; ++k) {
         seed.par[k] += sigma[k] * dev[k];
         seed.cov(k, k) = sigma[k] * sigma[k];
       }
 
-      auto const outcome = m_kf.fit(trk, seed, direction);
-      auto t             = kf::to_tracker_track(trk, outcome, code, z_direction, direction, hits, m_kf.calibration());
+      auto const outcome = kf::daf_fit(trk, seed, setup, direction);
+      auto t             = kf::to_tracker_track(trk, outcome, code, *motion, direction, hits);
       if (outcome.ok()) {
         ++m_fitted;
       } else {
@@ -384,8 +385,8 @@ namespace sand::tracker {
                   outcome.reason);
       }
       for (std::size_t h = 1; h < m_hypotheses.size(); ++h) {
-        kf::track other{kf::hypothesis_from_pdg(table, m_hypotheses[h]), trk.sites, {}};
-        auto const other_outcome = m_kf.fit(other, seed, direction);
+        kf::track other{table.at(m_hypotheses[h]), trk.sites, {}};
+        auto const other_outcome = kf::daf_fit(other, seed, setup, direction);
         kf::add_hypothesis_fit(t, other, other_outcome, m_hypotheses[h]);
       }
       out.push_back(std::move(t));

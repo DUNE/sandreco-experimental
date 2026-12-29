@@ -74,8 +74,8 @@ namespace sand::tracker {
     /**
      * @brief Parameters of the state of a site, as positions in site::state; state_size is their number.
      *
-     * The parametrisation of the Kalman library (src/data/tracker/kalman/state.hpp, docs/kalman/conventions.md,
-     * section "State x and covariance C"), with the same names and order as its enum par, on the plane of the site:
+     * The parametrisation of sand::tracker::state (include/tracker/state.h, docs/kalman/conventions.md, section
+     * "State x and covariance C"), with the same names and order as its enum component, on the plane of the site:
      * - X, Y: position on the plane [mm];
      * - TX, TY: slopes dx/dz and dy/dz;
      * - QOP: charge over momentum q/p [1/MeV], charge in units of e (the momentum is |q| / |q/p|);

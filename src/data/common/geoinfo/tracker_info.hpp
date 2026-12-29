@@ -81,6 +81,7 @@ namespace sand {
       } // signed angle w.r.t. horizontal north to south direction
       dir_3d direction() const { return tail - head; } ///< direction pointing towards from head to tail, not normalized
       double length() const { return std::sqrt(direction().Mag2()); } ///< length of the line between
+      double z() const { return 0.5 * (head.z() + tail.z()); }        ///< Global z of the midpoint, see @ref plane [mm]
       pos_3d actual(pos_3d) const;
       std::size_t segment(pos_3d x) const;
       std::pair<double, double> closest_approach_segment(const pos_3d&, const pos_3d&) const;
@@ -115,6 +116,9 @@ namespace sand {
       /// Radiation length X0 [mm], TGeoMaterial::GetRadLen() as it is. It is the same value that sand::material_table
       /// gives for this material, because both read it from the same TGeoMaterial.
       double radiation_length;
+
+      /// Global z of the centre of the layer [mm].
+      double z_center() const { return 0.5 * (z_min + z_max); }
 
       /// Thickness of the layer along z [mm].
       double thickness() const { return z_max - z_min; }

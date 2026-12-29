@@ -92,8 +92,8 @@ When callers or tests rely on the exception type (a documented `@throws std::inv
 use `UFW_EXCEPT(type, constructor arguments...)`: it logs `what()` and throws that type.
 
 ```cpp
-if (!(weight > 0.)) {
-  UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::update: the weight must be positive");
+if (fit_hypothesis == 0) {
+  UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman: the PDG code of the fit hypothesis must not be zero");
 }
 ```
 
@@ -112,7 +112,7 @@ Expected failures are results, not exceptions: a track that cannot be fitted is 
 (the DAF's `daf_outcome`), and the module goes on with the next track.
 
 ```cpp
-auto const outcome = session.fit(trk, seed); // sand::tracker::kalman::session
+auto const outcome = daf_fit(trk, seed, setup); // sand::tracker::kalman
 if (!outcome.ok()) {
   UFW_DEBUG("Track {} not fitted: {}.", i, outcome.reason);
 }

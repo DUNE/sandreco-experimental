@@ -6,7 +6,7 @@
 
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
-#include <kalman_engine/engine.hpp>
+#include <tracker_calibration/tracker_calibration.hpp>
 
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>
@@ -32,9 +32,9 @@ namespace sand::test {
    * Checks on the hits of each context:
    * - one hit per digit, in digit order: hit i has digit() == i, the channel and the TDC of digit i;
    * - the crossing-time interval against the hand calculation with the calibration of this module's configuration
-   *   (the same numbers as the engine's, checked too) and the wire of the channel in sand::geoinfo: earliest = TDC -
-   *   (radius / v_d + length / v_w + t0), latest = TDC - t0, best = their midpoint; bit for bit, since the operations
-   *   are those of the calculation.
+   *   (the same numbers as the calibration of the job, checked too) and the wire of the channel in sand::geoinfo:
+   *   earliest = TDC - (radius / v_d + length / v_w + t0), latest = TDC - t0, best = their midpoint; bit for bit, since
+   *   the operations are those of the calculation.
    *
    * Tracks of each context with at least three hits (in sand::tracker::tracks, product "tracks"), with the z of the
    * sites and the maximum radius from the wire of each hit in sand::geoinfo:
@@ -45,7 +45,7 @@ namespace sand::test {
    * - a failed track with two hits and a reason, and two summaries: its own failure (proton) and a pion fit.
    * Each track passes sand::tracker::track::validate().
    *
-   * Configuration: `drift_velocity`, `wire_velocity` [mm/ns], `t0_offset` [ns]: the calibration of the engine;
+   * Configuration: `drift_velocity`, `wire_velocity` [mm/ns], `t0` [ns]: the calibration of the job;
    * `csv`: the file of the reference, relative to the basepath.
    */
   class tracker_hits_write_check : public ufw::process {
@@ -58,7 +58,7 @@ namespace sand::test {
       process::configure(cfg);
       m_drift_velocity = cfg.at("drift_velocity");
       m_wire_velocity  = cfg.at("wire_velocity");
-      m_t0_offset      = cfg.at("t0_offset");
+      m_t0             = cfg.at("t0");
       m_csv            = cfg.at("csv").get<std::string>();
     }
 
@@ -71,7 +71,7 @@ namespace sand::test {
 
     double m_drift_velocity{0.};
     double m_wire_velocity{0.};
-    double m_t0_offset{0.};
+    double m_t0{0.};
     std::string m_csv;
   };
 
@@ -90,8 +90,8 @@ namespace sand::test {
       auto const& w       = tracker.wire_at(d.channel());
       double const length = std::sqrt((w.tail - w.head).Mag2());
       // Crossing-time interval by hand, with the calibration of the configuration
-      double const latest   = d.tdc() - m_t0_offset;
-      double const earliest = d.tdc() - (w.max_radius / m_drift_velocity + length / m_wire_velocity + m_t0_offset);
+      double const latest   = d.tdc() - m_t0;
+      double const earliest = d.tdc() - (w.max_radius / m_drift_velocity + length / m_wire_velocity + m_t0);
       auto const& t         = h.crossing_interval();
       UFW_ASSERT(t.latest() == latest, "Hit {}: latest crossing time {}, expected {}.", i, t.latest(), latest);
       UFW_ASSERT(t.earliest() == earliest, "Hit {}: earliest crossing time {}, expected {}.", i, t.earliest(),
@@ -223,10 +223,10 @@ namespace sand::test {
     auto const& digits  = get<sand::tracker::digits>("digi");
     auto const& hits    = get<sand::tracker::tracker_hits>("hits");
     auto& tracks        = set<sand::tracker::tracks>("tracks");
-    auto const& cal     = instance<sand::tracker::kalman::engine>().calibration();
-    UFW_ASSERT(cal.drift.velocity == m_drift_velocity && cal.wire_velocity == m_wire_velocity
-                   && cal.t0_offset == m_t0_offset,
-               "The calibration of the engine must be the one of this check.");
+    auto const& tracker = instance<sand::geoinfo>().tracker();
+    auto const& cal     = instance<sand::tracker::tracker_calibration>().at(tracker.wire_at(digits.at(0).channel()));
+    UFW_ASSERT(cal.drift_velocity == m_drift_velocity && cal.wire_velocity == m_wire_velocity && cal.t0 == m_t0,
+               "The calibration of the job must be the one of this check.");
     UFW_ASSERT(&hits == &sand::tracker::tracker_hits_store(), "The input 'hits' must be the store tracker_hits_store.");
 
     check_hits(digits, hits);

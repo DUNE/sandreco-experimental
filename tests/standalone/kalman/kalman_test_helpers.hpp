@@ -1,59 +1,72 @@
 #pragma once
 
+#include <geoinfo/tracker_info.hpp>
 #include <kalman_engine/kalman/daf.hpp>
-#include <kalman_engine/kalman/particle.hpp>
 
-#include <magnetic_field/magnetic_field.hpp>
-#include <material/material_budget.hpp>
+#include <material/material_map.hpp>
 #include <material/material_properties.hpp>
 
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
+#include <array>
 #include <cmath>
-#include <utility>
-#include <vector>
+#include <map>
 
-// Helpers of the standalone tests of the core of the Kalman library. The core takes the field as a sand::field_probe,
-// the material as a sand::material_probe and the particle hypothesis as a value, and depends neither on the geometry
-// nor on the particle table: the tests build all of them by hand. hypothesis_from_pdg() of the bridge is tested in
-// tests/framework/042_kalman_engine.json.
+// Helpers of the standalone tests of the Kalman formulas and of the annealing filter. They take the field, the
+// material, the particle, the wire and its calibration as arguments: the tests build all of them by hand, without a
+// job.
 
 namespace sand::tracker::kalman::test {
 
   /// Muon, |q| = 1. Mass: 105.6583755 MeV, Review of Particle Physics (Particle Data Group, 2024). CLHEP has no muon
   /// mass.
-  inline particle_hypothesis const mu{105.6583755 * CLHEP::MeV, 1.};
+  inline sand::particle const mu{13, "mu-", 105.6583755 * CLHEP::MeV, -1., "Lepton"};
 
   /// Proton, |q| = 1. Mass: CLHEP::proton_mass_c2.
-  inline particle_hypothesis const proton{CLHEP::proton_mass_c2, 1.};
+  inline sand::particle const proton{2212, "proton", CLHEP::proton_mass_c2, 1., "Baryon"};
 
   /// Alpha particle (4He nucleus), |q| = 2. Mass: 3727.3794118 MeV, CODATA 2022 alpha particle mass energy
   /// equivalent (NIST), the value of particle_table/light_nuclei.json. CLHEP has no alpha mass.
-  inline particle_hypothesis const alpha{3727.3794118 * CLHEP::MeV, 2.};
+  inline sand::particle const alpha{1000020040, "alpha", 3727.3794118 * CLHEP::MeV, 2., "Ion"};
+
+  using wire = sand::geoinfo::tracker_info::wire;
+
+  /**
+   * A wire between two ends, of no geometry (no station, no channel). It lives as long as the test program, so that a
+   * measurement candidate can point to it; the same ends and radius give the same wire.
+   */
+  inline const wire& wire_between(const sand::pos_3d& head, const sand::pos_3d& tail, double max_radius = 10.) {
+    static std::map<std::array<double, 7>, wire> wires;
+    wire& w      = wires[{head.x(), head.y(), head.z(), tail.x(), tail.y(), tail.z(), max_radius}];
+    w.head       = head;
+    w.tail       = tail;
+    w.max_radius = max_radius;
+    return w;
+  }
+
+  /// Electron, which the material effects reject until issue 174
+  inline sand::particle const electron{11, "e-", CLHEP::electron_mass_c2, -1., "Lepton"};
+
+  /// The same particle with unit charge
+  inline sand::particle with_unit_charge(sand::particle particle) {
+    particle.charge = 1.;
+    return particle;
+  }
 
   /**
    * Traversed radiation lengths T [X0] for the logarithm of the Highland formula, in the tests that call a material
-   * step or the material propagate() directly and do not depend on its value: 0.62 X0, about those of a particle-gun
-   * track across the tracker. Fits and sessions compute their own (sand::material_probe::radiation_lengths()).
+   * step or the material propagate_to_plane() directly and do not depend on its value: 0.62 X0, about those of a
+   * particle-gun track across the tracker. A fit computes its own (sand::material_model::radiation_lengths()).
    */
   inline double const t_tracker = 0.62;
 
   /**
-   * Radiation lengths traversed in a propagation outside a fit, as session::propagate() takes them: the material along
-   * the straight line of the input state from its plane to z_target.
-   */
-  inline double segment_radiation_lengths(sand::material_probe& material, const state& in, double z_target) {
-    return material.radiation_lengths(sand::pos_3d(in.par[X], in.par[Y], in.z), in.par[TX], in.par[TY], in.direction,
-                                      z_target);
-  }
-
-  /**
-   * Momentum of a state for a particle hypothesis, p = |q| / |q/p| [MeV] (docs/kalman/conventions.md, section
+   * Momentum of the state of a particle, p = |q| / |q/p| [MeV] (docs/kalman/conventions.md, section
    * "State x and covariance C"). The state must not be straight (q/p != 0).
    */
-  inline double momentum_of(const state& s, const particle_hypothesis& hyp) {
-    return hyp.abs_charge / std::abs(s.par[QOP]);
+  inline double momentum_of(const state& s, const sand::particle& particle) {
+    return std::abs(particle.charge) / std::abs(s.par[state::QOP]);
   }
 
   /**
@@ -75,24 +88,7 @@ namespace sand::tracker::kalman::test {
     return d;
   }
 
-  /// A uniform field (Bx, By, Bz) [T] and a probe bound to it. The probe refers to the field, so the two are kept
-  /// together; not copyable or movable, since the probe would refer to the field of the source.
-  struct uniform_probe {
-    sand::uniform_field field;
-    sand::field_probe probe;
-    uniform_probe(double bx, double by, double bz) : field(sand::dir_3d(bx, by, bz)), probe(field) {}
-    uniform_probe(const uniform_probe&)             = delete;
-    uniform_probe& operator= (const uniform_probe&) = delete;
-  };
-
-  /// A fixed list of layers (sand::fixed_material_budget) and a probe bound to it, as a caller keeps them. The probe
-  /// refers to the budget, so the two are kept together; not copyable or movable, as uniform_probe.
-  struct fixed_material {
-    sand::fixed_material_budget budget;
-    sand::material_probe probe;
-    explicit fixed_material(std::vector<sand::material_layer> layers) : budget(std::move(layers)), probe(budget) {}
-    fixed_material(const fixed_material&)             = delete;
-    fixed_material& operator= (const fixed_material&) = delete;
-  };
+  /// A map without layers: the material of a job without material
+  inline sand::material_map const no_material({});
 
 } // namespace sand::tracker::kalman::test

@@ -9,11 +9,11 @@
 
 #include "kalman/kalman_test_helpers.hpp"
 
-#include <kalman_engine/kalman/measurement.hpp>
-#include <kalman_engine/kalman/propagator.hpp>
-#include <kalman_engine/kalman/session.hpp>
-#include <kalman_engine/kalman/state.hpp>
-#include <magnetic_field/magnetic_field.hpp>
+#include <tracker_kalman/expected_measurement.hpp>
+#include <tracker_kalman/propagation.hpp>
+#include <tracker_kalman/wire_axes.hpp>
+#include <tracker/state.h>
+#include <magnetic_field/uniform_field.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -25,10 +25,13 @@
 
 // The parts of the seed building common to the seeders, on constructed wires (seeding/utilities/): groups of
 // adjacent wires, station points with two and three views, the rejection of ghosts by the third view, the uncertainty
-// of the stereo coordinate, the bending frame, the time of a constructed track and the order of the output. The circle of the triplets is in tracker_triplet_seeding.
+// of the stereo coordinate, the bending frame, the time of a constructed track and the order of the output. The circle
+// of the triplets is in tracker_triplet_seeding.
 
 namespace sk = sand::tracker::seeding;
 namespace kf = sand::tracker::kalman;
+using sand::tracker::state;
+using sand::tracker::z_direction;
 
 namespace {
 
@@ -41,12 +44,14 @@ namespace {
   const std::array<double, 3> s_angles{0., -s_stereo, s_stereo}; // views 0, 1, 2
 
   /// A wire of view angle alpha in the plane z whose line is n . (x, y) = c, n = (-sin alpha, cos alpha)
-  kf::wire_geometry make_wire(double alpha, double c, double z) {
+  const kf::test::wire& make_wire(double alpha, double c, double z) {
     double const ux = std::cos(alpha), uy = std::sin(alpha);
     double const x0 = -uy * c, y0 = ux * c; // c n
-    return kf::wire_geometry({x0 - s_half_len * ux, y0 - s_half_len * uy, z},
-                             {x0 + s_half_len * ux, y0 + s_half_len * uy, z});
+    return kf::test::wire_between({x0 - s_half_len * ux, y0 - s_half_len * uy, z},
+                                  {x0 + s_half_len * ux, y0 + s_half_len * uy, z}, s_radius);
   }
+
+  const sand::tracker::wire_calibration s_cal{0.05, 200., 3.5, 12.};
 
   /// Coordinate n . p of a point for the view angle alpha
   double coordinate(double alpha, double x, double y) { return -std::sin(alpha) * x + std::cos(alpha) * y; }
@@ -54,10 +59,10 @@ namespace {
   /// A hit on a constructed wire of no geometry: station, view and wire identifier as given; each view of a station
   /// is its own plane, three views per station, as in the constructed tracks of these tests. The crossing interval is
   /// not used by the seeding: NaN (the default sand::reco::timerange).
-  kf::located_hit hand_hit(std::size_t hit, const kf::wire_geometry& wire, double tdc, std::size_t station,
+  kf::located_hit hand_hit(std::size_t hit, const kf::test::wire& wire, double tdc, std::size_t station,
                            std::size_t view, std::size_t wire_id) {
     return kf::located_hit{
-        hit, wire, nullptr, s_radius, tdc, sand::reco::timerange{}, {station, view, view, 3 * station + view, wire_id}};
+        hit, &wire, s_cal, tdc, sand::reco::timerange{}, {station, view, view, 3 * station + view, wire_id}};
   }
 
   /// The hit of the wire of the grid of pitch s_pitch nearest to the coordinate c (wire k at c = k pitch)
@@ -74,11 +79,10 @@ namespace {
     bool operator() (std::size_t a, std::size_t b) const {
       auto const& ha = (*hits)[a];
       auto const& hb = (*hits)[b];
-      double ux, uy;
-      ha.wire.along(ux, uy);
-      double const ca = -uy * ha.wire.head().x() + ux * ha.wire.head().y();
-      hb.wire.along(ux, uy);
-      double const cb = -uy * hb.wire.head().x() + ux * hb.wire.head().y();
+      auto const a_axes = kf::axes_of(*ha.wire);
+      auto const b_axes = kf::axes_of(*hb.wire);
+      double const ca   = a_axes.nx * ha.wire->head.x() + a_axes.ny * ha.wire->head.y();
+      double const cb   = b_axes.nx * hb.wire->head.x() + b_axes.ny * hb.wire->head.y();
       return ha.place.view_index == hb.place.view_index && std::abs(ca - cb) < 1.5 * s_pitch;
     }
   };
@@ -237,25 +241,24 @@ BOOST_AUTO_TEST_CASE(bending_frame_of_the_field) {
 
 namespace {
 
-  const kf::reco_calibration s_cal{0.05, 200., 3.5, 12.};
-  const kf::propagator_config s_prop{50., 1000.};
-  constexpr kf::particle_hypothesis s_massless{0., 1.};
+  constexpr double s_max_step = 50.; // mm, largest Runge-Kutta step
+  sand::particle const s_massless{0, "", 0., 1., ""};
 
   /// The wires of three stations (z = 0, 35, 70, views 10 mm apart) crossed by a state on the seed plane, the wire of
   /// each view nearest to the track, with the TDC of the measurement model, exact (no smearing) or smeared
-  std::vector<kf::located_hit> constructed_track(const kf::state& seed, sand::field_probe& probe, std::mt19937_64* rng,
-                                                 std::vector<int>* sides) {
+  std::vector<kf::located_hit> constructed_track(const state& seed, const sand::magnetic_field& field,
+                                                 std::mt19937_64* rng, std::vector<int>* sides) {
     std::vector<kf::located_hit> hits;
     std::normal_distribution<double> gauss(0., s_cal.time_resolution);
     for (std::size_t st = 0; st < 3; ++st) {
       for (std::size_t v = 0; v < 3; ++v) {
         double const z = 35. * static_cast<double>(st) + s_view_step * static_cast<double>(v);
-        auto const at  = kf::propagate(seed, z, s_massless, probe, s_prop);
+        auto const at  = kf::propagate_to_plane_without_material(seed, z, s_massless, field, s_max_step);
         BOOST_TEST_REQUIRE(at.has_value());
-        auto const& s  = at->out;
-        auto h         = grid_hit(hits.size(), st, v, coordinate(s_angles[v], s.par[kf::X], s.par[kf::Y]), z);
-        auto const pp  = kf::wire_time(s, h.wire, +1, s_cal);
-        auto const pm  = kf::wire_time(s, h.wire, -1, s_cal);
+        auto const& s  = at->state;
+        auto h         = grid_hit(hits.size(), st, v, coordinate(s_angles[v], s.par[state::X], s.par[state::Y]), z);
+        auto const pp  = kf::expected_tdc(s, *h.wire, +1, s_cal);
+        auto const pm  = kf::expected_tdc(s, *h.wire, -1, s_cal);
         int const side = pp.value >= pm.value ? +1 : -1;
         h.tdc          = (side > 0 ? pp : pm).value + (rng ? gauss(*rng) : 0.);
         if (sides) {
@@ -271,51 +274,49 @@ namespace {
 
 BOOST_AUTO_TEST_CASE(time_of_a_constructed_track) {
   sand::uniform_field const field(sand::dir_3d(0.6, 0., 0.));
-  sand::field_probe probe(field);
-  kf::session kfs(sand::field_probe(field), s_prop, s_cal, kf::test::standard_daf());
-  kf::state truth;
+  state truth;
   truth.z            = 70. + 2. * s_view_step; // the last view of the last station
-  truth.direction    = +1;
-  truth.par[kf::X]   = 237.;
-  truth.par[kf::Y]   = -153.;
-  truth.par[kf::TX]  = 0.12;
-  truth.par[kf::TY]  = -0.21;
-  truth.par[kf::QOP] = -1. / 800.;
-  truth.par[kf::T]   = 1234.5;
+  truth.motion          = z_direction::downstream;
+  truth.par[state::X]   = 237.;
+  truth.par[state::Y]   = -153.;
+  truth.par[state::TX]  = 0.12;
+  truth.par[state::TY]  = -0.21;
+  truth.par[state::QOP] = -1. / 800.;
+  truth.par[state::T]   = 1234.5;
   std::vector<int> sides;
-  auto const hits = constructed_track(truth, probe, nullptr, &sides);
+  auto const hits = constructed_track(truth, field, nullptr, &sides);
   // The state of the station points is off by millimetres: hundreds of ns of drift time
-  kf::state initial = truth;
-  initial.par[kf::X] += 30.;
-  initial.par[kf::Y] += 3.;
-  initial.par[kf::TX] += 0.05;
-  initial.par[kf::TY] -= 0.02;
-  initial.par[kf::QOP] *= 1.3;
-  initial.par[kf::T] = 0.;
+  state initial = truth;
+  initial.par[state::X] += 30.;
+  initial.par[state::Y] += 3.;
+  initial.par[state::TX] += 0.05;
+  initial.par[state::TY] -= 0.02;
+  initial.par[state::QOP] *= 1.3;
+  initial.par[state::T] = 0.;
   // A negligible prior and a convergence of 1e-9 ns: with exact TDC the fit gives the true state, to the convergence
   sk::fit_config const cfg{50, 1e-9, 1e6, 1e6, 1e6, {0.}, 4.};
-  auto const fit = sk::fit_seed(initial, hits, kfs, cfg, sand::dir_3d(0., 1., 0.));
+  auto const fit = sk::fit_seed(initial, hits, field, s_max_step, cfg, sand::dir_3d(0., 1., 0.));
   BOOST_TEST_REQUIRE(fit.ok, fit.reason);
-  BOOST_TEST(std::abs(fit.state.par[kf::T] - truth.par[kf::T]) < 1e-6);
-  BOOST_TEST(std::abs(fit.state.par[kf::X] - truth.par[kf::X]) < 1e-6);
-  BOOST_TEST(std::abs(fit.state.par[kf::Y] - truth.par[kf::Y]) < 1e-6);
+  BOOST_TEST(std::abs(fit.state.par[state::T] - truth.par[state::T]) < 1e-6);
+  BOOST_TEST(std::abs(fit.state.par[state::X] - truth.par[state::X]) < 1e-6);
+  BOOST_TEST(std::abs(fit.state.par[state::Y] - truth.par[state::Y]) < 1e-6);
   BOOST_TEST(fit.chi2 < 1e-9);
   BOOST_TEST(fit.ndf == 3);
   BOOST_TEST(fit.sides == sides);
   // The time variance of the fit is that of the time resolution spread over the wires: positive, below sigma^2
-  BOOST_TEST(fit.state.cov(kf::T, kf::T) > 0.);
-  BOOST_TEST(fit.state.cov(kf::T, kf::T) < s_cal.time_resolution * s_cal.time_resolution);
+  BOOST_TEST(fit.state.cov(state::T, state::T) > 0.);
+  BOOST_TEST(fit.state.cov(state::T, state::T) < s_cal.time_resolution * s_cal.time_resolution);
 
   // Smeared TDC: the pull of the time; a statistical comparison, as a message only
   std::mt19937_64 rng(189);
   sk::fit_config const usual{10, 0.01, 20., 0.5, 0.01, {0., -4., 4.}, 4.};
   std::vector<double> pulls;
   for (int i = 0; i < 500; ++i) {
-    auto const smeared = constructed_track(truth, probe, &rng, nullptr);
-    auto const f       = sk::fit_seed(initial, smeared, kfs, usual, sand::dir_3d(0., 1., 0.));
+    auto const smeared = constructed_track(truth, field, &rng, nullptr);
+    auto const f       = sk::fit_seed(initial, smeared, field, s_max_step, usual, sand::dir_3d(0., 1., 0.));
     if (f.ok) {
-      double const var = f.state.cov(kf::T, kf::T) + f.ambiguity * f.ambiguity;
-      pulls.push_back((f.state.par[kf::T] - truth.par[kf::T]) / std::sqrt(var));
+      double const var = f.state.cov(state::T, state::T) + f.ambiguity * f.ambiguity;
+      pulls.push_back((f.state.par[state::T] - truth.par[state::T]) / std::sqrt(var));
     }
   }
   double m = 0., q = 0.;

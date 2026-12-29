@@ -1,5 +1,7 @@
 #pragma once
 
+#include <particle_table/particle.hpp>
+
 #include <ufw/config.hpp>
 #include <ufw/data.hpp>
 #include <ufw/utils.hpp>
@@ -27,14 +29,6 @@ namespace sand {
    */
   class particle_table : public ufw::data::base<ufw::data::complex_tag, ufw::data::unique_tag, ufw::data::global_tag> {
    public:
-    /// Properties of one particle.
-    struct particle {
-      std::string name;           ///< Name, as in TDatabasePDG (e.g. "mu-").
-      double mass{};              ///< Mass in CLHEP units (MeV).
-      double charge{};            ///< Charge in units of e (ROOT stores it in units of |e|/3).
-      std::string particle_class; ///< ROOT's particle class, e.g. "Lepton", "Meson", "Baryon".
-    };
-
     /// Thrown by at() and the other accessors for a PDG code that is not in the table.
     class unknown_pdg : public ufw::exception {
      public:

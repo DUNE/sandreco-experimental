@@ -50,9 +50,6 @@ namespace sand {
       return std::abs(std::remainder(a - b, M_PI)) < geoinfo::tracker_info::s_view_angle_tolerance;
     }
 
-    /// The z of a wire [mm], see geoinfo::tracker_info::plane: that of its midpoint.
-    double wire_z(const geoinfo::tracker_info::wire& w) { return 0.5 * (w.head.z() + w.tail.z()); }
-
     /// The name of a station in the geometry errors.
     std::string describe(const geoinfo::tracker_info::station& s) {
       return fmt::format("station ID {} (z = {} mm)", s.supermodule, s.z());
@@ -126,17 +123,16 @@ namespace sand {
       }
       std::vector<std::size_t> by_z(stat.wires.size());
       std::iota(by_z.begin(), by_z.end(), std::size_t(0));
-      std::stable_sort(by_z.begin(), by_z.end(), [&stat](std::size_t a, std::size_t b) {
-        return wire_z(*stat.wires[a]) < wire_z(*stat.wires[b]);
-      });
+      std::stable_sort(by_z.begin(), by_z.end(),
+                       [&stat](std::size_t a, std::size_t b) { return stat.wires[a]->z() < stat.wires[b]->z(); });
 
       std::vector<geoinfo::tracker_info::plane> planes;
       std::vector<std::size_t> plane_of(stat.wires.size());
       for (std::size_t k = 0; k != by_z.size(); ++k) {
-        const double z = wire_z(*stat.wires[by_z[k]]);
+        const double z = stat.wires[by_z[k]]->z();
         if (planes.empty() || z - planes.back().z > tolerance) {
           if (!planes.empty()) {
-            const double previous = wire_z(*stat.wires[by_z[k - 1]]);
+            const double previous = stat.wires[by_z[k - 1]]->z();
             if (!(z - previous > tolerance)) {
               UFW_EXCEPT(std::runtime_error,
                          fmt::format("sand::geoinfo::tracker_info: {}: {} at z = {} mm is not separated from the plane "
@@ -299,9 +295,9 @@ namespace sand {
                           describe(*upstream), describe(stat), first_z, upstream_z, s_plane_z_tolerance));
         }
         upstream   = &stat;
-        upstream_z = wire_z(*m_planes[k].back().wires.front());
+        upstream_z = m_planes[k].back().wires.front()->z();
         for (const wire* w : m_planes[k].back().wires) {
-          upstream_z = std::max(upstream_z, wire_z(*w));
+          upstream_z = std::max(upstream_z, w->z());
         }
       }
       m_views[k]         = make_views(stat);
