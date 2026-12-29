@@ -1,0 +1,11 @@
+sandreco_add_test_process(sand_test_ecal_merge_input)
+
+target_sources(sand_test_ecal_merge_input PRIVATE ecal_merge_input.cpp)
+
+target_link_libraries(sand_test_ecal_merge_input PRIVATE sand_ecal_clustering)
+
+sandreco_add_test_process(sand_test_ecal_merge)
+
+target_sources(sand_test_ecal_merge PRIVATE ecal_merge.cpp)
+
+target_link_libraries(sand_test_ecal_merge PRIVATE ROOT::MathCore)
