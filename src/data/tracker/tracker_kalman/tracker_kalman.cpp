@@ -34,8 +34,20 @@ namespace sand::tracker {
 
   } // namespace
 
-  tracker_kalman::tracker_kalman(const ufw::config& cfg) : m_propagation(make_propagation(cfg)) {
+  tracker_kalman::tracker_kalman(const ufw::config& cfg)
+    : m_propagation(make_propagation(cfg)), m_calibration(ufw::context::current()->instance<tracker_calibration>()) {
     UFW_INFO("{}: field {}, largest step {} mm.", s_name, m_propagation.field.description(), m_propagation.max_step);
+  }
+
+  std::optional<kalman::propagation> tracker_kalman::propagate_to_plane(const state& from, double z,
+                                                                        const particle& particle,
+                                                                        double radiation_lengths) const {
+    return kalman::propagate_to_plane(from, z, particle, radiation_lengths, m_propagation);
+  }
+
+  kalman::expected_measurement tracker_kalman::expected_tdc(const state& at_wire,
+                                                            const geoinfo::tracker_info::wire& wire, int side) const {
+    return kalman::expected_tdc(at_wire, wire, side, m_calibration.at(wire));
   }
 
 } // namespace sand::tracker
