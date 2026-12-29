@@ -23,7 +23,6 @@ namespace sand::tracker {
     static constexpr int s_fit_hypothesis = 211;
 
     track_finder();
-    /// Reads the keys, and builds the global sand::tracker::seeding::seed_builder, so that its errors stop the job here
     void configure(const ufw::config& cfg) override;
     void run() override;
 
@@ -32,12 +31,10 @@ namespace sand::tracker {
     sand::tracker::kalman::fit_direction m_direction{s_unset_direction};
     /// Keys road_sigmas, road_time_tolerance, max_missing_stations, road_passes and road_first_stations
     finding::road_config m_road;
-    /// Keys used_weight, min_wires, max_chi2_ndf, max_used_fraction, max_iterations and allow_shared_hits
+    /// Keys used_weight, min_wires, max_chi2_ndf, max_used_fraction and allow_shared_hits
     finding::finder_config m_finder;
-    finding::finder_counters m_counters;                ///< Totals of the job, logged at each event
-    /// Seeds of the reseeding dropped by seeding::seed_quality() in the job, summed over the calls
-    std::size_t m_reseed_quality_failed{0};
-    std::size_t m_tracks{0}; ///< Tracks of the job
+    finding::finder_counters m_counters; ///< Totals of the job, logged at each event
+    std::size_t m_tracks{0};             ///< Tracks of the job
   };
 
 } // namespace sand::tracker

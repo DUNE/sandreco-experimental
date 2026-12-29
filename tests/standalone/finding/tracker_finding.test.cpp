@@ -26,8 +26,7 @@
 // its public functions: the checks of the settings; through road_daf(), the distance and time gates just inside and
 // just outside and the stop conditions of the road, seen on the sites of the track it returns (one pass without a
 // station limit gives the road alone); the order of the seeds, the bookkeeping of the used hits; through find_tracks(),
-// the assignment of the hits, the distinct wires and the acceptance, and the iteration on a hand-made case of two
-// tracks, the second of which has a seed only once the first has taken its hits.
+// the assignment of the hits, the distinct wires and the acceptance, on hand-made cases of two tracks.
 
 namespace kf = sand::tracker::kalman;
 using sand::tracker::state;
@@ -256,7 +255,6 @@ namespace {
     c.min_wires         = 7;
     c.max_chi2_ndf      = 5.;
     c.max_used_fraction = 0.2;
-    c.max_iterations    = 2;
     c.allow_shared_hits = false;
     return c;
   }
@@ -292,9 +290,6 @@ BOOST_AUTO_TEST_CASE(finder_settings_check) {
   BOOST_TEST(fd::check(c).has_value());
   c.max_used_fraction = nan;
   BOOST_TEST(fd::check(c).has_value());
-  c                = finder_settings();
-  c.max_iterations = fd::s_unset_int;
-  BOOST_TEST(fd::check(c).value() == "'max_iterations' must be an integer in [1, 2147483647], got -1.");
 }
 
 BOOST_AUTO_TEST_CASE(road_settings_check) {
@@ -564,7 +559,6 @@ BOOST_AUTO_TEST_CASE(seed_order) {
   }
   sand::uniform_field const field(sand::dir_3d(0., 0., 0.));
   auto const setup        = make_setup(field);
-  fd::reseeder const none = [](const std::vector<std::size_t>&) { return std::vector<sand::tracker::seed>{}; };
   auto tried_order        = [&](const std::vector<sand::tracker::seed>& input) {
     std::vector<std::size_t> tried;
     fd::algorithm_step const record = [&](const sand::tracker::seed& s, const fd::window_hits&,
@@ -573,7 +567,7 @@ BOOST_AUTO_TEST_CASE(seed_order) {
       return std::optional<fd::candidate>{};
     };
     fd::finder_counters n;
-    BOOST_TEST(fd::find_tracks(input, hits, record, none, setup, finder_settings(), n).empty());
+    BOOST_TEST(fd::find_tracks(input, hits, record, setup, finder_settings(), n).empty());
     BOOST_TEST(n.no_candidate == input.size());
     return tried;
   };
@@ -596,7 +590,7 @@ BOOST_AUTO_TEST_CASE(used_hit_bookkeeping) {
 
 namespace {
 
-  /// Two tracks and their hits in one window, for the tests of acceptance and iteration
+  /// Two tracks and their hits in one window, for the tests of find_tracks()
   struct two_tracks {
     sand::uniform_field field{sand::dir_3d(0.6, 0., 0.)};
     kf::fit_setup setup            = make_setup(field);
@@ -616,23 +610,21 @@ namespace {
     }
   };
 
-  fd::finder_config finder_settings(int iterations, bool shared = false) {
-    return {0.5, 7, 5., 0.5, iterations, shared};
-  }
+  /// Settings that try a seed with up to half of its hits used
+  fd::finder_config two_track_settings(bool shared = false) { return {0.5, 7, 5., 0.5, shared}; }
 
 } // namespace
 
 BOOST_AUTO_TEST_CASE(acceptance) {
-  // Through find_tracks(), one seed of track a and no reseeding: the candidate is reduced to its assigned hits and
+  // Through find_tracks(), one seed of track a: the candidate is reduced to its assigned hits and
   // refitted, then accepted, or counted by the reason it is not
   two_tracks t;
   std::vector<sand::tracker::seed> const input{t.seed_a};
-  fd::reseeder const none = [](const std::vector<std::size_t>&) { return std::vector<sand::tracker::seed>{}; };
-  auto run                = [&](const fd::finder_config& cfg, fd::finder_counters& n, const fd::algorithm_step& step) {
-    return fd::find_tracks(input, t.hits, step, none, t.setup, cfg, n);
+  auto run = [&](const fd::finder_config& cfg, fd::finder_counters& n, const fd::algorithm_step& step) {
+    return fd::find_tracks(input, t.hits, step, t.setup, cfg, n);
   };
   // Accepted with min_wires the number of its wires: the refitted track has the sites of the hits of a only
-  auto cfg      = finder_settings(1);
+  auto cfg      = two_track_settings();
   cfg.min_wires = t.a.size();
   fd::finder_counters n;
   auto const found = run(cfg, n, t.step());
@@ -649,7 +641,7 @@ BOOST_AUTO_TEST_CASE(acceptance) {
   // chi2 / ndf at most the cut: accepted at the value of the refit, rejected just below it (the refit is the same in
   // every run)
   double const quality = refit.track.fit.chi2 / refit.track.fit.ndf;
-  cfg                  = finder_settings(1);
+  cfg                  = two_track_settings();
   cfg.max_chi2_ndf     = quality;
   fd::finder_counters n_at;
   BOOST_TEST(run(cfg, n_at, t.step()).size() == 1u);
@@ -667,10 +659,10 @@ BOOST_AUTO_TEST_CASE(acceptance) {
     return c;
   };
   fd::finder_counters n_failed;
-  BOOST_TEST(run(finder_settings(1), n_failed, failing).empty());
+  BOOST_TEST(run(two_track_settings(), n_failed, failing).empty());
   BOOST_TEST(n_failed.fit_failed == 1u);
   // Pruning to the assigned hits: with a threshold that no hit reaches nothing is left to refit, too few wires
-  cfg             = finder_settings(1);
+  cfg             = two_track_settings();
   cfg.used_weight = 0.999999999;
   fd::finder_counters n_pruned;
   BOOST_TEST(run(cfg, n_pruned, t.step()).empty());
@@ -682,7 +674,6 @@ BOOST_AUTO_TEST_CASE(acceptance) {
 // the same. Two hits on one wire count as one wire.
 BOOST_AUTO_TEST_CASE(assigned_hits_and_distinct_wires) {
   two_tracks t;
-  fd::reseeder const none = [](const std::vector<std::size_t>&) { return std::vector<sand::tracker::seed>{}; };
   std::vector<sand::tracker::seed> const input{t.seed_a};
   // Plane 12 (not a hit of the seed): the hit of a replaced by one on a wire through the crossing point of the track
   auto a        = t.a;
@@ -698,7 +689,7 @@ BOOST_AUTO_TEST_CASE(assigned_hits_and_distinct_wires) {
   {
     auto const hits = make_window({a});
     fd::finder_counters n;
-    auto const found = fd::find_tracks(input, hits, t.step(), none, t.setup, finder_settings(1), n);
+    auto const found = fd::find_tracks(input, hits, t.step(), t.setup, two_track_settings(), n);
     BOOST_TEST_REQUIRE(found.size() == 1u);
     BOOST_TEST(hit_ids(found[0].track.sites).count(on_wire.hit) == 1u);
   }
@@ -707,11 +698,11 @@ BOOST_AUTO_TEST_CASE(assigned_hits_and_distinct_wires) {
   auto twin       = t.a[13];
   twin.hit        = 300;
   auto const hits = make_window({t.a, {twin}});
-  auto cfg        = finder_settings(1);
+  auto cfg        = two_track_settings();
   cfg.used_weight = 0.2;
   cfg.min_wires   = t.a.size();
   fd::finder_counters n;
-  auto const found = fd::find_tracks(input, hits, t.step(), none, t.setup, cfg, n);
+  auto const found = fd::find_tracks(input, hits, t.step(), t.setup, cfg, n);
   BOOST_TEST_REQUIRE(found.size() == 1u);
   auto const ids = hit_ids(found[0].track.sites);
   BOOST_TEST(ids.size() == t.a.size() + 1);
@@ -719,7 +710,7 @@ BOOST_AUTO_TEST_CASE(assigned_hits_and_distinct_wires) {
   BOOST_TEST(ids.count(t.a[13].hit) == 1u);
   cfg.min_wires = t.a.size() + 1;
   fd::finder_counters n_wires;
-  BOOST_TEST(fd::find_tracks(input, hits, t.step(), none, t.setup, cfg, n_wires).empty());
+  BOOST_TEST(fd::find_tracks(input, hits, t.step(), t.setup, cfg, n_wires).empty());
   BOOST_TEST(n_wires.few_wires == 1u);
 }
 
@@ -728,7 +719,6 @@ BOOST_AUTO_TEST_CASE(assigned_hits_and_distinct_wires) {
 // the test fits track a and records the other seeds (by their slice, used as a tag) without finding anything.
 BOOST_AUTO_TEST_CASE(used_fraction_of_a_seed) {
   two_tracks t;
-  fd::reseeder const none = [](const std::vector<std::size_t>&) { return std::vector<sand::tracker::seed>{}; };
   auto probe              = [&](std::size_t tag, std::vector<std::size_t> keys) {
     sand::tracker::seed s;
     s.slice  = tag;
@@ -754,10 +744,10 @@ BOOST_AUTO_TEST_CASE(used_fraction_of_a_seed) {
     tried.push_back(s.slice);
     return std::optional<fd::candidate>{};
   };
-  auto cfg              = finder_settings(1);
+  auto cfg              = two_track_settings();
   cfg.max_used_fraction = 0.25;
   fd::finder_counters n;
-  BOOST_TEST(fd::find_tracks(input, t.hits, step, none, t.setup, cfg, n).size() == 1u);
+  BOOST_TEST(fd::find_tracks(input, t.hits, step, t.setup, cfg, n).size() == 1u);
   // Seeds 3, 2, 1 in the order of their keys (3 has none): 3 tried, 2 skipped, 1 tried at the limit
   BOOST_TEST((tried == std::vector<std::size_t>{3, 1}));
   BOOST_TEST(n.skipped_used == 1u);
@@ -765,48 +755,26 @@ BOOST_AUTO_TEST_CASE(used_fraction_of_a_seed) {
   tried.clear();
   cfg.max_used_fraction = 0.;
   fd::finder_counters n0;
-  BOOST_TEST(fd::find_tracks(input, t.hits, step, none, t.setup, cfg, n0).size() == 1u);
+  BOOST_TEST(fd::find_tracks(input, t.hits, step, t.setup, cfg, n0).size() == 1u);
   BOOST_TEST((tried == std::vector<std::size_t>{3}));
   BOOST_TEST(n0.skipped_used == 2u);
   // A hit of a seed that is not in the window
-  BOOST_CHECK_THROW(fd::find_tracks({probe(4, {999})}, t.hits, step, none, t.setup, cfg, n0), std::invalid_argument);
+  BOOST_CHECK_THROW(fd::find_tracks({probe(4, {999})}, t.hits, step, t.setup, cfg, n0), std::invalid_argument);
 }
 
-BOOST_AUTO_TEST_CASE(iterations_find_the_track_seeded_after_the_first) {
+BOOST_AUTO_TEST_CASE(two_tracks_and_a_clone) {
   two_tracks t;
-  // The input seeds: track a twice (the second a clone, skipped for its used hits). Track b gets a seed only from the
-  // reseeding, and only once the hits of a are used: as a seed finder whose station points mix the two tracks while
-  // the hits of a are free
-  std::vector<sand::tracker::seed> const input{t.seed_a, t.seed_a};
+  // Track a twice: the second is skipped, its hits are used
+  std::vector<sand::tracker::seed> const input{t.seed_a, t.seed_a, t.seed_b};
   std::set<std::size_t> hits_a;
   for (auto const& h : t.a) {
     hits_a.insert(h.hit);
   }
-  std::size_t reseeds       = 0;
-  fd::reseeder const reseed = [&](const std::vector<std::size_t>& free) {
-    ++reseeds;
-    bool const a_taken = std::none_of(free.begin(), free.end(), [&](std::size_t p) { return hits_a.count(p) != 0; });
-    return a_taken ? std::vector<sand::tracker::seed>{t.seed_b} : std::vector<sand::tracker::seed>{};
-  };
-  {
-    fd::finder_counters n;
-    auto const found = fd::find_tracks(input, t.hits, t.step(), reseed, t.setup, finder_settings(1), n);
-    BOOST_TEST(found.size() == 1u);
-    BOOST_TEST(reseeds == 0u);
-    BOOST_TEST(n.skipped_used == 1u);
-    BOOST_TEST((n.accepted == std::vector<std::size_t>{1}));
-  }
   fd::finder_counters n;
-  auto const found = fd::find_tracks(input, t.hits, t.step(), reseed, t.setup, finder_settings(3), n);
+  auto const found = fd::find_tracks(input, t.hits, t.step(), t.setup, two_track_settings(), n);
   BOOST_TEST_REQUIRE(found.size() == 2u);
-  // The third iteration gets the seed of b again (the reseeder of the test ignores the used hits): it is skipped for
-  // its used hits, no track is accepted and the search ends there
-  BOOST_TEST(reseeds == 2u);
-  BOOST_TEST(n.skipped_used == 2u);
-  // One track in each of the first two iterations, in the order of acceptance: a from the input seeds, b from the
-  // reseeding
-  BOOST_TEST((n.accepted == std::vector<std::size_t>{1, 1, 0}));
-  BOOST_TEST((n.new_seeds == std::vector<std::size_t>{2, 1, 1}));
+  BOOST_TEST(n.seeds == 3u);
+  BOOST_TEST(n.skipped_used == 1u);
   // Each track has exactly the hits of its particle, and no hit is shared
   std::vector<std::set<std::size_t>> on(2);
   for (std::size_t k = 0; k < 2; ++k) {
@@ -867,10 +835,9 @@ BOOST_AUTO_TEST_CASE(shared_hits) {
   BOOST_TEST_REQUIRE(b.size() >= 20u);
   auto const seed_b = make_seed(cross, planes[8].z, t.field, {b.begin(), b.begin() + 9});
   std::vector<sand::tracker::seed> const input{t.seed_a, seed_b};
-  fd::reseeder const none = [](const std::vector<std::size_t>&) { return std::vector<sand::tracker::seed>{}; };
   for (bool shared : {false, true}) {
     fd::finder_counters n;
-    auto const found = fd::find_tracks(input, hits, t.step(), none, t.setup, finder_settings(1, shared), n);
+    auto const found = fd::find_tracks(input, hits, t.step(), t.setup, two_track_settings(shared), n);
     BOOST_TEST_REQUIRE(found.size() == 2u);
     std::vector<std::set<std::size_t>> on(2);
     for (std::size_t k = 0; k < 2; ++k) {

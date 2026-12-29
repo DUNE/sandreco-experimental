@@ -2,7 +2,6 @@
 #include <boost/test/included/unit_test.hpp>
 
 #include <test_helpers.hpp>
-#include <tracker_test_context.hpp>
 
 #include <processes/tracker/track_finder/track_finder.hpp>
 
@@ -15,8 +14,6 @@
 
 // The configuration of sand::tracker::track_finder: a missing key, a value of the wrong type and invalid values
 // (min_wires 6 among them) are rejected with std::invalid_argument, whose message names the module and the key.
-// configure() gets the global sand::tracker::seeding::seed_builder, so that its configuration errors stop the job at
-// configuration: it needs the context of tracker_test_context.hpp.
 
 namespace {
 
@@ -25,8 +22,7 @@ namespace {
     return ufw::json::parse(R"({
       "algorithm" : "road_daf", "direction" : "along", "road_sigmas" : 3.0, "road_time_tolerance" : 10.0,
       "max_missing_stations" : 2, "road_passes" : 2, "road_first_stations" : 6, "used_weight" : 0.5,
-      "min_wires" : 7, "max_chi2_ndf" : 5.0, "max_used_fraction" : 0.2, "max_iterations" : 2,
-      "allow_shared_hits" : false
+      "min_wires" : 7, "max_chi2_ndf" : 5.0, "max_used_fraction" : 0.2, "allow_shared_hits" : false
     })");
   }
 
@@ -38,7 +34,6 @@ namespace {
 
   /// Configure a new track finder with cfg
   void configure(const ufw::json& cfg) {
-    sand::test::tracker_context();
     sand::tracker::track_finder finder;
     finder.configure(ufw::config(cfg));
   }
@@ -72,8 +67,7 @@ BOOST_AUTO_TEST_CASE(each_key_missing_wrong_type_out_of_range) {
       {"algorithm", 0, "ckf"},           {"direction", 0, "truth_rule"},    {"road_sigmas", "1", 0.},
       {"road_time_tolerance", "1", -1.}, {"max_missing_stations", "1", -1}, {"road_passes", "1", 0},
       {"road_first_stations", "1", -1},  {"used_weight", "1", 1.},          {"min_wires", "1", 6},
-      {"max_chi2_ndf", "1", 0.},         {"max_used_fraction", "1", 1.5},   {"max_iterations", "1", 0},
-      {"allow_shared_hits", 1, nullptr}};
+      {"max_chi2_ndf", "1", 0.},         {"max_used_fraction", "1", 1.5},   {"allow_shared_hits", 1, nullptr}};
   std::string const owner = "sand::tracker::track_finder: ";
   for (auto const& k : keys) {
     BOOST_TEST_CONTEXT(k.key) {
@@ -96,7 +90,7 @@ BOOST_AUTO_TEST_CASE(integers_are_not_converted) {
   BOOST_TEST(rejected("min_wires", 7.5));
   BOOST_TEST(rejected("min_wires", true));
   BOOST_TEST(rejected("min_wires", -1));
-  BOOST_TEST(rejected("max_iterations", 4294967298LL));
+  BOOST_TEST(rejected("max_missing_stations", 4294967298LL));
   BOOST_TEST(rejected("road_passes", 2.0));
 }
 
@@ -128,7 +122,6 @@ BOOST_AUTO_TEST_CASE(invalid_values_are_rejected) {
   BOOST_TEST(rejected("max_used_fraction", -0.1));
   BOOST_TEST(rejected("max_used_fraction", 1.1));
   BOOST_TEST(!rejected("max_used_fraction", 0.));
-  BOOST_TEST(rejected("max_iterations", 0));
   BOOST_TEST(rejected("allow_shared_hits", 1));
 }
 
