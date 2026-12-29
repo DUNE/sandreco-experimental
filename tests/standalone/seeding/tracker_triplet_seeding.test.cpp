@@ -4,7 +4,7 @@
 #include <seeding/triplet_seeding.hpp>
 #include <test_helpers.hpp>
 
-#include <kalman_engine/kalman/state.hpp>
+#include <tracker/state.h>
 
 #include <Geant4/CLHEP/Units/PhysicalConstants.h>
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
@@ -17,6 +17,7 @@
 
 namespace sk = sand::tracker::seeding;
 namespace kf = sand::tracker::kalman;
+using sand::tracker::state;
 
 // The least sine of the angle of the field with z: the default of the key bending_frame.min_sin of seed_finder
 constexpr double s_min_sin = 0.1;
@@ -48,12 +49,12 @@ BOOST_AUTO_TEST_CASE(circle_and_sign_of_q_over_p) {
                                                        exact_point(1, 100., y_of(z[1]), z[1]),
                                                        exact_point(2, 100., y_of(z[2]), z[2]), frame, z[2], chi2);
     BOOST_TEST_REQUIRE(st.has_value());
-    BOOST_TEST(st->par[kf::QOP] == 1. / p_t, boost::test_tools::tolerance(1e-9));
-    BOOST_TEST(st->par[kf::TY] == z[2] / std::sqrt(R * R - z[2] * z[2]), boost::test_tools::tolerance(1e-9));
-    BOOST_TEST(std::abs(st->par[kf::TX]) < 1e-15);
-    BOOST_TEST(st->par[kf::Y] == y_of(z[2]), boost::test_tools::tolerance(1e-12));
-    BOOST_TEST(st->par[kf::X] == 100.);
-    BOOST_TEST(st->direction == 1);
+    BOOST_TEST(st->par[state::QOP] == 1. / p_t, boost::test_tools::tolerance(1e-9));
+    BOOST_TEST(st->par[state::TY] == z[2] / std::sqrt(R * R - z[2] * z[2]), boost::test_tools::tolerance(1e-9));
+    BOOST_TEST(std::abs(st->par[state::TX]) < 1e-15);
+    BOOST_TEST(st->par[state::Y] == y_of(z[2]), boost::test_tools::tolerance(1e-12));
+    BOOST_TEST(st->par[state::X] == 100.);
+    BOOST_TEST((st->motion == sand::tracker::z_direction::downstream));
     BOOST_TEST(chi2 < 1e-20);
   }
   // Negative particle: the mirror image in y
@@ -62,7 +63,7 @@ BOOST_AUTO_TEST_CASE(circle_and_sign_of_q_over_p) {
                                                        exact_point(1, 100., -y_of(z[1]), z[1]),
                                                        exact_point(2, 100., -y_of(z[2]), z[2]), frame, z[2], chi2);
     BOOST_TEST_REQUIRE(st.has_value());
-    BOOST_TEST(st->par[kf::QOP] == -1. / p_t, boost::test_tools::tolerance(1e-9));
+    BOOST_TEST(st->par[state::QOP] == -1. / p_t, boost::test_tools::tolerance(1e-9));
   }
   // The same points in the reversed field are those of a negative particle
   {
@@ -71,7 +72,7 @@ BOOST_AUTO_TEST_CASE(circle_and_sign_of_q_over_p) {
                                                         exact_point(1, 100., y_of(z[1]), z[1]),
                                                         exact_point(2, 100., y_of(z[2]), z[2]), rev, z[2], chi2);
     BOOST_TEST_REQUIRE(st.has_value());
-    BOOST_TEST(st->par[kf::QOP] == -1. / p_t, boost::test_tools::tolerance(1e-9));
+    BOOST_TEST(st->par[state::QOP] == -1. / p_t, boost::test_tools::tolerance(1e-9));
   }
   // Motion along B: x = 100 + lambda s, s the arc length from the first point; p = p_T sqrt(1 + lambda^2)
   {
@@ -81,8 +82,8 @@ BOOST_AUTO_TEST_CASE(circle_and_sign_of_q_over_p) {
                                                        exact_point(1, x_of(z[1]), y_of(z[1]), z[1]),
                                                        exact_point(2, x_of(z[2]), y_of(z[2]), z[2]), frame, z[2], chi2);
     BOOST_TEST_REQUIRE(st.has_value());
-    BOOST_TEST(st->par[kf::QOP] == 1. / (p_t * std::sqrt(1. + lambda * lambda)), boost::test_tools::tolerance(1e-9));
-    BOOST_TEST(st->par[kf::TX] == lambda * R / std::sqrt(R * R - z[2] * z[2]), boost::test_tools::tolerance(1e-9));
+    BOOST_TEST(st->par[state::QOP] == 1. / (p_t * std::sqrt(1. + lambda * lambda)), boost::test_tools::tolerance(1e-9));
+    BOOST_TEST(st->par[state::TX] == lambda * R / std::sqrt(R * R - z[2] * z[2]), boost::test_tools::tolerance(1e-9));
     BOOST_TEST(chi2 < 1e-12);
   }
   // Collinear points: no curvature
@@ -90,8 +91,8 @@ BOOST_AUTO_TEST_CASE(circle_and_sign_of_q_over_p) {
     auto const st = sk::triplets::detail::circle_state(exact_point(0, 0., 0., 0.), exact_point(1, 0., 3.5, 35.),
                                                        exact_point(2, 0., 7., 70.), frame, 70., chi2);
     BOOST_TEST_REQUIRE(st.has_value());
-    BOOST_TEST(st->par[kf::QOP] == 0.);
-    BOOST_TEST(st->par[kf::TY] == 0.1, boost::test_tools::tolerance(1e-12));
+    BOOST_TEST(st->par[state::QOP] == 0.);
+    BOOST_TEST(st->par[state::TY] == 0.1, boost::test_tools::tolerance(1e-12));
   }
 }
 

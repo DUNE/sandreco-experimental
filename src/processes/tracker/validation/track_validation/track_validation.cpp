@@ -6,9 +6,8 @@
 #include <genie_reader/genie_reader.hpp>
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
-#include <kalman_engine/kalman_bridge/hypothesis.hpp>
-#include <kalman_engine/kalman_bridge/kalman_wire.hpp>
-#include <kalman_engine/kalman/measurement.hpp>
+#include <particle_table/particle.hpp>
+#include <tracker_kalman/expected_measurement.hpp>
 #include <mc_truth/mc_truth.hpp>
 #include <particle_table/particle_table.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
@@ -491,12 +490,12 @@ namespace sand::tracker {
             if (ts == nullptr) {
               continue;
             }
-            kf::state true_line; // the true position and slopes on the plane of the site, all that wire_side() uses
+            state true_line; // the true position and slopes on the plane of the site, all that wire_side() uses
             true_line.z           = ts->z;
-            true_line.par[kf::X]  = ts->x;
-            true_line.par[kf::Y]  = ts->y;
-            true_line.par[kf::TX] = ts->tx;
-            true_line.par[kf::TY] = ts->ty;
+            true_line.par[state::X]  = ts->x;
+            true_line.par[state::Y]  = ts->y;
+            true_line.par[state::TX] = ts->tx;
+            true_line.par[state::TY] = ts->ty;
             std::map<std::size_t, std::vector<const tt::hit_on_track*>> by_hit;
             for (auto const& h : s.hits) {
               by_hit[h.hit.get()].push_back(&h);
@@ -506,9 +505,9 @@ namespace sand::tracker {
               if (truth.digits[d].owner != p.track_id || cand.size() != 2) {
                 continue;
               }
-              auto const w = kf::to_wire_geometry(tracker.wire_at(hits[key].channel()));
+              auto const& wire = tracker.wire_at(hits[key].channel());
               ++checked;
-              correct += val::side_correct(*cand[0], *cand[1], kf::wire_side(true_line, w)) ? 1 : 0;
+              correct += val::side_correct(*cand[0], *cand[1], kf::wire_side(true_line, wire)) ? 1 : 0;
             }
           }
           r.sides_checked = checked;
@@ -543,7 +542,7 @@ namespace sand::tracker {
           m_h1["chi2_ndf"]->Fill(r.chi2 / r.ndf);
         }
         m_h2["dp_over_p_vs_p"]->Fill(r.p_start, r.dp_over_p);
-        if (sand::tracker::kalman::is_electron(r.pdg)) {
+        if (sand::is_electron(r.pdg)) {
           m_h2["electron_dp_over_p_vs_photon_fraction"]->Fill(r.photon_fraction, r.dp_over_p);
           m_h2["electron_dp_over_p_vs_loss_fraction"]->Fill(r.loss_fraction, r.dp_over_p);
         }
@@ -633,7 +632,7 @@ namespace sand::tracker {
         m_eff["efficiency_p"]->Fill(q.found, q.p_production);
         m_eff["efficiency_theta"]->Fill(q.found, q.theta_production);
       }
-      if (sand::tracker::kalman::is_electron(q.pdg)) {
+      if (sand::is_electron(q.pdg)) {
         m_h1["electron_photon_fraction"]->Fill(q.photon_fraction);
         m_h1["electron_loss_fraction"]->Fill(q.loss_fraction);
       }

@@ -53,10 +53,10 @@ C_{k|N} = C_{k|k} + G_k (C_{k+1|N} - C_{k+1|k}) G_k^T
 
 | Step | Inputs | Outputs | Implemented by |
 |------|--------|---------|----------------|
-| 1. Propagation | x_{k-1\|k-1}, C_{k-1\|k-1}, z of plane k, particle hypothesis, field, material budget | x_{k\|k-1}, C_{k\|k-1} (with Q_k), F_k, path length | `propagate()` (`propagator.hpp`), `session::propagate()` |
-| 2. Measurement prediction | x_{k\|k-1}, wire, side, calibration | predicted, H_k | `wire_time()`, `wire_position()` (`measurement.hpp`), with `session::calibration()` |
-| 3. Filtering | x_{k\|k-1}, C_{k\|k-1}, predicted, H_k, measured, V, w | x_{k\|k}, C_{k\|k}, r, chi2, residual after the update | `update()` (`filter.hpp`) |
-| 4. Smoothing | for every plane: x_{k\|k-1}, C_{k\|k-1}, x_{k\|k}, C_{k\|k}, F_k | x_{k\|N}, C_{k\|N} | `smooth()` (`filter.hpp`), with the steps stored as `filter_step` |
+| 1. Propagation | x_{k-1\|k-1}, C_{k-1\|k-1}, z of plane k, particle hypothesis, field, material budget | x_{k\|k-1}, C_{k\|k-1} (with Q_k), F_k | `propagate_to_plane()` (`propagation.hpp`) |
+| 2. Measurement prediction | x_{k\|k-1}, wire, side, calibration | predicted, H_k | `expected_tdc()`, `expected_distance()` (`expected_measurement.hpp`) |
+| 3. Filtering | x_{k\|k-1}, C_{k\|k-1}, predicted, H_k, measured, V, w | x_{k\|k}, C_{k\|k} | `update()` (`update.hpp`); r and chi2 in `daf_fit()` (`daf.cpp`) |
+| 4. Smoothing | for every plane: x_{k\|k-1}, C_{k\|k-1}, x_{k\|k}, C_{k\|k}, F_k | x_{k\|N}, C_{k\|N} | `smooth()` (`smoother.hpp`), with the steps stored as `filter_step` |
 
 These steps are the building blocks. The [deterministic annealing filter](daf.md) runs the loop over the planes,
 with steps 1 to 4, for a track whose measurements compete, and chooses among them by weights. A module can also run

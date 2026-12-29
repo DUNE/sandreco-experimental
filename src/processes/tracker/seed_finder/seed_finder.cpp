@@ -1,7 +1,6 @@
 #include "seed_finder.hpp"
 
 #include <common/timerange.h>
-#include <kalman_engine/engine.hpp>
 #include <seeding/seed_builder.hpp>
 #include <tracker/wire_hit.h>
 #include <tracker/seed.h>
@@ -32,13 +31,13 @@ namespace sand::tracker {
    *    directions; the coordinate across the wires is measured by every view, the one along them only through the
    *    stereo angle, and the covariance of each point says so.
    * 2. **Triplets.** From the most downstream station, each unused point with points of two stations upstream, at most
-   *    `triplets.max_gap` stations skipped (reference value 1, the design choice; values above 1 have not been studied): a
-   *    straight line in the non-bending coordinate (cut `max_line_chi2`), a circle in the bending plane, the plane
-   *    orthogonal to the field of sand::geoinfo at the last point, for the slopes and q/p
+   *    `triplets.max_gap` stations skipped (reference value 1, the design choice; values above 1 have not been
+   *    studied): a straight line in the non-bending coordinate (cut `max_line_chi2`), a circle in the bending plane,
+   *    the plane orthogonal to the field of sand::geoinfo at the last point, for the slopes and q/p
    *    (seeding::triplets::detail::circle_state()). The motion is assumed downstream (+z).
    * 3. **Time.** The state and the time are fitted to the TDC of the wires of the triplet, one hit per wire (the
-   *    earliest), with the measurement model of the Kalman fit (sand::tracker::kalman::wire_time(), calibration of the
-   *    engine) and the time of flight at beta = 1 (seeding::fit_seed()). For each wire the model gives the crossing
+   *    earliest), with the measurement model of the Kalman fit (sand::tracker::kalman::expected_tdc(), calibration of
+   *    each wire) and the time of flight at beta = 1 (seeding::fit_seed()). For each wire the model gives the crossing
    *    time at the seed plane that explains its TDC; the time of the seed is their least-squares mean with the fitted
    *    state. The sides of the wires passed are not known: the fit starts from the triplet state and from copies of
    *    it moved by `fit.start_offsets` [mm] along the bending coordinate (the one that all the views measure), and
@@ -81,7 +80,8 @@ namespace sand::tracker {
    * | Type                                   | Comment                                                       |
    * |----------------------------------------|---------------------------------------------------------------|
    * | `sand::tracker::seeding::seed_builder` | The seed building: settings, stations of sand::geoinfo        |
-   * | `sand::tracker::kalman::engine`        | Session for the fit and seed_quality(): calibration, settings |
+   * | `sand::tracker::kalman::engine`        | The step of the propagations of the seeds                     |
+   * | `sand::tracker::tracker_calibration`   | The constants of the wires                                    |
    *
    * \subsection Requirements
    * | Name         | Type                          | Comment                                               |
@@ -126,13 +126,10 @@ namespace sand::tracker {
     auto& output        = set<seeds>("seeds");
     output.clear();
     auto const& builder = instance<seeding::seed_builder>();
-    if (!m_session) {
-      m_session = instance<sand::tracker::kalman::engine>().make_session();
-    }
     auto const keys          = hits_per_window(hits, windows);
     std::size_t const before = m_quality_failed;
     for (std::size_t iw = 0; iw < windows.size(); ++iw) {
-      auto r = builder.build(hits, keys[iw], iw, windows[iw], m_session);
+      auto r = builder.build(hits, keys[iw], iw, windows[iw]);
       m_quality_failed += r.quality_failed;
       for (auto& sd : r.seeds) {
         output.push_back(std::move(sd));

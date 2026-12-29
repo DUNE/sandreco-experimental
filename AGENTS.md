@@ -53,7 +53,7 @@ All printing and error reporting goes through the ufw macros (`ufw/utils.hpp`) �
 - **`UFW_DEBUG`** — trivial or diagnostic information (progress chatter, internal names, values useful only when tracing).
 - **`UFW_INFO`** — useful information about what the job is doing (configuration, main steps).
 - **`UFW_WARN`** — unexpected situations that are ignored and the run continues.
-- **`UFW_ERROR(...)`** — unrecoverable: logs and throws `ufw::exception`. When callers or tests rely on the type (documented `@throws`), use `UFW_EXCEPT(type, args...)`, which logs and throws that type: `UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman::update: the weight must be positive");`
+- **`UFW_ERROR(...)`** — unrecoverable: logs and throws `ufw::exception`. When callers or tests rely on the type (documented `@throws`), use `UFW_EXCEPT(type, args...)`, which logs and throws that type: `UFW_EXCEPT(std::invalid_argument, "sand::tracker::kalman: the PDG code of the fit hypothesis must not be zero");`
 - **`UFW_FATAL`** — unrecoverable, terminates the job. **`UFW_ASSERT(cond, "message {}", arg)`** checks invariants that cannot fail on any input; check inputs with `UFW_EXCEPT` instead.
 - fmt format strings everywhere: `UFW_INFO("Magnetic field: {}.", f.description());`
 - **Rethrow** inside a `catch` with `throw;`. `static_assert` is fine for compile-time facts; `UFW_EXCEPT` cannot be used in a `constexpr` function.

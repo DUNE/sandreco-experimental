@@ -21,12 +21,12 @@ function points to its page and section here.
 - [The filter in brief](kalman_in_brief.md): the four steps of the Kalman filter (propagation, measurement
   prediction, update, smoothing) and the code that implements each of them.
 - [Propagation and material](propagation.md): the propagator in the magnetic field and its Jacobian, multiple
-  scattering and energy loss in thin layers, the material models of the engine, the known limits.
+  scattering and energy loss in thin layers, the material models, the known limits.
 - [Measurement model and update](measurement_update.md): the drift-time and coordinate models of a wire, their
   derivatives, the measurement variance, the update, the smoother and the forms of the covariance update.
 - [Deterministic annealing filter](daf.md): the fit of a track with competing measurements and left-right
   ambiguity, the annealing schedule, the result and the outcomes.
-- [Using the library](usage.md): the target and its three parts, the engine and the session, the configuration keys, how
+- [Using the library](usage.md): the target and its three parts, the engine and the fit, the configuration keys, how
   a module fits a track, the tracks built from the Monte Carlo truth (module `ideal_tracks`), the public
   interface.
 - [Tests and validation](validation.md): every test, the comparison with the edep-sim truth of the particle-gun
@@ -53,7 +53,8 @@ Two Mermaid flowcharts, rendered by GitLab only and not part of the Doxygen docu
 
 - [Job flow](https://baltig.infn.it/dune/sandreco/-/blob/main/docs/kalman/diagram_job.md): what a job configures and
   builds before a module fits a track: the geometry, `sand::geoinfo` with the field and `tracker_info`,
-  `sand::material_table`, the engine with its material, one session per module and thread, the fit of each track.
+  `sand::material_table`, the material, the calibration of the wires, the engine with the settings, the fit of each
+  track.
 - [Fit flow](https://baltig.infn.it/dune/sandreco/-/blob/main/docs/kalman/diagram_fit.md): what `daf_fit()` does
   with one track: the checks, the initial weights, one filter and smoother per temperature, the passes at
   T = 1 until the weights converge, the final pass and the `daf_status` of the outcome.

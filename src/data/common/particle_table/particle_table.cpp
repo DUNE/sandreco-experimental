@@ -86,7 +86,7 @@ namespace sand {
     }
   }
 
-  particle_table::particle const& particle_table::at(int pdg) const {
+  particle const& particle_table::at(int pdg) const {
     auto const it = m_particles.find(pdg);
     if (it == m_particles.end()) {
       UFW_EXCEPT(unknown_pdg, pdg);
@@ -102,8 +102,8 @@ namespace sand {
     }
     TIter next(db->ParticleList());
     while (auto const* p = static_cast<TParticlePDG const*>(next())) {
-      m_particles.emplace(p->PdgCode(),
-                          particle{p->GetName(), p->Mass() * CLHEP::GeV, p->Charge() / 3.0, p->ParticleClass()});
+      m_particles.emplace(p->PdgCode(), particle{p->PdgCode(), p->GetName(), p->Mass() * CLHEP::GeV, p->Charge() / 3.0,
+                                                 p->ParticleClass()});
     }
   }
 
@@ -155,7 +155,7 @@ namespace sand {
       }
 
       // Mass already in CLHEP units (MeV); charge in units of e.
-      particle entry{std::move(name), mass, static_cast<double>(charge), std::move(cls)};
+      particle entry{code, std::move(name), mass, static_cast<double>(charge), std::move(cls)};
       auto const [it, added] = m_particles.insert_or_assign(code, std::move(entry));
       if (added) {
         ++n_added;

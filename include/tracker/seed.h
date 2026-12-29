@@ -31,7 +31,7 @@ namespace sand::tracker {
    *   sand::tracker::track::state_index: X, Y [mm] the position on the plane; TX = dx/dz, TY = dy/dz the slopes; QOP
    *   = q/p [1/MeV], q in units of e, 0 for a straight seed; T [ns] the time at which the particle crosses the plane
    *   z. The time on another plane follows with the time of flight at beta = 1
-   *   (sand::tracker::seeding::s_seed_time_hypothesis).
+   *   (sand::tracker::seeding::s_seed_time_particle).
    * - covariance: the covariance of state, lower triangle by rows of the same indices, element (i, j) at
    *   sand::tracker::track::covariance_index(i, j) (see cov() and set_cov()), in the units of the parameters. It is
    *   the uncertainty the seeder gives to the state as the prior of the fit and as the search window of the track

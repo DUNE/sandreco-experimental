@@ -6,9 +6,8 @@
 #include "utilities/wire_groups.hpp"
 
 #include <common/timerange.h>
-#include <geoinfo/tracker_info.hpp>
-#include <kalman_engine/kalman/session.hpp>
-#include <kalman_engine/kalman/state.hpp>
+#include <kalman_engine/kalman_bridge/kalman_wire.hpp>
+#include <tracker/state.h>
 #include <magnetic_field/magnetic_field.hpp>
 #include <tracker/wire_hit.h>
 #include <tracker/seed.h>
@@ -66,12 +65,13 @@ namespace sand::tracker::seeding::triplets {
      * @param frame      Bending frame
      * @param z_seed     Plane of the state [mm]
      * @param line_chi2  Output: chi2 of the line u(s), from the variances of b . P of the points
-     * @return The state, direction +1, T = 0 and a zero covariance; std::nullopt if two points coincide in the bending
-     *         plane, if the motion at the last point is not towards +w and +z, or if a point has no variance along B
+     * @return The state, moving downstream, with T = 0 and a zero covariance; std::nullopt if two points coincide in
+     *         the bending plane, if the motion at the last point is not towards +w and +z, or if a point has no
+     *         variance along B
      */
-    std::optional<sand::tracker::kalman::state> circle_state(const station_point& p1, const station_point& p2,
-                                                             const station_point& p3, const bending_frame& frame,
-                                                             double z_seed, double& line_chi2);
+    std::optional<sand::tracker::state> circle_state(const station_point& p1, const station_point& p2,
+                                                     const station_point& p3, const bending_frame& frame, double z_seed,
+                                                     double& line_chi2);
   } // namespace detail
 
   /**
@@ -126,25 +126,23 @@ namespace sand::tracker::seeding::triplets {
    * downstream, then by chi2 / ndf, then by point.
    *
    * @param hits     The `tracker_hits` store
-   * @param keys     The hits to seed from: the hits of the window (sand::tracker::hits_per_window()), or a subset
-   *                 (the free hits of the track finder), in any order
+   * @param located  The hits to seed from, with their wires: the hits of the window (sand::tracker::hits_per_window()),
+   *                 or a subset (the free hits of the track finder), in any order
    * @param window   Index of the window, stored in the seeds
    * @param range    The window, for the time cut of the seeds
-   * @param tracker  The tracker of sand::geoinfo
-   * @param probe    Field probe, for the bending frame of each triplet
-   * @param kfs      Session of the Kalman engine: propagation and calibration of the time fit and of seed_quality()
+   * @param field    Magnetic field, for the bending frame of each triplet and the propagations
+   * @param max_step Maximum Runge-Kutta step of the propagations [mm]
    * @param settings Settings
    * @param quality_failed Incremented for each fitted triplet dropped because seeding::seed_quality() failed, a
    *                 failure that depends on the data, such as a propagation of the fitted state to the plane of a wire
    *                 that fails (logged with UFW_DEBUG and its reason)
    * @return The seeds, with their chi2 and ndf from seeding::seed_quality(), whose status is ok for every seed
    * @pre settings passes check(): its owner, the module or the global that reads the configuration, checks it there
-   * @throws ufw::exception if the channel of a hit has no wire in the tracker
    */
-  std::vector<seed> build_triplet_seeds(const tracker_hits& hits, const std::vector<tracker_hits_index>& keys,
+  std::vector<seed> build_triplet_seeds(const tracker_hits& hits,
+                                        const std::vector<sand::tracker::kalman::located_hit>& located,
                                         std::size_t window, const reco::timerange& range,
-                                        const sand::geoinfo::tracker_info& tracker, sand::field_probe& probe,
-                                        sand::tracker::kalman::session& kfs, const triplet_settings& settings,
-                                        std::size_t& quality_failed);
+                                        const sand::magnetic_field& field, double max_step,
+                                        const triplet_settings& settings, std::size_t& quality_failed);
 
 } // namespace sand::tracker::seeding::triplets

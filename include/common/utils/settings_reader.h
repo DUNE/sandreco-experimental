@@ -239,6 +239,25 @@ namespace sand::utils {
   }
 
   /**
+   * @brief Throw if a configuration has an unknown key, so that a misspelt key is not silently ignored.
+   * @param cfg   The configuration of the owner
+   * @param owner The name of the owner
+   * @param known The keys of the owner
+   * @throws std::invalid_argument naming the unknown key, or if the configuration is not an object
+   */
+  inline void known_keys(const ufw::json& cfg, std::string_view owner, std::initializer_list<std::string_view> known) {
+    if (!cfg.is_object()) {
+      UFW_EXCEPT(std::invalid_argument,
+                 fmt::format("{}: the configuration must be an object, got {}.", owner, cfg.dump()));
+    }
+    for (auto const& item : cfg.items()) {
+      if (std::find(known.begin(), known.end(), item.key()) == known.end()) {
+        UFW_EXCEPT(std::invalid_argument, fmt::format("{}: unknown key '{}'.", owner, item.key()));
+      }
+    }
+  }
+
+  /**
    * @brief Throw the problem of the settings of an owner, if any.
    * @param owner   The name of the owner
    * @param problem The result of the check of its settings (settings_checks.h)

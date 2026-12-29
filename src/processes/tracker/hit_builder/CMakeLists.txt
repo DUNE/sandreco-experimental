@@ -2,4 +2,4 @@ sandreco_add_process(sand_tracker_hit_builder)
 
 target_sources(sand_tracker_hit_builder PRIVATE hit_builder.cpp)
 
-target_link_libraries(sand_tracker_hit_builder PRIVATE sand_geoinfo sand_tracker_kalman_engine)
+target_link_libraries(sand_tracker_hit_builder PRIVATE sand_geoinfo sand_tracker_tracker_calibration)

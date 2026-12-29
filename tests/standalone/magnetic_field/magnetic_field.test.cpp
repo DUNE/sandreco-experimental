@@ -4,18 +4,17 @@
 #include <test_helpers.hpp>
 
 #include <magnetic_field/magnetic_field.hpp>
+#include <magnetic_field/uniform_field.hpp>
 
 #include <ufw/config.hpp>
 
 #include <exception>
 #include <string>
-#include <utility>
 
 // The field types alone, without the geometry: the field is built with sand::magnetic_field::create() or as a
 // sand::uniform_field. What concerns sand::geoinfo is in tests/standalone/geoinfo/geoinfo_field.test.cpp.
 
 using sand::dir_3d;
-using sand::field_probe;
 using sand::magnetic_field;
 using sand::pos_3d;
 using sand::uniform_field;
@@ -26,12 +25,6 @@ namespace {
 
   /// Configuration of a uniform field [T].
   ufw::json uniform_config(const ufw::json& value) { return {{"type", "uniform"}, {"value", value}}; }
-
-  /// A uniform field of 0.6 T along x, built once and shared by the probe test cases.
-  const magnetic_field& uniform_06() {
-    static auto const f = magnetic_field::create(uniform_config(ufw::json::array({0.6, 0., 0.})));
-    return *f;
-  }
 
   /// Expected form of the "field_model" configuration, as given by the error messages
   char const* const expected_form = R"({ "type" : "uniform", "value" : [Bx, By, Bz] } (T))";
@@ -47,7 +40,7 @@ namespace {
 
 BOOST_AUTO_TEST_SUITE(configuration)
 
-// A uniform field: the same value everywhere, in SAND, outside it and outside the world, from at() and a probe.
+// A uniform field: the same value everywhere, in SAND, outside it and outside the world.
 BOOST_AUTO_TEST_CASE(uniform) {
   auto const f = magnetic_field::create(uniform_config(ufw::json::array({0.1, -0.2, 0.3})));
   BOOST_REQUIRE(f);
@@ -55,11 +48,9 @@ BOOST_AUTO_TEST_CASE(uniform) {
   BOOST_REQUIRE(u);
   check_field(u->value(), 0.1, -0.2, 0.3);
   BOOST_CHECK_EQUAL(f->description(), "uniform field (0.1, -0.2, 0.3) T");
-  field_probe probe(*f);
   for (auto const& p : {pos_3d(0., cy, cz), pos_3d(0., cy, cz + 2100.), pos_3d(0., cy, cz + 3000.),
                         pos_3d(0., cy, cz + 6000.), pos_3d(0., 0., 1e9), pos_3d(-1e9, 1e9, -1e9)}) {
     check_field(f->at(p), 0.1, -0.2, 0.3);
-    check_field(probe.field_at(p), 0.1, -0.2, 0.3);
   }
   auto const zero = magnetic_field::create(uniform_config(ufw::json::array({0, 0, 0}))); // integers are numbers too
   check_field(zero->at(pos_3d(0., cy, cz)), 0., 0., 0.);
@@ -120,43 +111,12 @@ BOOST_AUTO_TEST_CASE(invalid) {
 
 BOOST_AUTO_TEST_SUITE_END()
 
-BOOST_AUTO_TEST_SUITE(probe)
+BOOST_AUTO_TEST_SUITE(uniform_field_type)
 
-// Probes are independent of each other, movable and usable after a move; an unbound probe throws.
-BOOST_AUTO_TEST_CASE(move_and_unbound) {
-  auto const& f = uniform_06();
-  field_probe unbound;
-  BOOST_CHECK(!unbound);
-  BOOST_CHECK_THROW(unbound.field_at(pos_3d(0., cy, cz)), std::exception);
-
-  field_probe a(f);
-  field_probe b(f);
-  BOOST_CHECK(a);
-  BOOST_CHECK(b);
-  check_field(a.field_at(pos_3d(0., cy, cz)), 0.6, 0., 0.);
-  check_field(b.field_at(pos_3d(0., cy, cz + 3000.)), 0.6, 0., 0.);
-
-  field_probe kept;
-  kept = std::move(a);
-  BOOST_CHECK(kept);
-  check_field(kept.field_at(pos_3d(0., cy, cz + 3000.)), 0.6, 0., 0.);
-  field_probe moved(std::move(kept));
-  BOOST_CHECK(moved);
-  check_field(moved.field_at(pos_3d(0., cy, cz)), 0.6, 0., 0.);
-
-  // moved-from probes are unbound and throw
-  BOOST_CHECK(!a);
-  BOOST_CHECK(!kept);
-  BOOST_CHECK_THROW(a.field_at(pos_3d(0., cy, cz)), std::exception);
-  BOOST_CHECK_THROW(kept.field_at(pos_3d(0., cy, cz)), std::exception);
-  // a moved-from probe can be bound again
-  a = field_probe(f);
-  BOOST_CHECK(a);
-  check_field(a.field_at(pos_3d(0., cy, cz + 3000.)), 0.6, 0., 0.);
-  // a probe bound to a field built directly, without create()
-  uniform_field const direct_field(dir_3d(0., 0., -1.));
-  field_probe direct(direct_field);
-  check_field(direct.field_at(pos_3d(1., 2., 3.)), 0., 0., -1.);
+// A uniform field built directly, without create().
+BOOST_AUTO_TEST_CASE(built_directly) {
+  uniform_field const f(dir_3d(0., 0., -1.));
+  check_field(f.at(pos_3d(1., 2., 3.)), 0., 0., -1.);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

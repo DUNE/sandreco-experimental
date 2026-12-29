@@ -5,8 +5,6 @@ include(${CMAKE_SOURCE_DIR}/tools/cmake/standalone_test.cmake)
 add_executable(track_conversion track_conversion.test.cpp)
 add_test_with_libs(track_conversion sand_tracker_kalman_engine)
 
-add_executable(hypothesis hypothesis.test.cpp)
-add_test_with_libs(hypothesis sand_tracker_kalman_engine)
 
 # The wires of the geometry: a context with the drift geometry of the sandreco data in the image and sand::geoinfo
 add_executable(kalman_wire kalman_wire.test.cpp)

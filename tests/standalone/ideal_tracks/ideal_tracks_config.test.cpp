@@ -7,6 +7,8 @@
 
 #include <processes/tracker/validation/ideal_tracks/ideal_tracks.hpp>
 
+#include <particle_table/particle_table.hpp>
+
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>
 
@@ -83,15 +85,22 @@ BOOST_AUTO_TEST_CASE(missing_keys_are_rejected) {
   }
 }
 
-BOOST_AUTO_TEST_CASE(hypotheses_must_be_charged_particles_of_the_table) {
-  // Checked at configuration, with the name of the key: a code that is not in the table, a neutral particle
-  for (int code : {123456789, 2112, 22}) {
+BOOST_AUTO_TEST_CASE(neutral_hypotheses_are_rejected) {
+  for (int code : {2112, 22}) {
     auto cfg          = scenario();
     cfg["hypotheses"] = {211, code};
     auto const what   = error_of(cfg);
     BOOST_TEST_INFO(code << ": " << what);
     BOOST_TEST(contains(what, "sand::tracker::ideal_tracks: 'hypotheses' holds " + std::to_string(code)));
   }
+}
+
+BOOST_AUTO_TEST_CASE(unknown_hypotheses_are_rejected) {
+  context();
+  auto cfg          = scenario();
+  cfg["hypotheses"] = {211, 123456789};
+  sand::tracker::ideal_tracks process;
+  BOOST_CHECK_THROW(process.configure(ufw::config(cfg)), sand::particle_table::unknown_pdg);
 }
 
 BOOST_AUTO_TEST_CASE(invalid_values_are_rejected) {

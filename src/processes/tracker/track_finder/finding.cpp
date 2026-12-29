@@ -168,13 +168,13 @@ namespace sand::tracker::finding {
 
     /// The candidate reduced to its assigned hits and fitted again, from the weights of the first fit on the kept
     /// candidates; nothing if fewer than 7 sites are left
-    std::optional<candidate> prune_and_refit(const candidate& c, double used_weight, kf::session& kfs) {
+    std::optional<candidate> prune_and_refit(const candidate& c, double used_weight, const kf::fit_setup& setup) {
       auto const keep_list = assigned_hits(c.track, used_weight);
       std::set<std::size_t> const keep(keep_list.begin(), keep_list.end());
       candidate out;
       out.prior            = c.prior;
       out.direction        = c.direction;
-      out.track.hypothesis = c.track.hypothesis;
+      out.track.particle   = c.track.particle;
       auto const& weights  = c.track.fit.weights;
       for (std::size_t k = 0; k < c.track.sites.size(); ++k) {
         kf::site s{c.track.sites[k].z, {}};
@@ -195,14 +195,14 @@ namespace sand::tracker::finding {
       if (out.track.sites.size() < kf::s_min_measurements) {
         return std::nullopt;
       }
-      out.outcome = kfs.fit(out.track, out.prior, out.direction);
+      out.outcome = kf::daf_fit(out.track, out.prior, setup, out.direction);
       return out;
     }
 
   } // namespace
 
   std::vector<candidate> find_tracks(const std::vector<seed>& seeds, const window_hits& hits,
-                                     const algorithm_step& step, const reseeder& reseed, kf::session& kfs,
+                                     const algorithm_step& step, const reseeder& reseed, const kf::fit_setup& setup,
                                      const finder_config& cfg, finder_counters& counters) {
     std::vector<candidate> out;
     std::vector<bool> used(hits.hits.size(), false);
@@ -237,7 +237,7 @@ namespace sand::tracker::finding {
             available[k] = !used[k];
           }
         }
-        auto c = step(s, hits, available, kfs);
+        auto c = step(s, hits, available);
         if (!c) {
           ++counters.no_candidate;
           continue;
@@ -248,7 +248,7 @@ namespace sand::tracker::finding {
                     c->track.sites.size(), c->outcome.reason);
           continue;
         }
-        auto refit = prune_and_refit(*c, cfg.used_weight, kfs);
+        auto refit = prune_and_refit(*c, cfg.used_weight, setup);
         if (!refit) {
           ++counters.few_wires;
           continue;

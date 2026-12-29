@@ -2,7 +2,7 @@
 
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
-#include <kalman_engine/engine.hpp>
+#include <tracker_calibration/tracker_calibration.hpp>
 
 #include <ufw/context.hpp>
 #include <ufw/factory.hpp>
@@ -21,7 +21,7 @@ namespace sand::tracker {
    * One sand::tracker::wire_hit per digit, in the order of the digits, so that the position of a hit in the store is
    * the position of its digit in the collection (sand::tracker::wire_hit::digit()). Each hit is made by make_hit(), a
    * private member function of the module, with the wire of the digit, sand::geoinfo::tracker_info::wire_at() of its
-   * channel, and the reconstruction calibration of the Kalman engine (drift and wire velocities, t0 offset), for the
+   * channel, and the calibration of that wire (sand::tracker::tracker_calibration), for the
    * interval of the crossing times compatible with the TDC. The hits are shared between the tracks, which hold keys
    * into the store (sand::tracker::track). make_hit() is the only check of the crossing interval: every hit of the
    * store has a finite one, and a digit whose interval is not finite stops the job (ufw::exception).
@@ -34,13 +34,10 @@ namespace sand::tracker {
    * None.
    *
    * \subsection Dependencies
-   * | Type                             | Comment                                                         |
-   * |----------------------------------|-----------------------------------------------------------------|
-   * | `sand::geoinfo`                  | Wires of the tracker                                            |
-   * | `sand::tracker::kalman::engine`  | Reconstruction calibration; the job configures it in "globals" |
-   *
-   * The engine needs a field in sand::geoinfo (key "field_model") and its full configuration, see
-   * sand::tracker::kalman::engine; with the "none" material model it needs no sand::material_table.
+   * | Type                                 | Comment                                                   |
+   * |--------------------------------------|-----------------------------------------------------------|
+   * | `sand::geoinfo`                      | Wires of the tracker                                      |
+   * | `sand::tracker::tracker_calibration` | Calibration of the wires, configured in "globals"         |
    *
    * \subsection Requirements
    * | Name   | Type                    | Comment                     |
@@ -64,16 +61,20 @@ namespace sand::tracker {
   hit_builder::hit_builder()
     : process({{"digi", "sand::tracker::digits"}}, {{"hits", "sand::tracker::tracker_hits"}}) {}
 
-  sand::tracker::wire_hit hit_builder::make_hit(std::size_t digit_index, const sand::tracker::digi& d,
-                                                const sand::geoinfo::tracker_info::wire& w,
-                                                const kalman::reco_calibration& cal) {
-    auto const t = kalman::crossing_time(d.tdc(), w.max_radius, w.length(), cal);
+  wire_hit hit_builder::make_hit(std::size_t digit_index, const digi& digit, const geoinfo::tracker_info::wire& wire,
+                                 const wire_calibration& calibration) {
+    // The time model of kalman::expected_tdc() solved for the time of the track: the two must change together
+    double const max_drift_time  = wire.max_radius / calibration.drift_velocity;
+    double const max_signal_time = wire.length() / calibration.wire_velocity;
+    double const latest          = digit.tdc() - calibration.t0;
+    double const earliest        = digit.tdc() - (max_drift_time + max_signal_time + calibration.t0);
+    reco::timerange const interval(0.5 * (earliest + latest), earliest, latest);
     // The only check of the crossing interval of a hit: the time windows and the time order of the hits rely on it
-    if (!std::isfinite(t.earliest()) || !std::isfinite(t.best()) || !std::isfinite(t.latest())) {
+    if (!std::isfinite(interval.earliest()) || !std::isfinite(interval.best()) || !std::isfinite(interval.latest())) {
       UFW_ERROR("sand::tracker::make_hit: digit {} (TDC {} ns) has a crossing interval {} that is not finite.",
-                digit_index, d.tdc(), t);
+                digit_index, digit.tdc(), interval);
     }
-    return sand::tracker::wire_hit(digit_index, d.channel(), d.tdc(), t);
+    return wire_hit(digit_index, digit.channel(), digit.tdc(), interval);
   }
 
   /// \brief Fills the store with one hit per digit of the current context.
@@ -92,11 +93,11 @@ namespace sand::tracker {
                              "context: another module of the job produces it.",
                              hits.size()));
     }
-    const auto& tracker = instance<sand::geoinfo>().tracker();
-    const auto& cal     = instance<sand::tracker::kalman::engine>().calibration();
+    const auto& tracker     = instance<sand::geoinfo>().tracker();
+    const auto& calibration = instance<sand::tracker::tracker_calibration>();
     for (std::size_t i = 0; i < digits.size(); ++i) {
-      const auto& d = digits[i];
-      hits.push_back(make_hit(i, d, tracker.wire_at(d.channel()), cal));
+      const auto& wire = tracker.wire_at(digits[i].channel());
+      hits.push_back(make_hit(i, digits[i], wire, calibration.at(wire)));
     }
     UFW_DEBUG("sand::tracker::hit_builder: {} hits from {} digits.", hits.size(), digits.size());
   }

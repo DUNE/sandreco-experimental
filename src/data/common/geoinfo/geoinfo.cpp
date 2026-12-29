@@ -128,10 +128,6 @@ namespace sand {
     return *m_field;
   }
 
-  dir_3d geoinfo::field_at(const pos_3d& p) const { return field().at(p); }
-
-  field_probe geoinfo::make_field_probe() const { return field_probe(field()); }
-
   /// @brief Lazily constructs the ECAL geometry description.
   void geoinfo::init_ecal() const { m_ecal.reset(new ecal_info(*this, ecal_path, m_ecal_cfg)); }
 

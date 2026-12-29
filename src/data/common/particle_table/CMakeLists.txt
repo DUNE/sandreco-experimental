@@ -1,4 +1,4 @@
-set(HDRS particle_table.hpp)
+set(HDRS particle.hpp particle_table.hpp)
 
 sandreco_add_complex_data(sand_particle_table EXPORT_HEADERS ${HDRS})
 

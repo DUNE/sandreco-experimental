@@ -31,8 +31,8 @@ from doxygen_kalman_filter import MarkdownError, gitlab_ids, gitlab_slug, headin
 #: Examples of headings and their GitLab ids.
 SLUG_EXAMPLES = [
     ("Outcome", "outcome"),
-    ("`material_model` key", "material_model-key"),
-    ("Engine and session", "engine-and-session"),
+    ("`field_model` key", "field_model-key"),
+    ("Seed requirements", "seed-requirements"),
     ("Units, frame and field", "units-frame-and-field"),
 ]
 

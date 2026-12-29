@@ -3,9 +3,8 @@
 #include "finding.hpp"
 
 #include <geoinfo/tracker_info.hpp>
-#include <kalman_engine/kalman/particle.hpp>
-#include <kalman_engine/kalman/session.hpp>
-#include <kalman_engine/kalman/state.hpp>
+#include <kalman_engine/kalman/daf.hpp>
+#include <tracker/state.h>
 #include <kalman_engine/kalman/track.hpp>
 
 #include <cstddef>
@@ -65,19 +64,19 @@ namespace sand::tracker::finding {
    * 1. The road around the seed state with its covariance (seeding::to_kalman_state(seed)), limited to first_stations
    *    stations on each side of the seed (0: the whole tracker). From the plane of the seed (the first at or after its
    *    z) the road walks the planes downstream, and upstream from the plane before it. On each plane with available
-   *    hits the state is propagated to the plane with the session (field and material of the session, hypothesis
-   *    hyp); the hits of the plane that pass the distance gate and the time gate make a site, each hit with its two
-   *    side candidates (id: the position of the hit in the store). A plane without gated hit has no site. The distance
-   *    gate: |c| <= rho max_radius + sigmas sqrt(H C H^T), with c the signed distance of the predicted crossing from
-   *    the wire in the wire plane and H its derivative (kalman::wire_position()), C the covariance of the state and
-   *    rho = sqrt(1 + t_n^2), t_n the slope of the track across the wire (a drift radius r is the distance rho r in the
-   *    wire plane). The time gate: the closed interval (road_daf.cpp) of the predicted time with the crossing interval
-   *    of the hit and time_tolerance. A direction stops at the end of the planes, when more than max_missing_stations
-   *    consecutive stations have no gated hit, when a propagation fails, or, with a limit, when it enters the station
-   *    after its first first_stations stations (the station of the seed included); the reason is in the debug log.
-   * 2. The DAF (session::fit(), the settings of the engine) on the sites of the road, ordered along the motion or
+   *    hits the state is propagated to the plane (field and material, hypothesis particle); the hits of the plane that
+   *    pass the distance gate and the time gate make a site, each hit with its two side candidates (id: the position of
+   *    the hit in the store). A plane without gated hit has no site. The distance gate: |c| <= rho max_radius + sigmas
+   *    sqrt(H C H^T), with c the signed distance of the predicted crossing from the wire in the wire plane and H its
+   *    derivatives (kalman::expected_distance()), C the covariance of the state and rho = sqrt(1 + t_n^2), t_n the
+   *    slope of the track across the wire (a drift radius r is the distance rho r in the wire plane). The time gate:
+   *    the closed interval (road_daf.cpp) of the predicted time with the crossing interval of the hit and
+   *    time_tolerance. A direction stops at the end of the planes, when more than max_missing_stations consecutive
+   *    stations have no gated hit, when a propagation fails, or, with a limit, when it enters the station after its
+   *    first first_stations stations (the station of the seed included); the reason is in the debug log.
+   * 2. The DAF (kalman::daf_fit(), the settings of the engine) on the sites of the road, ordered along the motion or
    *    against it (dir), with the seed as prior, moved with its covariance to the first site of the fit order
-   *    (session::propagate(), field and material): far from the first site, the covariance that the final pass of the
+   *    (field and material): far from the first site, the covariance that the final pass of the
    *    DAF inflates (daf_config::final_prior_scale) would be transported over that distance in every pass, and the
    *    smoother there loses positive definiteness.
    * 3. With passes > 1, the road again around the smoothed states of the fit, over the whole tracker (when it passes
@@ -102,8 +101,8 @@ namespace sand::tracker::finding {
    *         a hit is on a plane that is not in planes
    */
   std::optional<candidate> road_daf(const sand::tracker::seed& seed, const plane_list& planes, const window_hits& hits,
-                                    const std::vector<bool>& available, sand::tracker::kalman::session& kfs,
-                                    const sand::tracker::kalman::particle_hypothesis& hyp,
-                                    sand::tracker::kalman::fit_direction dir, const road_config& cfg);
+                                    const std::vector<bool>& available, const sand::tracker::kalman::fit_setup& setup,
+                                    const sand::particle& particle, sand::tracker::kalman::fit_direction dir,
+                                    const road_config& cfg);
 
 } // namespace sand::tracker::finding

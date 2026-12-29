@@ -1,12 +1,10 @@
 #pragma once
 
-#include "material.hpp"
-#include "measurement.hpp"
-#include "propagator.hpp"
-#include "state.hpp"
 #include "track.hpp"
 
-#include <magnetic_field/magnetic_field.hpp>
+#include <common/utils/settings_checks.h>
+#include <tracker/state.h>
+#include <tracker_kalman/propagation.hpp>
 
 #include <optional>
 #include <string>
@@ -33,7 +31,7 @@ namespace sand::tracker::kalman {
   };
 
   /// Least number of measurements of a fit with one degree of freedom: one more than the parameters of the state
-  inline constexpr unsigned int s_min_measurements = s_dim + 1;
+  inline constexpr unsigned int s_min_measurements = state::s_dim + 1;
 
   /// The value of daf_config::initial_weights that is not set: neither equal nor prediction
   inline constexpr daf_initial_weights s_unset_initial_weights = static_cast<daf_initial_weights>(-1);
@@ -70,6 +68,12 @@ namespace sand::tracker::kalman {
    */
   std::optional<std::string> check(const daf_config& cfg);
 
+  /// What the fits of a job share: the arguments of daf_fit() that always go together.
+  struct fit_setup {
+    propagation_setup propagation; ///< Field, material and step
+    daf_config daf;                ///< Annealing settings
+  };
+
   /// Outcome of daf_fit().
   enum class daf_status {
     ok,                    ///< The fit succeeded
@@ -91,7 +95,7 @@ namespace sand::tracker::kalman {
 
   /**
    * @brief Fit a track with the deterministic annealing filter.
-   * @param trk      The track: hypothesis and sites are the input, fit is overwritten with the result. The sites are
+   * @param trk      The track: particle and sites are the input, fit is overwritten with the result. The sites are
    *                 strictly monotonic in z, in the order given by dir: along the motion of the particle (z
    *                 increasing for a seed with direction +1, decreasing for direction -1), or against it (the
    *                 reverse). Precondition: the wires of the candidates of a site are on its plane (not checked: the
@@ -99,32 +103,25 @@ namespace sand::tracker::kalman {
    * @param seed     Seed (prior) with its covariance, on any plane; it is the starting point of every filter pass,
    *                 usually on the first site of the given order. Its direction (the sign of p_z) gives the direction
    *                 of motion, whatever the direction of the fit.
-   * @param probe    Field probe, used by every propagation. Not const: a probe keeps lookup state.
-   * @param material Material probe, used by every propagation. Not const: a probe may keep lookup state.
-   * @param cal      Reconstruction calibration (drift and wire velocity, time resolution, offset)
-   * @param prop_cfg Runge-Kutta settings
-   * @param cfg      Annealing settings
-   * @pre cal, prop_cfg and cfg pass their checks, check(const reco_calibration&), check(const propagator_config&) and
-   *      check(const daf_config&): not checked here, their owner (the engine) checks them on its configuration
+   * @param setup    Field, material and step of every propagation, and annealing settings
+   * @pre setup is valid: not checked here, the global engine checks its settings on its configuration
    * @param dir      Direction of the fit: whether the sites are given along the motion (the default) or against it.
    *                 It must match the order of the sites and the direction of the seed, otherwise the input is
    *                 invalid.
    * @return The outcome. If it is ok, trk.fit holds the smoothed states and the weights, in the order of the sites as
    *         given, and the direction of the fit; otherwise trk.fit is empty and the outcome has a status and a reason.
    *         Failures are reported in the outcome, not with exceptions.
-   * @throws ufw::exception if the field probe or the material probe is unbound, as propagate()
-   * @throws std::invalid_argument, before any propagation and whatever the material probe (also the empty probe of a
-   *         session without material), if trk.hypothesis.mass is below s_min_heavy_particle_mass
-   *         (check_energy_loss_hypothesis(): electrons and positrons until issue 174). An unsupported hypothesis is a
-   *         usage error and not an outcome. abs_charge > 0 and mass >= 0 of the hypothesis are a precondition
-   *         (particle_hypothesis), not checked.
+   * @throws std::invalid_argument, before any propagation and whatever the material (also
+   *         without layers), for an electron or a positron (reject_electron(), until issue 174): a usage error and
+   *         not an outcome
+   * @pre trk.particle is charged, not checked
    *
-   * The particle hypothesis of the track (trk.hypothesis) enters every propagation: time of flight, energy loss and
+   * The particle of the track (trk.particle) enters every propagation: time of flight, energy loss and
    * multiple scattering.
    *
    * Multiple scattering uses the Highland formula with the logarithm on the radiation lengths T traversed by the
    * track (highland_theta0()). The fit computes T once, before the first pass, and the caller cannot give it: it is
-   * approximated by sand::material_probe::radiation_lengths() along the straight line of the seed, with its slopes
+   * approximated by sand::material_model::radiation_lengths() along the straight line of the seed, with its slopes
    * and direction of motion, from the point of the line on the first site to the last site. It stores T in
    * trk.fit.traversed_radiation_lengths and uses it in every propagation of every pass. A fit along the motion and one
    * against it count the same layers between the same planes (the interval depends only on the direction of motion).
@@ -132,7 +129,7 @@ namespace sand::tracker::kalman {
    * For each temperature T of the schedule, one pass:
    *  - weights at T from the smoothed states of the previous pass (first pass: the initial weights, see below):
    *    chi2_i = r_i^2 / (T V)
-   *    with r_i the residual of wire_time and V = time_resolution^2, phi_i = exp(-chi2_i / 2),
+   *    with r_i the residual of expected_tdc() and V = time_resolution^2 of the wire, phi_i = exp(-chi2_i / 2),
    *    w_i = phi_i / (sum_j phi_j + exp(-chi2_cut / (2T)));
    *  - filter: propagate site by site in the order of the sites (with material) and update with every candidate
    *    whose weight is above the minimum, sequentially, with variance T V / w (V / w if anneal_variance is false);
@@ -173,8 +170,7 @@ namespace sand::tracker::kalman {
    * then the last of trk.fit.states, and the smoothed state there is the filtered one. See docs/kalman/daf.md,
    * section "Fit direction", for the choice of the direction.
    */
-  daf_outcome daf_fit(track& trk, const state& seed, sand::field_probe& probe, sand::material_probe& material,
-                      const reco_calibration& cal, const propagator_config& prop_cfg, const daf_config& cfg,
+  daf_outcome daf_fit(track& trk, const state& seed, const fit_setup& setup,
                       fit_direction dir = fit_direction::along_motion);
 
   /**
