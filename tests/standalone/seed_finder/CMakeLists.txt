@@ -9,3 +9,4 @@ function(add_seed_finder_test name)
 endfunction()
 
 add_seed_finder_test(seed_finder_space_points)
+add_seed_finder_test(seed_finder_point_triplets sand_magnetic_field)
