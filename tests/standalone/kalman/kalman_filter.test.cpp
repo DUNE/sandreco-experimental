@@ -64,7 +64,7 @@ namespace {
     std::vector<toy_hit> hits;
     auto const zs = plane_z();
     for (size_t i = 0; i < zs.size(); ++i) {
-      auto const r    = propagate_in_field(truth, zs[i], mu, bf, max_step);
+      auto const r    = propagate_to_plane_without_material(truth, zs[i], mu, bf, max_step);
       double const th = plane_angle(i);
       double const nx = -std::sin(th), ny = std::cos(th);
       double const w  = nx * r->state.par[state::X] + ny * r->state.par[state::Y]; // coordinate across the wire
@@ -86,7 +86,7 @@ namespace {
     std::vector<filter_step> steps;
     state cur = seed;
     for (auto const& h : hits) {
-      auto const pr = propagate_in_field(cur, h.wire->z(), mu, bf, max_step);
+      auto const pr = propagate_to_plane_without_material(cur, h.wire->z(), mu, bf, max_step);
       BOOST_REQUIRE(pr);
       auto const pred = expected_tdc(pr->state, *h.wire, h.side, cal);
       auto const up   = update(pr->state, pred, {h.tdc, cal.time_resolution * cal.time_resolution});
@@ -454,7 +454,7 @@ BOOST_AUTO_TEST_CASE(pulls_on_toy_tracks) {
     auto const hits = make_hits(truth, bf, cal, 10., rng);
 
     // Seed: truth at the first plane smeared within the seed covariance, iterated three times
-    auto const first = propagate_in_field(truth, hits.front().wire->z(), mu, bf, max_step)->state;
+    auto const first = propagate_to_plane_without_material(truth, hits.front().wire->z(), mu, bf, max_step)->state;
     state seed       = first;
     seed.cov         = seed_cov();
     for (unsigned int i = 0; i < state::s_dim; ++i) {
@@ -470,7 +470,7 @@ BOOST_AUTO_TEST_CASE(pulls_on_toy_tracks) {
     }
     auto const sm = smooth(steps);
     BOOST_REQUIRE(sm);
-    auto const last_truth  = propagate_in_field(truth, hits.back().wire->z(), mu, bf, max_step)->state;
+    auto const last_truth  = propagate_to_plane_without_material(truth, hits.back().wire->z(), mu, bf, max_step)->state;
     state const* fitted[2] = {&steps.back().filtered, &sm->front()};
     state const* truths[2] = {&last_truth, &first};
     for (int w = 0; w < 2; ++w) {

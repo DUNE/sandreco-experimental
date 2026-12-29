@@ -49,7 +49,7 @@ namespace {
                              prior.par[state::Y] + prior.par[state::TY] * dz, sites.front().z);
     double const t = mb.radiation_lengths(first, prior.direction(), sites.back().z);
     for (auto const& s : sites) {
-      auto const pr = propagate(cur, s.z, mu, t, {bf, mb, max_step});
+      auto const pr = propagate_to_plane(cur, s.z, mu, t, {bf, mb, max_step});
       BOOST_REQUIRE(pr);
       auto const& c   = s.candidates.front();
       auto const pred = expected_tdc(pr->state, *c.wire, c.side, cal);
@@ -188,7 +188,7 @@ namespace {
       truth.par[state::T]   = 50. * g(rng);
       std::vector<state> states{truth};
       for (int i = last_plane - 1; i >= 0; --i) {
-        auto const r = propagate(states.back(), plane_z(i), proton, t_tracker, {bf, mb, max_step});
+        auto const r = propagate_to_plane(states.back(), plane_z(i), proton, t_tracker, {bf, mb, max_step});
         BOOST_REQUIRE(r);
         states.push_back(r->state);
       }
@@ -573,7 +573,7 @@ BOOST_AUTO_TEST_CASE(candidate_order) {
 BOOST_AUTO_TEST_CASE(prior_off_the_first_site) {
   small_case c(808);
   auto const fat = fit_sites(c.prior, c.sites, c.bf, c.mb, standard_daf());
-  auto const up  = propagate(c.prior, c.prior.z - 30., mu, t_tracker, {c.bf, c.mb, max_step});
+  auto const up  = propagate_to_plane(c.prior, c.prior.z - 30., mu, t_tracker, {c.bf, c.mb, max_step});
   BOOST_REQUIRE(up);
   auto const fbefore = fit_sites(up->state, c.sites, c.bf, c.mb, standard_daf());
   BOOST_REQUIRE(fat.ok() && fbefore.ok());
@@ -759,8 +759,8 @@ BOOST_AUTO_TEST_CASE(stopping_proton_against_the_motion) {
   for (int k = 0; k < N_DIRECTION; ++k) {
     stopping_case c(7000 + k, 10.);
     // The true proton stops in the next layer, before plane 24
-    BOOST_REQUIRE(!propagate(c.hits.back().truth, plane_z(stopping_case::last_plane + 1), proton, t_tracker,
-                             {c.bf, c.mb, max_step}));
+    BOOST_REQUIRE(!propagate_to_plane(c.hits.back().truth, plane_z(stopping_case::last_plane + 1), proton, t_tracker,
+                                      {c.bf, c.mb, max_step}));
     auto const sites = ambiguous_sites(c.hits, 0., rng);
 
     // Along the motion, the seed on the first site: the true state with the momentum 2% low
@@ -932,14 +932,14 @@ BOOST_AUTO_TEST_CASE(traversed_radiation_lengths_of_the_fit) {
       for (int i = 0; i < n_planes; ++i) {
         if (i > 0) {
           for (auto const& l : mb.crossed_layers(truth.position(), truth.direction(), plane_z(i))) {
-            auto const r = propagate_in_field(truth, l.z, mu, bf, max_step);
+            auto const r = propagate_to_plane_without_material(truth, l.z, mu, bf, max_step);
             BOOST_REQUIRE(r);
             truth        = r->state;
             auto const m = material_step(truth.par, l, mu, +1, t_tracker);
             BOOST_REQUIRE(m);
             truth.par = m->par;
           }
-          auto const r = propagate_in_field(truth, plane_z(i), mu, bf, max_step);
+          auto const r = propagate_to_plane_without_material(truth, plane_z(i), mu, bf, max_step);
           BOOST_REQUIRE(r);
           truth = r->state;
         }

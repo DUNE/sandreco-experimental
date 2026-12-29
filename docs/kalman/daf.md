@@ -154,7 +154,7 @@ returns the first problem found, or nothing:
 
 `daf.hpp`, `daf.cpp`: `daf_fit()`, `daf_weights()`, `check()`. One pass is `run_pass()`, the
 initial weights from the prediction `prediction_weights()`, the weights from the residuals `weights_from_residuals()`.
-The propagations are the material overload of `propagate()` ([Material effects](propagation.md#material-effects)), with
+The propagations are those of `propagate_to_plane()` ([Material effects](propagation.md#material-effects)), with
 the field and the material given to
 `daf_fit()`. `track.hpp`: `measurement_candidate`, `site`, `daf_result`, `track`.
 
@@ -181,7 +181,7 @@ the motion of the particle: `fit_direction::along_motion` (the default) or `fit_
 argument of `daf_fit()`. It is declared by the caller and checked, never inferred from the
 order of the sites.
 
-The direction of motion is the one of the seed, `state::motion` (the sign of p_z), as for `propagate()`
+The direction of motion is the one of the seed, `state::motion` (the sign of p_z), as for `propagate_to_plane()`
 ([Propagator f](propagation.md#propagator-f)). The energy loss follows from it and from the order of the sites: a
 propagation along the motion loses energy, one against it gains the energy that the particle lost
 (`energy_loss_sign()`, [Material effects](propagation.md#material-effects)). The fit direction does not change the

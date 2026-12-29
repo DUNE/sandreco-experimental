@@ -245,9 +245,10 @@ Where step 7a departs from this page as it was, and why:
   the first event, not at configuration. Asking for it in `configure()` of every user is out of the scope of step 7a.
 - `daf_status::invalid_config` is removed, since the DAF no longer checks its settings. The value
   `sand::tracker::track::fit_status::invalid_config` stays in the file format, documented as no longer produced.
-- The checks of the validity of a hypothesis (`abs_charge`, mass) in `propagate`, `material_step` and `daf_fit` are
-  removed: `hypothesis_from_pdg` makes every hypothesis, and a `static_assert` covers the hypothesis of the seed time.
-  `check_energy_loss_hypothesis` stays, since it checks a property of the energy-loss model, not of the hypothesis.
+- The checks of the validity of a hypothesis (`abs_charge`, mass) in `propagate_to_plane`, `material_step` and `daf_fit`
+  are removed: `hypothesis_from_pdg` makes every hypothesis, and a `static_assert` covers the hypothesis of the seed
+  time. `check_energy_loss_hypothesis` stays, since it checks a property of the energy-loss model, not of the
+  hypothesis.
 - Unknown keys are treated as before: the engine rejects them, the other owners ignore them.
 - The empty-store assert of the hit builder (inventory C12) and the output-path errors of the validations (path that
   cannot be normalised, path claimed twice) are configuration errors and throw `std::invalid_argument`.
@@ -329,7 +330,7 @@ It owns the only measurement model: the wire time model and its inverses (earlie
 a time, the side), the wire normal and the measurement variance. Every current copy (inventory D1, D2, D3) calls
 these. Its interfaces use `pos_3d` and `dir_3d`. The RK4 inner loop takes the field as a `dir_3d`: the
 timing measurement of step 4 found no cost (the numbers are in the commit), so it keeps no components of its own.
-`daf_fit` and `propagate` no longer re-check their configurations on every call: their
+`daf_fit` and `propagate_to_plane` no longer re-check their configurations on every call: their
 preconditions are stated in their headers, and the owner (the fit service) checks the settings at configuration.
 The DAF states "the candidates of a site lie on the plane of the site" as a precondition and has no plane check.
 
@@ -833,7 +834,8 @@ Kalman filter. The first piece of the new design gives each of them its own plac
   ROOT can store it (ctest `tracker_state_storage`).
 - **Formulas**: plain functions, one file per concept, in `src/data/tracker/tracker_kalman/`, out of the library of the
   engine. The check of the includes of the core, `kalman_core_includes`, is removed. `expected_tdc()` and
-  `expected_distance()` were `wire_time()` and `wire_position()`; `update()` takes a `measurement`, a value with its
+  `expected_distance()` were `wire_time()` and `wire_position()`, `propagate_to_plane()` was `propagate()`, and
+  `detail::energy_after_layer()` was `detail::midpoint_iteration()`; `update()` takes a `measurement`, a value with its
   variance, and returns the state.
 - **Wire**: the formulas take the wire of geoinfo; `wire_geometry` and `to_wire_geometry()` are removed. A candidate of
   the fit has the constants of its own wire, so the t0 and the time error can differ from wire to wire.

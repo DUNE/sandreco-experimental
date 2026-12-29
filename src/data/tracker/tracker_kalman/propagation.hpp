@@ -40,7 +40,7 @@
  *   dy/dz  = ty
  *   dtx/dz = sigma * kappa * (q/p) * |v| * ( tx*ty*Bx - (1 + tx^2)*By + ty*Bz )
  *   dty/dz = sigma * kappa * (q/p) * |v| * ( (1 + ty^2)*Bx - tx*ty*By - tx*Bz )
- *   dqop/dz = 0                                       (no energy loss in the field: see the material overload)
+ *   dqop/dz = 0                                       (no energy loss in the field: see propagate_to_plane())
  *   dt/dz  = sigma * |v| * sqrt(1 + (m/|q|)^2 (q/p)^2) / c   (time of flight of a particle m, |q|)
  *
  * with q the charge in units of e. The curvature depends on q/p only and is valid for any charge; the charge enters
@@ -59,9 +59,9 @@
  * The derivation of these equations and of the Jacobian is in docs/kalman/propagation.md, sections "Propagator f"
  * and "Propagation matrix F".
  *
- * propagate_in_field() solves these equations; propagate() also crosses the layers of a sand::material_model: energy
- * loss and multiple scattering are applied at the centre of each layer (material_step.hpp; docs/kalman/propagation.md,
- * section "Material effects").
+ * propagate_to_plane_without_material() solves these equations; propagate_to_plane() also crosses the layers of a
+ * sand::material_model: energy loss and multiple scattering are applied at the centre of each layer (material_step.hpp;
+ * docs/kalman/propagation.md, section "Material effects").
  */
 
 /**
@@ -79,7 +79,7 @@
  * @brief Helpers that are not part of the public interface of the library.
  *
  * The functions in this namespace (detail::derivatives(), detail::wire_distance(), detail::symmetrize()) are building
- * blocks of the public functions propagate(), expected_tdc(), wire_side(), update() and smooth().
+ * blocks of the public functions propagate_to_plane(), expected_tdc(), wire_side(), update() and smooth().
  * Reconstruction modules should not call them. They are declared in the headers, and not hidden in the .cpp files, only
  * because the standalone tests check them directly against analytic results, finite differences and exact expectations.
  * See docs/kalman/usage.md, section "Public interface and namespace detail".
@@ -100,7 +100,7 @@ namespace sand::tracker::kalman {
     sand::tracker::state::matrix_t jacobian; ///< The 6 x 6 matrix F, d(state)/d(initial state)
   };
 
-  /// What every propagation of a job shares: the arguments of propagate() that always go together.
+  /// What every propagation of a job shares: the arguments of propagate_to_plane() that always go together.
   struct propagation_setup {
     const sand::magnetic_field& field;    ///< Magnetic field, that of sand::geoinfo
     const sand::material_model& material; ///< Material, that of sand::tracker::tracker_material
@@ -128,7 +128,7 @@ namespace sand::tracker::kalman {
   /**
    * @brief Propagate a state to the plane z through the magnetic field only, without material.
    *
-   * Temporary: used by the seeds, until the new seed_finder, and inside propagate().
+   * Temporary: used by the seeds, until the new seed_finder, and inside propagate_to_plane().
    *
    * @param in       Initial state (its covariance is transported)
    * @param z        Target plane [mm], upstream or downstream of in.z
@@ -143,8 +143,9 @@ namespace sand::tracker::kalman {
    *
    * See docs/kalman/propagation.md, section "Propagator f".
    */
-  std::optional<propagation> propagate_in_field(const state& in, double z, const sand::particle& particle,
-                                                const sand::magnetic_field& field, double max_step);
+  std::optional<propagation> propagate_to_plane_without_material(const state& in, double z,
+                                                                 const sand::particle& particle,
+                                                                 const sand::magnetic_field& field, double max_step);
 
   /**
    * @brief Propagate a state to the plane z through the magnetic field and the material.
@@ -167,11 +168,11 @@ namespace sand::tracker::kalman {
    *
    * The covariance is accumulated step by step as C <- F_k C F_k^T + Q_k, so the returned covariance includes the
    * noise. The jacobian is the product of all the Jacobians, field and material steps, without noise, as the smoother
-   * expects. With no layers crossed the result is the one of propagate_in_field(), bit for bit.
+   * expects. With no layers crossed the result is the one of propagate_to_plane_without_material(), bit for bit.
    *
    * See docs/kalman/propagation.md, section "Material effects".
    */
-  std::optional<propagation> propagate(const state& in, double z, const sand::particle& particle,
-                                       double radiation_lengths, const propagation_setup& setup);
+  std::optional<propagation> propagate_to_plane(const state& in, double z, const sand::particle& particle,
+                                                double radiation_lengths, const propagation_setup& setup);
 
 } // namespace sand::tracker::kalman

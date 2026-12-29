@@ -87,7 +87,7 @@ namespace sand::tracker::seeding {
     };
     for (auto const& h : hits) {
       double const z   = h.wire->z();
-      auto const there = kalman::propagate_in_field(st, z, s_seed_time_particle, field, max_step);
+      auto const there = kalman::propagate_to_plane_without_material(st, z, s_seed_time_particle, field, max_step);
       if (!there) {
         return failure(fmt::format("{}: the propagation of the seed from z = {} mm to the plane z = {} mm of the wire "
                                    "of hit {} failed",

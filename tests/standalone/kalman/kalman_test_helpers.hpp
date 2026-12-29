@@ -56,8 +56,8 @@ namespace sand::tracker::kalman::test {
 
   /**
    * Traversed radiation lengths T [X0] for the logarithm of the Highland formula, in the tests that call a material
-   * step or the material propagate() directly and do not depend on its value: 0.62 X0, about those of a particle-gun
-   * track across the tracker. A fit computes its own (sand::material_model::radiation_lengths()).
+   * step or the material propagate_to_plane() directly and do not depend on its value: 0.62 X0, about those of a
+   * particle-gun track across the tracker. A fit computes its own (sand::material_model::radiation_lengths()).
    */
   inline double const t_tracker = 0.62;
 

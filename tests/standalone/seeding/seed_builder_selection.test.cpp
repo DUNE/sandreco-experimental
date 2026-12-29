@@ -91,8 +91,8 @@ namespace {
 
   /// The true track on the plane z, propagated as the seeding does
   std::optional<kf::propagation> on_plane(const state& truth, double z) {
-    return kf::propagate_in_field(truth, z, sd::s_seed_time_particle, context().instance<geoinfo>().field(),
-                                  engine().max_step());
+    return kf::propagate_to_plane_without_material(truth, z, sd::s_seed_time_particle,
+                                                   context().instance<geoinfo>().field(), engine().max_step());
   }
 
   /// The window of the hits: their times are about s_t0

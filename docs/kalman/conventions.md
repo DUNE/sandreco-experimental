@@ -58,7 +58,7 @@ used in more than one page; the others are defined where they appear.
 | p, p_{perp} | momentum, p = \|q\| / \|q/p\|; its component perpendicular to the field | MeV | | `std::abs(particle.charge) / std::abs(state::par[QOP])`; — |
 | q/p | charge over momentum | 1/MeV | | `state::par[QOP]`; read: `qop()` |
 | t | time at which the track crosses a plane | ns | | `state::par[T]`; read: `t()` |
-| m | mass of the particle | MeV | | `sand::particle::mass`; argument `particle` of `propagate()`, from `sand::particle_table::at()` |
+| m | mass of the particle | MeV | | `sand::particle::mass`; argument `particle` of `propagate_to_plane()`, from `sand::particle_table::at()` |
 | beta, E | velocity over c; energy | MeV (E) | | 1/beta: `g` (`detail::derivatives()`) |
 | c, kappa | `CLHEP::c_light`; curvature constant `CLHEP::c_light * CLHEP::tesla` | mm/ns, MeV/(mm T) | | `CLHEP::c_light`; `s_kappa` (`propagation.hpp`) |
 | B = (Bx, By, Bz) | magnetic field | T | 3 | `sand::dir_3d`, from `sand::magnetic_field::at()` to `detail::derivatives()` |
@@ -66,7 +66,7 @@ used in more than one page; the others are defined where they appear.
 | x(z), x_{k\|j} | state vector (x, y, tx, ty, q/p, t) at z; on plane k, using the measurements up to plane j | | 6 | `state::par` (`state::vector_t`) |
 | C, C_{k\|j} | covariance of the state vector | | 6 x 6 | `state::cov` (`state::sym_matrix_t`) |
 | k, N | plane index; index of the last plane | | | index in the vector of `filter_step` given to `smooth()` |
-| f_k | propagator: the state on plane k as a function of the state on plane k - 1 | | 6 -> 6 | `propagate()` |
+| f_k | propagator: the state on plane k as a function of the state on plane k - 1 | | 6 -> 6 | `propagate_to_plane()` |
 | F, F_k | propagation matrix (transport Jacobian) df_k/dx; from plane k - 1 to plane k | | 6 x 6 | `propagation::jacobian`, `filter_step::F` (`state::matrix_t`) |
 | Q, Q_k | process noise matrix; added on plane k: multiple scattering in the layers crossed | | 6 x 6 | `material_effects::noise` (`material_step()`) |
 | v, \|v\| | track direction (tx, ty, 1), not normalised; its norm sqrt(1 + tx^2 + ty^2) | | 3 | \|v\|: `nv` (`detail::derivatives()`) |
@@ -148,7 +148,7 @@ The state alone does not know |q|: an alpha (|q| = 2) and a unit charge with the
 a factor 2. The sign of q/p is the sign of the charge.
 
 **Particle.** The struct `sand::particle` (`particle_table/particle.hpp`) holds the PDG code, the mass m [MeV] and the
-charge q [e] of the particle assumed by the fit. It is an argument of `propagate()`, and
+charge q [e] of the particle assumed by the fit. It is an argument of `propagate_to_plane()`, and
 the material functions ([Material effects](propagation.md#material-effects)) take it too. They use the absolute value
 of the charge: the sign is that of q/p. That the particle is charged is a precondition, not checked by the core.
 

@@ -60,7 +60,7 @@ are written once, in the Configuration section of the Doxygen block of the modul
 
 The same convention holds for the Kalman engine, `sand::tracker::kalman::engine` (`daf_config` and the other blocks
 of `docs/kalman/usage.md`): its struct `daf_config` starts at NaN or a
-sentinel, and its `check()` is called by the engine only. `propagate()` and `daf_fit()` do not check their
+sentinel, and its `check()` is called by the engine only. `propagate_to_plane()` and `daf_fit()` do not check their
 settings: valid settings are a precondition of their contracts.
 
 ## Where the reference values are

@@ -253,7 +253,7 @@ namespace {
     for (std::size_t st = 0; st < 3; ++st) {
       for (std::size_t v = 0; v < 3; ++v) {
         double const z = 35. * static_cast<double>(st) + s_view_step * static_cast<double>(v);
-        auto const at  = kf::propagate_in_field(seed, z, s_massless, field, s_max_step);
+        auto const at  = kf::propagate_to_plane_without_material(seed, z, s_massless, field, s_max_step);
         BOOST_TEST_REQUIRE(at.has_value());
         auto const& s  = at->state;
         auto h         = grid_hit(hits.size(), st, v, coordinate(s_angles[v], s.par[state::X], s.par[state::Y]), z);

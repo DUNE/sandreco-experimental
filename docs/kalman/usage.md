@@ -92,7 +92,7 @@ overwrites it.
 Multiple scattering takes the logarithm of the Highland formula on the radiation lengths traversed by the track, which
 need no configuration: `daf_fit()` computes them once per track from the material along the seed line between the first
 and the last site, and returns them in `daf_result::traversed_radiation_lengths`. Outside a fit they are an argument of
-`propagate()` ([Process noise matrix Q](propagation.md#process-noise-matrix-q)). Without layers (`"none"`) the
+`propagate_to_plane()` ([Process noise matrix Q](propagation.md#process-noise-matrix-q)). Without layers (`"none"`) the
 propagation is the field-only one, bit for bit.
 
 **Fit direction.** `daf_fit()` takes the direction of the fit as its last argument, `fit_direction::along_motion`
@@ -113,7 +113,7 @@ The rule recommended to that module, from the studies of [Fit direction](validat
 - against the motion the seed is on the last site and needs a q/p within about 10-50%; the q/p errors of the
   stopping protons are too small until the straggling is added (issue [170](https://baltig.infn.it/dune/sandreco/-/issues/170)).
 
-The formulas are plain functions, for a module that needs a single step: `propagate()`, `expected_distance()`,
+The formulas are plain functions, for a module that needs a single step: `propagate_to_plane()`, `expected_distance()`,
 `expected_tdc()`, `wire_side()` and `update()`
 ([Measurement prediction h](measurement_update.md#measurement-prediction-h)).
 
@@ -133,10 +133,10 @@ The energy loss of the library is that of heavy charged particles: Bethe-Bloch, 
 Electrons and positrons are rejected until their energy-loss model exists (issue
 [174](https://baltig.infn.it/dune/sandreco/-/issues/174)), with `std::invalid_argument`, a usage error and not an
 outcome of the fit. The core rejects them by their PDG code (`reject_electron()`, `energy_loss.hpp`) at the entry of
-`daf_fit()` and of `propagate()`, with or without layers, before any computation, and in `material_step()`.
+`daf_fit()` and of `propagate_to_plane()`, with or without layers, before any computation, and in `material_step()`.
 
-`propagate_in_field()` uses the particle only for the time of flight and accepts any charged particle. Issue 174 lifts
-the rejection. The limit is listed in
+`propagate_to_plane_without_material()` uses the particle only for the time of flight and accepts any charged particle.
+Issue 174 lifts the rejection. The limit is listed in
 [Known limits and planned extensions](propagation.md#known-limits-and-planned-extensions).
 
 ## Configuration
@@ -196,14 +196,14 @@ reconstruction assumes. They are kept separate from the parameters of the digiti
 values.
 
 **No defaults in the code.** The struct `daf_config` has no default values: its members start not set (NaN,
-`s_unset_int`, no temperature), which its `check()` rejects. `propagate()` has no default step. The settings are checked
-once, by their owner: the engine reads and checks every key (`common/utils/settings_reader.h`); `propagate()` and
-`daf_fit()` do not check them again (their precondition). Every key of the configuration is required: a missing key
-is a `std::invalid_argument` that names it with its full path (for example `daf.chi2_cut`), and unknown
-keys are rejected, so a misspelt key is an error and not a silent default. Code that builds the structs directly (tests, standalone tools)
-sets every member. Physical constants come from CLHEP ([Units, frame and field](conventions.md#units-frame-and-field)),
-masses and charges from the particle table. The only fixed numbers are the empirical
-constants of the Highland formula, `s_highland_e0` and `s_highland_log_coefficient`
+`s_unset_int`, no temperature), which its `check()` rejects. `propagate_to_plane()` has no default step. The settings
+are checked once, by their owner: the engine reads and checks every key (`common/utils/settings_reader.h`);
+`propagate_to_plane()` and `daf_fit()` do not check them again (their precondition). Every key of the configuration is
+required: a missing key is a `std::invalid_argument` that names it with its full path (for example `daf.chi2_cut`), and
+unknown keys are rejected, so a misspelt key is an error and not a silent default. Code that builds the structs directly
+(tests, standalone tools) sets every member. Physical constants come from CLHEP
+([Units, frame and field](conventions.md#units-frame-and-field)), masses and charges from the particle table. The only
+fixed numbers are the empirical constants of the Highland formula, `s_highland_e0` and `s_highland_log_coefficient`
 ([Process noise matrix Q](propagation.md#process-noise-matrix-q)), and the largest slope `s_max_slope`.
 
 ## How a module uses it
@@ -226,7 +226,7 @@ int side; // left-right hypothesis
 double const z = hit.wire->z();
 double const radiation_lengths =
     setup.propagation.material.radiation_lengths(current.position(), current.direction(), z);
-auto const predicted = propagate(current, z, muon, radiation_lengths, setup.propagation);
+auto const predicted = propagate_to_plane(current, z, muon, radiation_lengths, setup.propagation);
 if (!predicted) {
   // track lost
 }
@@ -347,7 +347,7 @@ converts it and computes its quality, in `seeding/seed_fit_interface.hpp`, with 
   order; an overload takes the store, `sand::geoinfo::tracker_info` and the calibration of the wires and builds them)
   returns `{reason, chi2, ndf}`, the only source of the chi2 and ndf of a seed. Each hit is predicted with the
   measurement model of the DAF, `expected_tdc()` with the side the sign of the distance d (so the drift term is |d| /
-  v_d: no left-right choice), on the state propagated to its wire by `propagate_in_field()` at beta = 1
+  v_d: no left-right choice), on the state propagated to its wire by `propagate_to_plane_without_material()` at beta = 1
   (`s_seed_time_particle`, the particle of the time of a seed); chi2 is the sum of the squared TDC residuals over
   `time_resolution^2` of the wire, and ndf = hits - 6. The state is exact: no covariance, multiple scattering or energy
   loss. A seed with fewer than 7 hits is refused (`std::invalid_argument`), as are a hit twice, a state not finite and
@@ -356,8 +356,9 @@ converts it and computes its quality, in `seeding/seed_fit_interface.hpp`, with 
   finite (a TDC that is not finite); the result then has a reason naming the hit and the failure, chi2 NaN and ndf 0,
   and a seeder drops the seed. chi2 and ndf are valid only if `ok()`, which is an empty reason.
 
-The seeds use `propagate_in_field()`, and not `propagate()`, because the particle of the time of a seed is massless: it
-has a time of flight, at beta = 1, but no energy loss. This is temporary, until the new `seed_finder`.
+The seeds use `propagate_to_plane_without_material()`, and not `propagate_to_plane()`, because the particle of the time
+of a seed is massless: it has a time of flight, at beta = 1, but no energy loss. This is temporary, until the new
+`seed_finder`.
 
 ```cpp
 #include <seeding/seed_fit_interface.hpp>
@@ -444,7 +445,8 @@ smoother of `smoother.hpp` (`smooth()`), which is not installed: the modules rea
 
 The nested namespace `sand::tracker::kalman::detail` holds helpers that are not part of that interface:
 
-- `detail::derivatives()`: right-hand side of the equations of motion and its Jacobian, used by `propagate_in_field()`;
+- `detail::derivatives()`: right-hand side of the equations of motion and its Jacobian, used by
+  `propagate_to_plane_without_material()`;
 - `detail::wire_distance()`: distance of closest approach and position along the wire, used by `expected_tdc()`,
   `wire_side()` and `drift_radius()`;
 - `detail::symmetrize()`: symmetric part (C + C^T) / 2 of a general matrix, used by `update()` and `smooth()` to store

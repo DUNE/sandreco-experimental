@@ -252,7 +252,7 @@ BOOST_AUTO_TEST_CASE(fit_with_station_material) {
     // The wire plane a little downstream of the gas layer centre, so that the layer is crossed before it
     double const z = l.z + 0.1;
     double const radiation_lengths = material().radiation_lengths(current.position(), current.direction(), z);
-    auto const r                   = propagate(current, z, mu, radiation_lengths, setup.propagation);
+    auto const r                   = propagate_to_plane(current, z, mu, radiation_lengths, setup.propagation);
     BOOST_REQUIRE(r);
     current = r->state;
     if (trk.sites.empty()) {

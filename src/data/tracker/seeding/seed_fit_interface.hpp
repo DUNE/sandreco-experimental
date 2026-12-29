@@ -67,8 +67,9 @@ namespace sand::tracker::seeding {
    *        taken as exact. The only definition of the chi2 and ndf stored in a seed (include/tracker/seed.h).
    *
    * For each hit of the seed: the state of the seed is propagated in the field to the plane of the wire
-   * (kalman::propagate_in_field(), s_seed_time_particle: no material, no energy loss, no multiple scattering); the
-   * measured TDC is compared with the model of the fit, kalman::expected_tdc() with the calibration of the wire,
+   * (kalman::propagate_to_plane_without_material(), s_seed_time_particle: no material, no energy loss, no multiple
+   * scattering); the measured TDC is compared with the model of the fit, kalman::expected_tdc() with the calibration
+   * of the wire,
    *
    *     r = TDC - (t + L / v_w + |d| / v_d + t0)
    *

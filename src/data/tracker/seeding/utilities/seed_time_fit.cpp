@@ -38,7 +38,8 @@ namespace sand::tracker::seeding {
       e.H.reserve(wires.size());
       e.sides.reserve(wires.size());
       for (auto const& h : wires) {
-        auto const there = kf::propagate_in_field(s, h.wire->z(), s_seed_time_particle, field, max_step);
+        auto const there =
+            kf::propagate_to_plane_without_material(s, h.wire->z(), s_seed_time_particle, field, max_step);
         if (!there) {
           return std::nullopt;
         }

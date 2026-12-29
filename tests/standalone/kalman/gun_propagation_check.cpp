@@ -120,7 +120,7 @@ int main(int argc, char** argv) {
           s.par[state::TY]  = a.Momentum.Y() / a.Momentum.Z();
           s.par[state::QOP] = q / p;
           s.par[state::T]   = a.Position.T();
-          auto const r      = propagate_in_field(s, b.Position.Z(), particle, field, max_step);
+          auto const r      = propagate_to_plane_without_material(s, b.Position.Z(), particle, field, max_step);
           if (!r) {
             continue;
           }

@@ -45,8 +45,8 @@ namespace sand::tracker::kalman {
    * @brief Order of the sites of a track with respect to the motion of the particle, which is the direction of the
    * fit: the filter runs through the sites in the order given.
    *
-   * The motion itself is the direction of the seed (state::motion, the sign of p_z), as for propagate(). Along the
-   * motion the propagation from site to site loses energy; against it, it gains energy (energy_loss_sign()). The
+   * The motion itself is the direction of the seed (state::motion, the sign of p_z), as for propagate_to_plane(). Along
+   * the motion the propagation from site to site loses energy; against it, it gains energy (energy_loss_sign()). The
    * direction is declared by the caller and checked against the order of the sites, never inferred from it.
    *
    * See docs/kalman/daf.md, section "Fit direction".

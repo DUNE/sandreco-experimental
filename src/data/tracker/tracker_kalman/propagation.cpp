@@ -48,47 +48,57 @@ namespace sand::tracker::kalman {
 
   } // namespace detail
 
-  std::optional<propagation> propagate_in_field(const state& in, double z_target, const sand::particle& particle,
-                                                const sand::magnetic_field& field, double max_step) {
-    propagation res;
-    res.jacobian      = ROOT::Math::SMatrixIdentity();
-    state::vector_t s = in.par;
-    double z          = in.z;
-    double const L    = z_target - z;
-    int const nst     = std::max(1, static_cast<int>(std::ceil(std::abs(L) / max_step)));
-    double const h    = L / nst;
-    int const sigma   = sign(in.motion);
+  namespace {
 
-    // Stage i (notation of docs/kalman/propagation.md): the field b_i is read at the position of the stage state,
-    // f_i (phi_i in that page) and A_i are evaluated there, and J_i is the matching stage of the Jacobian. Reading the
-    // field at every stage makes the scheme a true RK4 in a non-uniform field too; the field gradients are still
-    // neglected in A_i.
-    state::vector_t f1, f2, f3, f4;
-    state::matrix_t A1, A2, A3, A4;
-    for (int i = 0; i < nst; ++i) {
+    // One step of the state s and of the Jacobian, from z to z + h. Stage i (notation of docs/kalman/propagation.md):
+    // the field b_i is read at the position of the stage state, f_i (phi_i in that page) and A_i are evaluated there,
+    // and J_i is the matching stage of the Jacobian. Reading the field at every stage makes the scheme a true RK4 in a
+    // non-uniform field too; the field gradients are still neglected in A_i.
+    void runge_kutta_step(state::vector_t& s, state::matrix_t& jacobian, double z, double h, int sigma,
+                          const sand::particle& particle, const sand::magnetic_field& field) {
+      state::vector_t f1, f2, f3, f4;
+      state::matrix_t A1, A2, A3, A4;
+
       auto const b1 = field.at(sand::pos_3d(s[state::X], s[state::Y], z));
       detail::derivatives(s, sigma, particle, b1, f1, A1);
-      state::matrix_t const J1 = A1 * res.jacobian;
+      state::matrix_t const J1 = A1 * jacobian;
 
       state::vector_t const s2 = s + 0.5 * h * f1;
       auto const b2            = field.at(sand::pos_3d(s2[state::X], s2[state::Y], z + 0.5 * h));
       detail::derivatives(s2, sigma, particle, b2, f2, A2);
-      state::matrix_t const J2 = A2 * (res.jacobian + 0.5 * h * J1);
+      state::matrix_t const J2 = A2 * (jacobian + 0.5 * h * J1);
 
       state::vector_t const s3 = s + 0.5 * h * f2;
       auto const b3            = field.at(sand::pos_3d(s3[state::X], s3[state::Y], z + 0.5 * h));
       detail::derivatives(s3, sigma, particle, b3, f3, A3);
-      state::matrix_t const J3 = A3 * (res.jacobian + 0.5 * h * J2);
+      state::matrix_t const J3 = A3 * (jacobian + 0.5 * h * J2);
 
       state::vector_t const s4 = s + h * f3;
       auto const b4            = field.at(sand::pos_3d(s4[state::X], s4[state::Y], z + h));
       detail::derivatives(s4, sigma, particle, b4, f4, A4);
-      state::matrix_t const J4 = A4 * (res.jacobian + h * J3);
+      state::matrix_t const J4 = A4 * (jacobian + h * J3);
 
       s += h / 6. * (f1 + 2. * f2 + 2. * f3 + f4);
-      res.jacobian += h / 6. * (J1 + 2. * J2 + 2. * J3 + J4);
-      z += h;
+      jacobian += h / 6. * (J1 + 2. * J2 + 2. * J3 + J4);
+    }
 
+  } // namespace
+
+  std::optional<propagation> propagate_to_plane_without_material(const state& in, double z_target,
+                                                                 const sand::particle& particle,
+                                                                 const sand::magnetic_field& field, double max_step) {
+    double const path = z_target - in.z;
+    int const steps   = std::max(1, static_cast<int>(std::ceil(std::abs(path) / max_step)));
+    double const step = path / steps;
+    int const sigma   = sign(in.motion);
+
+    propagation res;
+    res.jacobian      = ROOT::Math::SMatrixIdentity();
+    state::vector_t s = in.par;
+    double z          = in.z;
+    for (int i = 0; i < steps; ++i) {
+      runge_kutta_step(s, res.jacobian, z, step, sigma, particle, field);
+      z += step;
       if (std::abs(s[state::TX]) > s_max_slope || std::abs(s[state::TY]) > s_max_slope) {
         return std::nullopt;
       }
@@ -101,17 +111,18 @@ namespace sand::tracker::kalman {
     return res;
   }
 
-  std::optional<propagation> propagate(const state& in, double z_target, const sand::particle& particle,
-                                       double radiation_lengths, const propagation_setup& setup) {
+  std::optional<propagation> propagate_to_plane(const state& in, double z_target, const sand::particle& particle,
+                                                double radiation_lengths, const propagation_setup& setup) {
     // Before any computation, whether layers are crossed or not: the result must not depend on the material found
-    reject_electron(particle, "sand::tracker::kalman::propagate");
-    check_traversed_radiation_lengths(radiation_lengths, "sand::tracker::kalman::propagate");
+    reject_electron(particle, "sand::tracker::kalman::propagate_to_plane");
+    check_traversed_radiation_lengths(radiation_lengths, "sand::tracker::kalman::propagate_to_plane");
     int const loss_sign = energy_loss_sign(in.motion, in.z, z_target);
 
     state current            = in;
     state::matrix_t jacobian = ROOT::Math::SMatrixIdentity();
     for (auto const& layer : setup.material.crossed_layers(in.position(), in.direction(), z_target)) {
-      auto const at_layer = propagate_in_field(current, layer.z, particle, setup.field, setup.max_step);
+      auto const at_layer =
+          propagate_to_plane_without_material(current, layer.z, particle, setup.field, setup.max_step);
       if (!at_layer) {
         return std::nullopt;
       }
@@ -124,7 +135,7 @@ namespace sand::tracker::kalman {
       current.cov = ROOT::Math::Similarity(effects->F, at_layer->state.cov) + effects->noise;
       jacobian    = effects->F * at_layer->jacobian * jacobian;
     }
-    auto last = propagate_in_field(current, z_target, particle, setup.field, setup.max_step);
+    auto last = propagate_to_plane_without_material(current, z_target, particle, setup.field, setup.max_step);
     if (last) {
       last->jacobian = last->jacobian * jacobian;
     }

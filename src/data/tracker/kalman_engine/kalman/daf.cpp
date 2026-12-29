@@ -81,7 +81,7 @@ namespace sand::tracker::kalman {
           current_ref = reference->front().par;
         } else {
           auto const back =
-              propagate(reference->front(), in.initial.z, in.particle, in.radiation_lengths, in.propagation);
+              propagate_to_plane(reference->front(), in.initial.z, in.particle, in.radiation_lengths, in.propagation);
           if (!back) {
             return pass_failure(daf_status::propagation_failed,
                                 "propagation of the reference from the first site to the initial plane failed");
@@ -98,7 +98,7 @@ namespace sand::tracker::kalman {
         if (reference) {
           base.par = current_ref;
         }
-        auto const propagated = propagate(base, sites[k].z, in.particle, in.radiation_lengths, in.propagation);
+        auto const propagated = propagate_to_plane(base, sites[k].z, in.particle, in.radiation_lengths, in.propagation);
         if (!propagated) {
           return pass_failure(daf_status::propagation_failed, "propagation to site " + std::to_string(k) + " failed");
         }
@@ -206,7 +206,8 @@ namespace sand::tracker::kalman {
                                    std::vector<std::vector<double>>& weights) {
       state current = in.initial;
       for (std::size_t k = 0; k < in.sites.size(); ++k) {
-        auto const propagated = propagate(current, in.sites[k].z, in.particle, in.radiation_lengths, in.propagation);
+        auto const propagated =
+            propagate_to_plane(current, in.sites[k].z, in.particle, in.radiation_lengths, in.propagation);
         if (!propagated) {
           return pass_failure(daf_status::propagation_failed,
                               "propagation of the seed to site " + std::to_string(k) + " failed");

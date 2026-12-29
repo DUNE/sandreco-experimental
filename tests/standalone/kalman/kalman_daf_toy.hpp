@@ -119,7 +119,7 @@ namespace sand::tracker::kalman::test {
       double const z = plane_z(i);
       if (j > 0) {
         for (auto const& l : mb.crossed_layers(truth.position(), truth.direction(), z)) {
-          auto const r = propagate_in_field(truth, l.z, particle, field, max_step);
+          auto const r = propagate_to_plane_without_material(truth, l.z, particle, field, max_step);
           BOOST_REQUIRE(r);
           auto const m = material_step(r->state.par, l, particle, +1, t_line);
           BOOST_REQUIRE(m);
@@ -132,7 +132,7 @@ namespace sand::tracker::kalman::test {
           truth.par[state::TX] += l11 * g1;
           truth.par[state::TY] += l21 * g1 + l22 * g2;
         }
-        auto const r = propagate_in_field(truth, z, particle, field, max_step);
+        auto const r = propagate_to_plane_without_material(truth, z, particle, field, max_step);
         BOOST_REQUIRE(r);
         truth = r->state;
       }

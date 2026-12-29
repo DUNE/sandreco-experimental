@@ -7,8 +7,9 @@ of the engine. The symbols are those of [Notation](conventions.md#notation).
 ## Propagator f
 
 **Definition.** The propagator f_k gives the state on plane k from the state on plane k - 1 by integrating the
-equations of motion of a charged particle in the magnetic field. `propagate(state, z_target, particle, field, config)`
-moves a state to another plane with a fourth-order Runge-Kutta in z and transports its covariance ([Propagation matrix F](#propagation-matrix-f)).
+equations of motion of a charged particle in the magnetic field.
+`propagate_to_plane_without_material(state, z, particle, field, max_step)` moves a state to another plane with a
+fourth-order Runge-Kutta in z and transports its covariance ([Propagation matrix F](#propagation-matrix-f)).
 
 **Equations of motion.** For a particle of charge q (in units of e) and momentum p in a static magnetic field, with s
 the path length, P the position and `tau = dP/ds` the unit tangent, the Lorentz force gives
@@ -82,17 +83,17 @@ field at both is what makes the scheme a true fourth-order Runge-Kutta also in a
 stage 2 reused for stage 3 the error would decrease only as step^2 (the test `fourth_order_in_non_uniform_field`
 checks the order). For a uniform field the two are identical. A negative step propagates towards smaller z.
 
-**Time of flight.** The time t is integrated with the other components, so `propagate()` returns the time on the
-target plane for the particle hypothesis. The path length is not computed: the material step takes the path in each
+**Time of flight.** The time t is integrated with the other components, so `propagate_to_plane()` returns the time on
+the target plane for the particle hypothesis. The path length is not computed: the material step takes the path in each
 layer from its thickness and the slopes ([Material effects](#material-effects)).
 
-**Implementation.** `propagation.hpp`, `propagation.cpp`: `propagate_in_field()` does the Runge-Kutta loop and returns a
-`propagation` (`state`, `jacobian`), or nothing if the track becomes too steep (|tx| or |ty| above
+**Implementation.** `propagation.hpp`, `propagation.cpp`: `propagate_to_plane_without_material()` does the Runge-Kutta
+loop and returns a `propagation` (`state`, `jacobian`), or nothing if the track becomes too steep (|tx| or |ty| above
 `s_max_slope`, 1000); `detail::derivatives()` computes phi (output `f`) and A, with m/|q| in the local `mq`. The
 largest step `max_step` is checked by the engine ([Configuration](usage.md#configuration)). The comparison with the
 edep-sim truth is in [Propagator against the edep-sim truth](validation.md#propagator-against-the-edep-sim-truth).
 
-**Approximations.** The field propagation has no material. `propagate()` applies the mean
+**Approximations.** The field propagation has no material. `propagate_to_plane()` applies the mean
 energy loss to q/p at the centre of each layer crossed, between field propagations ([Material effects](#material-effects)).
 
 ## Propagation matrix F
@@ -161,10 +162,10 @@ is |v|, `kq` is sigma kappa (q/p) and `g` is the square root; the terms in paren
 
 F transports the covariance as in step 1 of [The Kalman filter in brief](kalman_in_brief.md).
 
-**Implementation.** `propagate()` integrates F together with the state and returns it in `propagation::jacobian`;
-the transported covariance is `propagation::state.cov`. `A` is computed analytically by `detail::derivatives()`.
-The caller keeps F in `filter_step::F` for the smoother. The pulls of the [toy fits](validation.md#toy-fits) check the transported
-covariance as a whole.
+**Implementation.** `propagate_to_plane()` integrates F together with the state and returns it in
+`propagation::jacobian`; the transported covariance is `propagation::state.cov`. `A` is computed analytically by
+`detail::derivatives()`. The caller keeps F in `filter_step::F` for the smoother. The pulls of the
+[toy fits](validation.md#toy-fits) check the transported covariance as a whole.
 
 **Approximations.** The field is read at every stage, but its derivatives with respect to the position (the field
 gradients) are neglected in A, which is exact for a uniform field.
@@ -174,7 +175,8 @@ gradients) are neglected in A, which is exact for a uniform field.
 **Definition.** Q_k is the 6 x 6 covariance added to the predicted state on plane k for the material crossed from
 plane k - 1. It is the multiple scattering and the fluctuations of the energy loss in the layers of the material
 ([Material effects](#material-effects)). Scattering spreads the slopes, and through them the positions on the following
-planes; the energy-loss fluctuations spread q/p. Without material, or with the field-only `propagate()`, Q_k = 0.
+planes; the energy-loss fluctuations spread q/p. Without material, or with `propagate_to_plane_without_material()`,
+Q_k = 0.
 
 **Formula.** In a layer of radiation length X0, crossed over the path Delta s = Delta z |v| ([Relation to the helix parametrisation](conventions.md#relation-to-the-helix-parametrisation)), the rms of the
 projected scattering angle is the Highland formula (reference [4]) with its logarithm on the radiation lengths T
@@ -230,8 +232,8 @@ an error of 10% on T is about 0.4% on theta0. Where T comes from:
   by the change of the path-length factor (a few percent in the toy of `kalman_daf`, 0.3% on theta0);
 - in the track finder, T is the radiation lengths of each propagation: the material from the plane of the input state to
   the target plane, along the straight line of the input state;
-- `propagate(state, z, particle, radiation_lengths, setup)` and the material steps take T as a plain argument; nothing
-  in the library holds it.
+- `propagate_to_plane(state, z, particle, radiation_lengths, setup)` and the material steps take T as a plain argument;
+  nothing in the library holds it.
 
 There is no configuration key for T. With `"none"` there is no material and no scattering.
 
@@ -270,11 +272,11 @@ and
 ## Material effects
 
 **Definition.** The material is a sequence of thin layers perpendicular to z.
-`propagate(state, z, particle, radiation_lengths, setup)` crosses the layers between the two planes, with the field, the
-material and the step of the `propagation_setup`. At the centre of each layer the mean energy loss changes q/p, and
-multiple scattering and the fluctuations of the energy loss add the noise Q of
+`propagate_to_plane(state, z, particle, radiation_lengths, setup)` crosses the layers between the two planes, with the
+field, the material and the step of the `propagation_setup`. At the centre of each layer the mean energy loss changes
+q/p, and multiple scattering and the fluctuations of the energy loss add the noise Q of
 [Process noise matrix Q](#process-noise-matrix-q), with the radiation lengths T traversed by the track,
-`radiation_lengths`. Between the layers it is `propagate_in_field()`.
+`radiation_lengths`. Between the layers it is `propagate_to_plane_without_material()`.
 
 **Layers.** The types of the material are in the material component, `src/data/common/material`
 ([README](../../src/data/common/material/README.md)), library `sand_material`, which the core links; the core has no
@@ -334,8 +336,8 @@ F  = F_f,last F_m,n F_f,n ... F_m,1 F_f,1
 ```
 
 F has no noise. It is the derivative of the propagated state, which the smoother needs ([Smoother](measurement_update.md#smoother)). The noise is in
-the predicted covariance that the filter stores. With no layer crossed the result is the one of the field-only
-`propagate()`, bit for bit. The function returns nothing if the particle stops in a layer.
+the predicted covariance that the filter stores. With no layer crossed the result is the one of
+`propagate_to_plane_without_material()`, bit for bit. The function returns nothing if the particle stops in a layer.
 
 **Energy loss.** The mean energy loss is the Bethe-Bloch formula with the density effect correction (reference [4]):
 
@@ -374,7 +376,7 @@ The energy after the layer solves the implicit midpoint equation
 E1 = E0 - eta Delta s dE/dx(Em),    Em = (E0 + E1) / 2
 ```
 
-by fixed-point iteration (`detail::midpoint_iteration()`), starting from the explicit step and stopped when two
+by fixed-point iteration (`detail::energy_after_layer()`), starting from the explicit step and stopped when two
 successive iterates differ by less than 1e-14 E0. It converges when the contraction factor Delta s |f'| / 2 at the
 solution is below 1 (f' = d(dE/dx)/dE): in a few iterations for thin layers (3 for a 1 GeV/c muon and 7 for a
 500 MeV/c proton in 4 mm of graphite). Near the end of the range it converges slowly: the explicit start overshoots,
@@ -432,8 +434,8 @@ The noise is not differentiated.
 `max_energy_transfer()`, `landau_xi()`, `bohr_energy_variance()`,
 `energy_loss_sign()` and `material_step()`, which take a `sand::material_layer`, and the
 constants `s_bethe_k` and `s_highland_*`; the output of `material_step()` is `material_effects` (`par`, `F`, `noise`).
-`propagate()` is in `propagation.cpp`. `material_step()` throws `std::invalid_argument` for an electron or a positron,
-as `propagate()`, and for traversed radiation lengths that are negative or not finite
+`propagate_to_plane()` is in `propagation.cpp`. `material_step()` throws `std::invalid_argument` for an electron or a
+positron, as `propagate_to_plane()`, and for traversed radiation lengths that are negative or not finite
 (`check_traversed_radiation_lengths()`).
 
 **Approximations.**
@@ -549,7 +551,7 @@ station. The construction stops the job for a material that is not in the table 
   Landau tail is not modelled (a Gaussian-sum filter would).
 - Electrons and positrons: outside the model (Moller and Bhabha ionisation, bremsstrahlung, issue
   [174](https://baltig.infn.it/dune/sandreco/-/issues/174)). Until then they are rejected with
-  `std::invalid_argument`, by PDG code (11, -11), at the entry of `daf_fit()` and of `propagate()` and in
+  `std::invalid_argument`, by PDG code (11, -11), at the entry of `daf_fit()` and of `propagate_to_plane()` and in
   `material_step()` ([Supported particle hypotheses](usage.md#supported-particle-hypotheses)).
 - Field map: the field comes from `sand::geoinfo` ([Units, frame and field](conventions.md#units-frame-and-field)). A
   non-uniform map will be another type of `sand::magnetic_field`. The

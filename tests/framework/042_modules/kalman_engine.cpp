@@ -102,7 +102,7 @@ namespace sand::test {
     for (int q : {-1, +1}) {
       state s;
       s.par[state::QOP] = q / p;
-      auto const res    = propagate(s, z1, mu, 0., setup);
+      auto const res    = propagate_to_plane(s, z1, mu, 0., setup);
       UFW_ASSERT(res.has_value(), "helix propagation failed");
       double const R    = p / (kappa * std::abs(q) * B);
       double const root = std::sqrt(R * R - z1 * z1);
@@ -149,7 +149,7 @@ namespace sand::test {
     for (int k = 0; k < 12; ++k) {
       double const z = 100. + 100. * k;
       if (k > 0) {
-        auto const r = propagate(current, z, mu, 0., setup.propagation);
+        auto const r = propagate_to_plane(current, z, mu, 0., setup.propagation);
         UFW_ASSERT(r.has_value(), "propagation of the true track to z = {} failed", z);
         current = r->state;
       }

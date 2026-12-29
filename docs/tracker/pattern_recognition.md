@@ -208,8 +208,9 @@ views of the stations of a seed).
 {reason, chi2, ndf}. The hits are `kalman::located_hit`, one per key of the seed and in the order of `seed.hits`, so
 that the chi2 is summed in that order; the triplet seeder has them already. An overload takes the store,
 `sand::geoinfo::tracker_info` and the calibration of the wires, checks the keys and builds them with
-`make_located_hit()`. For each hit the seed state is propagated in the field only (`kalman::propagate_in_field()`,
-beta = 1), to the plane of its wire, and the TDC is compared with the measurement model of the DAF:
+`make_located_hit()`. For each hit the seed state is propagated in the field only
+(`kalman::propagate_to_plane_without_material()`, beta = 1), to the plane of its wire, and the TDC is compared with the
+measurement model of the DAF:
 
     r = TDC - (t + L / v_w + |d| / v_d + t0),    chi2 = sum r^2 / sigma_t^2,    ndf = hits - 6
 
@@ -843,8 +844,8 @@ instructions:
 The second pass costs the seeding of the free hits, not the roads: the reseeding runs the same `build_triplet_seeds` as
 the seed finder, at the same cost per fit (4.1 million instructions against 4.3), on every triplet of the free hits. The
 first pass looks cheap per seed because its seeds come from the seed finder, outside the track finder. In a fit, 82 -
-85% of the instructions are `propagate_in_field`: about 13.5 evaluations of the chi2 per fit, each propagating the seed
-from its plane to every wire separately (about 15 propagations per evaluation).
+85% of the instructions are `propagate_to_plane_without_material`: about 13.5 evaluations of the chi2 per fit, each
+propagating the seed from its plane to every wire separately (about 15 propagations per evaluation).
 
 A prototype chained the propagations of an evaluation along z (from the seed plane to the nearest wire, then from there
 to the next) and composed the Jacobians. On the seed finder alone (40 single interactions) it lowers

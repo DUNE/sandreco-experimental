@@ -40,7 +40,7 @@ namespace sand::tracker::kalman {
 
   } // namespace
 
-  std::optional<double> detail::midpoint_iteration(double energy_before, const sand::particle& particle,
+  std::optional<double> detail::energy_after_layer(double energy_before, const sand::particle& particle,
                                                    const sand::material_layer& layer, double length, int loss_sign,
                                                    int max_iterations) {
     double const first_rate = energy_loss_rate(energy_before, particle, layer);
@@ -87,7 +87,7 @@ namespace sand::tracker::kalman {
       double const momentum_before = absolute_charge / std::abs(qop);
       double const energy_before   = std::sqrt(momentum_before * momentum_before + particle.mass * particle.mass);
       auto const energy_after =
-          detail::midpoint_iteration(energy_before, particle, layer, length, loss_sign, s_max_midpoint_iterations);
+          detail::energy_after_layer(energy_before, particle, layer, length, loss_sign, s_max_midpoint_iterations);
       if (!energy_after) {
         return std::nullopt;
       }

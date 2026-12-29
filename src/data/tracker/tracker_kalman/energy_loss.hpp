@@ -105,7 +105,7 @@ namespace sand::tracker::kalman {
    *
    * The model is that of heavy charged particles: Bethe-Bloch with the maximum energy transfer to a free electron of a
    * distinguishable particle, the Bohr variance, and no bremsstrahlung. Called by material_step() and, so that the
-   * error comes before any computation, at the entry of propagate() and of daf_fit().
+   * error comes before any computation, at the entry of propagate_to_plane() and of daf_fit().
    *
    * @param particle The particle
    * @param caller   Name of the calling function, for the message

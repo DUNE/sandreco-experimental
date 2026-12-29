@@ -31,10 +31,12 @@ namespace sand::tracker::kalman {
 
   namespace detail {
     /**
-     * @brief Energy after a layer: the implicit midpoint equation of material_step(), solved by fixed-point iteration
-     *        with a given maximum number of iterations. The material step uses 200; a function in detail, so that the
-     *        tests reach the formula and its limit (rule 10 of docs/tracker/architecture.md: the numerical formulas of
-     *        the Kalman core keep tests of their own).
+     * @brief Energy after a layer, or nothing if the particle stops in it.
+     *
+     * The energy solves the implicit midpoint equation of material_step(), by fixed-point iteration with a given
+     * maximum number of iterations. The material step uses 200; a function in detail, so that the tests reach the
+     * formula and its limit (rule 10 of docs/tracker/architecture.md: the numerical formulas of the Kalman core keep
+     * tests of their own).
      *
      * The iteration starts from the explicit step E0 - loss_sign * length * dE/dx(E0) and stops when two successive
      * iterates differ by less than 1e-14 E0. It converges when the contraction factor length |f'| / 2 at the solution
@@ -52,7 +54,7 @@ namespace sand::tracker::kalman {
      *         falls to the mass (the particle stops), or if the iteration does not converge within max_iterations
      *         (logged with UFW_DEBUG). The material step treats both as a particle that stops: no result.
      */
-    std::optional<double> midpoint_iteration(double energy_before, const sand::particle& particle,
+    std::optional<double> energy_after_layer(double energy_before, const sand::particle& particle,
                                              const sand::material_layer& layer, double length, int loss_sign,
                                              int max_iterations);
   } // namespace detail
@@ -74,7 +76,7 @@ namespace sand::tracker::kalman {
    * @param traversed_radiation_lengths Radiation lengths T traversed by the track, for the logarithm of the Highland
    *                  formula [X0] (see highland_theta0())
    * @return The new parameters, Jacobian and noise, or nothing if the particle stops in the layer or the implicit
-   *         midpoint iteration does not converge (detail::midpoint_iteration()).
+   *         midpoint iteration does not converge (detail::energy_after_layer()).
    * @pre particle is charged, not checked
    * @throws std::invalid_argument for an electron or a positron (reject_electron()); if
    *         traversed_radiation_lengths is negative or not finite (check_traversed_radiation_lengths()).

@@ -50,7 +50,7 @@ namespace sand::tracker::finding {
     std::optional<kf::propagation> propagate_to(const state& in, double z, const sand::particle& particle,
                                                 const kf::propagation_setup& setup) {
       double const radiation_lengths = setup.material.radiation_lengths(in.position(), in.direction(), z);
-      return kf::propagate(in, z, particle, radiation_lengths, setup);
+      return kf::propagate_to_plane(in, z, particle, radiation_lengths, setup);
     }
 
     /// Why a direction of the road stopped
