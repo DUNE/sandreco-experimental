@@ -210,7 +210,7 @@ namespace sand::tracker::seeding::triplets {
   } // namespace
 
   std::vector<seed> build_triplet_seeds(const tracker_hits& hits, const std::vector<kf::located_hit>& located,
-                                        std::size_t window, const reco::timerange& range,
+                                        std::size_t slice, const reco::timerange& range,
                                         const sand::magnetic_field& field, double max_step, const triplet_settings& s,
                                         std::size_t& quality_failed) {
     std::vector<seed> output;
@@ -308,8 +308,8 @@ namespace sand::tracker::seeding::triplets {
           }
           // The seed: the fitted state on the hits of the fit, one per wire, by position in the store
           seed sd;
-          set_seed_state(sd, fit.state);
-          sd.window = window;
+          sd.state = fit.state;
+          sd.slice = slice;
           // The hits of the fit are by position in located, which need not be the order in the store
           std::sort(fit_in.begin(), fit_in.end(),
                     [](const kf::located_hit& a, const kf::located_hit& b) { return a.hit < b.hit; });
@@ -349,26 +349,27 @@ namespace sand::tracker::seeding::triplets {
         }
         seed& sd       = c.sd;
         auto const& st = c.fit.state;
-        sd.covariance.fill(0.);
-        sd.set_cov(track::X, track::X, s.sigma_x * s.sigma_x);
-        sd.set_cov(track::Y, track::Y, s.sigma_y * s.sigma_y);
-        sd.set_cov(track::TX, track::TX, s.sigma_tx * s.sigma_tx);
-        sd.set_cov(track::TY, track::TY, s.sigma_ty * s.sigma_ty);
+        auto& cov                 = sd.state.cov;
+        cov                       = state::sym_matrix_t();
+        cov(state::X, state::X)   = s.sigma_x * s.sigma_x;
+        cov(state::Y, state::Y)   = s.sigma_y * s.sigma_y;
+        cov(state::TX, state::TX) = s.sigma_tx * s.sigma_tx;
+        cov(state::TY, state::TY) = s.sigma_ty * s.sigma_ty;
         // q/p: the variance of the fit of the wires, which has no multiple scattering, scaled by the chi2 / ndf of
         // seed_quality() when above 1, plus a relative term for the scattering
         double const scale = std::max(1., c.quality);
         double const rel   = s.sigma_qop_relative * st.qop();
         double const vq =
             std::max(st.cov(state::QOP, state::QOP) * scale + rel * rel, s.sigma_qop_min * s.sigma_qop_min);
-        sd.set_cov(track::QOP, track::QOP, vq);
-        sd.set_cov(track::T, track::T, st.cov(state::T, state::T) * scale + c.fit.ambiguity * c.fit.ambiguity);
+        cov(state::QOP, state::QOP) = vq;
+        cov(state::T, state::T)     = st.cov(state::T, state::T) * scale + c.fit.ambiguity * c.fit.ambiguity;
         output.push_back(std::move(sd));
       }
       ip = first;
     }
     UFW_DEBUG(
-        "sand::tracker::seeding::triplets::build_triplet_seeds: window {}: {} hits, {} groups, {} points, {} seeds.",
-        window, located.size(), groups.size(), points.size(), output.size());
+        "sand::tracker::seeding::triplets::build_triplet_seeds: slice {}: {} hits, {} groups, {} points, {} seeds.",
+        slice, located.size(), groups.size(), points.size(), output.size());
     return output;
   }
 

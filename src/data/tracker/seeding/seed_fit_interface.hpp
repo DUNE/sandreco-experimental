@@ -8,20 +8,15 @@
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
 #include <magnetic_field/magnetic_field.hpp>
 #include <tracker_calibration/tracker_calibration.hpp>
-#include <tracker/state.h>
 
 #include <string>
 #include <vector>
 
 /**
  * @file seed_fit_interface.hpp
- * @brief The seed (sand::tracker::seed) as the Kalman fit takes it: its state as a Kalman state and back, the time
- *        hypothesis of a seed and its quality, seed_quality(), the only source of the chi2 and ndf of a seed.
+ * @brief The time hypothesis of a seed and its quality, seed_quality(), the only source of the chi2 and ndf of a seed.
  *
- * The seed is the contract between the seeders and the fit; these functions belong to the seed library, which every
- * seeder and the track finding link. The copy of the parameters and covariance goes through the table of the two
- * layouts of the conversions (kalman_bridge/track_conversion.hpp, write_stored_state() and read_stored_state()), the
- * one place that checks it. See docs/kalman/usage.md, section "Seeds".
+ * Every seeder uses these functions. See docs/kalman/usage.md, section "Seeds".
  */
 
 namespace sand::tracker::seeding {
@@ -36,21 +31,6 @@ namespace sand::tracker::seeding {
    * Not a particle of sand::particle_table: PDG code 0. It goes away with the new seed_finder.
    */
   inline const sand::particle s_seed_time_particle{0, "massless", 0., 1., ""};
-
-  /**
-   * @brief The state of a seed as a Kalman state: z, motion (z_direction), parameters and covariance, with the
-   *        same layout table as the tracks.
-   * @param s The seed
-   * @throws std::invalid_argument if the z_direction of the seed is not +1 or -1
-   */
-  state to_kalman_state(const sand::tracker::seed& s);
-
-  /**
-   * @brief Write a Kalman state into a seed: z, z_direction, state and covariance. Nothing else of the seed changes.
-   * @param s  The seed
-   * @param st The state, on the plane of the seed
-   */
-  void set_seed_state(sand::tracker::seed& s, const state& st);
 
   /// Quality of a seed against its hits: see seed_quality()
   struct seed_quality_result {
@@ -87,15 +67,15 @@ namespace sand::tracker::seeding {
    * that is not finite). The result then has a reason naming the hit and the failure, chi2 NaN and ndf 0. The errors of
    * the call (the seed, the keys) still throw.
    *
-   * @param s    The seed: state on its plane z, direction z_direction, hits
+   * @param s    The seed: state and hits
    * @param hits The hits of the seed with their wires (kalman::make_located_hit()), one per key of s.hits and in the
    *             same order: the chi2 is summed in that order
    * @param field    Magnetic field
    * @param max_step Maximum Runge-Kutta step [mm]
    * @return chi2 and ndf if ok(), the reason of the failure otherwise
-   * @throws std::invalid_argument if the seed has fewer than 7 hits (ndf < 1), a hit twice, a state that is not
-   *         finite or a z_direction that is not +1 or -1, or if the hits are not one per key of the seed in its order
-   *         (located_hit::hit against the position of the key)
+   * @throws std::invalid_argument if the seed has fewer than 7 hits (ndf < 1), a hit twice or a state that is
+   *         not finite, or if the hits are not one per key of the seed in its order (located_hit::hit against the
+   *         position of the key)
    */
   seed_quality_result seed_quality(const sand::tracker::seed& s,
                                    const std::vector<sand::tracker::kalman::located_hit>& hits,

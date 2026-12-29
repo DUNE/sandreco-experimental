@@ -271,7 +271,7 @@ namespace sand::tracker::finding {
         UFW_DEBUG(
             "sand::tracker::finding::find_tracks: iteration {}, seed {} at z {}: accepted with {} sites from z {} "
             "to {}",
-            it, i, s.z, refit->track.sites.size(), refit->track.sites.front().z, refit->track.sites.back().z);
+            it, i, s.state.z, refit->track.sites.size(), refit->track.sites.front().z, refit->track.sites.back().z);
         // Every hit of the output track is used: its sites hold the assigned hits of the first fit only
         for (auto const& site : refit->track.sites) {
           for (auto const& cand : site.candidates) {

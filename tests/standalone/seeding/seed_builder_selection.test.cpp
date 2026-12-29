@@ -216,16 +216,16 @@ namespace {
                  const sand::tracker::tracker_hits& hits_b) {
     BOOST_TEST((wires_of(a, hits_a) == wires_of(b, hits_b)));
     BOOST_TEST(a.hits.size() == b.hits.size());
-    BOOST_TEST(a.z == b.z);
+    BOOST_TEST(a.state.z == b.state.z);
     BOOST_TEST(a.ndf == b.ndf);
     BOOST_TEST(std::abs(a.chi2 - b.chi2) <= s_order_tolerance);
-    for (std::size_t i = 0; i < sand::tracker::track::state_size; ++i) {
-      double const sigma = std::sqrt(a.cov(i, i));
-      BOOST_TEST_INFO("parameter " << i << ": " << a.state[i] << ", " << b.state[i]);
-      BOOST_TEST(std::abs(a.state[i] - b.state[i]) <= s_order_tolerance * sigma);
+    for (std::size_t i = 0; i < state::s_dim; ++i) {
+      double const sigma = std::sqrt(a.state.cov(i, i));
+      BOOST_TEST_INFO("parameter " << i << ": " << a.state.par[i] << ", " << b.state.par[i]);
+      BOOST_TEST(std::abs(a.state.par[i] - b.state.par[i]) <= s_order_tolerance * sigma);
       for (std::size_t j = 0; j <= i; ++j) {
-        double const scale = sigma * std::sqrt(a.cov(j, j));
-        BOOST_TEST(std::abs(a.cov(i, j) - b.cov(i, j)) <= s_order_tolerance * scale);
+        double const scale = sigma * std::sqrt(a.state.cov(j, j));
+        BOOST_TEST(std::abs(a.state.cov(i, j) - b.state.cov(i, j)) <= s_order_tolerance * scale);
       }
     }
   }
@@ -242,13 +242,13 @@ BOOST_AUTO_TEST_CASE(one_track_gives_one_seed_on_its_hits) {
   BOOST_TEST(r.quality_failed == 0u);
   BOOST_TEST_REQUIRE(r.seeds.size() == 1u);
   auto const& s = r.seeds.front();
-  BOOST_TEST(s.window == 0u);
+  BOOST_TEST(s.slice == 0u);
   BOOST_TEST(s.hits.size() == in.size());
   BOOST_TEST(wires_of(s, hits) == wires_of(in), boost::test_tools::per_element());
   // The state of the seed against the true state on the same z, in units of the seed covariance
-  auto const true_at = on_plane(truth, s.z);
+  auto const true_at = on_plane(truth, s.state.z);
   BOOST_TEST_REQUIRE(true_at.has_value());
-  auto const seed_state = sd::to_kalman_state(s);
+  auto const& seed_state = s.state;
   for (std::size_t i = 0; i < 6; ++i) {
     double const sigma = std::sqrt(seed_state.cov(i, i));
     double const pull  = (seed_state.par[i] - true_at->state.par[i]) / sigma;

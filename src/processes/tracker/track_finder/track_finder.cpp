@@ -264,10 +264,10 @@ namespace sand::tracker {
     }
     std::vector<std::vector<seed>> seeds_of(slices.size());
     for (auto const& sd : input) {
-      if (sd.window >= slices.size()) {
-        UFW_ERROR("{}: a seed is in slice {}, the context has {} slices.", s_name, sd.window, slices.size());
+      if (sd.slice >= slices.size()) {
+        UFW_ERROR("{}: a seed is in slice {}, the context has {} slices.", s_name, sd.slice, slices.size());
       }
-      seeds_of[sd.window].push_back(sd);
+      seeds_of[sd.slice].push_back(sd);
     }
     finding::algorithm_step const step = [&](const seed& sd, const finding::window_hits& wh,
                                              const std::vector<bool>& available) {

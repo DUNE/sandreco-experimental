@@ -73,14 +73,14 @@ namespace sand::tracker::seeding {
   seed_builder::~seed_builder() = default;
 
   build_result seed_builder::build(const tracker_hits& hits, const std::vector<tracker_hits_index>& keys,
-                                   std::size_t window, const reco::timerange& range) const {
+                                   std::size_t slice, const reco::timerange& range) const {
     std::vector<kalman::located_hit> located;
     located.reserve(keys.size());
     for (auto const& key : keys) {
       located.push_back(kalman::make_located_hit(key, hits, m_geo.tracker(), m_calibration));
     }
     build_result r;
-    r.seeds = triplets::build_triplet_seeds(hits, located, window, range, m_propagation.field, m_propagation.max_step,
+    r.seeds = triplets::build_triplet_seeds(hits, located, slice, range, m_propagation.field, m_propagation.max_step,
                                             *m_settings, r.quality_failed);
     return r;
   }

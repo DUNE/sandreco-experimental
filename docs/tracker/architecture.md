@@ -154,10 +154,10 @@ GitLab renders the diagram. The Doxygen pages show its source, which reads as a 
 layers are those of the code, not of the targets: the core (layer 2), the bridge and the fit service (layer 3) are one
 target, `sand_tracker_kalman_engine`, offered by the global `sand::tracker::kalman::engine` (rule 12), and the track
 finding (layer 5) is code of the track finder module (rule 1). The formulas of the core are a target of their own,
-`sand_tracker_tracker_kalman` (issue 210). The track finding uses the seed library for `to_kalman_state(seed)` and its
-reseeding; the modules and the validation modules use the bridge for the conversions of the tracks, the hypotheses and
-the wire hits (arrows added at step 3, found by the link graph of the code). No validation module uses the seed library
-since issue 207, which removed the recomputed `seed_quality()` of the seed validation.
+`sand_tracker_tracker_kalman` (issue 210). The track finding uses the seed library for its reseeding; the modules and
+the validation modules use the bridge for the conversions of the tracks, the hypotheses and the wire hits (arrows added
+at step 3, found by the link graph of the code). No validation module uses the seed library since issue 207, which
+removed the recomputed `seed_quality()` of the seed validation.
 
 Targets and folders, bottom to top:
 
@@ -252,7 +252,7 @@ checks of the file format.
 | `digi.h` | The drift digit of a wire |
 | `wire_hit.h` | A hit, `wire_hit`: a digit on a wire (digit, channel, TDC) and its crossing-time interval, in the shared store `tracker_hits_store`; a type of its own, not a `reco::hit` (issue 209) |
 | `spill_slice.h` | A slice of the spill: its interval of time and the keys of its hits (issue 211) |
-| `seed.h` | A seed: a state at a z, its covariance and the keys of its hits |
+| `seed.h` | A seed: a `state`, the index of its slice, the keys of its hits and its quality |
 | `track.h` | The fitted track of the file format: sites, hits on the track, fit summaries per hypothesis; `validate()` checks the format |
 
 `cluster.h` belongs to the clustering module, outside the chain.
@@ -403,7 +403,7 @@ The rest of the library:
 |---|---|
 | `triplet_seeding.hpp/.cpp` | The triplet seeder: three stations, the circle in the bending plane, the seed state (`triplet_settings`, `build_triplet_seeds`; `detail::circle_state`, the triplets internal) |
 | `seed_builder.hpp/.cpp` | The seed service, a ufw global: reads and checks the seeding settings once and builds the seeds of a window |
-| `seed_fit_interface.hpp/.cpp` | How a seed enters the fit: the seed state conversions (`to_kalman_state(seed)`, `set_seed_state`), `seed_quality` with its result, on the located hits of the seed, and `s_seed_time_particle` |
+| `seed_fit_interface.hpp/.cpp` | `seed_quality` with its result, on the located hits of the seed, and `s_seed_time_particle`; the seed state conversions until issue 212 |
 
 `seeding_utilities.hpp/.cpp` disappears (done at step 7b). Before, it held the layout, the groups, the points, the
 bending frame, the time fit, the window test, `seed_hit`, the check helpers and the sentinels (inventory M4). The
@@ -839,6 +839,12 @@ Preparation of the new seed finder. Hits, slices, seeds and tracks do not change
 - **Propagation**: the global `sand::tracker::tracker_kalman` reads `max_step`, takes the field and the material from
   their globals and gives the three as a `propagation_setup`. The seeds, the track finder and `ideal_tracks` collected
   them one by one. The engine has only the block `daf`, and a job that still has `max_step` there stops.
+- **Seed**: `sand::tracker::seed` contains a `sand::tracker::state`, instead of the plane, the parameters, the packed
+  covariance and the direction in four fields. `to_kalman_state(seed)` and `set_seed_state()` are removed, with the
+  check of the direction, which is now a `z_direction`. The seeds in a ROOT file have a new layout.
+- **Slice**: `seed::window` is `seed::slice`, also in the ntuples of `seed_validation`; the keys of its summary are
+  `slices` and `slices_with_two_interactions`. The settings of the seeds keep the word window (`window_tolerance`) until
+  the new seed finder.
 
 ## Open items
 

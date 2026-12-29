@@ -341,13 +341,10 @@ The conversion to `sand::reco::track` (`include/common/track.h`) waits for a con
 ## Seeds
 
 `sand::tracker::seed` (`include/tracker/seed.h`) is the contract between the seeders and the fit (see
-`docs/tracker/pattern_recognition.md`, section "Seeds"): a state on a plane z, its covariance, its time window, the
-keys of its hits, and a chi2 and ndf. The seed library (`sand_tracker_seeding`, namespace `sand::tracker::seeding`)
-converts it and computes its quality, in `seeding/seed_fit_interface.hpp`, with the state copy of the bridge
-(`write_stored_state()` and `read_stored_state()` of `track_conversion.hpp`):
+`docs/tracker/pattern_recognition.md`, section "Seeds"): the `sand::tracker::state` that starts the fit, the index of
+its slice, the keys of its hits, and a chi2 and ndf. The seed library (`sand_tracker_seeding`, namespace
+`sand::tracker::seeding`) computes its quality, in `seeding/seed_fit_interface.hpp`:
 
-- `to_kalman_state(seed)` gives the `sand::tracker::state` that starts the fit (the same layout table as the tracks);
-  `set_seed_state(seed, state)` writes a state into a seed;
 - `seed_quality(seed, located_hits, field, max_step)` (the hits as `located_hit`, one per key of the seed and in its
   order; an overload takes the store, `sand::geoinfo::tracker_info` and the calibration of the wires and builds them)
   returns `{reason, chi2, ndf}`, the only source of the chi2 and ndf of a seed. Each hit is predicted with the
@@ -371,7 +368,7 @@ of a seed is massless: it has a time of flight, at beta = 1, but no energy loss.
 using namespace sand::tracker::seeding;
 
 seed sd;
-set_seed_state(sd, fitted_state);
+sd.state = fitted_state;
 sd.hits = keys_of_the_hits; // sorted, each once
 auto const& geo = instance<sand::geoinfo>();
 auto const& propagation = instance<sand::tracker::tracker_kalman>().propagation();

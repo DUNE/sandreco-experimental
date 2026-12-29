@@ -26,7 +26,7 @@ namespace sand::tracker {
     struct seed_row {
       long event{};                                  ///< Context id
       int index{};                                   ///< Position in the collection
-      int window{};                                  ///< Index of its slice (seed::window)
+      int slice{};                                   ///< Index of its slice (seed::slice)
       int hits{};                                    ///< Distinct digits
       int particle{};                                ///< Track id of the associated particle, -1 if none
       int owned{};                                   ///< Hits owned by the particle
@@ -65,10 +65,10 @@ namespace sand::tracker {
       int seeds{};                                ///< Number of matched seeds (primary match and clones)
     };
 
-    /// One row of the ntuple of the pairs of matched seeds of one window
+    /// One row of the ntuple of the pairs of matched seeds of one slice
     struct pair_row {
       long event{};                      ///< Context id
-      int window{};                      ///< Window
+      int slice{};                       ///< Index of the slice of the two seeds
       int interaction_a{-1};             ///< Interaction of the particle of the first seed
       int interaction_b{-1};             ///< Interaction of the particle of the second seed
       bool same_interaction{false};      ///< The two interactions are the same
@@ -99,7 +99,7 @@ namespace sand::tracker {
     std::unique_ptr<TFile> m_file;            ///< The ROOT file; owns the trees and the efficiencies
     TTree* m_seeds_tree{nullptr};             ///< Ntuple of the seeds
     TTree* m_particles_tree{nullptr};         ///< Ntuple of the reconstructable particles
-    TTree* m_pairs_tree{nullptr};             ///< Ntuple of the pairs of seeds of a window
+    TTree* m_pairs_tree{nullptr};             ///< Ntuple of the pairs of seeds of a slice
     TEfficiency* m_efficiency_p{nullptr};     ///< Efficiency versus |p| at production
     TEfficiency* m_efficiency_theta{nullptr}; ///< Efficiency versus the polar angle at production
     std::ofstream m_summary;                  ///< The JSON summary, opened at configure
@@ -112,8 +112,8 @@ namespace sand::tracker {
     std::vector<pair_row> m_pair_rows;         ///< All the rows, for the summary
     std::map<int, std::string> m_names;        ///< Name of each PDG code seen
     long m_events{0};                          ///< Events processed
-    long m_windows{0};                         ///< Windows processed
-    long m_windows_two_interactions{0};        ///< Windows with matched seeds of at least two interactions
+    long m_slices{0};                          ///< Slices processed
+    long m_slices_two_interactions{0};         ///< Slices with matched seeds of at least two interactions
   };
 
 } // namespace sand::tracker

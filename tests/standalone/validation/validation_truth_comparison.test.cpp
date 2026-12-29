@@ -46,6 +46,7 @@
 
 namespace val = sand::tracker::validation;
 namespace mc  = sand::tracker::mc_truth;
+using sand::tracker::state;
 using sand::tracker::track;
 namespace tt = boost::test_tools;
 
@@ -354,12 +355,11 @@ BOOST_AUTO_TEST_CASE(residuals_and_pulls_of_a_seed) {
   truth.qop = 1. / 1000.; // a positive particle
   truth.t   = 50.;
   sand::tracker::seed s;
-  s.z     = truth.z;
-  s.state = {12., -5.5, 0.13, -0.2, 1. / 800., 47.};
-  s.covariance.fill(0.);
+  s.state.z                             = truth.z;
+  s.state.par                           = state::vector_t(12., -5.5, 0.13, -0.2, 1. / 800., 47.);
   double const sigma[track::state_size] = {2., 0.25, 0.01, 0.05, 5e-5, 1.5};
   for (std::size_t i = 0; i < track::state_size; ++i) {
-    s.set_cov(i, i, sigma[i] * sigma[i]);
+    s.state.cov(i, i) = sigma[i] * sigma[i];
   }
   auto const c = val::compare_seed(s, truth, 1.);
   BOOST_TEST(c.dp_over_p == -0.2, tt::tolerance(1e-12));
@@ -370,14 +370,14 @@ BOOST_AUTO_TEST_CASE(residuals_and_pulls_of_a_seed) {
     BOOST_TEST(c.pulls[k] == residual[k] / sigma[k], tt::tolerance(1e-9));
   }
   // The wrong sign of q/p; a variance that is not positive gives a NaN pull
-  s.state[track::QOP] = -1. / 1000.;
-  s.set_cov(track::T, track::T, 0.);
+  s.state.par[state::QOP]         = -1. / 1000.;
+  s.state.cov(state::T, state::T) = 0.;
   auto const w = val::compare_seed(s, truth, 1.);
   BOOST_TEST(!w.charge_correct);
   BOOST_TEST(w.dp_over_p == 0., tt::tolerance(1e-12));
   BOOST_TEST(std::isnan(w.pulls[track::T]));
   // A straight seed (q/p = 0): infinite momentum, no charge
-  s.state[track::QOP] = 0.;
+  s.state.par[state::QOP] = 0.;
   auto const straight = val::compare_seed(s, truth, 1.);
   BOOST_TEST(!straight.charge_correct);
   BOOST_TEST(std::isinf(straight.dp_over_p));

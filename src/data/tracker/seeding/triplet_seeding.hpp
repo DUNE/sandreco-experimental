@@ -128,7 +128,7 @@ namespace sand::tracker::seeding::triplets {
    * @param hits     The `tracker_hits` store
    * @param located  The hits to seed from, with their wires: the hits of a slice (sand::tracker::spill_slice),
    *                 or a subset (the free hits of the track finder), in any order
-   * @param window   Index of the slice in the slices of the spill, stored in the seeds
+   * @param slice    Index of the slice in the slices of the spill, stored in the seeds
    * @param range    The interval of the slice, for the time cut of the seeds
    * @param field    Magnetic field, for the bending frame of each triplet and the propagations
    * @param max_step Maximum Runge-Kutta step of the propagations [mm]
@@ -141,7 +141,7 @@ namespace sand::tracker::seeding::triplets {
    */
   std::vector<seed> build_triplet_seeds(const tracker_hits& hits,
                                         const std::vector<sand::tracker::kalman::located_hit>& located,
-                                        std::size_t window, const reco::timerange& range,
+                                        std::size_t slice, const reco::timerange& range,
                                         const sand::magnetic_field& field, double max_step,
                                         const triplet_settings& settings, std::size_t& quality_failed);
 

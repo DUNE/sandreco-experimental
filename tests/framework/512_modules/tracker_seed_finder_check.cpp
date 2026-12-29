@@ -23,6 +23,8 @@
 
 namespace sand::test {
 
+  using sand::tracker::state;
+
   /**
    * Checks the seeds of sand::tracker::seed_finder against the hits and the slices of their context, without its
    * algorithm:
@@ -69,7 +71,7 @@ namespace sand::test {
     void run() override;
 
    private:
-    /// One line per seed: context, seed, window, z, state, variances, chi2, ndf, direction and hits
+    /// One line per seed: context, seed, slice, z, state, variances, chi2, ndf, direction and hits
     static std::string line(std::size_t ctx, std::size_t i, const sand::tracker::seed& s);
 
     /// (context, seed) -> line of the write run
@@ -84,15 +86,14 @@ namespace sand::test {
   };
 
   std::string tracker_seed_finder_check::line(std::size_t ctx, std::size_t i, const sand::tracker::seed& s) {
-    using tt      = sand::tracker::track;
-    std::string l = fmt::format("{},{},{},{:.17g}", ctx, i, s.window, s.z);
-    for (auto x : s.state) {
+    std::string l = fmt::format("{},{},{},{:.17g}", ctx, i, s.slice, s.state.z);
+    for (auto x : s.state.par) {
       l += fmt::format(",{:.17g}", x);
     }
-    for (std::size_t k = 0; k < tt::state_size; ++k) {
-      l += fmt::format(",{:.17g}", s.cov(k, k));
+    for (unsigned int k = 0; k < state::s_dim; ++k) {
+      l += fmt::format(",{:.17g}", s.state.cov(k, k));
     }
-    l += fmt::format(",{:.17g},{},{}", s.chi2, s.ndf, s.z_direction);
+    l += fmt::format(",{:.17g},{},{}", s.chi2, s.ndf, sign(s.state.motion));
     l += ",hits";
     for (auto const& h : s.hits) {
       l += fmt::format(";{}", h.get());
@@ -121,7 +122,6 @@ namespace sand::test {
   }
 
   void tracker_seed_finder_check::run() {
-    using tt            = sand::tracker::track;
     auto const ctx      = ufw::context::current()->id();
     auto const& hits    = get<sand::tracker::tracker_hits>("hits");
     auto const& slices      = get<sand::tracker::spill_slices>("slices");
@@ -133,9 +133,9 @@ namespace sand::test {
     std::vector<std::string> lines;
     for (std::size_t i = 0; i < seeds.size(); ++i) {
       auto const& s = seeds[i];
-      UFW_ASSERT(s.window < slices.size(), "Context {}: seed {} has slice {} of {}.", ctx, i, s.window, slices.size());
+      UFW_ASSERT(s.slice < slices.size(), "Context {}: seed {} has slice {} of {}.", ctx, i, s.slice, slices.size());
       std::set<std::size_t> in_slice;
-      for (auto const& k : slices[s.window].hits) {
+      for (auto const& k : slices[s.slice].hits) {
         in_slice.insert(k.get());
       }
       UFW_ASSERT(!s.hits.empty(), "Context {}: seed {} has no hit.", ctx, i);
@@ -143,28 +143,28 @@ namespace sand::test {
         UFW_ASSERT(h == 0 || s.hits[h - 1].get() < s.hits[h].get(), "Context {}: the hits of seed {} are not sorted.",
                    ctx, i);
         UFW_ASSERT(in_slice.count(s.hits[h].get()) == 1, "Context {}: hit {} of seed {} is not in slice {}.", ctx,
-                   s.hits[h].get(), i, s.window);
+                   s.hits[h].get(), i, s.slice);
       }
-      UFW_ASSERT(std::isfinite(s.z) && s.z_direction == +1, "Context {}: seed {} has plane {} direction {}.", ctx, i,
-                 s.z, s.z_direction);
-      for (auto x : s.state) {
+      UFW_ASSERT(std::isfinite(s.state.z) && s.state.motion == sand::tracker::z_direction::downstream,
+                 "Context {}: seed {} has plane {} direction {}.", ctx, i, s.state.z, sign(s.state.motion));
+      for (auto x : s.state.par) {
         UFW_ASSERT(std::isfinite(x), "Context {}: seed {} has a state that is not finite.", ctx, i);
       }
-      for (std::size_t a = 0; a < tt::state_size; ++a) {
-        for (std::size_t b = 0; b <= a; ++b) {
-          auto const c = s.cov(a, b);
+      for (unsigned int a = 0; a < state::s_dim; ++a) {
+        for (unsigned int b = 0; b <= a; ++b) {
+          auto const c = s.state.cov(a, b);
           UFW_ASSERT(a == b ? (std::isfinite(c) && c > 0.) : c == 0.,
                      "Context {}: seed {} has covariance {} at ({}, {}).", ctx, i, c, a, b);
         }
       }
-      auto const& w  = slices[s.window].interval;
-      double const t = s.state[tt::T];
+      auto const& w  = slices[s.slice].interval;
+      double const t = s.state.t();
       UFW_ASSERT(t >= w.earliest() - m_tolerance && t <= w.latest() + m_tolerance,
                  "Context {}: seed {} has time {} outside slice {}.", ctx, i, t, w);
-      UFW_ASSERT(std::abs(s.state[tt::QOP]) * m_min_momentum <= 1., "Context {}: seed {} has q/p {}.", ctx, i,
-                 s.state[tt::QOP]);
+      UFW_ASSERT(std::abs(s.state.qop()) * m_min_momentum <= 1., "Context {}: seed {} has q/p {}.", ctx, i,
+                 s.state.qop());
       // The contract of the quality: ndf >= 1 and the values of seed_quality(), bit for bit
-      UFW_ASSERT(s.ndf >= 1 && s.hits.size() == static_cast<std::size_t>(s.ndf) + sand::tracker::state::s_dim,
+      UFW_ASSERT(s.ndf >= 1 && s.hits.size() == static_cast<std::size_t>(s.ndf) + state::s_dim,
                  "Context {}: seed {} has ndf {} with {} hits.", ctx, i, s.ndf, s.hits.size());
       auto const q = sand::tracker::seeding::seed_quality(s, hits, geo.tracker(), calibration, propagation.field,
                                                           propagation.max_step);

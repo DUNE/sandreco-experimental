@@ -222,12 +222,12 @@ namespace sand::tracker::seeding {
      * @param hits   The `tracker_hits` store
      * @param keys   The hits to seed from: those of a slice (sand::tracker::spill_slice), or a subset (the
      *               free hits of the track finder), in any order
-     * @param window Index of the slice in the slices of the spill, stored in the seeds
+     * @param slice  Index of the slice in the slices of the spill, stored in the seeds
      * @param range  The interval of the slice, for the time cut of the seeds
      * @return The seeds and the number of seeds of this call dropped by seed_quality()
      * @throws ufw::exception if the channel of a hit has no wire in the tracker
      */
-    build_result build(const tracker_hits& hits, const std::vector<tracker_hits_index>& keys, std::size_t window,
+    build_result build(const tracker_hits& hits, const std::vector<tracker_hits_index>& keys, std::size_t slice,
                        const reco::timerange& range) const;
 
    private:
