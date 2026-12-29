@@ -63,9 +63,10 @@ namespace sand::tracker {
       return std::abs(s.qop()) * min_momentum > std::abs(particle.charge);
     }
 
-    /// Add to the covariance the difference between the best solution and another one that is almost as good
+    /// Add to the covariance the difference between the best solution and another one that is almost as good and has a
+    /// time within the limits
     void add_ambiguity(state::sym_matrix_t& covariance, const std::vector<solution>& solutions, const solution& best,
-                       double ambiguity_chi2);
+                       double start_time, const time_limits& limits, double ambiguity_chi2);
 
     /// The chi2 of the signals after a correction of the state
     double chi2_of(const std::vector<wire_signal>& signals, const state::vector_t& correction);
@@ -73,7 +74,8 @@ namespace sand::tracker {
   } // namespace
 
   std::optional<time_fit> fit_time(const state& start, const hit_list& hits, const particle& particle,
-                                   const tracker_kalman& kalman, const time_fit_settings& settings) {
+                                   const tracker_kalman& kalman, const time_limits& limits,
+                                   const time_fit_settings& settings) {
     if (hits.size() <= state::s_dim) {
       return std::nullopt;
     }
@@ -91,7 +93,7 @@ namespace sand::tracker {
     if (!refined || is_below_momentum(*refined, particle, settings.min_momentum)) {
       return std::nullopt;
     }
-    add_ambiguity(refined->cov, solutions, *best, settings.ambiguity_chi2);
+    add_ambiguity(refined->cov, solutions, *best, near_start.t(), limits, settings.ambiguity_chi2);
     auto const refined_signals = expected_signals(*refined, hits, particle, kalman);
     if (!refined_signals) {
       return std::nullopt;
@@ -177,7 +179,8 @@ namespace sand::tracker {
       return choice;
     }
 
-    /// Built one wire at a time: the choices with the same first wires share the sums of their equations
+    /// Built one wire at a time: the choices with the same first wires share the sums of their equations. The order
+    /// decides between two choices with equal chi2: the first is kept, left at the last wire where they differ.
     std::vector<side_choice> all_side_choices(const std::vector<wire_signal>& signals, const normal_equations& prior) {
       std::vector<side_choice> choices{{{}, prior}};
       for (auto const& signal : signals) {
@@ -242,15 +245,16 @@ namespace sand::tracker {
 
     // ---- add_ambiguity()
 
-    /// Among the solutions almost as good as the best one, the difference of the one with the most different time; zero
-    /// if there is no other
-    state::vector_t largest_difference(const std::vector<solution>& solutions, const solution& best,
-                                       double ambiguity_chi2) {
+    /// Among the solutions almost as good as the best one and with a time within the limits, the difference of the one
+    /// with the most different time; zero if there is no other
+    state::vector_t largest_difference(const std::vector<solution>& solutions, const solution& best, double start_time,
+                                       const time_limits& limits, double ambiguity_chi2) {
       state::vector_t largest;
       for (auto const& other : solutions) {
         bool const almost_as_good        = other.chi2 - best.chi2 <= ambiguity_chi2;
+        bool const possible_time         = limits.contain(start_time + other.correction[state::T]);
         state::vector_t const difference = other.correction - best.correction;
-        if (almost_as_good && std::abs(difference[state::T]) > std::abs(largest[state::T])) {
+        if (almost_as_good && possible_time && std::abs(difference[state::T]) > std::abs(largest[state::T])) {
           largest = difference;
         }
       }
@@ -258,8 +262,8 @@ namespace sand::tracker {
     }
 
     void add_ambiguity(state::sym_matrix_t& covariance, const std::vector<solution>& solutions, const solution& best,
-                       double ambiguity_chi2) {
-      auto const difference = largest_difference(solutions, best, ambiguity_chi2);
+                       double start_time, const time_limits& limits, double ambiguity_chi2) {
+      auto const difference = largest_difference(solutions, best, start_time, limits, ambiguity_chi2);
       for (unsigned int row = 0; row < state::s_dim; ++row) {
         for (unsigned int column = 0; column <= row; ++column) {
           covariance(row, column) += difference[row] * difference[column];

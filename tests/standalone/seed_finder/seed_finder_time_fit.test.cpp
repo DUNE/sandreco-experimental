@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 // The time of a track (time_fit.hpp), on the wires of the test geometry crossed by a known track, with exact TDCs.
@@ -20,6 +21,7 @@ using sand::test::track;
 using sand::tracker::fit_time;
 using sand::tracker::state;
 using sand::tracker::time_fit_settings;
+using sand::tracker::time_limits;
 using sand::tracker::kalman::located_hit;
 
 namespace {
@@ -31,6 +33,8 @@ namespace {
   /// Far above the rounding of the solution, far below any resolution: x, y, tx, ty, q/p, t
   const std::array<double, state::s_dim> s_rounding{1e-3, 1e-3, 1e-6, 1e-6, 1e-7, 1e-3};
 
+  const time_limits s_all_times{-std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()};
+
   std::vector<const located_hit*> pointers(const std::vector<located_hit>& hits) {
     std::vector<const located_hit*> list;
     for (auto const& hit : hits) {
@@ -40,8 +44,9 @@ namespace {
   }
 
   std::optional<sand::tracker::time_fit> fit(const state& start, const std::vector<located_hit>& hits,
-                                             const time_fit_settings& settings) {
-    return fit_time(start, pointers(hits), pion, sand::test::propagator(), settings);
+                                             const time_fit_settings& settings,
+                                             const time_limits& limits = s_all_times) {
+    return fit_time(start, pointers(hits), pion, sand::test::propagator(), limits, settings);
   }
 
   void check_same_state(const state& a, const state& b) {
@@ -116,6 +121,27 @@ BOOST_AUTO_TEST_CASE(an_ambiguous_solution_widens_the_errors) {
     BOOST_TEST(std::abs(added(i, state::T) * added(i, state::T) - added(i, i) * added(state::T, state::T))
                <= 1e-6 * both->state.cov(i, i) * both->state.cov(state::T, state::T));
   }
+}
+
+BOOST_AUTO_TEST_CASE(an_ambiguous_solution_outside_the_limits_is_ignored) {
+  auto const known = track(-400., 3., 0., 0., 1000., -1, s_time);
+  auto const hits  = exact_hits(known, s_stations);
+  auto const start = at_plane(known, hits.back().wire->z());
+  time_fit_settings const ambiguous{0.01, 4., 20.};
+  auto const alone     = fit(start, hits, {0.01, 0., 20.});
+  auto const all_times = fit(start, hits, ambiguous);
+  BOOST_TEST_REQUIRE(alone.has_value());
+  BOOST_TEST_REQUIRE(all_times.has_value());
+  double const best = alone->state.t();
+  // The difference in time of the solution that widens the errors, without limits
+  double const largest = std::sqrt(all_times->state.cov(state::T, state::T) - alone->state.cov(state::T, state::T));
+  auto const within    = [&](double distance) {
+    return fit(start, hits, ambiguous, {best - distance, best + distance}).value().state;
+  };
+  BOOST_TEST((within(1.01 * largest).cov == all_times->state.cov));
+  BOOST_TEST(within(0.99 * largest).cov(state::T, state::T) < all_times->state.cov(state::T, state::T));
+  BOOST_TEST((within(0.01).cov == alone->state.cov));
+  BOOST_TEST((within(0.01).par == alone->state.par)); // the limits do not change the solution
 }
 
 BOOST_AUTO_TEST_CASE(too_few_hits) {

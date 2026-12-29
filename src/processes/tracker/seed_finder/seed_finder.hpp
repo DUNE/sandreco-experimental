@@ -36,8 +36,8 @@ namespace sand::tracker {
     /// The seeds of a slice, the best first
     std::vector<seed> find_seeds(const tracker_hits& hits, const spill_slice& slice, std::size_t slice_index);
 
-    /// Whether a fit is good enough for a seed: its chi2, and its time against the slice
-    bool is_good(const time_fit& fit, const reco::timerange& interval) const;
+    /// Whether a fit is good enough for a seed: its chi2, and its time
+    bool is_good(const time_fit& fit, const time_limits& limits) const;
 
     settings m_settings{};
   };

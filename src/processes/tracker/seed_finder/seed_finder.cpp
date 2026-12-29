@@ -163,11 +163,8 @@ namespace sand::tracker {
     m_settings = read_settings(cfg);
   }
 
-  bool seed_finder::is_good(const time_fit& fit, const reco::timerange& interval) const {
-    double const tolerance = m_settings.triplets.time_tolerance;
-    double const time      = fit.state.t();
-    return fit.chi2 <= m_settings.max_chi2_ndf * fit.ndf && time >= interval.earliest() - tolerance
-        && time <= interval.latest() + tolerance;
+  bool seed_finder::is_good(const time_fit& fit, const time_limits& limits) const {
+    return fit.chi2 <= m_settings.max_chi2_ndf * fit.ndf && limits.contain(fit.state.t());
   }
 
   std::vector<seed> seed_finder::find_seeds(const tracker_hits& hits, const spill_slice& slice,
@@ -180,13 +177,15 @@ namespace sand::tracker {
     for (auto const& key : slice.hits) {
       located.push_back(kalman::make_located_hit(key, hits, tracker, calibration));
     }
-    auto const points   = build_space_points(located, m_settings.triplets.time_tolerance, m_settings.max_point_chi2);
+    double const tolerance = m_settings.triplets.time_tolerance;
+    time_limits const limits{slice.interval.earliest() - tolerance, slice.interval.latest() + tolerance};
+    auto const points   = build_space_points(located, tolerance, m_settings.max_point_chi2);
     auto const triplets = join_points(points, kalman.propagation().field, m_settings.triplets);
     std::vector<seed> seeds;
     for (auto const& triplet : triplets) {
       auto const triplet_hits = hits_of(triplet);
-      auto const fit          = fit_time(triplet.line, triplet_hits, pion, kalman, m_settings.time_fit);
-      if (fit && is_good(*fit, slice.interval)) {
+      auto const fit          = fit_time(triplet.line, triplet_hits, pion, kalman, limits, m_settings.time_fit);
+      if (fit && is_good(*fit, limits)) {
         seeds.push_back(make_seed(*fit, triplet_hits, hits, slice_index));
       }
     }
