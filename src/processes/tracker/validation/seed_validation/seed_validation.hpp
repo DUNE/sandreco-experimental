@@ -26,7 +26,7 @@ namespace sand::tracker {
     struct seed_row {
       long event{};                                  ///< Context id
       int index{};                                   ///< Position in the collection
-      int window{};                                  ///< Index of its time window
+      int window{};                                  ///< Index of its slice (seed::window)
       int hits{};                                    ///< Distinct digits
       int particle{};                                ///< Track id of the associated particle, -1 if none
       int owned{};                                   ///< Hits owned by the particle

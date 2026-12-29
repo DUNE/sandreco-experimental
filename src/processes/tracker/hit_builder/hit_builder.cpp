@@ -69,7 +69,7 @@ namespace sand::tracker {
     double const latest          = digit.tdc() - calibration.t0;
     double const earliest        = digit.tdc() - (max_drift_time + max_signal_time + calibration.t0);
     reco::timerange const interval(0.5 * (earliest + latest), earliest, latest);
-    // The only check of the crossing interval of a hit: the time windows and the time order of the hits rely on it
+    // The only check of the crossing interval of a hit: the slices of the spill rely on it
     if (!std::isfinite(interval.earliest()) || !std::isfinite(interval.best()) || !std::isfinite(interval.latest())) {
       UFW_ERROR("sand::tracker::make_hit: digit {} (TDC {} ns) has a crossing interval {} that is not finite.",
                 digit_index, digit.tdc(), interval);

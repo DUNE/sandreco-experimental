@@ -83,11 +83,11 @@
     {
       "sand::tracker::spill_slicer" : { "margin" : 10.0 },
       "reqs" : { "hits" : "tracker_hits_store" },
-      "prods" : { "timeranges" : "tracker_timeranges" }
+      "prods" : { "slices" : "tracker_slices" }
     },
     {
       "sand::tracker::seed_finder" : {},
-      "reqs" : { "hits" : "tracker_hits_store", "timeranges" : "tracker_timeranges" },
+      "reqs" : { "hits" : "tracker_hits_store", "slices" : "tracker_slices" },
       "prods" : { "seeds" : "tracker_seeds" }
     },
     {
@@ -106,14 +106,14 @@
         "max_iterations" : 2,
         "allow_shared_hits" : false
       },
-      "reqs" : { "hits" : "tracker_hits_store", "timeranges" : "tracker_timeranges", "seeds" : "tracker_seeds" },
+      "reqs" : { "hits" : "tracker_hits_store", "slices" : "tracker_slices", "seeds" : "tracker_seeds" },
       "prods" : { "tracks" : "tracker_found_tracks" }
     },
     {
       "sand::test::track_finder_check" : {
         "max_chi2_ndf" : 5.0, "min_wires" : 7, "allow_shared_hits" : false, "tracks" : [1, 3, 0, 2]
       },
-      "reqs" : { "hits" : "tracker_hits_store", "timeranges" : "tracker_timeranges",
+      "reqs" : { "hits" : "tracker_hits_store", "slices" : "tracker_slices",
                  "tracks" : "tracker_found_tracks" },
       "prods" : {}
     },

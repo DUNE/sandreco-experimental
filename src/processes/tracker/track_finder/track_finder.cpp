@@ -1,6 +1,5 @@
 #include "track_finder.hpp"
 
-#include <common/timerange.h>
 #include <common/utils/settings_reader.h>
 #include <geoinfo/geoinfo.hpp>
 #include <kalman_engine/engine.hpp>
@@ -12,7 +11,7 @@
 #include <tracker_material/tracker_material.hpp>
 #include <tracker/wire_hit.h>
 #include <tracker/seed.h>
-#include <time_windows/time_windows.hpp>
+#include <tracker/spill_slice.h>
 #include <tracker/track.h>
 
 #include <ufw/context.hpp>
@@ -32,12 +31,12 @@ namespace sand::tracker {
   /**
    * \class sand::tracker::track_finder
    *
-   * \brief Finds the tracks of each time window of the tracker from the seeds: all the hits of each track, upstream
+   * \brief Finds the tracks of each slice of the spill from the seeds: all the hits of each track, upstream
    *        and downstream of its seed, fitted with the DAF.
    *
-   * The third step of the tracker pattern recognition, after the time windows of sand::tracker::spill_slicer and the
-   * seeds of sand::tracker::seed_finder. It works window by window (sand::tracker::hits_per_window()): a track never
-   * takes hits of another window. The common part is in finding.hpp, the algorithm-specific step in road_daf.hpp;
+   * The third step of the tracker pattern recognition, after the slices of sand::tracker::spill_slicer and the seeds
+   * of sand::tracker::seed_finder. It works slice by slice (called window below): a track never takes hits of another
+   * slice. The common part is in finding.hpp, the algorithm-specific step in road_daf.hpp;
    * docs/tracker/pattern_recognition.md, section "Track finding", has the studies behind the settings.
    *
    * **Common part** (sand::tracker::finding::find_tracks()):
@@ -178,11 +177,11 @@ namespace sand::tracker {
    * | `sand::particle_table`                 | The pion hypothesis of the fits                               |
    *
    * \subsection Requirements
-   * | Name         | Type                          | Comment                                                   |
-   * |--------------|-------------------------------|-----------------------------------------------------------|
-   * | `hits`       | `sand::tracker::tracker_hits` | `tracker_hits_store`, from sand::tracker::hit_builder     |
-   * | `timeranges` | `sand::reco::timeranges`      | The time windows, from sand::tracker::spill_slicer        |
-   * | `seeds`      | `sand::tracker::seeds`        | The seeds of the windows, from sand::tracker::seed_finder |
+   * | Name     | Type                          | Comment                                                   |
+   * |----------|-------------------------------|-----------------------------------------------------------|
+   * | `hits`   | `sand::tracker::tracker_hits` | `tracker_hits_store`, from sand::tracker::hit_builder     |
+   * | `slices` | `sand::tracker::spill_slices` | The slices of the hits, from sand::tracker::spill_slicer  |
+   * | `seeds`  | `sand::tracker::seeds`        | The seeds of the windows, from sand::tracker::seed_finder |
    *
    * \subsection Products
    * | Name     | Type                    | Comment                                  |
@@ -196,14 +195,14 @@ namespace sand::tracker {
    *     "road_time_tolerance" : 10.0, "max_missing_stations" : 2, "road_passes" : 2, "road_first_stations" : 6,
    *     "used_weight" : 0.5, "min_wires" : 7, "max_chi2_ndf" : 5.0, "max_used_fraction" : 0.2, "max_iterations" : 2,
    *     "allow_shared_hits" : false },
-   *   "reqs" : { "hits" : "tracker_hits_store", "timeranges" : "tracker_timeranges", "seeds" : "tracker_seeds" },
+   *   "reqs" : { "hits" : "tracker_hits_store", "slices" : "tracker_slices", "seeds" : "tracker_seeds" },
    *   "prods" : { "tracks" : "tracker_tracks" }
    * }
    * \endcode
    */
   track_finder::track_finder()
     : process({{"hits", "sand::tracker::tracker_hits"},
-               {"timeranges", "sand::reco::timeranges"},
+               {"slices", "sand::tracker::spill_slices"},
                {"seeds", "sand::tracker::seeds"}},
               {{"tracks", "sand::tracker::tracks"}}) {}
 
@@ -243,11 +242,11 @@ namespace sand::tracker {
     instance<seeding::seed_builder>();
   }
 
-  /// \brief Finds the tracks of the time windows of the current context.
+  /// \brief Finds the tracks of the slices of the current context.
   void track_finder::run() {
     namespace kf        = sand::tracker::kalman;
     auto const& hits    = get<tracker_hits>("hits");
-    auto const& windows = get<reco::timeranges>("timeranges");
+    auto const& slices  = get<spill_slices>("slices");
     auto const& input   = get<seeds>("seeds");
     auto& output        = set<tracks>("tracks");
     output.clear();
@@ -266,11 +265,10 @@ namespace sand::tracker {
     for (std::size_t k = 0; k < tracker.plane_count(); ++k) {
       planes.push_back(tracker.get_plane_by_z_order(k));
     }
-    auto const keys     = hits_per_window(hits, windows);
-    std::vector<std::vector<seed>> seeds_of(windows.size());
+    std::vector<std::vector<seed>> seeds_of(slices.size());
     for (auto const& sd : input) {
-      if (sd.window >= windows.size()) {
-        UFW_ERROR("{}: a seed is in window {}, the context has {} windows.", s_name, sd.window, windows.size());
+      if (sd.window >= slices.size()) {
+        UFW_ERROR("{}: a seed is in slice {}, the context has {} slices.", s_name, sd.window, slices.size());
       }
       seeds_of[sd.window].push_back(sd);
     }
@@ -279,9 +277,9 @@ namespace sand::tracker {
       return finding::road_daf(sd, planes, wh, available, setup, particle, m_direction, m_road);
     };
     std::size_t const before = m_tracks;
-    for (std::size_t iw = 0; iw < windows.size(); ++iw) {
+    for (std::size_t i = 0; i < slices.size(); ++i) {
       finding::window_hits wh;
-      for (auto const& key : keys[iw]) {
+      for (auto const& key : slices[i].hits) {
         wh.add(kf::make_located_hit(key, hits, tracker, calibration));
       }
       finding::reseeder const reseed = [&](const std::vector<std::size_t>& free) {
@@ -290,11 +288,11 @@ namespace sand::tracker {
         for (auto p : free) {
           free_keys.push_back(hits.key(p));
         }
-        auto r = builder.build(hits, free_keys, iw, windows[iw]);
+        auto r = builder.build(hits, free_keys, i, slices[i].interval);
         m_reseed_quality_failed += r.quality_failed;
         return std::move(r.seeds);
       };
-      for (auto const& c : finding::find_tracks(seeds_of[iw], wh, step, reseed, setup, m_finder, m_counters)) {
+      for (auto const& c : finding::find_tracks(seeds_of[i], wh, step, reseed, setup, m_finder, m_counters)) {
         output.push_back(kf::to_tracker_track(c.track, c.outcome, s_fit_hypothesis, c.prior.motion, c.direction, hits));
         ++m_tracks;
       }

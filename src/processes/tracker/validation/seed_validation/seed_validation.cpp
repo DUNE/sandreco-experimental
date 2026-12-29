@@ -13,6 +13,7 @@
 #include <tracker/digi.h>
 #include <tracker/wire_hit.h>
 #include <tracker/seed.h>
+#include <tracker/spill_slice.h>
 
 #include <TDirectory.h>
 #include <TEfficiency.h>
@@ -102,12 +103,12 @@ namespace sand::tracker {
    * output paths).
    *
    * \subsection Requirements
-   * | Name         | Type                          | Comment                                       |
-   * |--------------|-------------------------------|-----------------------------------------------|
-   * | `digi`       | `sand::tracker::digits`       | The digits the hits were made from            |
-   * | `hits`       | `sand::tracker::tracker_hits` | The store `tracker_hits_store`                |
-   * | `seeds`      | `sand::tracker::seeds`        | The seeds, from sand::tracker::seed_finder    |
-   * | `timeranges` | `sand::reco::timeranges`      | The time windows the seeds were made in       |
+   * | Name     | Type                          | Comment                                       |
+   * |----------|-------------------------------|-----------------------------------------------|
+   * | `digi`   | `sand::tracker::digits`       | The digits the hits were made from            |
+   * | `hits`   | `sand::tracker::tracker_hits` | The store `tracker_hits_store`                |
+   * | `seeds`  | `sand::tracker::seeds`        | The seeds, from sand::tracker::seed_finder    |
+   * | `slices` | `sand::tracker::spill_slices` | The slices the seeds were made in             |
    *
    * \subsection Products
    * None. The ROOT file holds the ntuples `seeds`, `particles` and `pairs` and the efficiencies `efficiency_p` and
@@ -122,7 +123,7 @@ namespace sand::tracker {
    *     "output" : { "root" : "seeds_mu+_1000MeV.root", "summary" : "seeds_mu+_1000MeV.json" }
    *   },
    *   "reqs" : { "digi" : "drift_digi", "hits" : "tracker_hits_store", "seeds" : "tracker_seeds",
-   *              "timeranges" : "tracker_timeranges" },
+   *              "slices" : "tracker_slices" },
    *   "prods" : {}
    * }
    * \endcode
@@ -131,7 +132,7 @@ namespace sand::tracker {
     : process({{"digi", "sand::tracker::digits"},
                {"hits", "sand::tracker::tracker_hits"},
                {"seeds", "sand::tracker::seeds"},
-               {"timeranges", "sand::reco::timeranges"}},
+               {"slices", "sand::tracker::spill_slices"}},
               {}) {}
 
   namespace {
@@ -263,7 +264,7 @@ namespace sand::tracker {
     auto const& digits  = get<sand::tracker::digits>("digi");
     auto const& hits    = get<sand::tracker::tracker_hits>("hits");
     auto const& seeds   = get<sand::tracker::seeds>("seeds");
-    auto const& windows = get<sand::reco::timeranges>("timeranges");
+    auto const& slices  = get<sand::tracker::spill_slices>("slices");
     auto const& geo     = instance<sand::geoinfo>();
     auto const& tracker = geo.tracker();
     auto const& table   = instance<sand::particle_table>();
@@ -271,7 +272,7 @@ namespace sand::tracker {
     auto& navigator     = *instance<sand::root_tgeomanager>().navigator();
     long const event    = static_cast<long>(ufw::context::current()->id());
     ++m_events;
-    m_windows += static_cast<long>(windows.size());
+    m_windows += static_cast<long>(slices.size());
 
     auto const truth = mc::make_event_truth(tree, digits, geo, navigator, table);
 

@@ -71,26 +71,23 @@ These rules hold for every file of the chain.
 
 Two examples of "checks once, at the source":
 
-- the crossing interval of a hit is checked by the hit builder, which makes the hit; `make_time_windows` and
-  `hits_per_window` state "every hit has a finite crossing interval" as a precondition;
+- the crossing interval of a hit is checked by the hit builder, which makes the hit; `make_spill_slices` states
+  "every hit has a finite crossing interval" as a precondition;
 - the planes are checked by geoinfo, which makes them, and the sites of a fit are built from them; the DAF states
   "the candidates of a site lie on the plane of the site" as a precondition and has no plane check of its own.
 
-Known exceptions to rule 12, left as they are by the step "headers and libraries" of phase 3 and written here so
-that they are not taken as a model:
+A known exception to rule 12, left as it is by the step "headers and libraries" of phase 3 and written here so that
+it is not taken as a model:
 
-- `hits_per_window()` (time windows library, `time_windows.hpp`): the seed finder and the track finder each compute
-  the hits of every window from the same input, the store of hits and the windows of the spill slicer. By rule 12 the
-  calculation runs once, in a process, and its result goes to the next ones as data; the library has no global. An
-  issue of its own decides where the hits of each window are made and how they are stored.
 - `make_event_truth()` (`sand_tracker_mc_truth`): the ideal tracks, the track validation and the seed validation
   each build the truth of the event from the same edep-sim event and the same digits. The library has no global. The
   issue on the truth of the event decides how the truth is made once and passed on as data; until then
   `sand_tracker_mc_truth` is unchanged.
 
-A third exception, `seed_quality()` recomputed in the seed validation to count the seeds
-whose quality fails (`seeds.quality_failures`, always 0), was removed by issue 207: the module reads chi2 and ndf from
-the seeds, and the check of the framework test `512_tracker_seed_finder` keeps the rule "chi2 and ndf of a seed are
+Two other exceptions are gone. The hits of each time window, computed by the seed finder and by the track finder from
+the same input, are in the spill slices since issue 211. `seed_quality()` was recomputed in the seed validation, to
+count the seeds whose quality fails (`seeds.quality_failures`, always 0), until issue 207: the module reads chi2 and ndf
+from the seeds, and the check of the framework test `512_tracker_seed_finder` keeps the rule "chi2 and ndf of a seed are
 those of `seed_quality()`". The key `seeds.quality_failures` no longer exists; the studies before issue 207 keep their
 numbers.
 
@@ -103,9 +100,8 @@ every layer and is not drawn.
 
 ```mermaid
 flowchart BT
-    subgraph L0 [0 Tracker types and time windows]
-        TYPES["include/tracker: digi, hit, seed, track"]
-        TW["sand_tracker_time_windows: windows, hits per window"]
+    subgraph L0 [0 Tracker types]
+        TYPES["include/tracker: digi, hit, spill slice, seed, track"]
     end
     subgraph L1 [1 Geometry]
         GEO["sand_geoinfo tracker_info: stations along z, views, places, planes"]
@@ -131,7 +127,6 @@ flowchart BT
         VAL["sand_tracker_validation_truth_comparison: truth_comparison, association, comparison, statistics"]
         VMOD["track_validation, seed_validation, ideal_tracks"]
     end
-    TW --> TYPES
     ENG --> CORE
     ENG --> GEO
     BR --> CORE
@@ -144,7 +139,7 @@ flowchart BT
     MOD --> SEED
     MOD --> ENG
     MOD --> BR
-    MOD --> TW
+    MOD --> TYPES
     MC --> GEO
     MC --> TYPES
     VAL --> BR
@@ -164,18 +159,12 @@ reseeding; the modules and the validation modules use the bridge for the convers
 the wire hits (arrows added at step 3, found by the link graph of the code). No validation module uses the seed library
 since issue 207, which removed the recomputed `seed_quality()` of the seed validation.
 
-The time windows library exists since step 7b. Only the modules link it (`make_time_windows`, `hits_per_window`); it
-links only the tracker types and the common types. The two time tests it held at step 7b, `in_half_open_interval` and
-`in_closed_interval`, are in the unnamed namespaces of `triplet_seeding.cpp` and `road_daf.cpp`, their only users,
-since the step "headers and libraries" (rule 11).
-
 Targets and folders, bottom to top:
 
 | Layer | Target | Kind | Folder |
 |---|---|---|---|
 | below | `settings_checks.h`, `settings_reader.h` | header only, no target | `include/common/utils` |
 | 0 | tracker types | header only, no target | `include/tracker` |
-| 0 | `sand_tracker_time_windows` | library | `src/data/tracker/time_windows` |
 | 1 | `sand_geoinfo` (`tracker_info`) | library, on main | `src/data/common/geoinfo` |
 | 2, 3 | `sand_tracker_kalman_engine`, global `sand::tracker::kalman::engine` | library | `src/data/tracker/kalman_engine`: the annealing filter in `kalman/`, the bridge in `kalman_bridge/` |
 | 2 | `sand_tracker_tracker_kalman` | library | `src/data/tracker/tracker_kalman` |
@@ -190,8 +179,8 @@ Targets and folders, bottom to top:
 Installed headers (rule 11 and 12), since the step "headers and libraries": for `sand_tracker_kalman_engine`
 `engine.hpp`, the core but `smoother.hpp` and the bridge; for `sand_tracker_seeding` `seed_builder.hpp` and
 `seed_fit_interface.hpp`; for `sand_tracker_validation_truth_comparison` `truth_comparison.hpp`, `association.hpp`,
-`comparison.hpp`, `statistics.hpp` and `output_files.hpp`; for `sand_tracker_time_windows` `time_windows.hpp`; for
-`sand_tracker_mc_truth` `mc_truth.hpp`. The other files of a library are reached by its tests in the build tree.
+`comparison.hpp`, `statistics.hpp` and `output_files.hpp`; for `sand_tracker_mc_truth` `mc_truth.hpp`. The other files
+of a library are reached by its tests in the build tree.
 
 **Library and class names go together.** ufw looks for the library of a module or global as `lib` followed by the
 class name with `::` replaced by `_` (for example `libsand_tracker_hit_builder.so` for `sand::tracker::hit_builder`).
@@ -253,7 +242,7 @@ Where step 7a departs from this page as it was, and why:
 - The empty-store assert of the hit builder (inventory C12) and the output-path errors of the validations (path that
   cannot be normalised, path claimed twice) are configuration errors and throw `std::invalid_argument`.
 
-### Layer 0: tracker types and time windows
+### Layer 0: tracker types
 
 **Tracker types** (`include/tracker`, header only). Data types only: no algorithm, no error reporting beyond the
 checks of the file format.
@@ -262,30 +251,11 @@ checks of the file format.
 |---|---|
 | `digi.h` | The drift digit of a wire |
 | `wire_hit.h` | A hit, `wire_hit`: a digit on a wire (digit, channel, TDC) and its crossing-time interval, in the shared store `tracker_hits_store`; a type of its own, not a `reco::hit` (issue 209) |
+| `spill_slice.h` | A slice of the spill: its interval of time and the keys of its hits (issue 211) |
 | `seed.h` | A seed: a state at a z, its covariance and the keys of its hits |
 | `track.h` | The fitted track of the file format: sites, hits on the track, fit summaries per hypothesis; `validate()` checks the format |
 
-The time windows themselves are `sand::reco::timeranges` (`include/common/timerange.h`). The former
-`include/tracker/time_windows.h` held no data type of its own (only the adapter `timed_hit` and two algorithms), so it
-left `include/tracker` as a whole for the library below (step 7b).
 `cluster.h` belongs to the clustering module, outside the chain.
-
-**Time windows library** (`sand_tracker_time_windows`, folder `src/data/tracker/time_windows`, namespace
-`sand::tracker`). The algorithms on hits and windows, used by the spill slicer, the seed finder and the track finder.
-
-| File | Purpose |
-|---|---|
-| `time_windows.hpp/.cpp` | The windows of a store (`make_time_windows`, before step 7b a header of the spill slicer folder) and the hits of each window (`hits_per_window`); in the unnamed namespace of the .cpp, the time order of the store (`timed_hit`, `time_ordered_hits`, until the step "headers and libraries" in `timed_hit.hpp/.cpp`) |
-
-The time tests were `seeding::time_in_window` and `finding::in_time_gate` (inventory D5) until step 7b. Both accept a time
-from `earliest - tolerance` up to `latest + tolerance`. The window test excludes the upper end, because a window
-is half-open; the gate on the crossing interval of a hit includes it. A single function cannot keep both behaviours,
-so they stay two functions, each named and documented for its convention: `in_half_open_interval` and
-`in_closed_interval`, side by side in `time_windows.hpp` at step 7b, in the unnamed namespaces of their only users
-(`triplet_seeding.cpp` and `road_daf.cpp`) since the step "headers and libraries".
-
-`make_time_windows` and `hits_per_window` state "every hit has a finite crossing interval" as a precondition and
-do not check it: the hit builder does. The range check of `margin` belongs to the spill slicer.
 
 ### Layer 1: geometry
 
@@ -403,7 +373,7 @@ Where step 3 departs from this page as it was, and why:
 - The direction of p_z of a seed (+1 or -1) is checked by the seed library in `to_kalman_state(seed)` and
   `set_seed_state`, and that of a track by the conversions: the shared state copy takes the arrays only, and each
   owner of a stored state checks its own direction.
-- `make_located_hit` does not check the key: the keys come from the store (`hits_per_window`, `key()`), which is their
+- `make_located_hit` does not check the key: the keys come from the store (`spill_slice::hits`, `key()`), which is their
   source. An unknown channel is refused by `wire_at()`.
 - The track finder kept its own `finding::plane` (z and station) until step 5. Since step 5 the road walks the planes
   of geoinfo (`finding::plane_list`, see layer 5).
@@ -493,10 +463,10 @@ Thin modules: they read their configuration, call the libraries and write their 
 
 | Module (target) | Files | Purpose |
 |---|---|---|
-| spill slicer (`sand_tracker_spill_slicer`) | `spill_slicer.hpp/.cpp` | Reads and checks `margin`, writes the time windows of the spill |
+| spill slicer (`sand_tracker_spill_slicer`) | `spill_slicer.hpp/.cpp`, `make_spill_slices.hpp/.cpp` | Reads and checks `margin`, divides the hits and writes the slices of the spill |
 | hit builder (`sand_tracker_hit_builder`, class `hit_builder`) | `hit_builder.hpp/.cpp` | Builds the store of hits from the digits; `make_hit`, a private static member function of the class, comes from the engine library and checks the hit it makes, its crossing interval included |
-| seed finder (`sand_tracker_seed_finder`) | `seed_finder.hpp/.cpp` | Calls the seed service on each window and writes the seeds |
-| track finder (`sand_tracker_track_finder`, class `track_finder`) | `track_finder.hpp/.cpp`, `finding.hpp/.cpp`, `road_daf.hpp/.cpp` (layer 5) | Reads the finding settings, calls `find_tracks` on each window with the seeds and the reseeding of the seed service, writes the tracks |
+| seed finder (`sand_tracker_seed_finder`) | `seed_finder.hpp/.cpp` | Calls the seed service on each slice and writes the seeds |
+| track finder (`sand_tracker_track_finder`, class `track_finder`) | `track_finder.hpp/.cpp`, `finding.hpp/.cpp`, `road_daf.hpp/.cpp` (layer 5) | Reads the finding settings, calls `find_tracks` on each slice with the seeds and the reseeding of the seed service, writes the tracks |
 
 ### Layer 7: validation
 
@@ -844,6 +814,23 @@ Kalman filter. The first piece of the new design gives each of them its own plac
 - **Session**: removed. The modules take field, material and settings from the globals and pass them to the functions,
   in a `propagation_setup` or a `fit_setup`. The engine has only `max_step` and the block `daf`; the largest slope is
   the constant `s_max_slope`.
+
+### Issue 211: the spill slice contains its hits
+
+The seed finder and the track finder divided the same hits again, each on its own, with `hits_per_window()`. Now the
+spill slicer divides them once, and the other processes read the result. Hits, seeds and tracks do not change:
+
+- **Type**: `sand::tracker::spill_slice`, in `include/tracker/spill_slice.h`: the interval of the slice and the keys of
+  its hits. The spill slicer produces a list of them, `spill_slices`, instead of `sand::reco::timeranges`.
+- **Algorithm**: `make_spill_slices()`, in the folder of the spill slicer, its only user. The library
+  `sand_tracker_time_windows` is removed, with `make_time_windows()`, `hits_per_window()` and `timed_hit`.
+- **Interval**: `latest` is the end of the last hit. It was the next double after it, because the windows were half
+  open; the time cut of the seeds is now closed at both ends, and `in_half_open_interval()` is `in_closed_interval()`.
+  `best` is the middle, as in `wire_hit`; it was the median of the hits, which no process read.
+- **Configuration**: the key `min_hits` of the spill slicer is removed (its value 1 discarded nothing), and a job that
+  still has it stops. The product and the requirement `timeranges` are now `slices`.
+
+The seeds keep the index of their slice in `seed::window` until the new seed finder.
 
 ## Open items
 

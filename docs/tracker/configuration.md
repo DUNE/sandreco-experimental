@@ -105,7 +105,7 @@ slicer in the framework test 510:
   {
     "sand::tracker::spill_slicer" : { "margin" : 10.0 },
     "reqs" : { "hits" : "tracker_hits_store" },
-    "prods" : { "timeranges" : "tracker_timeranges" }
+    "prods" : { "slices" : "tracker_slices" }
   }
 ]
 ```
