@@ -298,7 +298,7 @@ BOOST_AUTO_TEST_CASE(electrons_rejected) {
         rejected_until_issue_174([&] { propagate_to_plane(in, 1100., electron, t_tracker, {bf, *mb, max_step}); }));
     BOOST_CHECK(propagate_to_plane(in, 1100., mu, t_tracker, {bf, *mb, max_step}));
   }
-  BOOST_CHECK(propagate_to_plane_without_material(in, 1100., electron, bf, max_step));
+  BOOST_CHECK(detail::propagate_to_plane_without_material(in, 1100., electron, bf, max_step));
 }
 
 // Variance of the energy loss in a layer against the formulas written out with the PDG constants (K = 0.307075 MeV
@@ -394,7 +394,7 @@ BOOST_AUTO_TEST_CASE(qop_variance_after_a_layer) {
   auto const res                 = propagate_to_plane(in, 1000., mu, t_tracker, {bf, mb, max_step});
   BOOST_REQUIRE(res);
   // the material step as the propagator does it, to get its noise
-  auto const seg = propagate_to_plane_without_material(in, 500., mu, bf, max_step);
+  auto const seg = detail::propagate_to_plane_without_material(in, 500., mu, bf, max_step);
   BOOST_REQUIRE(seg);
   auto const mat = material_step(seg->state.par, graphite(500.), mu, +1, t_tracker);
   BOOST_REQUIRE(mat);
@@ -536,7 +536,7 @@ BOOST_AUTO_TEST_CASE(no_layer_crossed) {
   in.cov(state::X, state::TX) = 0.01;
   sand::material_map const empty({});
   sand::material_map const outside({graphite(-50.), graphite(0.), graphite(2000.)});
-  auto const ref = propagate_to_plane_without_material(in, 1500., mu, bf, max_step);
+  auto const ref = detail::propagate_to_plane_without_material(in, 1500., mu, bf, max_step);
   BOOST_REQUIRE(ref);
   for (auto* mb : {&empty, &outside}) {
     auto const res = propagate_to_plane(in, 1500., mu, t_tracker, {bf, *mb, max_step});
@@ -625,7 +625,7 @@ BOOST_AUTO_TEST_CASE(toy_pulls) {
     for (int k = 0; k < n; ++k) {
       state truth = in;
       for (auto const& l : layers) {
-        auto const r = propagate_to_plane_without_material(truth, l.z, pc.particle, bf, max_step);
+        auto const r = detail::propagate_to_plane_without_material(truth, l.z, pc.particle, bf, max_step);
         BOOST_REQUIRE(r);
         auto const ms = material_step(r->state.par, l, pc.particle, +1, track);
         BOOST_REQUIRE(ms);
@@ -647,7 +647,7 @@ BOOST_AUTO_TEST_CASE(toy_pulls) {
         double const e1       = after + std::sqrt(variance) * g_energy(rng_energy);
         truth.par[state::QOP] = q / std::sqrt(e1 * e1 - m * m);
       }
-      auto const end = propagate_to_plane_without_material(truth, z_end, pc.particle, bf, max_step);
+      auto const end = detail::propagate_to_plane_without_material(truth, z_end, pc.particle, bf, max_step);
       BOOST_REQUIRE(end);
       for (int i = 0; i < 5; ++i) {
         double const pull =
@@ -687,7 +687,7 @@ BOOST_AUTO_TEST_CASE(noise_follows_the_radiation_lengths) {
   BOOST_CHECK_EQUAL(half->state.par[state::QOP], whole->state.par[state::QOP]);
   // The material and the step of the setup are used: without layers, or with another step, the result differs
   auto const with    = propagate_to_plane(in, 1100., mu, lengths(1100.), {field, mb, step});
-  auto const without = propagate_to_plane_without_material(in, 1100., mu, field, step);
+  auto const without = detail::propagate_to_plane_without_material(in, 1100., mu, field, step);
   auto const coarse  = propagate_to_plane(in, 1100., mu, lengths(1100.), {field, mb, 200.});
   BOOST_REQUIRE(with && without && coarse);
   BOOST_CHECK_GT(std::abs(with->state.par[state::QOP]), std::abs(without->state.par[state::QOP]));

@@ -59,9 +59,9 @@
  * The derivation of these equations and of the Jacobian is in docs/kalman/propagation.md, sections "Propagator f"
  * and "Propagation matrix F".
  *
- * propagate_to_plane_without_material() solves these equations; propagate_to_plane() also crosses the layers of a
- * sand::material_model: energy loss and multiple scattering are applied at the centre of each layer (material_step.hpp;
- * docs/kalman/propagation.md, section "Material effects").
+ * detail::propagate_to_plane_without_material() solves these equations; propagate_to_plane() also crosses the layers of
+ * a sand::material_model: energy loss and multiple scattering are applied at the centre of each layer
+ * (material_step.hpp; docs/kalman/propagation.md, section "Material effects").
  */
 
 /**
@@ -78,10 +78,11 @@
  * @namespace sand::tracker::kalman::detail
  * @brief Helpers that are not part of the public interface of the library.
  *
- * The functions in this namespace (detail::derivatives(), detail::wire_distance(), detail::symmetrize()) are building
- * blocks of the public functions propagate_to_plane(), expected_tdc(), wire_side(), update() and smooth().
- * Reconstruction modules should not call them. They are declared in the headers, and not hidden in the .cpp files, only
- * because the standalone tests check them directly against analytic results, finite differences and exact expectations.
+ * The functions in this namespace (detail::derivatives(), detail::propagate_to_plane_without_material(),
+ * detail::wire_distance(), detail::symmetrize()) are building blocks of the public functions propagate_to_plane(),
+ * expected_tdc(), wire_side(), update() and smooth(). Reconstruction modules should not call them. They are
+ * declared in the headers, and not hidden in the .cpp files, only because the standalone tests check them directly
+ * against analytic results, finite differences and exact expectations.
  * See docs/kalman/usage.md, section "Public interface and namespace detail".
  */
 
@@ -123,29 +124,29 @@ namespace sand::tracker::kalman {
     void derivatives(const state::vector_t& s, int sigma, const sand::particle& particle, const sand::dir_3d& b,
                      state::vector_t& f, state::matrix_t& A);
 
-  } // namespace detail
+    /**
+     * @brief Propagate a state to the plane z through the magnetic field only, without material.
+     *
+     * The stretches of propagate_to_plane() between two layers.
+     *
+     * @param in       Initial state (its covariance is transported)
+     * @param z        Target plane [mm], upstream or downstream of in.z
+     * @param particle Particle (mass and |q|), used only for the time of flight (no effect for q/p = 0, where beta = 1)
+     * @param field    Magnetic field, read at each Runge-Kutta stage (field in T at a global position in mm)
+     * @param max_step Maximum Runge-Kutta step [mm], finite and positive (not checked)
+     * @return The propagated state, or nothing if the track becomes too steep (s_max_slope)
+     * @pre particle is charged, not checked
+     *
+     * The direction of motion is a property of the particle (in.motion) and is not changed by propagating to a
+     * plane on the other side: propagating a forward-going track to smaller z simply runs the equations backwards.
+     *
+     * See docs/kalman/propagation.md, section "Propagator f".
+     */
+    std::optional<propagation> propagate_to_plane_without_material(const state& in, double z,
+                                                                   const sand::particle& particle,
+                                                                   const sand::magnetic_field& field, double max_step);
 
-  /**
-   * @brief Propagate a state to the plane z through the magnetic field only, without material.
-   *
-   * Temporary: used by the seeds, until the new seed_finder, and inside propagate_to_plane().
-   *
-   * @param in       Initial state (its covariance is transported)
-   * @param z        Target plane [mm], upstream or downstream of in.z
-   * @param particle Particle (mass and |q|), used only for the time of flight (no effect for q/p = 0, where beta = 1)
-   * @param field    Magnetic field, read at each Runge-Kutta stage (field in T at a global position in mm)
-   * @param max_step Maximum Runge-Kutta step [mm], finite and positive (not checked)
-   * @return The propagated state, or nothing if the track becomes too steep (s_max_slope)
-   * @pre particle is charged, not checked
-   *
-   * The direction of motion is a property of the particle (in.motion) and is not changed by propagating to a
-   * plane on the other side: propagating a forward-going track to smaller z simply runs the equations backwards.
-   *
-   * See docs/kalman/propagation.md, section "Propagator f".
-   */
-  std::optional<propagation> propagate_to_plane_without_material(const state& in, double z,
-                                                                 const sand::particle& particle,
-                                                                 const sand::magnetic_field& field, double max_step);
+  } // namespace detail
 
   /**
    * @brief Propagate a state to the plane z through the magnetic field and the material.
@@ -168,7 +169,8 @@ namespace sand::tracker::kalman {
    *
    * The covariance is accumulated step by step as C <- F_k C F_k^T + Q_k, so the returned covariance includes the
    * noise. The jacobian is the product of all the Jacobians, field and material steps, without noise, as the smoother
-   * expects. With no layers crossed the result is the one of propagate_to_plane_without_material(), bit for bit.
+   * expects. With no layers crossed the result is the one of detail::propagate_to_plane_without_material(),
+   * bit for bit.
    *
    * See docs/kalman/propagation.md, section "Material effects".
    */

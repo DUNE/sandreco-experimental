@@ -84,32 +84,36 @@ namespace sand::tracker::kalman {
 
   } // namespace
 
-  std::optional<propagation> propagate_to_plane_without_material(const state& in, double z_target,
-                                                                 const sand::particle& particle,
-                                                                 const sand::magnetic_field& field, double max_step) {
-    double const path = z_target - in.z;
-    int const steps   = std::max(1, static_cast<int>(std::ceil(std::abs(path) / max_step)));
-    double const step = path / steps;
-    int const sigma   = sign(in.motion);
+  namespace detail {
 
-    propagation res;
-    res.jacobian      = ROOT::Math::SMatrixIdentity();
-    state::vector_t s = in.par;
-    double z          = in.z;
-    for (int i = 0; i < steps; ++i) {
-      runge_kutta_step(s, res.jacobian, z, step, sigma, particle, field);
-      z += step;
-      if (std::abs(s[state::TX]) > s_max_slope || std::abs(s[state::TY]) > s_max_slope) {
-        return std::nullopt;
+    std::optional<propagation> propagate_to_plane_without_material(const state& in, double z_target,
+                                                                   const sand::particle& particle,
+                                                                   const sand::magnetic_field& field, double max_step) {
+      double const path = z_target - in.z;
+      int const steps   = std::max(1, static_cast<int>(std::ceil(std::abs(path) / max_step)));
+      double const step = path / steps;
+      int const sigma   = sign(in.motion);
+
+      propagation res;
+      res.jacobian      = ROOT::Math::SMatrixIdentity();
+      state::vector_t s = in.par;
+      double z          = in.z;
+      for (int i = 0; i < steps; ++i) {
+        runge_kutta_step(s, res.jacobian, z, step, sigma, particle, field);
+        z += step;
+        if (std::abs(s[state::TX]) > s_max_slope || std::abs(s[state::TY]) > s_max_slope) {
+          return std::nullopt;
+        }
       }
+
+      res.state.z      = z_target;
+      res.state.par    = s;
+      res.state.motion = in.motion;
+      res.state.cov    = ROOT::Math::Similarity(res.jacobian, in.cov);
+      return res;
     }
 
-    res.state.z      = z_target;
-    res.state.par    = s;
-    res.state.motion = in.motion;
-    res.state.cov    = ROOT::Math::Similarity(res.jacobian, in.cov);
-    return res;
-  }
+  } // namespace detail
 
   std::optional<propagation> propagate_to_plane(const state& in, double z_target, const sand::particle& particle,
                                                 double radiation_lengths, const propagation_setup& setup) {
@@ -122,7 +126,7 @@ namespace sand::tracker::kalman {
     state::matrix_t jacobian = ROOT::Math::SMatrixIdentity();
     for (auto const& layer : setup.material.crossed_layers(in.position(), in.direction(), z_target)) {
       auto const at_layer =
-          propagate_to_plane_without_material(current, layer.z, particle, setup.field, setup.max_step);
+          detail::propagate_to_plane_without_material(current, layer.z, particle, setup.field, setup.max_step);
       if (!at_layer) {
         return std::nullopt;
       }
@@ -135,7 +139,7 @@ namespace sand::tracker::kalman {
       current.cov = ROOT::Math::Similarity(effects->F, at_layer->state.cov) + effects->noise;
       jacobian    = effects->F * at_layer->jacobian * jacobian;
     }
-    auto last = propagate_to_plane_without_material(current, z_target, particle, setup.field, setup.max_step);
+    auto last = detail::propagate_to_plane_without_material(current, z_target, particle, setup.field, setup.max_step);
     if (last) {
       last->jacobian = last->jacobian * jacobian;
     }

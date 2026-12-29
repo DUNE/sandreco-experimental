@@ -136,7 +136,7 @@ namespace {
       if (skip.count(planes[p].station_index) != 0) {
         continue;
       }
-      auto const at = kf::propagate_to_plane_without_material(truth, planes[p].z, s_pion, field, s_max_step);
+      auto const at = kf::detail::propagate_to_plane_without_material(truth, planes[p].z, s_pion, field, s_max_step);
       if (!at) {
         continue;
       }
@@ -176,7 +176,7 @@ namespace {
   sand::tracker::seed make_seed(const state& truth, double z, const sand::magnetic_field& field,
                                 const std::vector<kf::located_hit>& hits, double qop_scale = 1.,
                                 double qop_sigma = 0.1) {
-    auto const at = kf::propagate_to_plane_without_material(truth, z, s_pion, field, s_max_step);
+    auto const at = kf::detail::propagate_to_plane_without_material(truth, z, s_pion, field, s_max_step);
     BOOST_TEST_REQUIRE(at.has_value());
     state st                         = at->state;
     double const true_qop            = st.par[state::QOP];
@@ -522,7 +522,7 @@ BOOST_AUTO_TEST_CASE(road_daf_with_a_short_first_road) {
   BOOST_TEST(c->track.sites.size() == planes.size());
   BOOST_TEST(hits_above(c->track, 0.5) == track.size());
   auto const& first = c->track.fit.states.front();
-  auto const at     = kf::propagate_to_plane_without_material(truth, first.z, s_pion, field, s_max_step);
+  auto const at     = kf::detail::propagate_to_plane_without_material(truth, first.z, s_pion, field, s_max_step);
   BOOST_TEST_REQUIRE(at.has_value());
   double const pull =
       (first.par[state::QOP] - at->state.par[state::QOP]) / std::sqrt(first.cov(state::QOP, state::QOP));
@@ -677,7 +677,8 @@ BOOST_AUTO_TEST_CASE(assigned_hits_and_distinct_wires) {
   std::vector<sand::tracker::seed> const input{t.seed_a};
   // Plane 12 (not a hit of the seed): the hit of a replaced by one on a wire through the crossing point of the track
   auto a        = t.a;
-  auto const at = kf::propagate_to_plane_without_material(t.truth_a, t.planes[12].z, s_pion, t.field, s_max_step);
+  auto const at =
+      kf::detail::propagate_to_plane_without_material(t.truth_a, t.planes[12].z, s_pion, t.field, s_max_step);
   BOOST_TEST_REQUIRE(at.has_value());
   double const al = s_angles[12 % 3];
   double const c  = -std::sin(al) * at->state.x() + std::cos(al) * at->state.y();
@@ -795,7 +796,7 @@ BOOST_AUTO_TEST_CASE(shared_hits) {
   // second does not get it; with sharing it does
   two_tracks t;
   auto const& planes = t.planes;
-  auto const at      = kf::propagate_to_plane_without_material(t.truth_a, planes[15].z, s_pion, t.field, s_max_step);
+  auto const at = kf::detail::propagate_to_plane_without_material(t.truth_a, planes[15].z, s_pion, t.field, s_max_step);
   BOOST_TEST_REQUIRE(at.has_value());
   auto const& sa        = at->state;
   auto const& wa        = *t.a[15].wire;
