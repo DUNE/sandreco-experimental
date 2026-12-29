@@ -40,8 +40,8 @@ namespace {
   /// A state with a different value, without a short decimal form, in every element.
   state make_state(int seed) {
     state s;
-    s.z         = seed + 1. / 3.;
-    s.motion    = seed % 2 == 0 ? sand::tracker::z_direction::downstream : sand::tracker::z_direction::upstream;
+    s.z      = seed + 1. / 3.;
+    s.motion = seed % 2 == 0 ? sand::tracker::z_direction::downstream : sand::tracker::z_direction::upstream;
     for (unsigned int i = 0; i < state::s_dim; ++i) {
       s.par[i] = (seed + 1) * (i + 1) / 7.;
       for (unsigned int j = 0; j <= i; ++j) {

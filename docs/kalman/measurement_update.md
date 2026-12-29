@@ -219,17 +219,18 @@ cell, is chosen by the caller: pitch^2 / 12 is the variance of a flat distributi
 max_radius^2 / 3 that of a flat distribution over a cell of radius max_radius.
 
 **Implementation.** `wire_calibration::time_resolution`, configured in `sand::tracker::tracker_calibration`; the caller
-passes its square to `update()`, as the variance of the `measurement` ([How a module uses it](usage.md#how-a-module-uses-it)). The
-pulls of the [toy fits](validation.md#toy-fits), which smear the TDC time with sigma_t and fit with V = sigma_t^2, check
-it.
+passes its square to `update()`, as the variance of the `measurement`
+([How a module uses it](usage.md#how-a-module-uses-it)). The pulls of the [toy fits](validation.md#toy-fits), which
+smear the TDC time with sigma_t and fit with V = sigma_t^2, check it.
 
 **Approximations.** sigma_t does not depend on the distance from the wire.
 
 ## Gain K and update
 
-**Definition.** `update(state, expected, measured)` adds one scalar measurement, a `measurement` { `value`, `variance` }, to the predicted state (x_{k|k-1}, C_{k|k-1}) on the measurement plane k, and returns the updated
-state. The `expected_measurement` gives the predicted value, predicted = h_k(x_{k|k-1}), and the row H. The gain K is
-the 6 x 1 vector that sets how much the residual moves each parameter.
+**Definition.** `update(state, expected, measured)` adds one scalar measurement, a `measurement` { `value`, `variance`
+}, to the predicted state (x_{k|k-1}, C_{k|k-1}) on the measurement plane k, and returns the updated state. The
+`expected_measurement` gives the predicted value, predicted = h_k(x_{k|k-1}), and the row H. The gain K is the 6 x 1
+vector that sets how much the residual moves each parameter.
 
 **Formula.**
 

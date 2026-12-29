@@ -33,17 +33,17 @@ namespace sand::tracker::kalman {
    * \par Configuration
    * Key `"sand::tracker::kalman::engine"` in the `"globals"` section of the job.
    *
-   * | Parameter Name                | Type       | Unit  | Description                                                    |
-   * |-------------------------------|------------|-------|----------------------------------------------------------------|
-   * | `max_step`                    | `double`   | mm    | Maximum Runge-Kutta step.                                      |
-   * | `daf.temperatures`            | `double[]` |       | Annealing schedule of the DAF, one pass per temperature.       |
-   * | `daf.chi2_cut`                | `double`   |       | Cutoff chi2 of the DAF weights.                                |
-   * | `daf.max_iterations`          | `int`      |       | Maximum number of extra DAF passes at T = 1.                   |
-   * | `daf.convergence_threshold`   | `double`   |       | Largest change of a weight at convergence.                     |
-   * | `daf.min_weight`              | `double`   |       | Candidates with a weight not above it are left out.            |
-   * | `daf.anneal_variance`         | `bool`     |       | Update with variance T V / w (false: V / w).                   |
-   * | `daf.initial_weights`         | `string`   |       | Weights of the first pass: `"equal"` or `"prediction"`.        |
-   * | `daf.final_prior_scale`       | `double`   |       | Seed covariance factor of the final pass (1: no final pass).   |
+   * | Parameter Name              | Type       | Unit  | Description                                                  |
+   * |-----------------------------|------------|-------|--------------------------------------------------------------|
+   * | `max_step`                  | `double`   | mm    | Maximum Runge-Kutta step.                                    |
+   * | `daf.temperatures`          | `double[]` |       | Annealing schedule of the DAF, one pass per temperature.     |
+   * | `daf.chi2_cut`              | `double`   |       | Cutoff chi2 of the DAF weights.                              |
+   * | `daf.max_iterations`        | `int`      |       | Maximum number of extra DAF passes at T = 1.                 |
+   * | `daf.convergence_threshold` | `double`   |       | Largest change of a weight at convergence.                   |
+   * | `daf.min_weight`            | `double`   |       | Candidates with a weight not above it are left out.          |
+   * | `daf.anneal_variance`       | `bool`     |       | Update with variance T V / w (false: V / w).                 |
+   * | `daf.initial_weights`       | `string`   |       | Weights of the first pass: `"equal"` or `"prediction"`.      |
+   * | `daf.final_prior_scale`     | `double`   |       | Seed covariance factor of the final pass (1: no final pass). |
    *
    * Every key is required: every tunable parameter comes from the configuration, and neither the engine nor
    * daf_config has default values.

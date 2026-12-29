@@ -286,8 +286,8 @@ BOOST_AUTO_TEST_CASE(failed_fit) {
   track trk{mu, ev.sites, {}};
   auto bad_seed      = ev.seed;
   // Sites in increasing z: not along the motion of a seed going towards smaller z
-  bad_seed.motion    = z_direction::upstream;
-  auto const out     = daf_fit(trk, bad_seed, {{ev.bf, ev.mb, max_step}, standard_daf()});
+  bad_seed.motion = z_direction::upstream;
+  auto const out  = daf_fit(trk, bad_seed, {{ev.bf, ev.mb, max_step}, standard_daf()});
   BOOST_REQUIRE(out.status == daf_status::invalid_input);
   auto const t = to_tracker_track(trk, out, 13, z_direction::downstream, fit_direction::along_motion, ev.hits);
   BOOST_CHECK(t.status == tracker_track::fit_status::invalid_input);

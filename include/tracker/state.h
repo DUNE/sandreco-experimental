@@ -36,9 +36,9 @@ namespace sand::tracker {
     using sym_matrix_t =
         ROOT::Math::SMatrix<double, s_dim, s_dim, ROOT::Math::MatRepSym<double, s_dim>>; ///< Covariance
 
-    double z{0};        ///< Reference plane [mm]
-    vector_t par{};     ///< (x, y, tx, ty, q/p, t)
-    sym_matrix_t cov{}; ///< Covariance of par
+    double z{0};                                 ///< Reference plane [mm]
+    vector_t par{};                              ///< (x, y, tx, ty, q/p, t)
+    sym_matrix_t cov{};                          ///< Covariance of par
     z_direction motion{z_direction::downstream}; ///< Direction of motion along z, the sign of p_z
 
     double x() const { return par[X]; }     ///< Position x on the plane [mm]

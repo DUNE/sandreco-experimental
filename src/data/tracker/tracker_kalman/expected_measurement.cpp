@@ -26,8 +26,8 @@ namespace sand::tracker::kalman {
 
       double const vv = 1. + par[state::TX] * par[state::TX] + par[state::TY] * par[state::TY]; // v . v
       double const uv = ux * par[state::TX] + uy * par[state::TY];                              // u . v
-      double const du = dx * ux + dy * uy;                          // Delta . u
-      double const dv = dx * par[state::TX] + dy * par[state::TY];  // Delta . v
+      double const du = dx * ux + dy * uy;                                                      // Delta . u
+      double const dv = dx * par[state::TX] + dy * par[state::TY];                              // Delta . v
       L               = (du - dv * uv / vv) / (1. - uv * uv / vv);
     }
 
@@ -48,10 +48,10 @@ namespace sand::tracker::kalman {
     // tx and ty through t_u and t_n; q/p does not enter.
     auto const [ux, uy, nx, ny] = axes_of(wire);
     double const b              = nx * (s.x() - wire.head.x()) + ny * (s.y() - wire.head.y());
-    double const tu   = ux * s.tx() + uy * s.ty();
-    double const tn   = nx * s.tx() + ny * s.ty();
-    double const rho2 = 1. + tn * tn;
-    double const rho  = std::sqrt(rho2);
+    double const tu             = ux * s.tx() + uy * s.ty();
+    double const tn             = nx * s.tx() + ny * s.ty();
+    double const rho2           = 1. + tn * tn;
+    double const rho            = std::sqrt(rho2);
 
     double const dd_db  = 1. / rho;
     double const dd_dtn = -b * tn / (rho2 * rho);

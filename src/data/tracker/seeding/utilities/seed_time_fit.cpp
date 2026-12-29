@@ -64,9 +64,9 @@ namespace sand::tracker::seeding {
         r.reason = "no wires";
         return r;
       }
-      state p                 = start;
-      p.cov                   = state::sym_matrix_t();
-      p.par[state::T]         = 0.;
+      state p         = start;
+      p.cov           = state::sym_matrix_t();
+      p.par[state::T] = 0.;
       // First time: median of the times of the wires with the initial state
       auto e = evaluate(p, wires, field, max_step);
       if (!e) {

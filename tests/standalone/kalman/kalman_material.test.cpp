@@ -346,7 +346,7 @@ BOOST_AUTO_TEST_CASE(material_step_qop_noise) {
       par[state::TX]  = 0.2;
       par[state::TY]  = -0.3;
       par[state::QOP] = qop;
-      auto const res = material_step(par, l, particle, +1, t_tracker);
+      auto const res  = material_step(par, l, particle, +1, t_tracker);
       BOOST_REQUIRE(res);
       double const len = layer_path_length(l, par[state::TX], par[state::TY]);
       // The middle energy of the library, bit for bit: the scattering noise below is compared exactly
@@ -416,7 +416,7 @@ BOOST_AUTO_TEST_CASE(qop_noise_both_directions) {
     par[state::TX]  = 0.1;
     par[state::TY]  = 0.2;
     par[state::QOP] = 1. / 400.;
-    auto const fw = material_step(par, l, particle, +1, t_tracker);
+    auto const fw   = material_step(par, l, particle, +1, t_tracker);
     BOOST_REQUIRE(fw);
     auto const bw = material_step(fw->par, l, particle, -1, t_tracker);
     BOOST_REQUIRE(bw);
@@ -738,7 +738,7 @@ BOOST_AUTO_TEST_CASE(implicit_midpoint_iterations) {
       BOOST_CHECK(std::abs(e1 - (e0 - sign * len * dedx(em, c.particle))) <= 1e-14 * e0 + 8. * s_eps * e0);
       // and it is the energy of the material step
       state::vector_t par;
-      par[state::QOP] = 1. / c.p;
+      par[state::QOP]    = 1. / c.p;
       auto const effects = material_step(par, l, c.particle, sign, t_tracker);
       BOOST_REQUIRE(effects);
       BOOST_CHECK(within_roundings(energy_of(effects->par[state::QOP], c.particle), e1, 100.));

@@ -49,8 +49,10 @@ scale factor, so that candidates far above the cutoff get weight 0 instead of 0 
 One pass for each temperature T of the schedule (`temperatures`):
 
 1. weights at T from the smoothed states of the previous pass. The first pass uses the initial weights (see below);
-2. filter: propagate site by site in the order of the sites, with the material. At each site, update with every candidate whose weight
-   is above `min_weight`, one after the other, with `update()` and variance T V / w ([Gain K and update](measurement_update.md#gain-k-and-update)). With `anneal_variance = false` the variance is V / w at every temperature; the weights are the same;
+2. filter: propagate site by site in the order of the sites, with the material. At each site, update with every
+   candidate whose weight is above `min_weight`, one after the other, with `update()` and variance T V / w
+   ([Gain K and update](measurement_update.md#gain-k-and-update)). With `anneal_variance = false` the variance is V / w
+   at every temperature; the weights are the same;
 3. Rauch-Tung-Striebel smoother over the pass ([Smoother](measurement_update.md#smoother)).
 
 After the schedule, passes at T = 1 are repeated until the weights computed from the last pass differ from those it

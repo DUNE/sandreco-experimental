@@ -17,7 +17,7 @@ namespace sand::tracker::kalman {
       double const ax = tx * ty * b.x() - (1. + tx * tx) * b.y() + ty * b.z();
       double const ay = (1. + ty * ty) * b.x() - tx * ty * b.y() - tx * b.z();
       double const mq = particle.mass / std::abs(particle.charge); // m/|q|: 1/beta = sqrt(1 + m^2/p^2), p = |q|/|q/p|
-      double const g  = std::sqrt(1. + mq * mq * q * q); // 1/beta
+      double const g  = std::sqrt(1. + mq * mq * q * q);           // 1/beta
       double const kq = sigma * s_kappa * q;
 
       f[state::X]   = tx;
@@ -53,10 +53,10 @@ namespace sand::tracker::kalman {
     propagation res;
     res.jacobian      = ROOT::Math::SMatrixIdentity();
     state::vector_t s = in.par;
-    double z        = in.z;
-    double const L  = z_target - z;
+    double z          = in.z;
+    double const L    = z_target - z;
     int const nst     = std::max(1, static_cast<int>(std::ceil(std::abs(L) / max_step)));
-    double const h  = L / nst;
+    double const h    = L / nst;
     int const sigma   = sign(in.motion);
 
     // Stage i (notation of docs/kalman/propagation.md): the field b_i is read at the position of the stage state,

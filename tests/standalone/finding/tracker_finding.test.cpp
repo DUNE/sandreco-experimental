@@ -839,7 +839,7 @@ BOOST_AUTO_TEST_CASE(shared_hits) {
   double const rho_a    = std::sqrt(1. + sa.par[state::TY] * sa.par[state::TY]);
   double const rho_b    = std::sqrt(1. + cross.par[state::TY] * cross.par[state::TY]);
   cross.par[state::Y]   = wa.head.y() - c_a * rho_b / rho_a; // the same distance of closest approach, other side
-  auto const b_all   = particle_hits(cross, planes, t.field, 100, true);
+  auto const b_all      = particle_hits(cross, planes, t.field, 100, true);
   BOOST_TEST_REQUIRE(b_all.size() == planes.size());
   // The hit of a on plane 15 fits b: the same drift distance and time; the closest point along the wire moves by
   // tx (Delta . v) / |v|^2 < 0.02 x 25 mm < 1 mm (tx of a and b 0.02, |Delta . v| below the cell size times the slope
