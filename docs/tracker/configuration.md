@@ -17,7 +17,7 @@ are written once, in the Configuration section of the Doxygen block of the modul
   sand::tracker::spill_slicer: missing required key 'margin'.
   sand::tracker::seeding::seed_builder: missing required key 'points.max_chi2'.
   sand::tracker::seeding::seed_builder: 'covariance.sigma_x' must be a finite number > 0, got 0.
-  sand::tracker::spill_slicer: 'min_hits' must be an integer in [1, 18446744073709551615], got 0.
+  sand::tracker::spill_slicer: 'margin' must be a finite number >= 0, got -1.
   ```
 
   The reader converts nothing: an integer key rejects 2.7, `true` and, for a count, a negative value, rather than
@@ -103,7 +103,7 @@ slicer in the framework test 510:
 ```json
 "run" : [
   {
-    "sand::tracker::spill_slicer" : { "margin" : 10.0, "min_hits" : 1 },
+    "sand::tracker::spill_slicer" : { "margin" : 10.0 },
     "reqs" : { "hits" : "tracker_hits_store" },
     "prods" : { "timeranges" : "tracker_timeranges" }
   }

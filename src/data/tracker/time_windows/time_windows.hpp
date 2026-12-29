@@ -36,26 +36,23 @@ namespace sand::tracker {
    *    number of hits).
    *
    * The windows are ordered and disjoint by construction: a window starts more than `margin` after the end of the
-   * previous one. Each hit has the start of its interval in exactly one window, unless its window has fewer than
-   * `min_hits` hits and is dropped.
+   * previous one. Each hit has the start of its interval in exactly one window.
    *
-   * @param hits     The store of tracker hits
-   * @param margin   Largest gap [ns] between the end of a window and the start of a hit that still joins it; >= 0
-   * @param min_hits Smallest number of hits of a window that is kept; >= 1
+   * @param hits   The store of tracker hits
+   * @param margin Largest gap [ns] between the end of a window and the start of a hit that still joins it; >= 0
    * @return The windows, ordered by time; none without hits
-   * @pre margin finite and >= 0, min_hits >= 1: not checked here, their owner (sand::tracker::spill_slicer) checks
-   *      them at configuration
+   * @pre margin finite and >= 0: not checked here, its owner (sand::tracker::spill_slicer) checks it at configuration
    * @pre the crossing interval of every hit is finite (earliest, best and latest): not checked here, the hit builder
    *      checks it as it makes each hit (make_hit())
    */
-  std::vector<reco::timerange> make_time_windows(const tracker_hits& hits, double margin, std::size_t min_hits);
+  std::vector<reco::timerange> make_time_windows(const tracker_hits& hits, double margin);
 
   /**
    * @brief The keys of the hits of each time window.
    *
    * The hits are ordered as in make_time_windows() and sliced with sand::reco::timeslicer::slice_disjoint(): a hit
    * belongs to the window [earliest, latest) that contains the start of its crossing interval, and to at most one
-   * window. A hit outside every window (for example in a window dropped by the `min_hits` of the slicer) is in none.
+   * window. A hit outside every window is in none.
    *
    * @param hits    The store of tracker hits
    * @param windows The time windows: ordered and disjoint, as sand::tracker::spill_slicer makes them

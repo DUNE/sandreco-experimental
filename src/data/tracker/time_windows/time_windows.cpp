@@ -57,18 +57,16 @@ namespace sand::tracker {
 
   } // namespace
 
-  std::vector<reco::timerange> make_time_windows(const tracker_hits& hits, double margin, std::size_t min_hits) {
+  std::vector<reco::timerange> make_time_windows(const tracker_hits& hits, double margin) {
     std::vector<reco::timerange> windows;
     auto const refs = time_ordered_hits(hits);
     std::vector<double> bests;
 
     // Close the window of the hits in bests, from earliest to the end `end`
     auto const close = [&](double earliest, double end) {
-      if (bests.size() >= min_hits) {
-        // Both central values are in [earliest, end]: so is their midpoint 0.5 * (a + b), the rounding being monotonic
-        double const best = TMath::Median(static_cast<Long64_t>(bests.size()), bests.data());
-        windows.emplace_back(best, earliest, std::nextafter(end, std::numeric_limits<double>::infinity()));
-      }
+      // Both central values are in [earliest, end]: so is their midpoint 0.5 * (a + b), the rounding being monotonic
+      double const best = TMath::Median(static_cast<Long64_t>(bests.size()), bests.data());
+      windows.emplace_back(best, earliest, std::nextafter(end, std::numeric_limits<double>::infinity()));
       bests.clear();
     };
 

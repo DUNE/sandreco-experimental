@@ -22,7 +22,7 @@ required, and the Configuration section gives the type, unit, range, reference v
 
 ```json
 {
-  "sand::tracker::spill_slicer" : { "margin" : 10.0, "min_hits" : 1 },
+  "sand::tracker::spill_slicer" : { "margin" : 10.0 },
   "reqs" : { "hits" : "tracker_hits_store" },
   "prods" : { "timeranges" : "tracker_timeranges" }
 }
@@ -51,9 +51,8 @@ width of the intervals.
      an even number of hits.
 
 The windows are ordered and disjoint by construction (a window starts more than `margin` after the end of the previous
-one), and each hit belongs, by the start of its interval, to exactly one window; its whole interval is inside it. A
-window with fewer than `min_hits` hits is dropped, and its hits are in no window. Every hit
-has a finite crossing interval: the hit builder checks it as it makes the hit, and the windows rely on it.
+one), and each hit belongs, by the start of its interval, to exactly one window; its whole interval is inside it. Every
+hit has a finite crossing interval: the hit builder checks it as it makes the hit, and the windows rely on it.
 
 **Choice of `best`.** The median of the best times of the hits is insensitive to the few hits far from the bulk of the
 window (a late particle that joins it, a hit at the edge of a window that merges two groups), which a midpoint of the
@@ -157,12 +156,12 @@ for (std::size_t w = 0; w < windows.size(); ++w) {
 
 - `tracker_time_windows` (standalone, `tests/standalone/time_windows`, links the library): the algorithm and the
   adapter on constructed hits: overlapping and separate intervals, a gap below, at and above the margin, identical
-  start times (order by key), a single hit, an empty store, `min_hits`, invalid windows. The two time tests,
+  start times (order by key), a single hit, an empty store, invalid windows. The two time tests,
   `in_half_open_interval` of the triplet seeder and `in_closed_interval` of the road, are in the unnamed namespaces of
   `triplet_seeding.cpp` and `road_daf.cpp`: the tests of the seeder and of the finding reach them through the chain.
 - `tracker_spill_slicer_config` (standalone, `tests/standalone/spill_slicer`): the configuration of the module; valid values are accepted;
-  a configuration that is not an object, a missing `margin` or `min_hits`, and invalid values of `margin` (negative,
-  NaN, infinite, not a number) and `min_hits` (below 1, not an integer) are rejected with `std::invalid_argument`.
+  a configuration that is not an object, a missing `margin`, an unknown key and invalid values of `margin` (negative,
+  NaN, infinite, not a number) are rejected with `std::invalid_argument`.
 - `510_tracker_spill_slicer` and `511_tracker_spill_slicer_rerun` (framework): digitization, `hit_builder`
   and the slicer on the first three events of the test sample of the image; each has one window that contains all its
   hits, the windows agree with an independent check of the rules above, and a second run of the chain gives the same

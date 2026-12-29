@@ -6,8 +6,6 @@
 
 #include <ufw/process.hpp>
 
-#include <cstddef>
-
 namespace sand::tracker {
 
   /// Time windows of the spill from the crossing intervals of the tracker hits, without changing the hits. See the .cpp.
@@ -18,11 +16,8 @@ namespace sand::tracker {
     void run() override;
 
    private:
-    // No defaults: the settings start not set (common/utils/settings_checks.h), which configure() rejects, and come
-    // from the keys
+    // No default: the setting starts not set (common/utils/settings_checks.h) and comes from the key
     double m_margin{sand::utils::s_nan}; ///< Key margin: largest gap [ns] of a hit that joins a window, >= 0
-    std::size_t m_min_hits{
-        sand::utils::s_unset_count}; ///< Key min_hits: smallest number of hits of a kept window, >= 1
   };
 
 } // namespace sand::tracker

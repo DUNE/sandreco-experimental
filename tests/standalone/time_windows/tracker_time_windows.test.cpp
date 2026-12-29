@@ -65,13 +65,13 @@ namespace {
 
 BOOST_AUTO_TEST_CASE(empty_store_gives_no_window) {
   tracker_hits const store;
-  BOOST_TEST(make_time_windows(store, 25., 1).empty());
+  BOOST_TEST(make_time_windows(store, 25.).empty());
   BOOST_TEST(hits_per_window(store, sand::reco::timeranges{}).empty());
 }
 
 BOOST_AUTO_TEST_CASE(single_hit_gives_one_window_with_its_interval) {
   auto const store = make_store({{100., 400.}});
-  auto const w     = make_time_windows(store, 0., 1);
+  auto const w     = make_time_windows(store, 0.);
   BOOST_TEST_REQUIRE(w.size() == 1u);
   BOOST_TEST(w[0].earliest() == 100.);
   BOOST_TEST(w[0].latest() == after(400.)); // half-open: the end of the hit is inside
@@ -84,7 +84,7 @@ BOOST_AUTO_TEST_CASE(single_hit_gives_one_window_with_its_interval) {
 BOOST_AUTO_TEST_CASE(overlapping_intervals_merge) {
   // A chain: each interval overlaps the previous one only
   auto const store = make_store({{0., 100.}, {50., 150.}, {140., 300.}});
-  auto const w     = make_time_windows(store, 0., 1);
+  auto const w     = make_time_windows(store, 0.);
   BOOST_TEST_REQUIRE(w.size() == 1u);
   BOOST_TEST(w[0].earliest() == 0.);
   BOOST_TEST(w[0].latest() == after(300.));
@@ -94,7 +94,7 @@ BOOST_AUTO_TEST_CASE(overlapping_intervals_merge) {
 BOOST_AUTO_TEST_CASE(end_of_window_is_the_largest_end_of_its_hits) {
   // The long first interval keeps the window open past the end of the short ones
   auto const store = make_store({{0., 500.}, {10., 20.}, {400., 450.}, {510., 600.}, {700., 710.}});
-  auto const w     = make_time_windows(store, 25., 1);
+  auto const w     = make_time_windows(store, 25.);
   BOOST_TEST_REQUIRE(w.size() == 2u);
   BOOST_TEST(w[0].earliest() == 0.);
   BOOST_TEST(w[0].latest() == after(600.)); // 510 starts 10 ns after 500
@@ -103,14 +103,14 @@ BOOST_AUTO_TEST_CASE(end_of_window_is_the_largest_end_of_its_hits) {
 }
 
 BOOST_AUTO_TEST_CASE(touching_intervals_merge_with_zero_margin) {
-  auto const w = make_time_windows(make_store({{0., 100.}, {100., 200.}}), 0., 1);
+  auto const w = make_time_windows(make_store({{0., 100.}, {100., 200.}}), 0.);
   BOOST_TEST_REQUIRE(w.size() == 1u);
   BOOST_TEST(w[0].latest() == after(200.));
 }
 
 BOOST_AUTO_TEST_CASE(separate_intervals_give_separate_windows) {
   auto const store = make_store({{200., 300.}, {0., 100.}}); // not in time order in the store
-  auto const w     = make_time_windows(store, 0., 1);
+  auto const w     = make_time_windows(store, 0.);
   BOOST_TEST_REQUIRE(w.size() == 2u);
   BOOST_TEST(w[0].earliest() == 0.);
   BOOST_TEST(w[0].latest() == after(100.));
@@ -127,16 +127,16 @@ BOOST_AUTO_TEST_CASE(separate_intervals_give_separate_windows) {
 BOOST_AUTO_TEST_CASE(gap_versus_margin) {
   // Gap of 10 ns between the end of the first interval and the start of the second
   auto const store = make_store({{0., 100.}, {110., 200.}});
-  BOOST_TEST(make_time_windows(store, 25., 1).size() == 1u);                     // gap smaller than the margin
-  BOOST_TEST(make_time_windows(store, 10., 1).size() == 1u);                     // gap equal to the margin joins
-  BOOST_TEST(make_time_windows(store, std::nextafter(10., 0.), 1).size() == 2u); // gap just above the margin
-  BOOST_TEST(make_time_windows(store, 5., 1).size() == 2u);                      // gap larger than the margin
-  BOOST_TEST(make_time_windows(store, 0., 1).size() == 2u);
+  BOOST_TEST(make_time_windows(store, 25.).size() == 1u);                     // gap smaller than the margin
+  BOOST_TEST(make_time_windows(store, 10.).size() == 1u);                     // gap equal to the margin joins
+  BOOST_TEST(make_time_windows(store, std::nextafter(10., 0.)).size() == 2u); // gap just above the margin
+  BOOST_TEST(make_time_windows(store, 5.).size() == 2u);                      // gap larger than the margin
+  BOOST_TEST(make_time_windows(store, 0.).size() == 2u);
 }
 
 BOOST_AUTO_TEST_CASE(windows_are_ordered_and_disjoint) {
   auto const store = make_store({{0., 10.}, {10.5, 20.}, {20.25, 30.}, {31., 40.}, {100., 100.}});
-  auto const w     = make_time_windows(store, 0., 1);
+  auto const w     = make_time_windows(store, 0.);
   BOOST_TEST_REQUIRE(w.size() == 5u);
   for (std::size_t i = 1; i < w.size(); ++i) {
     BOOST_TEST(w[i - 1].latest() <= w[i].earliest());
@@ -152,19 +152,19 @@ BOOST_AUTO_TEST_CASE(best_is_the_median_of_the_best_times) {
   tracker_hits store;
   store.push_back(make_hit(0., 100., 10.));
   store.push_back(make_hit(0., 100., 30.));
-  auto w = make_time_windows(store, 0., 1);
+  auto w = make_time_windows(store, 0.);
   BOOST_TEST_REQUIRE(w.size() == 1u);
   BOOST_TEST(w[0].best() == 20.);
   // Odd number: the central one, insensitive to an outlier
   store.push_back(make_hit(0., 100., 95.));
-  w = make_time_windows(store, 0., 1);
+  w = make_time_windows(store, 0.);
   BOOST_TEST(w[0].best() == 30.);
 }
 
 BOOST_AUTO_TEST_CASE(identical_times_are_ordered_by_key) {
   // Same start, different ends: the order of the hits of a window is by position in the store
   auto const store = make_store({{50., 80.}, {50., 60.}, {50., 70.}, {10., 20.}});
-  auto const w = make_time_windows(store, 0., 1);
+  auto const w     = make_time_windows(store, 0.);
   BOOST_TEST_REQUIRE(w.size() == 2u);
   auto const keys = hits_per_window(store, to_timeranges(w));
   BOOST_TEST(positions(keys[1]) == (std::vector<std::size_t>{0, 1, 2}), boost::test_tools::per_element());
@@ -173,31 +173,15 @@ BOOST_AUTO_TEST_CASE(identical_times_are_ordered_by_key) {
 BOOST_AUTO_TEST_CASE(windows_do_not_depend_on_the_order_of_the_store) {
   std::vector<std::pair<double, double>> intervals{{0., 100.},   {50., 150.},  {50., 120.}, {300., 400.},
                                                    {320., 330.}, {900., 950.}, {960., 999.}};
-  auto const reference = make_time_windows(make_store(intervals), 15., 1);
+  auto const reference = make_time_windows(make_store(intervals), 15.);
   std::vector<std::pair<double, double>> reversed(intervals.rbegin(), intervals.rend());
-  auto const w = make_time_windows(make_store(reversed), 15., 1);
+  auto const w = make_time_windows(make_store(reversed), 15.);
   BOOST_TEST_REQUIRE(w.size() == reference.size());
   for (std::size_t i = 0; i < w.size(); ++i) {
     BOOST_TEST(w[i].earliest() == reference[i].earliest());
     BOOST_TEST(w[i].best() == reference[i].best());
     BOOST_TEST(w[i].latest() == reference[i].latest());
   }
-}
-
-BOOST_AUTO_TEST_CASE(min_hits_drops_small_windows) {
-  auto const store = make_store({{0., 10.}, {5., 15.}, {100., 110.}, {200., 210.}, {205., 215.}, {208., 220.}});
-  auto const all   = make_time_windows(store, 0., 1);
-  BOOST_TEST(all.size() == 3u);
-  auto const w = make_time_windows(store, 0., 2);
-  BOOST_TEST_REQUIRE(w.size() == 2u);
-  BOOST_TEST(w[0].earliest() == 0.);
-  BOOST_TEST(w[1].earliest() == 200.);
-  BOOST_TEST(make_time_windows(store, 0., 4).empty());
-  // The hit of the dropped window is in none
-  auto const keys = hits_per_window(store, to_timeranges(w));
-  BOOST_TEST_REQUIRE(keys.size() == 2u);
-  BOOST_TEST(positions(keys[0]) == (std::vector<std::size_t>{0, 1}), boost::test_tools::per_element());
-  BOOST_TEST(positions(keys[1]) == (std::vector<std::size_t>{3, 4, 5}), boost::test_tools::per_element());
 }
 
 BOOST_AUTO_TEST_CASE(every_hit_is_in_exactly_one_window) {
@@ -208,7 +192,7 @@ BOOST_AUTO_TEST_CASE(every_hit_is_in_exactly_one_window) {
   }
   auto const store = make_store(intervals);
   for (double margin : {0., 10., 25., 50., 100.}) {
-    auto const w    = make_time_windows(store, margin, 1);
+    auto const w    = make_time_windows(store, margin);
     auto const keys = hits_per_window(store, to_timeranges(w));
     BOOST_TEST_REQUIRE(keys.size() == w.size());
     std::vector<int> seen(store.size(), 0);

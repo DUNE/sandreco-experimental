@@ -285,7 +285,7 @@ so they stay two functions, each named and documented for its convention: `in_ha
 (`triplet_seeding.cpp` and `road_daf.cpp`) since the step "headers and libraries".
 
 `make_time_windows` and `hits_per_window` state "every hit has a finite crossing interval" as a precondition and
-do not check it: the hit builder does. The range checks of `margin` and `min_hits` belong to the spill slicer.
+do not check it: the hit builder does. The range check of `margin` belongs to the spill slicer.
 
 ### Layer 1: geometry
 
@@ -493,7 +493,7 @@ Thin modules: they read their configuration, call the libraries and write their 
 
 | Module (target) | Files | Purpose |
 |---|---|---|
-| spill slicer (`sand_tracker_spill_slicer`) | `spill_slicer.hpp/.cpp` | Reads and checks `margin` and `min_hits`, writes the time windows of the spill |
+| spill slicer (`sand_tracker_spill_slicer`) | `spill_slicer.hpp/.cpp` | Reads and checks `margin`, writes the time windows of the spill |
 | hit builder (`sand_tracker_hit_builder`, class `hit_builder`) | `hit_builder.hpp/.cpp` | Builds the store of hits from the digits; `make_hit`, a private static member function of the class, comes from the engine library and checks the hit it makes, its crossing interval included |
 | seed finder (`sand_tracker_seed_finder`) | `seed_finder.hpp/.cpp` | Calls the seed service on each window and writes the seeds |
 | track finder (`sand_tracker_track_finder`, class `track_finder`) | `track_finder.hpp/.cpp`, `finding.hpp/.cpp`, `road_daf.hpp/.cpp` (layer 5) | Reads the finding settings, calls `find_tracks` on each window with the seeds and the reseeding of the seed service, writes the tracks |
