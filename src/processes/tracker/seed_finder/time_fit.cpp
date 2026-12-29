@@ -3,9 +3,8 @@
 #include <Math/CholeskyDecomp.h>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
-#include <cstddef>
+#include <utility>
 
 namespace sand::tracker {
 
@@ -13,185 +12,63 @@ namespace sand::tracker {
 
     using hit_list = std::vector<const kalman::located_hit*>;
 
-    /// The sides of all the wires: bit i is the side of wire i, 0 for -1 and 1 for +1
-    using side_bits = unsigned int;
+    /// The side of a wire on which the particle passed, with the values of tracker_kalman::expected_tdc()
+    enum class side : int { left = -1, right = +1 };
 
-    /// A wire in the linear problem around a state, for the two sides
-    struct linear_wire {
-      std::array<double, 2> residual;             ///< TDC - expected [ns]
-      std::array<state::vector_t, 2> derivatives; ///< Of the expected TDC, with respect to the state
-      double variance;                            ///< Of the TDC [ns^2]
+    /// The signal expected from a wire if the particle passed on one side, against the measured one
+    struct signal_on_side {
+      double residual;             ///< Measured TDC - expected TDC [ns]
+      state::vector_t derivatives; ///< Of the expected TDC, with respect to the state
     };
 
+    /// The signal of a wire, for both sides
+    struct wire_signal {
+      signal_on_side left;
+      signal_on_side right;
+      double variance; ///< Of the measured TDC [ns^2]
+
+      const signal_on_side& on(side s) const { return s == side::left ? left : right; }
+    };
+
+    /// The state that agrees best with the signals, for one choice of sides
     struct solution {
-      state::vector_t correction; ///< To the state
+      std::vector<side> sides;    ///< One for each wire
+      state::vector_t correction; ///< Solution - starting state
       double chi2;
     };
 
-    /// The normal equations of a least squares: matrix * correction = gradient
-    struct normal_equations {
-      state::sym_matrix_t matrix;
-      state::vector_t gradient;
-    };
+    // The steps of fit_time(), defined below in this order
 
-    std::optional<std::vector<linear_wire>> linearise(const state& from, const hit_list& hits, const particle& particle,
-                                                      const tracker_kalman& kalman) {
-      std::vector<linear_wire> wires;
-      auto const& material = kalman.propagation().material;
-      for (auto const* hit : hits) {
-        double const z       = hit->wire->z();
-        double const lengths = material.radiation_lengths(from.position(), from.direction(), z);
-        auto const at_wire   = kalman.propagate_to_plane(from, z, particle, lengths);
-        if (!at_wire) {
-          return std::nullopt;
-        }
-        linear_wire wire{};
-        wire.variance = hit->calibration.time_resolution * hit->calibration.time_resolution;
-        for (int bit : {0, 1}) {
-          auto const expected   = kalman.expected_tdc(at_wire->state, *hit->wire, bit == 0 ? -1 : +1);
-          wire.residual[bit]    = hit->tdc - expected.value;
-          wire.derivatives[bit] = expected.derivatives * at_wire->jacobian;
-        }
-        wires.push_back(wire);
-      }
-      return wires;
+    /// The start with a time near the signals. The signals are linear in the time, so any time is a good start: a near
+    /// one avoids large numbers.
+    state with_time_near_signals(const state& start, const hit_list& hits);
+
+    /// The signals of the wires expected for a state, or nothing if it does not reach a wire
+    std::optional<std::vector<wire_signal>> expected_signals(const state& from, const hit_list& hits,
+                                                             const particle& particle, const tracker_kalman& kalman);
+
+    /// The solutions of all the choices of sides, without those that have none
+    std::vector<solution> solve_all_side_choices(const std::vector<wire_signal>& signals, double start_qop,
+                                                 double prior_qop);
+
+    /// The first one with the smallest chi2, or null without solutions
+    const solution* smallest_chi2(const std::vector<solution>& solutions);
+
+    /// The state of a solution, with its covariance, after a second step with the same sides: the signals are not
+    /// exactly linear in the state
+    std::optional<state> solve_again(const state& start, const solution& best, const hit_list& hits,
+                                     const particle& particle, const tracker_kalman& kalman, double prior_qop);
+
+    bool is_below_momentum(const state& s, const particle& particle, double min_momentum) {
+      return std::abs(s.qop()) * min_momentum > std::abs(particle.charge);
     }
 
-    /// The chi2 of the wires after a correction. The distance from a wire is never negative, so the side is the one
-    /// with the later signal.
-    double chi2_of(const std::vector<linear_wire>& wires, const state::vector_t& correction) {
-      double chi2 = 0.;
-      for (auto const& wire : wires) {
-        double const residual = std::min(wire.residual[0] - ROOT::Math::Dot(wire.derivatives[0], correction),
-                                         wire.residual[1] - ROOT::Math::Dot(wire.derivatives[1], correction));
-        chi2 += residual * residual / wire.variance;
-      }
-      return chi2;
-    }
+    /// Add to the covariance the difference between the best solution and another one that is almost as good
+    void add_ambiguity(state::sym_matrix_t& covariance, const std::vector<solution>& solutions, const solution& best,
+                       double ambiguity_chi2);
 
-    /// The term (q/p)^2 / prior_qop^2 of the sum to minimise, where q/p is that of the corrected state
-    normal_equations prior_equations(double qop, double prior_qop) {
-      double const weight = 1. / (prior_qop * prior_qop);
-      normal_equations equations;
-      equations.matrix(state::QOP, state::QOP) = weight;
-      equations.gradient[state::QOP]           = -weight * qop;
-      return equations;
-    }
-
-    /// The term residual^2 / variance of a wire
-    void add_wire(normal_equations& equations, const linear_wire& wire, unsigned int side) {
-      auto const& a = wire.derivatives[side];
-      for (unsigned int row = 0; row < state::s_dim; ++row) {
-        double const weighted = a[row] / wire.variance;
-        equations.gradient[row] += weighted * wire.residual[side];
-        for (unsigned int column = 0; column <= row; ++column) {
-          equations.matrix(row, column) += weighted * a[column];
-        }
-      }
-    }
-
-    using solutions_by_sides = std::vector<std::optional<solution>>;
-
-    /// The solutions of all the combinations of sides of the wires from the given one on. The equations have the wires
-    /// before it, with the given sides: the combinations with the same first wires share their sums.
-    void solve_from(std::size_t first, side_bits sides, const normal_equations& equations,
-                    const std::vector<linear_wire>& wires, solutions_by_sides& solutions) {
-      if (first == wires.size()) {
-        ROOT::Math::CholeskyDecomp<double, state::s_dim> const decomposition(equations.matrix);
-        auto correction = equations.gradient;
-        if (decomposition.Solve(correction)) {
-          solutions[sides] = solution{correction, chi2_of(wires, correction)};
-        }
-        return;
-      }
-      for (side_bits side : {0u, 1u}) {
-        auto with_wire = equations;
-        add_wire(with_wire, wires[first], side);
-        solve_from(first + 1, sides | (side << first), with_wire, wires, solutions);
-      }
-    }
-
-    /// The sides of the smallest chi2, or nothing without solutions
-    std::optional<side_bits> best_sides(const solutions_by_sides& solutions) {
-      std::optional<side_bits> best;
-      for (side_bits sides = 0; sides < solutions.size(); ++sides) {
-        if (solutions[sides] && (!best || solutions[sides]->chi2 < solutions[*best]->chi2)) {
-          best = sides;
-        }
-      }
-      return best;
-    }
-
-    /// The difference between the best solution and the one, among those within ambiguity_chi2, with the most different
-    /// time; zero if there is no other
-    state::vector_t ambiguity(const solutions_by_sides& solutions, const solution& best, double ambiguity_chi2) {
-      state::vector_t largest;
-      for (auto const& other : solutions) {
-        if (other && other->chi2 - best.chi2 <= ambiguity_chi2) {
-          state::vector_t const difference = other->correction - best.correction;
-          if (std::abs(difference[state::T]) > std::abs(largest[state::T])) {
-            largest = difference;
-          }
-        }
-      }
-      return largest;
-    }
-
-    void add_outer_product(state::sym_matrix_t& covariance, const state::vector_t& v) {
-      for (unsigned int row = 0; row < state::s_dim; ++row) {
-        for (unsigned int column = 0; column <= row; ++column) {
-          covariance(row, column) += v[row] * v[column];
-        }
-      }
-    }
-
-    /// The solution of the first pass
-    struct first_pass {
-      state corrected;
-      side_bits sides;
-      state::vector_t ambiguity; ///< Difference from the ambiguous solution most different in time
-    };
-
-    std::optional<first_pass> choose_sides(const state& start, const hit_list& hits, const particle& particle,
-                                           const tracker_kalman& kalman, const time_fit_settings& settings) {
-      state from = start;
-      // The problem is linear in the time, so any value is good: one near the signals avoids large numbers
-      from.par[state::T] = hits.front()->tdc;
-      auto const wires   = linearise(from, hits, particle, kalman);
-      if (!wires) {
-        return std::nullopt;
-      }
-      solutions_by_sides solutions(std::size_t{1} << wires->size());
-      solve_from(0, 0, prior_equations(from.qop(), settings.prior_qop), *wires, solutions);
-      auto const sides = best_sides(solutions);
-      if (!sides) {
-        return std::nullopt;
-      }
-      auto const& best = *solutions[*sides];
-      from.par += best.correction;
-      return first_pass{from, *sides, ambiguity(solutions, best, settings.ambiguity_chi2)};
-    }
-
-    /// Solve again around the solution of the first pass, with the same sides
-    std::optional<state> improve(const first_pass& first, const hit_list& hits, const particle& particle,
-                                 const tracker_kalman& kalman, double prior_qop) {
-      state improved   = first.corrected;
-      auto const wires = linearise(improved, hits, particle, kalman);
-      if (!wires) {
-        return std::nullopt;
-      }
-      auto equations = prior_equations(improved.qop(), prior_qop);
-      for (std::size_t i = 0; i < wires->size(); ++i) {
-        add_wire(equations, (*wires)[i], (first.sides >> i) & 1u);
-      }
-      if (!equations.matrix.InvertChol()) {
-        return std::nullopt;
-      }
-      improved.par += equations.matrix * equations.gradient;
-      improved.cov = equations.matrix;
-      add_outer_product(improved.cov, first.ambiguity);
-      return improved;
-    }
+    /// The chi2 of the signals after a correction of the state
+    double chi2_of(const std::vector<wire_signal>& signals, const state::vector_t& correction);
 
   } // namespace
 
@@ -200,20 +77,213 @@ namespace sand::tracker {
     if (hits.size() <= state::s_dim) {
       return std::nullopt;
     }
-    auto const first = choose_sides(start, hits, particle, kalman, settings);
-    if (!first) {
+    auto const near_start = with_time_near_signals(start, hits);
+    auto const signals    = expected_signals(near_start, hits, particle, kalman);
+    if (!signals) {
       return std::nullopt;
     }
-    auto const fitted = improve(*first, hits, particle, kalman, settings.prior_qop);
-    if (!fitted || std::abs(fitted->qop()) * settings.min_momentum > std::abs(particle.charge)) {
+    auto const solutions = solve_all_side_choices(*signals, near_start.qop(), settings.prior_qop);
+    auto const* best     = smallest_chi2(solutions);
+    if (!best) {
       return std::nullopt;
     }
-    auto const wires = linearise(*fitted, hits, particle, kalman);
-    if (!wires) {
+    auto refined = solve_again(near_start, *best, hits, particle, kalman, settings.prior_qop);
+    if (!refined || is_below_momentum(*refined, particle, settings.min_momentum)) {
       return std::nullopt;
     }
+    add_ambiguity(refined->cov, solutions, *best, settings.ambiguity_chi2);
+    auto const refined_signals = expected_signals(*refined, hits, particle, kalman);
+    if (!refined_signals) {
+      return std::nullopt;
+    }
+    state::vector_t const no_correction;
     int const ndf = static_cast<int>(hits.size()) - static_cast<int>(state::s_dim);
-    return time_fit{*fitted, chi2_of(*wires, state::vector_t()), ndf};
+    return time_fit{*refined, chi2_of(*refined_signals, no_correction), ndf};
   }
+
+  namespace {
+
+    // ---- with_time_near_signals()
+
+    state with_time_near_signals(const state& start, const hit_list& hits) {
+      state near_start         = start;
+      near_start.par[state::T] = hits.front()->tdc;
+      return near_start;
+    }
+
+    // ---- expected_signals()
+
+    signal_on_side expected_signal(const kalman::propagation& at_wire, const kalman::located_hit& hit, side s,
+                                   const tracker_kalman& kalman) {
+      auto const expected = kalman.expected_tdc(at_wire.state, *hit.wire, static_cast<int>(s));
+      return {hit.tdc - expected.value, expected.derivatives * at_wire.jacobian};
+    }
+
+    std::optional<std::vector<wire_signal>> expected_signals(const state& from, const hit_list& hits,
+                                                             const particle& particle, const tracker_kalman& kalman) {
+      std::vector<wire_signal> signals;
+      auto const& material = kalman.propagation().material;
+      for (auto const* hit : hits) {
+        double const z       = hit->wire->z();
+        double const lengths = material.radiation_lengths(from.position(), from.direction(), z);
+        auto const at_wire   = kalman.propagate_to_plane(from, z, particle, lengths);
+        if (!at_wire) {
+          return std::nullopt;
+        }
+        double const sigma = hit->calibration.time_resolution;
+        signals.push_back({expected_signal(*at_wire, *hit, side::left, kalman),
+                           expected_signal(*at_wire, *hit, side::right, kalman), sigma * sigma});
+      }
+      return signals;
+    }
+
+    // ---- solve_all_side_choices()
+
+    /// The linear equations of a least squares: matrix * correction = gradient
+    struct normal_equations {
+      state::sym_matrix_t matrix;
+      state::vector_t gradient;
+    };
+
+    /// The sides of the first wires, with the equations of their signals
+    struct side_choice {
+      std::vector<side> sides;
+      normal_equations equations;
+    };
+
+    /// The equations without wires: q/p of the solution is 0 within prior_qop
+    normal_equations prior_equations(double start_qop, double prior_qop) {
+      double const weight = 1. / (prior_qop * prior_qop);
+      normal_equations equations;
+      equations.matrix(state::QOP, state::QOP) = weight;
+      equations.gradient[state::QOP]           = -weight * start_qop;
+      return equations;
+    }
+
+    void add_signal(normal_equations& equations, const signal_on_side& signal, double variance) {
+      auto const& derivatives = signal.derivatives;
+      for (unsigned int row = 0; row < state::s_dim; ++row) {
+        double const weighted = derivatives[row] / variance;
+        equations.gradient[row] += weighted * signal.residual;
+        for (unsigned int column = 0; column <= row; ++column) {
+          equations.matrix(row, column) += weighted * derivatives[column];
+        }
+      }
+    }
+
+    side_choice with_next_wire(side_choice choice, const wire_signal& signal, side s) {
+      choice.sides.push_back(s);
+      add_signal(choice.equations, signal.on(s), signal.variance);
+      return choice;
+    }
+
+    /// Built one wire at a time: the choices with the same first wires share the sums of their equations
+    std::vector<side_choice> all_side_choices(const std::vector<wire_signal>& signals, const normal_equations& prior) {
+      std::vector<side_choice> choices{{{}, prior}};
+      for (auto const& signal : signals) {
+        std::vector<side_choice> longer;
+        for (side s : {side::left, side::right}) {
+          for (auto const& choice : choices) {
+            longer.push_back(with_next_wire(choice, signal, s));
+          }
+        }
+        choices = std::move(longer);
+      }
+      return choices;
+    }
+
+    std::vector<solution> solve_all_side_choices(const std::vector<wire_signal>& signals, double start_qop,
+                                                 double prior_qop) {
+      std::vector<solution> solutions;
+      for (auto const& choice : all_side_choices(signals, prior_equations(start_qop, prior_qop))) {
+        ROOT::Math::CholeskyDecomp<double, state::s_dim> const decomposition(choice.equations.matrix);
+        auto correction = choice.equations.gradient; // Solve() replaces it with the solution
+        if (decomposition.Solve(correction)) {
+          solutions.push_back({choice.sides, correction, chi2_of(signals, correction)});
+        }
+      }
+      return solutions;
+    }
+
+    // ---- smallest_chi2()
+
+    const solution* smallest_chi2(const std::vector<solution>& solutions) {
+      const solution* best = nullptr;
+      for (auto const& candidate : solutions) {
+        if (!best || candidate.chi2 < best->chi2) {
+          best = &candidate;
+        }
+      }
+      return best;
+    }
+
+    // ---- solve_again()
+
+    std::optional<state> solve_again(const state& start, const solution& best, const hit_list& hits,
+                                     const particle& particle, const tracker_kalman& kalman, double prior_qop) {
+      state refined = start;
+      refined.par += best.correction;
+      auto const signals = expected_signals(refined, hits, particle, kalman);
+      if (!signals) {
+        return std::nullopt;
+      }
+      auto equations = prior_equations(refined.qop(), prior_qop);
+      for (std::size_t wire = 0; wire < signals->size(); ++wire) {
+        auto const& signal = (*signals)[wire];
+        add_signal(equations, signal.on(best.sides[wire]), signal.variance);
+      }
+      if (!equations.matrix.InvertChol()) {
+        return std::nullopt;
+      }
+      refined.cov = equations.matrix; // the inverse
+      refined.par += refined.cov * equations.gradient;
+      return refined;
+    }
+
+    // ---- add_ambiguity()
+
+    /// Among the solutions almost as good as the best one, the difference of the one with the most different time; zero
+    /// if there is no other
+    state::vector_t largest_difference(const std::vector<solution>& solutions, const solution& best,
+                                       double ambiguity_chi2) {
+      state::vector_t largest;
+      for (auto const& other : solutions) {
+        bool const almost_as_good        = other.chi2 - best.chi2 <= ambiguity_chi2;
+        state::vector_t const difference = other.correction - best.correction;
+        if (almost_as_good && std::abs(difference[state::T]) > std::abs(largest[state::T])) {
+          largest = difference;
+        }
+      }
+      return largest;
+    }
+
+    void add_ambiguity(state::sym_matrix_t& covariance, const std::vector<solution>& solutions, const solution& best,
+                       double ambiguity_chi2) {
+      auto const difference = largest_difference(solutions, best, ambiguity_chi2);
+      for (unsigned int row = 0; row < state::s_dim; ++row) {
+        for (unsigned int column = 0; column <= row; ++column) {
+          covariance(row, column) += difference[row] * difference[column];
+        }
+      }
+    }
+
+    // ---- chi2_of()
+
+    double residual_after(const state::vector_t& correction, const signal_on_side& signal) {
+      return signal.residual - ROOT::Math::Dot(signal.derivatives, correction);
+    }
+
+    double chi2_of(const std::vector<wire_signal>& signals, const state::vector_t& correction) {
+      double chi2 = 0.;
+      for (auto const& signal : signals) {
+        // A distance is never negative: the expected signal is the later of the two, with the smaller residual
+        double const residual =
+            std::min(residual_after(correction, signal.left), residual_after(correction, signal.right));
+        chi2 += residual * residual / signal.variance;
+      }
+      return chi2;
+    }
+
+  } // namespace
 
 } // namespace sand::tracker
