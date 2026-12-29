@@ -15,8 +15,8 @@
 // The points of a station (space_points.hpp) on constructed wires, where the crossing is known.
 
 using sand::tracker::build_space_points;
-using sand::tracker::common_time;
 using sand::tracker::space_point;
+using sand::tracker::time_overlap;
 using sand::tracker::kalman::located_hit;
 using wire = sand::geoinfo::tracker_info::wire;
 
@@ -97,16 +97,16 @@ namespace {
 
 } // namespace
 
-BOOST_AUTO_TEST_CASE(common_time_of_intervals) {
-  common_time const first(sand::reco::timerange(50., 0., 100.));
-  common_time const second(sand::reco::timerange(150., 105., 200.));
-  BOOST_TEST((first + second).exists(5.)); // 5 ns apart: the limit is included
-  BOOST_TEST(!(first + second).exists(4.9));
-  BOOST_TEST(common_time().exists(0.));
-  // Three intervals that overlap in pairs always have a common time; the third one here is far from the first
-  common_time const third(sand::reco::timerange(250., 195., 300.));
-  BOOST_TEST((second + third).exists(0.));
-  BOOST_TEST(!(first + second + third).exists(10.));
+BOOST_AUTO_TEST_CASE(overlap_of_intervals) {
+  time_overlap const first(sand::reco::timerange(50., 0., 100.));
+  time_overlap const second(sand::reco::timerange(150., 105., 200.));
+  BOOST_TEST(overlap(first, second).exists(5.)); // 5 ns apart: the limit is included
+  BOOST_TEST(!overlap(first, second).exists(4.9));
+  BOOST_TEST(time_overlap().exists(0.));
+  // Three intervals that overlap in pairs always overlap together; the third one here is far from the first
+  time_overlap const third(sand::reco::timerange(250., 195., 300.));
+  BOOST_TEST(overlap(second, third).exists(0.));
+  BOOST_TEST(!overlap(overlap(first, second), third).exists(10.));
 }
 
 BOOST_AUTO_TEST_CASE(three_views_cross_in_the_point_of_the_particle) {

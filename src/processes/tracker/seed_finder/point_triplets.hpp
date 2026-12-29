@@ -28,7 +28,7 @@ namespace sand::tracker {
    * @brief The triplets of points in different stations that can be of one track.
    *
    * Every point is tried as the most downstream one. The other two are searched upstream, each in the nearest station
-   * that has a suitable point: the hits have a common time, the slope is small enough across the field, where the track
+   * that has a good point: the times of the hits overlap, the slope is small enough across the field, where the track
    * bends, and the three points are on a line along it, where it does not. The direction of the field is that at the
    * middle point.
    *

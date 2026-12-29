@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common_time.hpp"
+#include "time_overlap.hpp"
 
 #include <common/sand.h>
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
@@ -20,16 +20,16 @@ namespace sand::tracker {
     pos_3d position;         ///< x and y from the crossing, z the mean of the groups [mm]
     covariance_t covariance; ///< Of x and y [mm^2]
     double chi2;             ///< Of the crossing: 1 degree of freedom with three views, 0 with two
-    common_time time;        ///< Of all the hits of its groups
+    time_overlap time;       ///< Of all the hits of its groups
     std::vector<const kalman::located_hit*> first_hits; ///< The earliest hit of each group, by view; not owned
   };
 
   /**
    * @brief The points of all the stations, ordered by station.
    *
-   * In each view, adjacent wires with a common time make a group. Three groups of three views with a common time make a
-   * point if they cross within max_chi2; the groups in no such point are then tried in pairs. The result does not
-   * depend on the order of the hits.
+   * In each view, the hits on adjacent wires whose times overlap make a group. Three groups of the three views whose
+   * times overlap make a point if they cross within max_chi2; the groups in no such point are then tried in pairs. The
+   * result does not depend on the order of the hits.
    *
    * @param hits           The hits of a slice; the points refer to them
    * @param time_tolerance Error allowed on the times [ns]

@@ -23,7 +23,7 @@ namespace sand::tracker {
     /// Hits on adjacent wires of one view of a station, with a common time
     struct wire_group {
       std::vector<view_hit> hits;
-      common_time time;
+      time_overlap time;
       double nx, ny;     ///< Normal to the wires
       double coordinate; ///< Mean over the wires [mm]
       double sigma;      ///< Error of the coordinate [mm]
@@ -54,7 +54,7 @@ namespace sand::tracker {
     }
 
     bool can_join(const wire_group& group, const located_hit& hit, double time_tolerance) {
-      if (!(group.time + common_time(hit.crossing_interval)).exists(time_tolerance)) {
+      if (!overlap(group.time, time_overlap(hit.crossing_interval)).exists(time_tolerance)) {
         return false;
       }
       return std::any_of(group.hits.begin(), group.hits.end(), [&](const view_hit& member) {
@@ -99,16 +99,16 @@ namespace sand::tracker {
                                         [&](const wire_group& g) { return can_join(g, *h.hit, time_tolerance); });
         auto& joined     = group != groups.end() ? *group : groups.emplace_back();
         joined.hits.push_back(h);
-        joined.time = joined.time + common_time(h.hit->crossing_interval);
+        joined.time = overlap(joined.time, time_overlap(h.hit->crossing_interval));
       }
       std::for_each(groups.begin(), groups.end(), measure);
       return groups;
     }
 
-    common_time time_of(const group_set& groups) {
-      common_time time;
+    time_overlap time_of(const group_set& groups) {
+      time_overlap time;
       for (auto const* group : groups) {
-        time = time + group->time;
+        time = overlap(time, group->time);
       }
       return time;
     }

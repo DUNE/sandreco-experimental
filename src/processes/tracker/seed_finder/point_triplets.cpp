@@ -119,7 +119,7 @@ namespace sand::tracker {
                                         const space_point& last, int max_gap, const field_axes& axes,
                                         const triplet_settings& settings) {
       auto const suitable = [&](const space_point& first) {
-        return (first.time + middle.time + last.time).exists(settings.time_tolerance)
+        return overlap(overlap(first.time, middle.time), last.time).exists(settings.time_tolerance)
             && std::abs(slope(first, middle, axes.across)) <= settings.max_slope
             && fit_line({&first, &middle, &last}, axes.along).chi2 <= settings.max_line_chi2;
       };
@@ -140,7 +140,7 @@ namespace sand::tracker {
     std::vector<point_triplet> triplets;
     for (auto const& last : points) {
       auto const suitable = [&](const space_point& middle) {
-        return (middle.time + last.time).exists(settings.time_tolerance)
+        return overlap(middle.time, last.time).exists(settings.time_tolerance)
             && std::abs(slope(middle, last, axes_at(middle.position, field).across)) <= settings.max_slope;
       };
       for (auto const* middle : nearest_upstream(stations, last, settings.max_gap, suitable)) {

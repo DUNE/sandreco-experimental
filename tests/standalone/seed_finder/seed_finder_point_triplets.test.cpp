@@ -13,11 +13,11 @@
 
 // The triplets of points and their lines (point_triplets.hpp), on constructed points.
 
-using sand::tracker::common_time;
 using sand::tracker::join_points;
 using sand::tracker::point_triplet;
 using sand::tracker::space_point;
 using sand::tracker::state;
+using sand::tracker::time_overlap;
 using sand::tracker::triplet_settings;
 
 namespace {
@@ -35,7 +35,7 @@ namespace {
     p.position         = {x, y, s_station_distance * station};
     p.covariance(0, 0) = s_sigma_x * s_sigma_x;
     p.covariance(1, 1) = s_sigma_y * s_sigma_y;
-    p.time             = common_time(sand::reco::timerange(latest - 100., latest - 200., latest));
+    p.time             = time_overlap(sand::reco::timerange(latest - 100., latest - 200., latest));
     return p;
   }
 
