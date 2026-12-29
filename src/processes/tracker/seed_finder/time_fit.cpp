@@ -1,5 +1,7 @@
 #include "time_fit.hpp"
 
+#include <Math/CholeskyDecomp.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -23,8 +25,13 @@ namespace sand::tracker {
 
     struct solution {
       state::vector_t correction; ///< To the state
-      state::sym_matrix_t covariance;
       double chi2;
+    };
+
+    /// The normal equations of a least squares: matrix * correction = gradient
+    struct normal_equations {
+      state::sym_matrix_t matrix;
+      state::vector_t gradient;
     };
 
     std::optional<std::vector<linear_wire>> linearise(const state& from, const hit_list& hits, const particle& particle,
@@ -62,44 +69,50 @@ namespace sand::tracker {
       return chi2;
     }
 
-    /// The correction with the least sum of residual^2 / variance over the wires, with the given sides, plus
-    /// (q/p)^2 / prior_qop^2, where q/p is that of the corrected state
-    std::optional<solution> solve(const std::vector<linear_wire>& wires, side_bits sides, double qop,
-                                  double prior_qop) {
-      double const prior_weight = 1. / (prior_qop * prior_qop);
-      state::sym_matrix_t normal_matrix;
-      state::vector_t gradient;
-      normal_matrix(state::QOP, state::QOP) = prior_weight;
-      gradient[state::QOP]                  = -prior_weight * qop;
-      for (std::size_t i = 0; i < wires.size(); ++i) {
-        auto const side = (sides >> i) & 1u;
-        auto const& a   = wires[i].derivatives[side];
-        for (unsigned int row = 0; row < state::s_dim; ++row) {
-          gradient[row] += a[row] * wires[i].residual[side] / wires[i].variance;
-          for (unsigned int column = 0; column <= row; ++column) {
-            normal_matrix(row, column) += a[row] * a[column] / wires[i].variance;
-          }
-        }
-      }
-      if (!normal_matrix.InvertChol()) {
-        return std::nullopt;
-      }
-      state::vector_t const correction = normal_matrix * gradient;
-      return solution{correction, normal_matrix, chi2_of(wires, correction)};
+    /// The term (q/p)^2 / prior_qop^2 of the sum to minimise, where q/p is that of the corrected state
+    normal_equations prior_equations(double qop, double prior_qop) {
+      double const weight = 1. / (prior_qop * prior_qop);
+      normal_equations equations;
+      equations.matrix(state::QOP, state::QOP) = weight;
+      equations.gradient[state::QOP]           = -weight * qop;
+      return equations;
     }
 
-    /// The solutions of all the combinations of sides
-    std::vector<std::optional<solution>> solve_all(const std::vector<linear_wire>& wires, double qop,
-                                                   double prior_qop) {
-      std::vector<std::optional<solution>> solutions(std::size_t{1} << wires.size());
-      for (side_bits sides = 0; sides < solutions.size(); ++sides) {
-        solutions[sides] = solve(wires, sides, qop, prior_qop);
+    /// The term residual^2 / variance of a wire
+    void add_wire(normal_equations& equations, const linear_wire& wire, unsigned int side) {
+      auto const& a = wire.derivatives[side];
+      for (unsigned int row = 0; row < state::s_dim; ++row) {
+        double const weighted = a[row] / wire.variance;
+        equations.gradient[row] += weighted * wire.residual[side];
+        for (unsigned int column = 0; column <= row; ++column) {
+          equations.matrix(row, column) += weighted * a[column];
+        }
       }
-      return solutions;
+    }
+
+    using solutions_by_sides = std::vector<std::optional<solution>>;
+
+    /// The solutions of all the combinations of sides of the wires from the given one on. The equations have the wires
+    /// before it, with the given sides: the combinations with the same first wires share their sums.
+    void solve_from(std::size_t first, side_bits sides, const normal_equations& equations,
+                    const std::vector<linear_wire>& wires, solutions_by_sides& solutions) {
+      if (first == wires.size()) {
+        ROOT::Math::CholeskyDecomp<double, state::s_dim> const decomposition(equations.matrix);
+        auto correction = equations.gradient;
+        if (decomposition.Solve(correction)) {
+          solutions[sides] = solution{correction, chi2_of(wires, correction)};
+        }
+        return;
+      }
+      for (side_bits side : {0u, 1u}) {
+        auto with_wire = equations;
+        add_wire(with_wire, wires[first], side);
+        solve_from(first + 1, sides | (side << first), with_wire, wires, solutions);
+      }
     }
 
     /// The sides of the smallest chi2, or nothing without solutions
-    std::optional<side_bits> best_sides(const std::vector<std::optional<solution>>& solutions) {
+    std::optional<side_bits> best_sides(const solutions_by_sides& solutions) {
       std::optional<side_bits> best;
       for (side_bits sides = 0; sides < solutions.size(); ++sides) {
         if (solutions[sides] && (!best || solutions[sides]->chi2 < solutions[*best]->chi2)) {
@@ -111,8 +124,7 @@ namespace sand::tracker {
 
     /// The difference between the best solution and the one, among those within ambiguity_chi2, with the most different
     /// time; zero if there is no other
-    state::vector_t ambiguity(const std::vector<std::optional<solution>>& solutions, const solution& best,
-                              double ambiguity_chi2) {
+    state::vector_t ambiguity(const solutions_by_sides& solutions, const solution& best, double ambiguity_chi2) {
       state::vector_t largest;
       for (auto const& other : solutions) {
         if (other && other->chi2 - best.chi2 <= ambiguity_chi2) {
@@ -149,8 +161,9 @@ namespace sand::tracker {
       if (!wires) {
         return std::nullopt;
       }
-      auto const solutions = solve_all(*wires, from.qop(), settings.prior_qop);
-      auto const sides     = best_sides(solutions);
+      solutions_by_sides solutions(std::size_t{1} << wires->size());
+      solve_from(0, 0, prior_equations(from.qop(), settings.prior_qop), *wires, solutions);
+      auto const sides = best_sides(solutions);
       if (!sides) {
         return std::nullopt;
       }
@@ -167,12 +180,15 @@ namespace sand::tracker {
       if (!wires) {
         return std::nullopt;
       }
-      auto const second = solve(*wires, first.sides, improved.qop(), prior_qop);
-      if (!second) {
+      auto equations = prior_equations(improved.qop(), prior_qop);
+      for (std::size_t i = 0; i < wires->size(); ++i) {
+        add_wire(equations, (*wires)[i], (first.sides >> i) & 1u);
+      }
+      if (!equations.matrix.InvertChol()) {
         return std::nullopt;
       }
-      improved.par += second->correction;
-      improved.cov = second->covariance;
+      improved.par += equations.matrix * equations.gradient;
+      improved.cov = equations.matrix;
       add_outer_product(improved.cov, first.ambiguity);
       return improved;
     }
