@@ -11,7 +11,7 @@
 
 namespace sand::tracker {
 
-  /// Track finding in each time window of the tracker, from the seeds, with a DAF fit. See the .cpp.
+  /// Track finding in each slice of the spill, from the seeds, with a DAF fit. See the .cpp.
   class track_finder : public ufw::process {
    public:
     /// The value of the direction before configure(): neither direction

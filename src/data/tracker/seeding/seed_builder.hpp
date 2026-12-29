@@ -215,10 +215,10 @@ namespace sand::tracker::seeding {
      *        the builder, on the wires and in the field of sand::geoinfo.
      *
      * @param hits   The `tracker_hits` store
-     * @param keys   The hits to seed from: those of the window (sand::tracker::hits_per_window()), or a subset (the
+     * @param keys   The hits to seed from: those of a slice (sand::tracker::spill_slice), or a subset (the
      *               free hits of the track finder), in any order
-     * @param window Index of the window, stored in the seeds
-     * @param range  The window, for the time cut of the seeds
+     * @param window Index of the slice in the slices of the spill, stored in the seeds
+     * @param range  The interval of the slice, for the time cut of the seeds
      * @return The seeds and the number of seeds of this call dropped by seed_quality()
      * @throws ufw::exception if the channel of a hit has no wire in the tracker
      */

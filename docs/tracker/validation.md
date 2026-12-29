@@ -246,7 +246,7 @@ rule: validation only.
     "output" : { "root" : "seeds_mu+_1000MeV.root", "summary" : "seeds_mu+_1000MeV.json" }
   },
   "reqs" : { "digi" : "drift_digi", "hits" : "tracker_hits_store", "seeds" : "tracker_seeds",
-             "timeranges" : "tracker_timeranges" },
+             "slices" : "tracker_slices" },
   "prods" : {}
 }
 ```

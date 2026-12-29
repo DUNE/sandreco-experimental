@@ -41,15 +41,15 @@
       "prods" : { "hits" : "tracker_hits_store" }
     },
     {
-      "sand::tracker::spill_slicer" : { "margin" : 10.0, "min_hits" : 1 },
+      "sand::tracker::spill_slicer" : { "margin" : 10.0 },
       "reqs" : { "hits" : "tracker_hits_store" },
-      "prods" : { "timeranges" : "tracker_timeranges" }
+      "prods" : { "slices" : "tracker_slices" }
     },
     {
       "sand::test::tracker_spill_slicer_check" : {
-        "margin" : 10.0, "windows" : 1, "csv" : "test/tracker_spill_slicer.csv", "mode" : "compare"
+        "margin" : 10.0, "slices" : 1, "csv" : "test/tracker_spill_slicer.csv", "mode" : "compare"
       },
-      "reqs" : { "hits" : "tracker_hits_store", "timeranges" : "tracker_timeranges" },
+      "reqs" : { "hits" : "tracker_hits_store", "slices" : "tracker_slices" },
       "prods" : {}
     }
   ]

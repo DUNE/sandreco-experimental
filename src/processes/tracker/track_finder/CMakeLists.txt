@@ -1,4 +1,4 @@
-# sand_tracker_track_finder: the module of the track finding on the hits of each time window. Code used by this
+# sand_tracker_track_finder: the module of the track finding on the hits of each slice. Code used by this
 # module only (rule 1 of docs/tracker/architecture.md), namespace sand::tracker::finding, by role:
 #  - finding.hpp: the common part, the iterations over the seeds of a window (order of the seeds, used hits, judging,
 #    pruning and refit, reseeding), find_tracks() and its settings finder_config;
@@ -13,5 +13,4 @@ target_sources(sand_tracker_track_finder PRIVATE track_finder.cpp finding.cpp ro
 # road_daf() starts from the seed state of the seed library (to_kalman_state()) and walks the planes of sand_geoinfo;
 # the reseeding calls the global sand::tracker::seeding::seed_builder, the seed building of the seed finder
 target_link_libraries(sand_tracker_track_finder PUBLIC sand_tracker_kalman_engine sand_tracker_seeding sand_geoinfo
-                                                PRIVATE sand_particle_table sand_tracker_time_windows
-                                                        sand_tracker_tracker_material)
+                                                PRIVATE sand_particle_table sand_tracker_tracker_material)

@@ -1,10 +1,9 @@
 #include "seed_finder.hpp"
 
-#include <common/timerange.h>
 #include <seeding/seed_builder.hpp>
 #include <tracker/wire_hit.h>
 #include <tracker/seed.h>
-#include <time_windows/time_windows.hpp>
+#include <tracker/spill_slice.h>
 
 #include <ufw/context.hpp>
 #include <ufw/factory.hpp>
@@ -18,11 +17,11 @@ namespace sand::tracker {
   /**
    * \class sand::tracker::seed_finder
    *
-   * \brief Builds track seeds from the station points of each time window of the tracker: an initial state with a
+   * \brief Builds track seeds from the station points of each slice of the spill: an initial state with a
    *        wide covariance, its momentum from a circle in the bending plane and its time from the TDC of its wires.
    *
-   * The second step of the tracker pattern recognition, after the time windows of sand::tracker::spill_slicer and
-   * before the track finding. In each window (the hits of sand::tracker::hits_per_window()):
+   * The second step of the tracker pattern recognition, after the slices of sand::tracker::spill_slicer and before
+   * the track finding. In each slice, called window in the settings and in the seeds:
    *
    * 1. **Station points.** In each view of each station, hits on adjacent wires (sand::geoinfo::tracker_info::wire::
    *    is_adjacent(), restricted to one view) form a group. The groups of three views cross in a point if they agree
@@ -60,7 +59,7 @@ namespace sand::tracker {
    * The steps of one window are those of the global sand::tracker::seeding::seed_builder
    * (seeding::triplets::build_triplet_seeds(), triplet_seeding.hpp), which the reseeding of the track finder
    * (sand::tracker::track_finder) calls too: one configuration of the seeds for the job, in "globals". The
-   * module only slices the hits by window, calls the builder on all the hits of each window and collects the seeds.
+   * module only calls the builder on the hits of each slice and collects the seeds.
    *
    * The seeds are ordered by window, then in the order they are accepted: by station from downstream, then by chi2 /
    * ndf, then by point. The order and the values depend on the hits only. See docs/tracker/pattern_recognition.md,
@@ -84,10 +83,10 @@ namespace sand::tracker {
    * | `sand::tracker::tracker_calibration`   | The constants of the wires                                    |
    *
    * \subsection Requirements
-   * | Name         | Type                          | Comment                                               |
-   * |--------------|-------------------------------|-------------------------------------------------------|
-   * | `hits`       | `sand::tracker::tracker_hits` | `tracker_hits_store`, from sand::tracker::hit_builder |
-   * | `timeranges` | `sand::reco::timeranges`      | The time windows, from sand::tracker::spill_slicer    |
+   * | Name     | Type                          | Comment                                                  |
+   * |----------|-------------------------------|----------------------------------------------------------|
+   * | `hits`   | `sand::tracker::tracker_hits` | `tracker_hits_store`, from sand::tracker::hit_builder    |
+   * | `slices` | `sand::tracker::spill_slices` | The slices of the hits, from sand::tracker::spill_slicer |
    *
    * \subsection Products
    * | Name    | Type                   | Comment                                       |
@@ -98,13 +97,13 @@ namespace sand::tracker {
    * \code{.json}
    * {
    *   "sand::tracker::seed_finder" : {},
-   *   "reqs" : { "hits" : "tracker_hits_store", "timeranges" : "tracker_timeranges" },
+   *   "reqs" : { "hits" : "tracker_hits_store", "slices" : "tracker_slices" },
    *   "prods" : { "seeds" : "tracker_seeds" }
    * }
    * \endcode
    */
   seed_finder::seed_finder()
-    : process({{"hits", "sand::tracker::tracker_hits"}, {"timeranges", "sand::reco::timeranges"}},
+    : process({{"hits", "sand::tracker::tracker_hits"}, {"slices", "sand::tracker::spill_slices"}},
               {{"seeds", "sand::tracker::seeds"}}) {}
 
   namespace {
@@ -119,24 +118,23 @@ namespace sand::tracker {
     instance<seeding::seed_builder>();
   }
 
-  /// \brief Fills the seeds of the time windows of the current context.
+  /// \brief Fills the seeds of the slices of the current context.
   void seed_finder::run() {
     auto const& hits    = get<tracker_hits>("hits");
-    auto const& windows = get<reco::timeranges>("timeranges");
+    auto const& slices  = get<spill_slices>("slices");
     auto& output        = set<seeds>("seeds");
     output.clear();
     auto const& builder = instance<seeding::seed_builder>();
-    auto const keys          = hits_per_window(hits, windows);
     std::size_t const before = m_quality_failed;
-    for (std::size_t iw = 0; iw < windows.size(); ++iw) {
-      auto r = builder.build(hits, keys[iw], iw, windows[iw]);
+    for (std::size_t i = 0; i < slices.size(); ++i) {
+      auto r = builder.build(hits, slices[i].hits, i, slices[i].interval);
       m_quality_failed += r.quality_failed;
       for (auto& sd : r.seeds) {
         output.push_back(std::move(sd));
       }
     }
-    UFW_DEBUG("{}: {} windows, {} seeds; {} fitted triplets dropped because seed_quality() failed ({} in the job).",
-              s_name, windows.size(), output.size(), m_quality_failed - before, m_quality_failed);
+    UFW_DEBUG("{}: {} slices, {} seeds; {} fitted triplets dropped because seed_quality() failed ({} in the job).",
+              s_name, slices.size(), output.size(), m_quality_failed - before, m_quality_failed);
   }
 
 } // namespace sand::tracker

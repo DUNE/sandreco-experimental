@@ -39,7 +39,7 @@ namespace sand::tracker {
    * - z_direction: the sign of p_z, +1 for a particle moving towards larger z, -1 otherwise.
    *
    * \par Window and hits
-   * - window: the index of the time window of the seed in the time windows of its job (sand::reco::timeranges of
+   * - window: the index of the slice of the seed in the slices of its job (sand::tracker::spill_slices of
    *   sand::tracker::spill_slicer).
    * - hits: the keys of the hits of the seed in the `tracker_hits` store of the context, sorted, each once: exactly
    *   the hits its chi2 is computed on. A hit may belong to several seeds.
@@ -65,7 +65,7 @@ namespace sand::tracker {
     /// i (i + 1) / 2 + j (see cov() and set_cov())
     std::array<double, track::covariance_size> covariance{track::nan_covariance()};
     int z_direction{+1};                  ///< Sign of p_z along the motion: +1 towards larger z, or -1
-    std::size_t window{0};                ///< Index of the time window of the seed in the windows of its job
+    std::size_t window{0};                ///< Index of the slice of the seed in the slices of its job
     std::vector<tracker_hits_index> hits; ///< Keys of the hits of the seed in the `tracker_hits` store, sorted
     double chi2{std::numeric_limits<double>::quiet_NaN()}; ///< chi2 of the hits, from seeding::seed_quality()
     int ndf{0}; ///< Number of hits minus 6, from seeding::seed_quality(); at least 1 in a valid seed
