@@ -1,5 +1,5 @@
 #include <geoinfo/geoinfo.hpp>
-#include <seeding/seed_fit_interface.hpp>
+#include <particle_table/particle_table.hpp>
 #include <tracker/wire_hit.h>
 #include <tracker/seed.h>
 #include <tracker/spill_slice.h>
@@ -30,20 +30,19 @@ namespace sand::test {
    * algorithm:
    * - each seed has a valid slice; its hits are sorted, distinct, and all in that slice;
    * - it has a finite seed plane z and the direction +1;
-   * - its state is finite, its time within `window_tolerance` of its slice, its q/p below 1 / `min_momentum`;
-   * - its covariance is diagonal, with positive finite variances;
-   * - the contract of the quality (sand::tracker::seed): ndf >= 1, ndf = hits - 6, and chi2 and ndf equal, bit for
-   *   bit, to sand::tracker::seeding::seed_quality() recomputed here with the globals of the job, whose status is
-   *   ok (a seeder drops the seeds whose quality fails); chi2 / ndf is at most `max_chi2_ndf`. Every seeder must
-   *   pass this check in its module tests;
+   * - its state is finite, its time within `time_tolerance` of its slice, its q/p below 1 / `min_momentum`;
+   * - its covariance is finite and positive definite;
+   * - ndf >= 1 and ndf = hits - 6; chi2 is that of the state propagated to the wires as a pion, and chi2 / ndf is at
+   *   most `max_chi2_ndf`;
+   * - the seeds are ordered by slice, then by chi2 / ndf;
    * - with `min_seeds`, a list, context k has at least min_seeds[k] seeds (a context whose hits make no seed, as a
    *   shower, is allowed with 0).
    * The seeds are written to `csv` (mode "write") or compared bit for bit with it (mode "compare": the same chain run
    * again, or the seeds read back from a file, must give the same seeds). The test fails in "compare" mode if the csv
    * has no seed, so that a lost product cannot pass.
    *
-   * The cuts `window_tolerance` [ns], `min_momentum` [MeV] and `max_chi2_ndf` are keys of the check, with the values
-   * of the global sand::tracker::seeding::seed_builder of the job. Configuration: these three keys; `min_seeds`
+   * The cuts `time_tolerance` [ns], `min_momentum` [MeV] and `max_chi2_ndf` are keys of the check, with the values
+   * of sand::tracker::seed_finder in the job. Configuration: these three keys; `min_seeds`
    * (optional, one number per context); `csv`, relative to the basepath; `mode`, "write" or "compare".
    */
   class tracker_seed_finder_check : public ufw::process {
@@ -56,8 +55,8 @@ namespace sand::test {
 
     void configure(const ufw::config& cfg) override {
       process::configure(cfg);
-      // The cuts of the seed building of the job: the values of the global sand::tracker::seeding::seed_builder
-      m_tolerance    = cfg.at("window_tolerance").get<double>();
+      // The cuts of the job: the values of sand::tracker::seed_finder
+      m_tolerance    = cfg.at("time_tolerance").get<double>();
       m_min_momentum = cfg.at("min_momentum").get<double>();
       m_max_chi2_ndf = cfg.at("max_chi2_ndf").get<double>();
       if (cfg.contains("min_seeds")) {
@@ -73,6 +72,12 @@ namespace sand::test {
    private:
     /// One line per seed: context, seed, slice, z, state, variances, chi2, ndf, direction and hits
     static std::string line(std::size_t ctx, std::size_t i, const sand::tracker::seed& s);
+
+    /// The chi2 of the wires for the state of a seed, with the time of a signal from the side on which it passes
+    double chi2_of(const sand::tracker::seed& s, const sand::tracker::tracker_hits& hits);
+
+    /// The chi2 is summed in another order than in the seed finder
+    static constexpr double s_rounding = 1e-6;
 
     /// (context, seed) -> line of the write run
     const std::map<std::pair<std::size_t, std::size_t>, std::string>& reference() const;
@@ -121,14 +126,30 @@ namespace sand::test {
     return ref;
   }
 
+  double tracker_seed_finder_check::chi2_of(const sand::tracker::seed& s, const sand::tracker::tracker_hits& hits) {
+    auto const& kalman   = instance<sand::tracker::tracker_kalman>();
+    auto const& material = kalman.propagation().material;
+    auto const& pion     = instance<sand::particle_table>().at(211);
+    double chi2          = 0.;
+    for (auto const& key : s.hits) {
+      auto const& hit      = hits[key.get()];
+      auto const& wire     = instance<sand::geoinfo>().tracker().wire_at(hit.channel());
+      double const lengths = material.radiation_lengths(s.state.position(), s.state.direction(), wire.z());
+      auto const at_wire   = kalman.propagate_to_plane(s.state, wire.z(), pion, lengths);
+      UFW_ASSERT(at_wire, "The state of a seed cannot be propagated to the wire of hit {}.", key.get());
+      int const side        = sand::tracker::kalman::wire_side(at_wire->state, wire);
+      double const residual = hit.tdc() - kalman.expected_tdc(at_wire->state, wire, side).value;
+      double const sigma    = instance<sand::tracker::tracker_calibration>().at(wire).time_resolution;
+      chi2 += residual * residual / (sigma * sigma);
+    }
+    return chi2;
+  }
+
   void tracker_seed_finder_check::run() {
-    auto const ctx      = ufw::context::current()->id();
-    auto const& hits    = get<sand::tracker::tracker_hits>("hits");
-    auto const& slices      = get<sand::tracker::spill_slices>("slices");
-    auto const& seeds   = get<sand::tracker::seeds>("seeds");
-    auto const& geo         = instance<sand::geoinfo>();
-    auto const& calibration = instance<sand::tracker::tracker_calibration>();
-    auto const& propagation = instance<sand::tracker::tracker_kalman>().propagation();
+    auto const ctx     = ufw::context::current()->id();
+    auto const& hits   = get<sand::tracker::tracker_hits>("hits");
+    auto const& slices = get<sand::tracker::spill_slices>("slices");
+    auto const& seeds  = get<sand::tracker::seeds>("seeds");
 
     std::vector<std::string> lines;
     for (std::size_t i = 0; i < seeds.size(); ++i) {
@@ -152,26 +173,26 @@ namespace sand::test {
       }
       for (unsigned int a = 0; a < state::s_dim; ++a) {
         for (unsigned int b = 0; b <= a; ++b) {
-          auto const c = s.state.cov(a, b);
-          UFW_ASSERT(a == b ? (std::isfinite(c) && c > 0.) : c == 0.,
-                     "Context {}: seed {} has covariance {} at ({}, {}).", ctx, i, c, a, b);
+          UFW_ASSERT(std::isfinite(s.state.cov(a, b)), "Context {}: seed {} has a covariance that is not finite.", ctx,
+                     i);
         }
       }
+      auto inverse = s.state.cov;
+      UFW_ASSERT(inverse.InvertChol(), "Context {}: seed {} has a covariance that is not positive definite.", ctx, i);
       auto const& w  = slices[s.slice].interval;
       double const t = s.state.t();
       UFW_ASSERT(t >= w.earliest() - m_tolerance && t <= w.latest() + m_tolerance,
                  "Context {}: seed {} has time {} outside slice {}.", ctx, i, t, w);
       UFW_ASSERT(std::abs(s.state.qop()) * m_min_momentum <= 1., "Context {}: seed {} has q/p {}.", ctx, i,
                  s.state.qop());
-      // The contract of the quality: ndf >= 1 and the values of seed_quality(), bit for bit
       UFW_ASSERT(s.ndf >= 1 && s.hits.size() == static_cast<std::size_t>(s.ndf) + state::s_dim,
                  "Context {}: seed {} has ndf {} with {} hits.", ctx, i, s.ndf, s.hits.size());
-      auto const q = sand::tracker::seeding::seed_quality(s, hits, geo.tracker(), calibration, propagation.field,
-                                                          propagation.max_step);
-      UFW_ASSERT(q.ok(), "Context {}: seed_quality fails on stored seed {}: {}", ctx, i, q.reason);
-      UFW_ASSERT(q.chi2 == s.chi2 && q.ndf == s.ndf,
-                 "Context {}: seed {} stores chi2 {} ndf {}, seed_quality gives chi2 {} ndf {}.", ctx, i, s.chi2, s.ndf,
-                 q.chi2, q.ndf);
+      double const chi2 = chi2_of(s, hits);
+      UFW_ASSERT(std::abs(chi2 - s.chi2) <= s_rounding * (1. + chi2),
+                 "Context {}: seed {} stores chi2 {}, its state gives {}.", ctx, i, s.chi2, chi2);
+      UFW_ASSERT(i == 0 || seeds[i - 1].slice < s.slice
+                     || (seeds[i - 1].slice == s.slice && seeds[i - 1].chi2 / seeds[i - 1].ndf <= s.chi2 / s.ndf),
+                 "Context {}: seed {} is not in order.", ctx, i);
       UFW_ASSERT(s.chi2 >= 0. && s.chi2 <= m_max_chi2_ndf * s.ndf,
                  "Context {}: seed {} has chi2 {} for {} degrees of freedom.", ctx, i, s.chi2, s.ndf);
       lines.push_back(line(ctx, i, s));

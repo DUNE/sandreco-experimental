@@ -2,22 +2,44 @@
 
 #include <common/version.h>
 
+#include "point_triplets.hpp"
+#include "time_fit.hpp"
+
+#include <tracker/seed.h>
+#include <tracker/spill_slice.h>
+
 #include <ufw/process.hpp>
 
 #include <cstddef>
+#include <vector>
 
 namespace sand::tracker {
 
-  /// Track seeds from station points in each slice of the spill, with momentum and time. See the .cpp.
+  /// Finds the seeds of the tracks in each slice of the spill, with momentum and time. See the .cpp.
   class seed_finder : public ufw::process {
    public:
     seed_finder();
-    /// No keys of its own; builds the global sand::tracker::seeding::seed_builder, so that its errors stop the job here
     void configure(const ufw::config& cfg) override;
     void run() override;
 
    private:
-    std::size_t m_quality_failed{0}; ///< Seeds dropped by seeding::seed_quality() in the job, the sum of each call
+    /// The keys of the configuration
+    struct settings {
+      double max_point_chi2;
+      triplet_settings triplets;
+      time_fit_settings time_fit;
+      double max_chi2_ndf;
+    };
+
+    static settings read_settings(const ufw::config& cfg);
+
+    /// The seeds of a slice, the best first
+    std::vector<seed> find_seeds(const tracker_hits& hits, const spill_slice& slice, std::size_t slice_index);
+
+    /// Whether a fit is good enough for a seed: its chi2, and its time against the slice
+    bool is_good(const time_fit& fit, const reco::timerange& interval) const;
+
+    settings m_settings{};
   };
 
 } // namespace sand::tracker
