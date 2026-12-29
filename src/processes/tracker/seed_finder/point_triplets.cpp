@@ -2,6 +2,7 @@
 
 #include <ufw/utils.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
@@ -10,35 +11,8 @@ namespace sand::tracker {
 
   namespace {
 
-    using point_list = std::vector<const space_point*>;
-
-    /// The points of each station, by its position along z
-    std::vector<point_list> by_station(const std::vector<space_point>& points) {
-      std::vector<point_list> stations(points.empty() ? 0 : points.back().station + 1);
-      for (auto const& point : points) {
-        stations[point.station].push_back(&point);
-      }
-      return stations;
-    }
-
-    /// The suitable points of the nearest station upstream of a point that has one
-    template <typename Suitable>
-    point_list nearest_upstream(const std::vector<point_list>& stations, const space_point& from, int max_gap,
-                                const Suitable& suitable) {
-      point_list found;
-      for (int gap = 0; gap <= max_gap && found.empty(); ++gap) {
-        std::size_t const step = 1 + static_cast<std::size_t>(gap);
-        if (step > from.station) {
-          break;
-        }
-        for (auto const* point : stations[from.station - step]) {
-          if (suitable(*point)) {
-            found.push_back(point);
-          }
-        }
-      }
-      return found;
-    }
+    /// The points of every station, by the position of the station along z
+    using station_points = std::vector<std::vector<const space_point*>>;
 
     /// A unit vector in the plane of the wires
     struct plane_axis {
@@ -50,13 +24,155 @@ namespace sand::tracker {
       }
     };
 
-    /// The directions of the plane of the wires along the field, where a track does not bend, and across it
+    /// The directions of the plane of the wires along the field and across it
     struct field_axes {
       plane_axis along;
       plane_axis across;
     };
 
-    field_axes axes_at(const pos_3d& position, const magnetic_field& field) {
+    // The steps of join_points(), defined below in this order
+
+    station_points points_by_station(const std::vector<space_point>& points);
+
+    /// The points that can be the middle one, in the nearest station upstream of the last point that has any
+    std::vector<const space_point*> middle_points(const space_point& last, const station_points& stations,
+                                                  const magnetic_field& field, const triplet_settings& settings);
+
+    /// The points that can be the first one, in the nearest station upstream of the middle point that has any
+    std::vector<const space_point*> first_points(const space_point& middle, const space_point& last,
+                                                 const station_points& stations, const field_axes& axes,
+                                                 const triplet_settings& settings);
+
+    /// The axes of the field at a point. A track bends across the field and not along it.
+    field_axes field_axes_at(const pos_3d& position, const magnetic_field& field);
+
+    /// The state, at the last point, of the straight line closest to the three points
+    state line_through(const space_point& first, const space_point& middle, const space_point& last,
+                       const field_axes& axes);
+
+  } // namespace
+
+  std::vector<point_triplet> join_points(const std::vector<space_point>& points, const magnetic_field& field,
+                                         const triplet_settings& settings) {
+    auto const stations = points_by_station(points);
+    std::vector<point_triplet> triplets;
+    for (auto const& last : points) {
+      for (auto const* middle : middle_points(last, stations, field, settings)) {
+        auto const axes = field_axes_at(middle->position, field);
+        for (auto const* first : first_points(*middle, last, stations, axes, settings)) {
+          triplets.push_back({{first, middle, &last}, line_through(*first, *middle, last, axes)});
+        }
+      }
+    }
+    return triplets;
+  }
+
+  namespace {
+
+    // ---- points_by_station()
+
+    station_points points_by_station(const std::vector<space_point>& points) {
+      station_points stations;
+      for (auto const& point : points) {
+        stations.resize(point.station + 1); // the points are ordered by station
+        stations[point.station].push_back(&point);
+      }
+      return stations;
+    }
+
+    // ---- middle_points()
+
+    double slope(const space_point& upstream, const space_point& downstream, const plane_axis& axis) {
+      return (axis.coordinate(downstream) - axis.coordinate(upstream))
+           / (downstream.position.z() - upstream.position.z());
+    }
+
+    bool can_be_middle(const space_point& middle, const space_point& last, const magnetic_field& field,
+                       const triplet_settings& settings) {
+      return overlap(middle.time, last.time).exists(settings.time_tolerance)
+          && std::abs(slope(middle, last, field_axes_at(middle.position, field).across)) <= settings.max_slope;
+    }
+
+    std::vector<const space_point*> middle_points(const space_point& last, const station_points& stations,
+                                                  const magnetic_field& field, const triplet_settings& settings) {
+      int const nearest  = static_cast<int>(last.station) - 1;
+      int const furthest = std::max(0, nearest - settings.max_gap);
+      for (int station = nearest; station >= furthest; --station) {
+        std::vector<const space_point*> good;
+        for (auto const* point : stations[station]) {
+          if (can_be_middle(*point, last, field, settings)) {
+            good.push_back(point);
+          }
+        }
+        if (!good.empty()) {
+          return good;
+        }
+      }
+      return {};
+    }
+
+    // ---- first_points()
+
+    struct fitted_line {
+      double coordinate; ///< At the last point [mm]
+      double slope;
+      double chi2;
+    };
+
+    /// The straight line in z closest to three points, by weighted least squares, for their coordinate on one axis
+    fitted_line fit_line(const std::array<const space_point*, 3>& points, const plane_axis& axis) {
+      double sum_w = 0., sum_wz = 0., sum_wu = 0., sum_wzz = 0., sum_wzu = 0.; // w weight, u coordinate
+      double const z_last = points.back()->position.z();
+      for (auto const* point : points) {
+        double const w = 1. / axis.variance(*point);
+        double const z = point->position.z() - z_last;
+        double const u = axis.coordinate(*point);
+        sum_w += w;
+        sum_wz += w * z;
+        sum_wu += w * u;
+        sum_wzz += w * z * z;
+        sum_wzu += w * z * u;
+      }
+      fitted_line line{};
+      line.slope      = (sum_w * sum_wzu - sum_wz * sum_wu) / (sum_w * sum_wzz - sum_wz * sum_wz);
+      line.coordinate = (sum_wu - line.slope * sum_wz) / sum_w;
+      for (auto const* point : points) {
+        double const distance = axis.coordinate(*point) - line.coordinate - line.slope * (point->position.z() - z_last);
+        line.chi2 += distance * distance / axis.variance(*point);
+      }
+      return line;
+    }
+
+    bool can_be_first(const space_point& first, const space_point& middle, const space_point& last,
+                      const field_axes& axes, const triplet_settings& settings) {
+      return overlap(overlap(first.time, middle.time), last.time).exists(settings.time_tolerance)
+          && std::abs(slope(first, middle, axes.across)) <= settings.max_slope
+          && fit_line({&first, &middle, &last}, axes.along).chi2 <= settings.max_line_chi2;
+    }
+
+    std::vector<const space_point*> first_points(const space_point& middle, const space_point& last,
+                                                 const station_points& stations, const field_axes& axes,
+                                                 const triplet_settings& settings) {
+      int const already_skipped = static_cast<int>(last.station - middle.station) - 1; // max_gap is for the triplet
+      int const nearest         = static_cast<int>(middle.station) - 1;
+      int const furthest        = std::max(0, nearest - (settings.max_gap - already_skipped));
+      for (int station = nearest; station >= furthest; --station) {
+        std::vector<const space_point*> good;
+        for (auto const* point : stations[station]) {
+          if (can_be_first(*point, middle, last, axes, settings)) {
+            good.push_back(point);
+          }
+        }
+        if (!good.empty()) {
+          return good;
+        }
+      }
+      return {};
+    }
+
+    // ---- field_axes_at()
+
+    field_axes field_axes_at(const pos_3d& position, const magnetic_field& field) {
       auto const b      = field.at(position);
       double const size = std::hypot(b.x(), b.y());
       if (!(size > 0.)) {
@@ -67,90 +183,25 @@ namespace sand::tracker {
                         position.x(), position.y(), position.z(), b.x(), b.y(), b.z()));
       }
       plane_axis const along{b.x() / size, b.y() / size};
-      return {along, {-along.y, along.x}};
+      plane_axis const across{-along.y, along.x};
+      return {along, across};
     }
 
-    double slope(const space_point& upstream, const space_point& downstream, const plane_axis& axis) {
-      return (axis.coordinate(downstream) - axis.coordinate(upstream))
-           / (downstream.position.z() - upstream.position.z());
-    }
+    // ---- line_through()
 
-    struct fitted_line {
-      double value; ///< At the last point
-      double slope;
-      double chi2;
-    };
-
-    /// Straight line in z by least squares, for one coordinate of three points
-    fitted_line fit_line(const std::array<const space_point*, 3>& points, const plane_axis& axis) {
-      double s = 0., s_z = 0., s_u = 0., s_zz = 0., s_zu = 0.;
-      double const z_last = points.back()->position.z();
-      for (auto const* p : points) {
-        double const weight = 1. / axis.variance(*p), z = p->position.z() - z_last, u = axis.coordinate(*p);
-        s += weight;
-        s_z += weight * z;
-        s_u += weight * u;
-        s_zz += weight * z * z;
-        s_zu += weight * z * u;
-      }
-      fitted_line line{};
-      line.slope = (s * s_zu - s_z * s_u) / (s * s_zz - s_z * s_z);
-      line.value = (s_u - line.slope * s_z) / s;
-      for (auto const* p : points) {
-        double const distance = axis.coordinate(*p) - line.value - line.slope * (p->position.z() - z_last);
-        line.chi2 += distance * distance / axis.variance(*p);
-      }
-      return line;
-    }
-
-    /// The state of the two lines, along and across the field
-    state state_of(const fitted_line& along, const fitted_line& across, const field_axes& axes, double z) {
+    state line_through(const space_point& first, const space_point& middle, const space_point& last,
+                       const field_axes& axes) {
+      auto const along  = fit_line({&first, &middle, &last}, axes.along);
+      auto const across = fit_line({&first, &middle, &last}, axes.across);
       state line;
-      line.z              = z;
-      line.par[state::X]  = along.value * axes.along.x + across.value * axes.across.x;
-      line.par[state::Y]  = along.value * axes.along.y + across.value * axes.across.y;
+      line.z              = last.position.z();
+      line.par[state::X]  = along.coordinate * axes.along.x + across.coordinate * axes.across.x;
+      line.par[state::Y]  = along.coordinate * axes.along.y + across.coordinate * axes.across.y;
       line.par[state::TX] = along.slope * axes.along.x + across.slope * axes.across.x;
       line.par[state::TY] = along.slope * axes.along.y + across.slope * axes.across.y;
       return line;
     }
 
-    /// The triplets with the given middle and last points, with at most max_gap stations skipped before the middle one
-    std::vector<point_triplet> complete(const std::vector<point_list>& stations, const space_point& middle,
-                                        const space_point& last, int max_gap, const field_axes& axes,
-                                        const triplet_settings& settings) {
-      auto const suitable = [&](const space_point& first) {
-        return overlap(overlap(first.time, middle.time), last.time).exists(settings.time_tolerance)
-            && std::abs(slope(first, middle, axes.across)) <= settings.max_slope
-            && fit_line({&first, &middle, &last}, axes.along).chi2 <= settings.max_line_chi2;
-      };
-      std::vector<point_triplet> triplets;
-      for (auto const* first : nearest_upstream(stations, middle, max_gap, suitable)) {
-        std::array<const space_point*, 3> const points{first, &middle, &last};
-        triplets.push_back(
-            {points, state_of(fit_line(points, axes.along), fit_line(points, axes.across), axes, last.position.z())});
-      }
-      return triplets;
-    }
-
   } // namespace
-
-  std::vector<point_triplet> join_points(const std::vector<space_point>& points, const magnetic_field& field,
-                                         const triplet_settings& settings) {
-    auto const stations = by_station(points);
-    std::vector<point_triplet> triplets;
-    for (auto const& last : points) {
-      auto const suitable = [&](const space_point& middle) {
-        return overlap(middle.time, last.time).exists(settings.time_tolerance)
-            && std::abs(slope(middle, last, axes_at(middle.position, field).across)) <= settings.max_slope;
-      };
-      for (auto const* middle : nearest_upstream(stations, last, settings.max_gap, suitable)) {
-        int const skipped = static_cast<int>(last.station - middle->station) - 1;
-        auto const found =
-            complete(stations, *middle, last, settings.max_gap - skipped, axes_at(middle->position, field), settings);
-        triplets.insert(triplets.end(), found.begin(), found.end());
-      }
-    }
-    return triplets;
-  }
 
 } // namespace sand::tracker
