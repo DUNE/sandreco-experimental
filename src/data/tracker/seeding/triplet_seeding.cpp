@@ -133,12 +133,11 @@ namespace sand::tracker::seeding::triplets {
 
   namespace {
 
-    // Whether a time is compatible with a time window [earliest, latest): t >= earliest - tolerance and t < latest +
-    // tolerance, false for a NaN time. The test of the seeds against their window, half-open as the windows of
-    // sand::tracker::spill_slicer: the window holds the whole crossing intervals of its hits, so the crossing time of a
-    // particle of the window is inside it but for the TDC resolution; the tolerance (>= 0) allows for it.
-    bool in_half_open_interval(double t, double earliest, double latest, double tolerance) {
-      return t >= earliest - tolerance && t < latest + tolerance;
+    // Whether a time is in the closed interval [earliest, latest], widened by the tolerance (>= 0) at both ends; false
+    // for a NaN time. The slice of a seed holds the crossing intervals of all its hits: the crossing time of its
+    // particle is inside but for the TDC resolution, and the tolerance allows for it.
+    bool in_closed_interval(double t, double earliest, double latest, double tolerance) {
+      return t >= earliest - tolerance && t <= latest + tolerance;
     }
 
     // Three station points, upstream to downstream, the circle through them and the state it gives
@@ -304,7 +303,7 @@ namespace sand::tracker::seeding::triplets {
           double const t0  = fit.state.t();
           // |q/p| above 1 / min_momentum
           if (std::abs(qop) * s.min_momentum > 1.
-              || !in_half_open_interval(t0, range.earliest(), range.latest(), s.window_tolerance)) {
+              || !in_closed_interval(t0, range.earliest(), range.latest(), s.window_tolerance)) {
             continue;
           }
           // The seed: the fitted state on the hits of the fit, one per wire, by position in the store

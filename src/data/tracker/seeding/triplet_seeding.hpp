@@ -126,10 +126,10 @@ namespace sand::tracker::seeding::triplets {
    * downstream, then by chi2 / ndf, then by point.
    *
    * @param hits     The `tracker_hits` store
-   * @param located  The hits to seed from, with their wires: the hits of the window (sand::tracker::hits_per_window()),
+   * @param located  The hits to seed from, with their wires: the hits of a slice (sand::tracker::spill_slice),
    *                 or a subset (the free hits of the track finder), in any order
-   * @param window   Index of the window, stored in the seeds
-   * @param range    The window, for the time cut of the seeds
+   * @param window   Index of the slice in the slices of the spill, stored in the seeds
+   * @param range    The interval of the slice, for the time cut of the seeds
    * @param field    Magnetic field, for the bending frame of each triplet and the propagations
    * @param max_step Maximum Runge-Kutta step of the propagations [mm]
    * @param settings Settings

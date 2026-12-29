@@ -1,30 +1,31 @@
 # Tracker: pattern recognition
 
-The pattern recognition of the tracker groups the hits of a spill into tracks: time windows, then seeds, then track
-finding, before the final fit. This page describes each step: the time windows, the seeds and the track finding; the
+The pattern recognition of the tracker groups the hits of a spill into tracks: spill slices, then seeds, then track
+finding, before the final fit. This page describes each step: the slices, the seeds and the track finding; the
 steps that follow will add their sections.
 
-## Time windows
+## Spill slices
 
 A spill lasts about 10 µs: the tracker sees the particles of the interactions in its targets and of interactions in the
 rest of the detector (the ECAL, the magnet, the rock), at different times. Seed and track finding work on groups of
-hits compatible in time: the time windows.
+hits compatible in time: the slices of the spill. The studies on this page, the settings of the seeds and the summaries
+of the validation call a slice a *time window*.
 
 ### Module
 
 `sand::tracker::spill_slicer` (`src/processes/tracker/spill_slicer/`) reads the store of tracker hits, `tracker_hits`
-(made by `sand::tracker::hit_builder`), and produces only the windows, as `sand::reco::timeranges`. The hits are
-not copied, split or changed. It follows the pattern of the ECAL and GRAIN slicers (`sand::ecal::spill_slicer`,
-`sand::grain::spill_slicer`). The requirements and products are in the Doxygen block of the module
+(made by `sand::tracker::hit_builder`), and produces the list of `sand::tracker::spill_slice`
+(`include/tracker/spill_slice.h`): the interval of time of each slice and the keys of its hits. The store does not
+change. The requirements and products are in the Doxygen block of the module
 (`src/processes/tracker/spill_slicer/spill_slicer.cpp`), and so are its keys: every key is
 required, and the Configuration section gives the type, unit, range, reference value and justification of each one
 ([Configuration of the chain](configuration.md)). The block of the framework test 510:
 
 ```json
 {
-  "sand::tracker::spill_slicer" : { "margin" : 10.0, "min_hits" : 1 },
+  "sand::tracker::spill_slicer" : { "margin" : 10.0 },
   "reqs" : { "hits" : "tracker_hits_store" },
-  "prods" : { "timeranges" : "tracker_timeranges" }
+  "prods" : { "slices" : "tracker_slices" }
 }
 ```
 
@@ -39,29 +40,15 @@ width of the intervals.
 
 1. The hits are sorted by the start (earliest) of their interval; equal starts by position in the store, so that the
    result does not depend on anything but the hits.
-2. A window starts with the first hit. Each following hit joins it if its interval overlaps the window, or starts at
-   most `margin` after its end (start - end <= margin); otherwise it starts the next window. The end of a window is the
+2. The first hit opens the first slice. Each following hit joins the slice if its interval overlaps it, or starts at
+   most `margin` after its end (start - end <= margin); otherwise it opens the next slice. The end of a slice is the
    largest end of the intervals of its hits.
-3. Each window is a `sand::reco::timerange`:
-   - `earliest`: the start of its first hit;
-   - `latest`: the smallest double above the largest end of its hits. The windows are half-open, [earliest, latest),
-     as those of the ECAL slicer, and the hits are selected by the start of their interval: the bound must be above
-     the last of them;
-   - `best`: the median of the best times (interval midpoints) of its hits, the midpoint of the two central values for
-     an even number of hits.
+3. The interval of a slice is a `sand::reco::timerange`: `earliest` is the start of its first hit, `latest` the largest
+   end of its hits, and `best` the middle, as in a hit.
 
-The windows are ordered and disjoint by construction (a window starts more than `margin` after the end of the previous
-one), and each hit belongs, by the start of its interval, to exactly one window; its whole interval is inside it. A
-window with fewer than `min_hits` hits is dropped, and its hits are in no window. Every hit
-has a finite crossing interval: the hit builder checks it as it makes the hit, and the windows rely on it.
-
-**Choice of `best`.** The median of the best times of the hits is insensitive to the few hits far from the bulk of the
-window (a late particle that joins it, a hit at the edge of a window that merges two groups), which a midpoint of the
-extent or a mean would follow. On the samples below, `best` minus the median true crossing time of the digits of the
-window (windows of at least 10 hits, margin 25 ns) is -5 ns in the gun samples (16-84%: -13 to +3 ns), -11 ns (-21 to +2
-ns) for single neutrino interactions and -7 ns (-23 to +6 ns) in the spills. The windows only need `earliest` and
-`latest`; `best` orders them (`sand::reco::timeslicer` requires windows ordered by `best`) and is a starting value for
-the time of the tracks of the window.
+The slices are ordered by time and disjoint (a slice starts more than `margin` after the end of the previous one), none
+is empty, and every hit is in exactly one slice. Every hit has a finite crossing interval: the hit builder checks it as
+it makes the hit, and the slicer relies on it.
 
 ### Choice of the margin
 
@@ -130,24 +117,14 @@ alone on one core: negligible in the job (9 s for the 250 spills, digitization a
   another one at any margin: their hits overlap in time. The two interactions of such a window are 84 to 458 ns apart
   (16-84%, median 288 ns), less than the width of a window; separating them is the task of seed and track finding.
 
-### Using the windows
+### Using the slices
 
-A consumer (seed, track finding) reads the store and the windows and slices locally; the hits are never copied. The
-time windows library (`sand_tracker_time_windows`, header `time_windows/time_windows.hpp`) gives what it needs:
-
-- `sand::tracker::hits_per_window(hits, windows)`: the keys of the hits of each window, one vector per window in the
-  order of the windows (empty for a window without hits), each ordered by the start of the crossing interval, equal
-  starts by position in the store; made with `sand::reco::timeslicer::slice_disjoint()`. The windows must be ordered
-  and disjoint, as the slicer makes them.
+A process of the next steps reads the hits of each slice from the slice, and never divides the store again:
 
 ```cpp
-#include <time_windows/time_windows.hpp>
-
-auto const& hits    = get<sand::tracker::tracker_hits>("hits");
-auto const& windows = get<sand::reco::timeranges>("timeranges");
-auto const keys     = sand::tracker::hits_per_window(hits, windows);
-for (std::size_t w = 0; w < windows.size(); ++w) {
-  for (auto const& key : keys[w]) {
+auto const& slices = get<sand::tracker::spill_slices>("slices");
+for (auto const& slice : slices) {
+  for (auto const& key : slice.hits) {
     auto const& hit = *key; // the hit, in the store of the context
   }
 }
@@ -155,22 +132,21 @@ for (std::size_t w = 0; w < windows.size(); ++w) {
 
 ### Tests
 
-- `tracker_time_windows` (standalone, `tests/standalone/time_windows`, links the library): the algorithm and the
-  adapter on constructed hits: overlapping and separate intervals, a gap below, at and above the margin, identical
-  start times (order by key), a single hit, an empty store, `min_hits`, invalid windows. The two time tests,
-  `in_half_open_interval` of the triplet seeder and `in_closed_interval` of the road, are in the unnamed namespaces of
-  `triplet_seeding.cpp` and `road_daf.cpp`: the tests of the seeder and of the finding reach them through the chain.
+- `tracker_spill_slices` (standalone, `tests/standalone/spill_slicer`): the algorithm, `make_spill_slices()`, on
+  constructed hits: an empty store, a single hit, overlapping and touching intervals, a short hit inside a long slice, a
+  gap just below, at and just above the margin, equal starts (order by position), the order of the store, every hit in
+  exactly one slice.
 - `tracker_spill_slicer_config` (standalone, `tests/standalone/spill_slicer`): the configuration of the module; valid values are accepted;
-  a configuration that is not an object, a missing `margin` or `min_hits`, and invalid values of `margin` (negative,
-  NaN, infinite, not a number) and `min_hits` (below 1, not an integer) are rejected with `std::invalid_argument`.
+  a configuration that is not an object, a missing `margin`, an unknown key and invalid values of `margin` (negative,
+  NaN, infinite, not a number) are rejected with `std::invalid_argument`.
 - `510_tracker_spill_slicer` and `511_tracker_spill_slicer_rerun` (framework): digitization, `hit_builder`
-  and the slicer on the first three events of the test sample of the image; each has one window that contains all its
-  hits, the windows agree with an independent check of the rules above, and a second run of the chain gives the same
-  windows bit for bit.
+  and the slicer on the first three events of the test sample of the image; each has one slice that contains all its
+  hits, the slices agree with an independent check of the rules above, and a second run of the chain gives the same
+  slices bit for bit.
 
 ## Seeds
 
-Inside each time window, the seed finder builds the starting points of the track finding: a state (x, y, tx, ty, q/p,
+Inside each slice, the seed finder builds the starting points of the track finding: a state (x, y, tx, ty, q/p,
 t) on a wire plane, with a wide covariance and a time of its own. The time matters as much as the state: a quarter of
 the windows of a spill hold two interactions, 288 ns apart (median, issue 188), and the hits of a window cover about
 240 ns of crossing times each; the time of a seed tells the interactions apart, and the Kalman fit (DAF) needs it
@@ -192,8 +168,8 @@ of interface.
 - `covariance`: the uncertainty of the state that the seeder gives the fit, the prior and search window of the track
   finding, not the error of a fit (it may be wider); lower triangle by rows, `cov(i, j)`, `set_cov(i, j, v)`; it may
   be non-diagonal.
-- `window`: the index of its time window; `hits`: the keys of its hits in the `tracker_hits` store, sorted, each once,
-  exactly the hits of its quality (a hit may belong to several seeds).
+- `window`: the index of its slice in the slices of the spill; `hits`: the keys of its hits in the `tracker_hits` store,
+  sorted, each once, exactly the hits of its quality (a hit may belong to several seeds).
 - `chi2`, `ndf`: the quality of the state on its hits, computed only by `seeding::seed_quality()` (below); ndf >= 1,
   so a seed has at least 7 hits.
 
@@ -237,7 +213,7 @@ equal, bit for bit, to `seed_quality()` recomputed with the field and the step o
 
 ### Module
 
-`sand::tracker::seed_finder` (`src/processes/tracker/seed_finder/`) reads the hits and the windows of
+`sand::tracker::seed_finder` (`src/processes/tracker/seed_finder/`) reads the hits and the slices of
 `sand::tracker::spill_slicer` and produces the seeds. It has no settings: the seeds are built by the global
 `sand::tracker::seeding::seed_builder` (library `sand_tracker_seeding`, `src/data/tracker/seeding/`), configured once in
 `globals` and shared with the reseeding of the track finder ([Configuration of the chain](configuration.md), section
@@ -247,7 +223,7 @@ library is organised by role:
 
 | File | Namespace | Content |
 |---|---|---|
-| `utilities/wire_groups.hpp`, `utilities/station_points.hpp`, `utilities/bending_frame.hpp`, `utilities/seed_time_fit.hpp` | `sand::tracker::seeding` | the parts common to any seeder, one file per concept: the groups of adjacent wires, the station points, the bending frame of the field and the fit of the TDC of the wires (`fit_seed()`, from any starting state); the time window is in the time windows library |
+| `utilities/wire_groups.hpp`, `utilities/station_points.hpp`, `utilities/bending_frame.hpp`, `utilities/seed_time_fit.hpp` | `sand::tracker::seeding` | the parts common to any seeder, one file per concept: the groups of adjacent wires, the station points, the bending frame of the field and the fit of the TDC of the wires (`fit_seed()`, from any starting state) |
 | `triplet_seeding.hpp` | `sand::tracker::seeding::triplets` | the triplet seeder: its settings (`triplet_settings`) and `build_triplet_seeds()`, the chaining of the steps on the hits of one window; the triplets of station points are internal to `triplet_seeding.cpp`, their circle is `detail::circle_state()`, tested on its own (rule 10) |
 | `seed_builder.hpp` | `sand::tracker::seeding` | the global, which reads the settings and runs the triplet seeder |
 | `seed_fit_interface.hpp` | `sand::tracker::seeding` | the seed as the Kalman fit takes it: `to_kalman_state(seed)`, `set_seed_state()`, `s_seed_time_particle` and `seed_quality()`, used by every seeder, the track finding and the validation |
@@ -286,7 +262,7 @@ station and the view of each wire are those of `sand::geoinfo`
 "run" : [
   {
     "sand::tracker::seed_finder" : {},
-    "reqs" : { "hits" : "tracker_hits_store", "timeranges" : "tracker_timeranges" },
+    "reqs" : { "hits" : "tracker_hits_store", "slices" : "tracker_slices" },
     "prods" : { "seeds" : "tracker_seeds" }
   }
 ]
@@ -487,7 +463,7 @@ study material is outside the repository (issue 189).
 
 ## Track finding
 
-From the seeds of each time window, the track finder collects all the hits of each track, upstream and downstream of
+From the seeds of each slice, the track finder collects all the hits of each track, upstream and downstream of
 its seed, and fits them with the DAF of the Kalman engine. Its output is the `sand::tracker::tracks` of the final fit
 (issue 190, step 18a). The finder has a common part and an algorithm-specific step behind a narrow interface: this
 section describes the first algorithm, a road around the seed and the DAF; the combinatorial Kalman filter (step 18b)
@@ -495,7 +471,7 @@ will plug into the same `algorithm` key.
 
 ### Module
 
-`sand::tracker::track_finder` (`src/processes/tracker/track_finder/`) reads the hits, the windows of
+`sand::tracker::track_finder` (`src/processes/tracker/track_finder/`) reads the hits, the slices of
 `sand::tracker::spill_slicer` and the seeds of `sand::tracker::seed_finder`, and produces the tracks. The common part is
 in `finding.hpp`, the step "road_daf" in `road_daf.hpp`, both files of the module (rule 1 of
 [architecture.md](architecture.md): code used by one module only is in its folder) and usable without the framework; the
@@ -509,7 +485,7 @@ propagations and the fits use the field, the material, the constants of the wire
     "max_missing_stations" : 2, "road_passes" : 2, "road_first_stations" : 6, "used_weight" : 0.5, "min_wires" : 7,
     "max_chi2_ndf" : 5.0, "max_used_fraction" : 0.2, "max_iterations" : 2, "allow_shared_hits" : false
   },
-  "reqs" : { "hits" : "tracker_hits_store", "timeranges" : "tracker_timeranges", "seeds" : "tracker_seeds" },
+  "reqs" : { "hits" : "tracker_hits_store", "slices" : "tracker_slices", "seeds" : "tracker_seeds" },
   "prods" : { "tracks" : "tracker_tracks" }
 }
 ```
@@ -535,8 +511,7 @@ found` ([Configuration of the chain](configuration.md), section "The global of t
 
 ### Common part
 
-`sand::tracker::finding::find_tracks()`, window by window, on the hits of the window
-(`sand::tracker::hits_per_window()`):
+`sand::tracker::finding::find_tracks()`, slice by slice (called window here), on the hits of the slice:
 
 1. **Order.** The seeds of the window are tried by chi2 / ndf of `seeding::seed_quality()`, increasing; then ndf,
    decreasing (more hits for the same quality); then by the keys of their hits and their position in the collection,

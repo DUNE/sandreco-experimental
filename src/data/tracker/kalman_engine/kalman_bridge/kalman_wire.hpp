@@ -37,7 +37,7 @@ namespace sand::tracker::kalman {
   /**
    * @brief The hit of a key of the store with its wire, from the geometry: the wire is
    *        tracker.wire_at(hit.channel()), its place tracker.place() of it.
-   * @param key     Key of a hit of the store (from the store, as hits_per_window() gives them: not checked here)
+   * @param key     Key of a hit of the store (from the store, as those of a spill_slice: not checked here)
    * @param hits    The `tracker_hits` store
    * @param tracker The tracker of the geometry
    * @param calibration The calibration of its wires

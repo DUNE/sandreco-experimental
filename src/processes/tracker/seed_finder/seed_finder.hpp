@@ -8,7 +8,7 @@
 
 namespace sand::tracker {
 
-  /// Track seeds from station points in each time window of the tracker, with momentum and time. See the .cpp.
+  /// Track seeds from station points in each slice of the spill, with momentum and time. See the .cpp.
   class seed_finder : public ufw::process {
    public:
     seed_finder();

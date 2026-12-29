@@ -7,7 +7,7 @@ This software is based on [ufw](https://baltig.infn.it/dune/ufw), and it is mean
 A sandreco job is based on a `.json` configuration that specifies what [modules](docs/modules.md) to run and their configuration.
 The geometry, including the magnetic field, is described by [sand::geoinfo](docs/geoinfo.md); the field types are in [magnetic_field](src/data/common/magnetic_field/README.md).
 The material types (material properties, layers, the material budget and its probes) and the table of the properties of the materials of the geometry, with the ionisation parameters from Geant4, are in [material](src/data/common/material/README.md).
-The pattern recognition of the tracker, starting with the time windows of the spill, is described in [docs/tracker/pattern_recognition.md](docs/tracker/pattern_recognition.md).
+The pattern recognition of the tracker, starting with the slices of the spill, is described in [docs/tracker/pattern_recognition.md](docs/tracker/pattern_recognition.md).
 The modules of the tracker chain have no configuration defaults in the code: every key is required, and its reference value, unit and justification are in the Configuration table of the Doxygen block of its module; test jobs carry the values of their own scenarios ([docs/tracker/configuration.md](docs/tracker/configuration.md)).
 The target design of the tracker chain (layers, libraries, modules and the order in which the code moves there) is in [docs/tracker/architecture.md](docs/tracker/architecture.md).
 

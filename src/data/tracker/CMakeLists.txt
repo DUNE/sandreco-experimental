@@ -1,4 +1,3 @@
-add_subdirectory(time_windows)
 add_subdirectory(tracker_calibration)
 add_subdirectory(tracker_material)
 add_subdirectory(tracker_kalman)

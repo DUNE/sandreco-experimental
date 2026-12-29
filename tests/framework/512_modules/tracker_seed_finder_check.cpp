@@ -1,10 +1,9 @@
-#include <common/timerange.h>
 #include <geoinfo/geoinfo.hpp>
 #include <kalman_engine/engine.hpp>
 #include <seeding/seed_fit_interface.hpp>
 #include <tracker/wire_hit.h>
 #include <tracker/seed.h>
-#include <time_windows/time_windows.hpp>
+#include <tracker/spill_slice.h>
 #include <tracker_calibration/tracker_calibration.hpp>
 
 #include <ufw/config.hpp>
@@ -25,12 +24,11 @@
 namespace sand::test {
 
   /**
-   * Checks the seeds of sand::tracker::seed_finder against the hits and the windows of their context, without its
+   * Checks the seeds of sand::tracker::seed_finder against the hits and the slices of their context, without its
    * algorithm:
-   * - each seed has a valid window; its hits are sorted, distinct, and all in that window
-   *   (sand::tracker::hits_per_window());
+   * - each seed has a valid slice; its hits are sorted, distinct, and all in that slice;
    * - it has a finite seed plane z and the direction +1;
-   * - its state is finite, its time within `window_tolerance` of its window, its q/p below 1 / `min_momentum`;
+   * - its state is finite, its time within `window_tolerance` of its slice, its q/p below 1 / `min_momentum`;
    * - its covariance is diagonal, with positive finite variances;
    * - the contract of the quality (sand::tracker::seed): ndf >= 1, ndf = hits - 6, and chi2 and ndf equal, bit for
    *   bit, to sand::tracker::seeding::seed_quality() recomputed here with the globals of the job, whose status is
@@ -50,7 +48,7 @@ namespace sand::test {
    public:
     tracker_seed_finder_check()
       : process({{"hits", "sand::tracker::tracker_hits"},
-                 {"timeranges", "sand::reco::timeranges"},
+                 {"slices", "sand::tracker::spill_slices"},
                  {"seeds", "sand::tracker::seeds"}},
                 {}) {}
 
@@ -126,9 +124,8 @@ namespace sand::test {
     using tt            = sand::tracker::track;
     auto const ctx      = ufw::context::current()->id();
     auto const& hits    = get<sand::tracker::tracker_hits>("hits");
-    auto const& windows = get<reco::timeranges>("timeranges");
+    auto const& slices      = get<sand::tracker::spill_slices>("slices");
     auto const& seeds   = get<sand::tracker::seeds>("seeds");
-    auto const keys     = sand::tracker::hits_per_window(hits, windows);
     auto const& geo         = instance<sand::geoinfo>();
     auto const& calibration = instance<sand::tracker::tracker_calibration>();
     double const max_step   = instance<sand::tracker::kalman::engine>().max_step();
@@ -136,17 +133,16 @@ namespace sand::test {
     std::vector<std::string> lines;
     for (std::size_t i = 0; i < seeds.size(); ++i) {
       auto const& s = seeds[i];
-      UFW_ASSERT(s.window < windows.size(), "Context {}: seed {} has window {} of {}.", ctx, i, s.window,
-                 windows.size());
-      std::set<std::size_t> in_window;
-      for (auto const& k : keys[s.window]) {
-        in_window.insert(k.get());
+      UFW_ASSERT(s.window < slices.size(), "Context {}: seed {} has slice {} of {}.", ctx, i, s.window, slices.size());
+      std::set<std::size_t> in_slice;
+      for (auto const& k : slices[s.window].hits) {
+        in_slice.insert(k.get());
       }
       UFW_ASSERT(!s.hits.empty(), "Context {}: seed {} has no hit.", ctx, i);
       for (std::size_t h = 0; h < s.hits.size(); ++h) {
         UFW_ASSERT(h == 0 || s.hits[h - 1].get() < s.hits[h].get(), "Context {}: the hits of seed {} are not sorted.",
                    ctx, i);
-        UFW_ASSERT(in_window.count(s.hits[h].get()) == 1, "Context {}: hit {} of seed {} is not in window {}.", ctx,
+        UFW_ASSERT(in_slice.count(s.hits[h].get()) == 1, "Context {}: hit {} of seed {} is not in slice {}.", ctx,
                    s.hits[h].get(), i, s.window);
       }
       UFW_ASSERT(std::isfinite(s.z) && s.z_direction == +1, "Context {}: seed {} has plane {} direction {}.", ctx, i,
@@ -161,10 +157,10 @@ namespace sand::test {
                      "Context {}: seed {} has covariance {} at ({}, {}).", ctx, i, c, a, b);
         }
       }
-      auto const& w  = windows[s.window];
+      auto const& w  = slices[s.window].interval;
       double const t = s.state[tt::T];
-      UFW_ASSERT(t >= w.earliest() - m_tolerance && t < w.latest() + m_tolerance,
-                 "Context {}: seed {} has time {} outside window {}.", ctx, i, t, w);
+      UFW_ASSERT(t >= w.earliest() - m_tolerance && t <= w.latest() + m_tolerance,
+                 "Context {}: seed {} has time {} outside slice {}.", ctx, i, t, w);
       UFW_ASSERT(std::abs(s.state[tt::QOP]) * m_min_momentum <= 1., "Context {}: seed {} has q/p {}.", ctx, i,
                  s.state[tt::QOP]);
       // The contract of the quality: ndf >= 1 and the values of seed_quality(), bit for bit
@@ -200,7 +196,7 @@ namespace sand::test {
       }
       UFW_ASSERT(ref.count(std::make_pair(ctx, lines.size())) == 0, "Context {}: the write run had more seeds.", ctx);
     }
-    UFW_INFO("Context {}: {} hits in {} windows, {} seeds checked.", ctx, hits.size(), windows.size(), seeds.size());
+    UFW_INFO("Context {}: {} hits in {} slices, {} seeds checked.", ctx, hits.size(), slices.size(), seeds.size());
     for (auto const& l : lines) {
       UFW_INFO("  seed {}", l);
     }
