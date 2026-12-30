@@ -3,3 +3,4 @@
 add_subdirectory(track_validation)
 add_subdirectory(seed_validation)
 add_subdirectory(ideal_tracks)
+add_subdirectory(ideal_candidates)

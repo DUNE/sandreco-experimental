@@ -12,6 +12,7 @@
 #include <tracker/seed.h>
 #include <tracker/spill_slice.h>
 #include <tracker/track.h>
+#include <tracker/track_candidate.h>
 
 #include <ufw/context.hpp>
 #include <ufw/factory.hpp>
@@ -20,6 +21,7 @@
 
 #include <initializer_list>
 #include <limits>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -63,7 +65,8 @@ namespace sand::tracker {
    * **Output.** One sand::tracker::track per accepted candidate, in the order of the windows and of acceptance: the
    * fit with the pion hypothesis (s_fit_hypothesis) and the direction `direction`, converted with
    * kalman::to_tracker_track(). Choosing the direction from the hits (tracks that stop) is step 20. The seed of a track
-   * is not stored.
+   * is not stored. Next to each track, at the same position, its sand::tracker::track_candidate: the same hits, and the
+   * state of the fit on the last plane along the motion.
    *
    * \subsection Configuration
    * Every key is required and there is no default in the code: a missing key, a value of the wrong type or out of its
@@ -163,9 +166,10 @@ namespace sand::tracker {
    * | `seeds`  | `sand::tracker::seeds`        | The seeds of the windows, from sand::tracker::seed_finder |
    *
    * \subsection Products
-   * | Name     | Type                    | Comment                                  |
-   * |----------|-------------------------|------------------------------------------|
-   * | `tracks` | `sand::tracker::tracks` | The tracks of all the windows, see above |
+   * | Name         | Type                              | Comment                                              |
+   * |--------------|-----------------------------------|------------------------------------------------------|
+   * | `tracks`     | `sand::tracker::tracks`           | The tracks of all the windows, see above             |
+   * | `candidates` | `sand::tracker::track_candidates` | The candidate of each track, in the order of `tracks` |
    *
    * Example:
    * \code{.json}
@@ -175,7 +179,7 @@ namespace sand::tracker {
    *     "used_weight" : 0.5, "min_wires" : 7, "max_chi2_ndf" : 5.0, "max_used_fraction" : 0.2,
    *     "allow_shared_hits" : false },
    *   "reqs" : { "hits" : "tracker_hits_store", "slices" : "tracker_slices", "seeds" : "tracker_seeds" },
-   *   "prods" : { "tracks" : "tracker_tracks" }
+   *   "prods" : { "tracks" : "tracker_tracks", "candidates" : "tracker_candidates" }
    * }
    * \endcode
    */
@@ -183,13 +187,33 @@ namespace sand::tracker {
     : process({{"hits", "sand::tracker::tracker_hits"},
                {"slices", "sand::tracker::spill_slices"},
                {"seeds", "sand::tracker::seeds"}},
-              {{"tracks", "sand::tracker::tracks"}}) {}
+              {{"tracks", "sand::tracker::tracks"}, {"candidates", "sand::tracker::track_candidates"}}) {}
 
   namespace {
 
     namespace su = sand::utils;
 
     constexpr std::string_view s_name = "sand::tracker::track_finder";
+
+    // The hits of a found track, and the state of its fit on the last plane along the motion
+    track_candidate make_candidate(const finding::candidate& found, std::size_t slice, const tracker_hits& hits) {
+      // A set, because each hit is in its site twice, once per side
+      std::set<std::size_t> positions;
+      for (auto const& site : found.track.sites) {
+        for (auto const& measurement : site.candidates) {
+          positions.insert(measurement.id);
+        }
+      }
+      std::vector<tracker_hits_index> keys;
+      for (std::size_t const position : positions) {
+        keys.push_back(hits.key(position));
+      }
+      // The states are in the order of the fit
+      auto const& states     = found.track.fit.states;
+      bool const along       = found.direction == kalman::fit_direction::along_motion;
+      auto const& last_state = along ? states.back() : states.front();
+      return {last_state, slice, keys, track_finder::s_fit_hypothesis};
+    }
 
   } // namespace
 
@@ -225,7 +249,9 @@ namespace sand::tracker {
     auto const& slices  = get<spill_slices>("slices");
     auto const& input   = get<seeds>("seeds");
     auto& output        = set<tracks>("tracks");
+    auto& candidates    = set<track_candidates>("candidates");
     output.clear();
+    candidates.clear();
     auto const& tracker     = instance<sand::geoinfo>().tracker();
     auto const& calibration = instance<tracker_calibration>();
     auto const& particle    = instance<sand::particle_table>().at(s_fit_hypothesis);
@@ -256,6 +282,7 @@ namespace sand::tracker {
       }
       for (auto const& c : finding::find_tracks(seeds_of[i], wh, step, setup, m_finder, m_counters)) {
         output.push_back(kf::to_tracker_track(c.track, c.outcome, s_fit_hypothesis, c.prior.motion, c.direction, hits));
+        candidates.push_back(make_candidate(c, i, hits));
         ++m_tracks;
       }
     }

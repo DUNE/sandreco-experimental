@@ -275,7 +275,7 @@ of the wires and the settings of `sand::tracker::kalman::engine` from their glob
     "max_chi2_ndf" : 5.0, "max_used_fraction" : 0.2, "allow_shared_hits" : false
   },
   "reqs" : { "hits" : "tracker_hits_store", "slices" : "tracker_slices", "seeds" : "tracker_seeds" },
-  "prods" : { "tracks" : "tracker_tracks" }
+  "prods" : { "tracks" : "tracker_tracks", "candidates" : "tracker_candidates" }
 }
 ```
 
@@ -288,6 +288,11 @@ the values are in "Validation" and "Choice of the reference values" below.
 The only numeric literals of the finder that are not keys are the fit hypothesis, the pion (211,
 `track_finder::s_fit_hypothesis`: not a key, because choosing the hypothesis of a track is the particle
 identification, a later step).
+
+The second product, `candidates`, has one `sand::tracker::track_candidate` (`include/tracker/track_candidate.h`) for
+each track, at the same position. It is the input of the separate fit that will replace the final fit of the finder: the
+hits of the track, without the sides of the wires, the index of its slice, the state of the fit on the last plane along
+the motion, and the particle used to follow the track (the pion).
 
 ### Common part
 
@@ -738,4 +743,5 @@ The efficiencies of the guns change by at most 0.5 points (µ 100% in all; π 95
   track fitted with the pion hypothesis along the motion, valid, with ndf >= 1 and chi2 / ndf within `max_chi2_ndf`,
   sites ordered along the motion, hits in one window and on at least `min_wires` wires, no hit on two tracks; the
   number of tracks of each event is pinned (2, 3, 0, 2: the third event is a shower without seeds), so that a change
-  that changes them is seen. The validation runs on the found tracks.
+  that changes them is seen. Each track has its candidate at the same position: the same hits, sorted and each once,
+  their slice, the state of the last site, and the pion. The validation runs on the found tracks.
