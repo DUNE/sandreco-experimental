@@ -258,14 +258,14 @@ justification, are in the Configuration section of the Doxygen block of the modu
 - **Association.** The hits of a seed are its distinct digits; the seed belongs to the particle that owns most of them
   ([Association](#association)); matched at purity >= `min_purity`. Among the matched seeds of a particle the one
   of highest purity is its primary match and the others are clones. Clones are expected: a particle that crosses many
-  stations has several seeds, one per downstream station point not used by another seed.
+  stations has several seeds, and seeds can share hits.
 - **Efficiency.** The fraction of reconstructable particles ([Reconstructable particles and
   efficiency](#reconstructable-particles-and-efficiency), same cut) with at least one matched seed: in total, for
   primaries and secondaries, per species, and versus momentum and polar angle at production. A reconstructable particle
   with digits in only two stations cannot have a seed (three stations are needed): it counts in the denominator.
 - **Seeds per particle**: the matched seeds of each reconstructable particle (mean and median). **Fake seeds**: seeds
   not matched; the fake rate is their fraction of all seeds.
-- **Chi2 and ndf** of each seed are those that the seed finder stored (`seeding::seed_quality()`); the module does not
+- **Chi2 and ndf** of each seed are those that the seed finder stored; the module does not
   recompute them. The check of `512_tracker_seed_finder` verifies them on every
   stored seed. Until issue 207 the summary had `seeds.quality_failures`, the stored seeds whose quality, recomputed,
   failed (always 0); the key no longer exists.

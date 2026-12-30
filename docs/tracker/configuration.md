@@ -15,40 +15,41 @@ are written once, in the Configuration section of the Doxygen block of the modul
 
   ```
   sand::tracker::spill_slicer: missing required key 'margin'.
-  sand::tracker::seeding::seed_builder: missing required key 'points.max_chi2'.
-  sand::tracker::seeding::seed_builder: 'covariance.sigma_x' must be a finite number > 0, got 0.
+  sand::tracker::kalman::engine: missing required key 'daf.chi2_cut'.
+  sand::tracker::seed_finder: 'max_slope' must be a finite number > 0, got 0.
   sand::tracker::spill_slicer: 'margin' must be a finite number >= 0, got -1.
   ```
 
   The reader converts nothing: an integer key rejects 2.7, `true` and, for a count, a negative value, rather than
   truncating or wrapping them; a number key accepts an integer (25 is the number 25).
 
-- **The Doxygen table is the only place of the reference values.** The Configuration section of each module (and of
-  the global of the seeds) has two tables: the keys, with their type, unit, range and meaning, and the reference
-  values, each with its justification (a chi2 quantile, a geometric scale, a measurement with its issue, or
-  "hand-chosen, to be tuned"). A long justification is a short phrase in the table and a numbered note below it. The
-  documentation pages point to these tables and do not copy the values.
+- **The Doxygen table is the only place of the reference values.** The Configuration section of each module has two
+  tables: the keys, with their type, unit, range and meaning, and the reference values, each with its justification (a
+  chi2 quantile, a geometric scale, a measurement with its issue, or "hand-chosen, to be tuned"). A long justification
+  is a short phrase in the table and a numbered note below it. The documentation pages point to these tables and do not
+  copy the values.
 - **The tests carry the values of their scenarios.** The job files of `tests/framework` and the configurations of the
   standalone tests hold the values that their scenario needs. They may differ from the reference values, and nothing
   checks that they match.
-- **No unknown-key check.** A key that the module does not read is ignored: a misspelt key surfaces as the missing
-  key that it was meant to be, but a stale key left in a job (one that a module no longer reads) is not reported.
+- **Unknown keys.** The spill slicer, the seed finder and the globals `tracker_calibration`, `tracker_material`,
+  `tracker_kalman` and `engine` stop the job at a key that they do not read. The others ignore it: a misspelt key
+  surfaces as the missing key that it was meant to be, but a stale key left in a job is not reported. In particular the
+  track finder ignores `max_iterations`, its key until issue 213.
 - **Settings and constants.** A setting is a configuration key. The literals left in the code are mathematics
-  (sqrt(12), midpoints, the three points of a triplet), rounding tolerances with their reason next to them (such as
-  the collinearity test of the circle of a triplet) and choices that belong to a later step (the pion hypothesis of
-  the track finder, `track_finder::s_fit_hypothesis`).
+  (sqrt(12), midpoints, the three points of a triplet), rounding tolerances with their reason next to them, and choices
+  that belong to a later step (the pion hypothesis of the track finder, `track_finder::s_fit_hypothesis`).
 - **Settings start not set.** The members of the settings structs and of the modules have no default value either:
   a floating member starts at quiet NaN, an integer member at a named sentinel below its range (`s_unset_int`, -1,
   or `s_unset_count`, 0), an enumeration at a named value outside its enumerators (such as
   `track_finder::s_unset_direction`), an output path empty. A boolean has no initializer. A list that is
   valid when empty (`hypotheses` of `ideal_tracks`: the true particle) has no sentinel; its key is required.
 - **Checks once, at configuration.** Each settings struct has one owner that fills it from the job configuration: the
-  seed builder in its constructor, the modules in `configure()`. The owner checks the type of each key as it reads it,
+  globals in their constructor, the modules in `configure()`. The owner checks the type of each key as it reads it,
   then the ranges and the consistency of the settings once, after reading all the keys. A key forgotten in the reading
-  code leaves its member not set, and these checks reject it. The functions of the libraries (`build_triplet_seeds()`,
-  `find_tracks()`, `road_daf()` and the others) do not check their settings again: they require settings that pass the
-  checks of their owner. Where the checks of a struct are written in a `check()` function (`seeding::triplets::check()`,
-  `finding::check()`, `validation::check()`, `track_finder::check()`), only its owner calls it.
+  code leaves its member not set, and these checks reject it. The functions of the libraries (`find_tracks()`,
+  `road_daf()` and the others) do not check their settings again: they require settings that pass the
+  checks of their owner. Where the checks of a struct are written in a `check()` function (`finding::check()`,
+  `validation::check()`, `track_finder::check()`), only its owner calls it.
 - **Checks that NaN fails.** A range check is written so that NaN fails it: `!(x > 0.)` rather than `x <= 0.`, or
   `std::isfinite(x)` first. The helpers of `include/common/utils/settings_checks.h` (`sand::utils::number`,
   `integer`, `first`) are written so, and the sentinels `s_nan`, `s_unset_int` and `s_unset_count` are defined there.
@@ -68,7 +69,7 @@ settings: valid settings are a precondition of their contracts.
 The Configuration section of the Doxygen block of each module, in the `run` section of a job:
 
 - `sand::tracker::spill_slicer`: `src/processes/tracker/spill_slicer/spill_slicer.cpp`;
-- `sand::tracker::seed_finder`, which has no key:
+- `sand::tracker::seed_finder`:
   `src/processes/tracker/seed_finder/seed_finder.cpp`;
 - `sand::tracker::track_finder`:
   `src/processes/tracker/track_finder/track_finder.cpp`;
@@ -81,7 +82,6 @@ The Configuration section of the Doxygen block of each module, in the `run` sect
 
 The globals, in the `globals` section of a job:
 
-- the global of the seeds, `sand::tracker::seeding::seed_builder`: `src/data/tracker/seeding/seed_builder.hpp`;
 - the global of the validation, `sand::tracker::validation::truth_comparison`, whose one key `min_purity` is shared by
   the track and the seed validation: `src/data/tracker/validation/truth_comparison.hpp`.
 
@@ -114,50 +114,6 @@ The framework tests of the chain (506, 509 to 514) carry complete blocks; some o
 scenario (the labels and the output files of the validations, `min_hits` 5 of `ideal_tracks` in 506 and 509,
 the `reconstructable` cut of the validations of 509 and 514).
 
-## The global of the seeds
-
-The seeds are built by the global complex data `sand::tracker::seeding::seed_builder` (library `sand_tracker_seeding`,
-`src/data/tracker/seeding/`), configured once in `globals`:
-
-```json
-"globals" : {
-  "sand::tracker::seeding::seed_builder" : { "points" : { "max_chi2" : 9.0, "min_crossing" : 0.05 }, "..." : "..." }
-}
-```
-
-Its constructor reads the settings (`seeding::triplets::triplet_settings`) and gets the tracker from
-`sand::geoinfo`, the constants of the wires from `sand::tracker::tracker_calibration`, the field and the step of the
-propagation from `sand::tracker::tracker_kalman`. A job needs the three in `globals`, `sand::geoinfo` with a field, and
-`sand::tracker::tracker_material`, which `tracker_kalman` reads.
-Its one function, `build()`, is const: it builds the seeds of a window from the given hits and returns the seeds and the
-count of the seeds of that call dropped by `seed_quality()`. It has no mutable state, so several threads may share it.
-
-Two modules use it:
-
-- `sand::tracker::seed_finder` builds the seeds of every window. It has no settings of its own.
-- `sand::tracker::track_finder` builds new seeds on the free hits of a window when it reseeds, with the same
-  settings: the reseeding builds the seeds that the seed finder would build on the same hits.
-
-Both get the global in their `configure()`, so that an error in its configuration stops the job at configuration,
-like the errors of the modules, rather than in the first event.
-
-**A job with the seed finder or the track finder must list `"sand::tracker::seeding::seed_builder"` in `globals`**, with
-every key of the table of its Doxygen block (`src/data/tracker/seeding/seed_builder.hpp`). ufw
-builds a global from its block in `globals` and has no defaults for it: without the block, the `configure()` of the
-first of the two modules fails, and ufw prints the message of its JSON library, with the name of the task and of the
-missing key, then the job aborts:
-
-```
-[error] [runner.cpp:136] Caught exception during configuration of task sand::tracker::seed_finder:
-  [json.exception.out_of_range.403] key 'sand::tracker::seeding::seed_builder' not found
-terminate called after throwing an instance of 'ufw::exception'
-```
-
-(one line in the log, cut here; with the track finder the task is `sand::tracker::track_finder`). This message
-comes from ufw, not from the global, so it does not follow the form of the messages above. An empty block (`{}`)
-reaches the global and fails on its first missing key, `points.max_chi2`. The validation of the seeds
-(`sand::tracker::seed_validation`) reads no setting of the seed building.
-
 ## Errors shown by ufw
 
 ufw adds the name of the task to an exception thrown by `configure()`, then the job aborts. A missing key:
@@ -175,8 +131,7 @@ A global is built at its first use. Built in the `configure()` of a module, its 
 an event, ufw adds no name: it logs the exception and the context, and the job stops on the exception limit:
 
 ```
-[error] [settings_reader.h:249] sand::tracker::seeding::seed_builder: 'points.max_chi2' must be a finite number > 0,
-  got -1.
+[error] [settings_reader.h:249] sand::tracker::tracker_kalman: 'max_step' must be a finite number > 0, got -1.
 [warning] [runner.cpp:244] Caught exception 'std::invalid_argument' in context 0: '...'
 [error] [runner.cpp:249] Exception limit exceeded (1 out of 0 allowed)
 ```
@@ -185,25 +140,24 @@ The messages of the modules and of the global therefore always start with their 
 
 ## Tests
 
-The configuration tests of each module (`tracker_spill_slicer_config`, `tracker_seed_builder_config`,
+The configuration tests of each module (`tracker_spill_slicer_config`, `seed_finder_config`,
 `track_finder_config`, `ideal_tracks_config`, `tracker_seed_validation_config`, `track_validation`)
 configure it with the values of their own scenario and check, for each key, a missing key, a value of the wrong type
 and a value out of its range (the values read are checked too, except by `track_finder_config`: the module
 keeps them private): each case checks that the exception is `std::invalid_argument`
 and that its message names the key. They also check the consistency checks of the module (for example `min_wires` 6
-rejected). The fit service has the same tests in `kalman_engine`, and the seed builder has a
-test of the missing field (`tracker_seed_builder_no_field`). The reader and the checks have
-their own tests, `settings_reader` and `settings_checks`. The configuration tests of the
-seed builder and of the track finder, and `track_validation` for the cuts of a reconstructable particle, also check
+rejected). The fit service has the same tests in `kalman_engine`. The reader and the checks have
+their own tests, `settings_reader` and `settings_checks`. The configuration test of the
+track finder, and `track_validation` for the cuts of a reconstructable particle, also check
 that settings not set fail the `check()` that their owner calls. No test checks that every key is required, nor that
 the tests use the reference values.
 
 ## Modules outside the chain
 
-The convention covers the tracker chain: the spill slicer, the global of the seeds and the seed finder, the track
-finder, `ideal_tracks`, `track_validation`, the seed validation and the settings structures they use. The
-tracker hit builder and the clustering have no settings, and the drift digitization already requires its keys. Other
-modules still have defaults in the code (`cfg.value(key, default)`) and keep them for now: the fast reconstruction
-(`src/processes/fast`), the GRAIN modules (spill slicer, optical simulation, volume reconstruction, voxels to point
-cloud, Hough transform, cluster fit), the ECAL modules (spill slicer, cell pair builder, reco cell builder,
-preclustering), the common smearing modules and `truth_filler`, and the drift configuration of `sand::geoinfo`.
+The convention covers the tracker chain: the spill slicer, the seed finder, the track finder, `ideal_tracks`,
+`track_validation`, the seed validation and the settings structures they use. The tracker hit builder and the clustering
+have no settings, and the drift digitization already requires its keys. Other modules still have defaults in the code
+(`cfg.value(key, default)`) and keep them for now: the fast reconstruction (`src/processes/fast`), the GRAIN modules
+(spill slicer, optical simulation, volume reconstruction, voxels to point cloud, Hough transform, cluster fit), the ECAL
+modules (spill slicer, cell pair builder, reco cell builder, preclustering), the common smearing modules and
+`truth_filler`, and the drift configuration of `sand::geoinfo`.

@@ -28,7 +28,7 @@ The magnetic field of a job is owned by `sand::geoinfo` and configured by its `"
 (`src/data/common/magnetic_field/README.md`). The core takes it as a `const sand::magnetic_field&`. The field is a
 number in tesla everywhere, as `at()` returns it; it is not converted to the CLHEP internal unit (where `CLHEP::tesla` =
 0.001). The curvature constant
-`kappa` is therefore derived, not written (`s_kappa` in `propagation.hpp`, used by the propagator and by the seeding):
+`kappa` is therefore derived, not written (`s_kappa` in `propagation.hpp`, used by the propagator):
 
 ```
 kappa = CLHEP::c_light * CLHEP::tesla = 0.299792458   [MeV / (mm T)]
@@ -156,8 +156,8 @@ In a job the particle comes from `particle_table::at(pdg)`, which throws `partic
 is not in the table. The table copies ROOT's, which has no nuclei: the alpha (1000020040) and the other light nuclei
 come from the extra table `particle_table/light_nuclei.json` (key `extra_table` of `sand::particle_table`). Electrons
 and positrons are rejected by the core until their energy-loss model exists
-([Supported particle hypotheses](usage.md#supported-particle-hypotheses)). The time of the seeds uses a massless
-particle of its own, `seeding::s_seed_time_particle`.
+([Supported particle hypotheses](usage.md#supported-particle-hypotheses)). The seed finder uses
+the pion.
 
 **Straight tracks.** A straight track has q/p = 0: infinite momentum and no charge sign; its time of flight is
 described in [Propagator f](propagation.md#propagator-f).
