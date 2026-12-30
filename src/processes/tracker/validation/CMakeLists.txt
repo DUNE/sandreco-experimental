@@ -2,5 +2,4 @@
 # validation only, on the allow-list of tests/code_rules/check_mc_truth_boundary.py
 add_subdirectory(track_validation)
 add_subdirectory(seed_validation)
-add_subdirectory(ideal_tracks)
 add_subdirectory(ideal_candidates)

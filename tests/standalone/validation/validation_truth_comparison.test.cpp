@@ -10,9 +10,7 @@
 #include <validation/statistics.hpp>
 #include <validation/truth_comparison.hpp>
 
-#include <tracker/wire_hit.h>
-#include <tracker/seed.h>
-#include <tracker/track.h>
+#include <tracker/state.h>
 
 #include <TFile.h>
 #include <TG4Trajectory.h>
@@ -39,15 +37,13 @@
 // docs/tracker/validation.md) and its global truth_comparison (its configuration, built without a context) on
 // constructed cases, without the modules: the association of a track with a particle (clear owner, tie, below the
 // threshold, shared digits, digits without owner), matched, clone and fake tracks, the reconstructable cut
-// (association.hpp); dp/p and the pulls on a known state, the residuals and pulls of a seed, the left-right side
-// against the Kalman library (comparison.hpp); the core statistics, quantiles, tails and the summary of a sample
-// (statistics.hpp); the claims of the output paths in the registry of the global, the JSON of a summary, the report of
-// a write failure and the end of a ROOT file (output_files.hpp).
+// (association.hpp); dp/p and the pulls on a known state, a straight state (comparison.hpp); the core statistics,
+// quantiles, tails and the summary of a sample (statistics.hpp); the claims of the output paths in the registry
+// of the global, the JSON of a summary, the report of a write failure and the end of a ROOT file (output_files.hpp).
 
 namespace val = sand::tracker::validation;
 namespace mc  = sand::tracker::mc_truth;
 using sand::tracker::state;
-using sand::tracker::track;
 namespace tt = boost::test_tools;
 
 namespace {
@@ -157,30 +153,6 @@ BOOST_AUTO_TEST_CASE(association_digits_without_owner) {
   BOOST_TEST(std::isnan(empty.purity));
   BOOST_TEST(!empty.matched);
   BOOST_CHECK_THROW(val::associate({4}, truth, 0.5), std::out_of_range);
-}
-
-BOOST_AUTO_TEST_CASE(distinct_hits_of_a_track) {
-  sand::tracker::tracker_hits store;
-  std::vector<sand::tracker::tracker_hits_index> keys;
-  for (int i = 0; i < 4; ++i) {
-    keys.push_back(store.push_back(sand::tracker::wire_hit{}));
-  }
-  track t;
-  for (std::size_t s = 0; s < 2; ++s) {
-    track::site site;
-    for (std::size_t k : {2 * s, 2 * s + 1}) { // each digit twice, once per side
-      for (auto side : {track::wire_side::left, track::wire_side::right}) {
-        track::hit_on_track h;
-        h.hit  = keys[k];
-        h.side = side;
-        site.hits.push_back(h);
-      }
-    }
-    t.sites.push_back(site);
-  }
-  t.sites.back().hits.push_back(t.sites.front().hits.front()); // the same digit on two sites counts once
-  auto const d = val::distinct_hits(t);
-  BOOST_TEST(d == (std::vector<std::size_t>{0, 1, 2, 3}), tt::per_element());
 }
 
 BOOST_AUTO_TEST_CASE(matched_clone_and_fake) {
@@ -302,49 +274,36 @@ BOOST_AUTO_TEST_CASE(dp_over_p_and_pulls_on_a_known_state) {
   truth.p   = 1000.;
   truth.qop = -1. / 1000.; // a negative particle
   truth.t   = 50.;
-  track::site s;
-  s.state = {12., -5.5, 0.13, -0.2, -1. / 1050., 47.};
-  for (std::size_t i = 0; i < track::state_size; ++i) {
-    for (std::size_t j = 0; j <= i; ++j) {
-      s.set_cov(i, j, i == j ? 0. : 1e-9);
+  state s;
+  s.par                            = state::vector_t(12., -5.5, 0.13, -0.2, -1. / 1050., 47.);
+  double const sigma[state::s_dim] = {2., 0.25, 0.01, 0.05, 1e-5, 1.5};
+  for (unsigned int i = 0; i < state::s_dim; ++i) {
+    for (unsigned int j = 0; j <= i; ++j) {
+      s.cov(i, j) = i == j ? sigma[i] * sigma[i] : 1e-9;
     }
-  }
-  double const sigma[track::state_size] = {2., 0.25, 0.01, 0.05, 1e-5, 1.5};
-  for (std::size_t i = 0; i < track::state_size; ++i) {
-    s.set_cov(i, i, sigma[i] * sigma[i]);
   }
   auto const c = val::compare_state(s, truth, -1.);
   BOOST_TEST(c.dp_over_p == 0.05, tt::tolerance(1e-12));
   BOOST_TEST(c.charge_correct);
-  double const expected[track::state_size] = {1., -2., 3., 0., (-1. / 1050. + 1. / 1000.) / 1e-5, -2.};
-  for (std::size_t k = 0; k < track::state_size; ++k) {
+  double const expected[state::s_dim] = {1., -2., 3., 0., (-1. / 1050. + 1. / 1000.) / 1e-5, -2.};
+  for (std::size_t k = 0; k < state::s_dim; ++k) {
     BOOST_TEST(c.pulls[k] == expected[k], tt::tolerance(1e-9));
     BOOST_TEST(c.residuals[k] == expected[k] * sigma[k], tt::tolerance(1e-9));
   }
-  s.set_cov(track::Y, track::Y, 0.); // a variance that is not positive gives a NaN pull, the residual stays
-  BOOST_TEST(std::isnan(val::compare_state(s, truth, -1.).pulls[track::Y]));
-  BOOST_TEST(val::compare_state(s, truth, -1.).residuals[track::Y] == -0.5, tt::tolerance(1e-12));
+  s.cov(state::Y, state::Y) = 0.; // a variance that is not positive gives a NaN pull, the residual stays
+  BOOST_TEST(std::isnan(val::compare_state(s, truth, -1.).pulls[state::Y]));
+  BOOST_TEST(val::compare_state(s, truth, -1.).residuals[state::Y] == -0.5, tt::tolerance(1e-12));
 
   // A charge of 2: p = |q| / |q/p|
   mc::plane_crossing alpha = truth;
   alpha.qop                = 2. / 1000.;
-  track::site sa           = s;
-  sa.state[track::QOP]     = 2. / 980.;
+  state sa                 = s;
+  sa.par[state::QOP]       = 2. / 980.;
   BOOST_TEST(val::compare_state(sa, alpha, 2.).dp_over_p == -0.02, tt::tolerance(1e-12));
-  BOOST_TEST(!val::compare_state(sa, truth, 2.).charge_correct); // q/p of the site positive, the true one negative
-
-  track::hypothesis_fit h;
-  h.hypothesis  = 2212;
-  h.status      = track::fit_status::ok;
-  h.qop         = -1. / 900.;
-  h.qop_sigma   = 2e-5;
-  auto const ch = val::compare_hypothesis(h, truth, -1.);
-  BOOST_TEST(ch.dp_over_p == -0.1, tt::tolerance(1e-12));
-  BOOST_TEST(ch.pulls[track::QOP] == (-1. / 900. + 1. / 1000.) / 2e-5, tt::tolerance(1e-9));
-  BOOST_TEST(std::isnan(ch.pulls[track::X]));
+  BOOST_TEST(!val::compare_state(sa, truth, 2.).charge_correct); // q/p of the state positive, the true one negative
 }
 
-BOOST_AUTO_TEST_CASE(residuals_and_pulls_of_a_seed) {
+BOOST_AUTO_TEST_CASE(residuals_and_pulls_of_a_straight_state) {
   mc::plane_crossing truth;
   truth.z   = 1500.;
   truth.x   = 10.;
@@ -354,51 +313,34 @@ BOOST_AUTO_TEST_CASE(residuals_and_pulls_of_a_seed) {
   truth.p   = 1000.;
   truth.qop = 1. / 1000.; // a positive particle
   truth.t   = 50.;
-  sand::tracker::seed s;
-  s.state.z                             = truth.z;
-  s.state.par                           = state::vector_t(12., -5.5, 0.13, -0.2, 1. / 800., 47.);
-  double const sigma[track::state_size] = {2., 0.25, 0.01, 0.05, 5e-5, 1.5};
-  for (std::size_t i = 0; i < track::state_size; ++i) {
-    s.state.cov(i, i) = sigma[i] * sigma[i];
+  state s;
+  s.z                              = truth.z;
+  s.par                            = state::vector_t(12., -5.5, 0.13, -0.2, 1. / 800., 47.);
+  double const sigma[state::s_dim] = {2., 0.25, 0.01, 0.05, 5e-5, 1.5};
+  for (std::size_t i = 0; i < state::s_dim; ++i) {
+    s.cov(i, i) = sigma[i] * sigma[i];
   }
-  auto const c = val::compare_seed(s, truth, 1.);
+  auto const c = val::compare_state(s, truth, 1.);
   BOOST_TEST(c.dp_over_p == -0.2, tt::tolerance(1e-12));
   BOOST_TEST(c.charge_correct);
-  double const residual[track::state_size] = {2., -0.5, 0.03, 0., 1. / 800. - 1. / 1000., -3.};
-  for (std::size_t k = 0; k < track::state_size; ++k) {
+  double const residual[state::s_dim] = {2., -0.5, 0.03, 0., 1. / 800. - 1. / 1000., -3.};
+  for (std::size_t k = 0; k < state::s_dim; ++k) {
     BOOST_TEST(c.residuals[k] == residual[k], tt::tolerance(1e-9));
     BOOST_TEST(c.pulls[k] == residual[k] / sigma[k], tt::tolerance(1e-9));
   }
   // The wrong sign of q/p; a variance that is not positive gives a NaN pull
-  s.state.par[state::QOP]         = -1. / 1000.;
-  s.state.cov(state::T, state::T) = 0.;
-  auto const w = val::compare_seed(s, truth, 1.);
+  s.par[state::QOP]         = -1. / 1000.;
+  s.cov(state::T, state::T) = 0.;
+  auto const w              = val::compare_state(s, truth, 1.);
   BOOST_TEST(!w.charge_correct);
   BOOST_TEST(w.dp_over_p == 0., tt::tolerance(1e-12));
-  BOOST_TEST(std::isnan(w.pulls[track::T]));
-  // A straight seed (q/p = 0): infinite momentum, no charge
-  s.state.par[state::QOP] = 0.;
-  auto const straight = val::compare_seed(s, truth, 1.);
+  BOOST_TEST(std::isnan(w.pulls[state::T]));
+  // A straight state (q/p = 0): infinite momentum, no charge
+  s.par[state::QOP]   = 0.;
+  auto const straight = val::compare_state(s, truth, 1.);
   BOOST_TEST(!straight.charge_correct);
   BOOST_TEST(std::isinf(straight.dp_over_p));
   BOOST_TEST(straight.dp_over_p > 0.);
-}
-
-BOOST_AUTO_TEST_CASE(side_correct_takes_the_larger_weight) {
-  track::hit_on_track l, r;
-  l.side = track::wire_side::left;
-  r.side = track::wire_side::right;
-  // The values of the enum are the sides of kalman::wire_side()
-  BOOST_TEST(static_cast<int>(l.side) == +1);
-  BOOST_TEST(static_cast<int>(r.side) == -1);
-  l.weight = 0.9;
-  r.weight = 0.1;
-  BOOST_TEST(val::side_correct(l, r, +1));
-  BOOST_TEST(!val::side_correct(l, r, -1));
-  BOOST_TEST(val::side_correct(r, l, +1)); // the order of the candidates does not matter
-  r.weight = 0.9;                          // equal weights are not a choice
-  BOOST_TEST(!val::side_correct(l, r, +1));
-  BOOST_TEST(!val::side_correct(l, r, -1));
 }
 
 BOOST_AUTO_TEST_CASE(core_statistics_quantiles_and_tails) {

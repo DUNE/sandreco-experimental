@@ -17,7 +17,6 @@
 #include <cmath>
 #include <cstddef>
 #include <fstream>
-#include <numeric>
 #include <random>
 #include <string>
 #include <vector>
@@ -36,14 +35,10 @@ namespace sand::test {
    *   earliest = TDC - (radius / v_d + length / v_w + t0), latest = TDC - t0, best = their midpoint; bit for bit, since
    *   the operations are those of the calculation.
    *
-   * Tracks of each context with at least three hits (in sand::tracker::tracks, product "tracks"), with the z of the
-   * sites and the maximum radius from the wire of each hit in sand::geoinfo:
-   * - a fitted-like track against the motion, one site per hit for the first six hits, both sides of each wire, with
-   *   pseudo-random states, covariances, weights, residuals, radii and pulls, and two hypothesis summaries: its own
-   *   (muon), in step with the track, and a proton fit;
-   * - a track not fitted with three hits, one side each, and no summary;
-   * - a failed track with two hits and a reason, and two summaries: its own failure (proton) and a pion fit.
-   * Each track passes sand::tracker::track::validate().
+   * Tracks of each context with at least three hits (in sand::tracker::tracks, product "tracks"), of pseudo-random
+   * numbers:
+   * - a track downstream with the first hits, on both sides of the wires, and three fits that succeeded;
+   * - a track upstream whose fit as a proton failed, with a reason, and with a hit of weight 0.
    *
    * Configuration: `drift_velocity`, `wire_velocity` [mm/ns], `t0` [ns]: the calibration of the job;
    * `csv`: the file of the reference, relative to the basepath.
@@ -101,120 +96,66 @@ namespace sand::test {
     }
   }
 
+  namespace {
+
+    using sand::tracker::state;
+    using sand::tracker::track;
+    using sand::tracker::track_fit;
+    using sand::tracker::wire_side;
+
+    state random_state(double z, sand::tracker::z_direction motion, std::mt19937& generator) {
+      std::normal_distribution<double> gauss(0., 1.);
+      state s;
+      s.z      = z;
+      s.motion = motion;
+      for (unsigned int i = 0; i < state::s_dim; ++i) {
+        s.par[i] = gauss(generator);
+        for (unsigned int j = 0; j <= i; ++j) {
+          s.cov(i, j) = gauss(generator);
+        }
+      }
+      return s;
+    }
+
+  } // namespace
+
   void tracker_hits_write_check::make_tracks(const sand::tracker::tracker_hits& hits,
                                              const sand::geoinfo::tracker_info& tracker,
                                              sand::tracker::tracks& tracks) const {
-    using track = sand::tracker::track;
     if (hits.size() < 3) {
       return;
     }
-    // The wire of a hit, from the geometry
-    auto const wire = [&](std::size_t i) -> const sand::geoinfo::tracker_info::wire& {
-      return tracker.wire_at(hits.at(i).channel());
-    };
-    // z of the site of a hit: the midpoint of its wire
-    auto const site_z = [&](std::size_t i) { return 0.5 * (wire(i).head.z() + wire(i).tail.z()); };
-    std::mt19937 gen(4040 + ufw::context::current()->id());
-    std::uniform_real_distribution<double> u(0., 1.);
-    std::normal_distribution<double> g(0., 1.);
-
-    // Fitted-like, against the motion, z decreasing along it: one site per hit, both sides
-    track fitted;
-    fitted.fit_hypothesis = 13;
-    fitted.direction   = track::fit_direction::against_motion;
-    fitted.z_direction = -1;
-    fitted.status      = track::fit_status::ok;
-    fitted.chi2        = 20. * u(gen);
-    fitted.ndf         = 12. * u(gen);
-    for (std::size_t i = 0; i < std::min<std::size_t>(6, hits.size()); ++i) {
-      track::site s;
-      s.z = site_z(i);
-      for (auto& v : s.state) {
-        v = g(gen);
+    std::mt19937 generator(4040 + ufw::context::current()->id());
+    std::uniform_real_distribution<double> uniform(0., 1.);
+    for (auto const motion : {sand::tracker::z_direction::downstream, sand::tracker::z_direction::upstream}) {
+      bool const upstream = motion == sand::tracker::z_direction::upstream;
+      track t;
+      t.slice = upstream ? 1 : 0;
+      // The z of a hit is that of the midpoint of its wire
+      std::vector<double> planes;
+      for (std::size_t i = 0; i < std::min<std::size_t>(6, hits.size()); ++i) {
+        auto const& wire = tracker.wire_at(hits.at(i).channel());
+        planes.push_back(0.5 * (wire.head.z() + wire.tail.z()));
+        t.hits.push_back({hits.key(i), i % 2 == 0 ? wire_side::left : wire_side::right, uniform(generator)});
       }
-      for (auto& v : s.covariance) {
-        v = u(gen);
+      for (int const particle : {13, 211, 2212}) {
+        track_fit fit;
+        fit.particle = particle;
+        if (upstream && particle == 2212) {
+          fit.failure = "propagation to z = 1234.5 mm";
+        } else {
+          fit.chi2 = 20. * uniform(generator);
+          fit.ndf  = 12. * uniform(generator);
+          for (double const z : planes) {
+            fit.states.push_back(random_state(z, motion, generator));
+          }
+        }
+        t.fits.push_back(fit);
       }
-      for (auto side : {track::wire_side::left, track::wire_side::right}) {
-        track::hit_on_track h;
-        h.hit          = hits.key(i);
-        h.side         = side;
-        h.drift_radius = wire(i).max_radius * u(gen);
-        h.weight       = u(gen);
-        h.residual     = g(gen);
-        h.pull         = g(gen);
-        s.hits.push_back(h);
+      if (upstream) {
+        t.hits.back().weight = 0.;
       }
-      fitted.sites.push_back(s);
-    }
-    std::sort(fitted.sites.begin(), fitted.sites.end(), [](const track::site& a, const track::site& b) {
-      return a.z > b.z;
-    });
-    // Summaries: its own, in step with the track, and a proton fit
-    track::hypothesis_fit own;
-    own.hypothesis = fitted.fit_hypothesis;
-    own.status     = fitted.status;
-    own.chi2       = fitted.chi2;
-    own.ndf        = fitted.ndf;
-    own.qop        = fitted.sites.front().state[track::QOP];
-    own.qop_sigma  = std::sqrt(fitted.sites.front().cov(track::QOP, track::QOP));
-    track::hypothesis_fit proton;
-    proton.hypothesis = 2212;
-    proton.status     = track::fit_status::ok;
-    proton.chi2       = 40. * u(gen);
-    proton.ndf        = fitted.ndf;
-    proton.qop        = g(gen);
-    proton.qop_sigma  = u(gen);
-    fitted.hypotheses = {own, proton};
-    tracks.push_back(fitted);
-
-    // Not fitted: three hits in shuffled order, one side each
-    track finder;
-    finder.fit_hypothesis = 211;
-    std::vector<std::size_t> order(hits.size());
-    std::iota(order.begin(), order.end(), 0);
-    std::shuffle(order.begin(), order.end(), gen);
-    for (std::size_t k = 0; k < 3; ++k) {
-      track::site s;
-      s.z = site_z(order[k]);
-      track::hit_on_track h;
-      h.hit  = hits.key(order[k]);
-      h.side = k % 2 ? track::wire_side::right : track::wire_side::left;
-      s.hits.push_back(h);
-      finder.sites.push_back(s);
-    }
-    tracks.push_back(finder);
-
-    // Failed: two hits and the reason of the failure
-    track failed;
-    failed.fit_hypothesis = 2212;
-    failed.status = track::fit_status::propagation_failed;
-    failed.status_reason  = "pass 2: propagation to site 1 failed";
-    for (std::size_t k = 0; k < 2; ++k) {
-      track::site s;
-      s.z = site_z(hits.size() - 1 - k);
-      track::hit_on_track h;
-      h.hit = hits.key(hits.size() - 1 - k);
-      s.hits.push_back(h);
-      failed.sites.push_back(s);
-    }
-    // Summaries: its own failure, and a pion fit that succeeded
-    track::hypothesis_fit failed_own;
-    failed_own.hypothesis = failed.fit_hypothesis;
-    failed_own.status     = failed.status;
-    failed_own.status_reason = failed.status_reason;
-    track::hypothesis_fit pion;
-    pion.hypothesis   = 211;
-    pion.status       = track::fit_status::ok;
-    pion.chi2         = 5. * u(gen);
-    pion.ndf          = 2. * u(gen);
-    pion.qop          = g(gen);
-    pion.qop_sigma    = u(gen);
-    failed.hypotheses = {failed_own, pion};
-    tracks.push_back(failed);
-
-    for (auto const& t : tracks) {
-      t.validate();
+      tracks.push_back(t);
     }
   }
 

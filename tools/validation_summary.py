@@ -7,11 +7,11 @@ compare A.json B.json [--rtol R] [--atol A]
     tolerances (0) two runs of a reproducible job compare equal.
 
 table [--group G] [--fields F] summary.json...
-    One Markdown row per summary for the fit group G (default "primary/along"; see the "fit" object of a summary:
-    "all", "along", "against", "primary/along", "<species>", "<species>/primary/along", ...). Fields: "core" (fits,
-    success, dp/p core mean and sigma in %, core widths of the six pulls, chi2/ndf median; the default) or "qop" (median,
-    half width 16-84% and fraction beyond 3 of the q/p pull). Rows in the order of the arguments; a summary without
-    the group gives a row of dashes.
+    One Markdown row per summary for the fit group G (default "primary"; see the "fit" object of a summary: "all",
+    "primary", "secondary", "<species>", "<species>/primary", ...). Fields: "core" (fits, success, dp/p core mean and
+    sigma in %, core widths of the six pulls, chi2/ndf median; the default) or "qop" (median, half width 16-84% and
+    fraction beyond 3 of the q/p pull). Rows in the order of the arguments; a summary without the group gives a row of
+    dashes.
 
 The definitions of the numbers are in docs/tracker/validation.md. Standard library only.
 """
@@ -117,7 +117,7 @@ def main():
     c.add_argument("--atol", type=float, default=0.0, help="absolute tolerance of numbers (default 0)")
     t = sub.add_parser("table", help="Markdown table of a fit group")
     t.add_argument("summaries", nargs="+")
-    t.add_argument("--group", default="primary/along")
+    t.add_argument("--group", default="primary")
     t.add_argument("--fields", choices=["core", "qop"], default="core")
     args = parser.parse_args()
     return compare(args) if args.command == "compare" else table(args)

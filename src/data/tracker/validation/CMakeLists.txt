@@ -11,7 +11,7 @@ add_subdirectory(mc_truth)
 #    registry of the output paths of the modules;
 #  - association.hpp: track or seed to true particle, classes matched, clone and fake, the reconstructable cut, the
 #    truth of a particle common to both validations (particle_info);
-#  - comparison.hpp: a fitted state, a seed or a hypothesis against the true state, the side of a wire;
+#  - comparison.hpp: a reconstructed state, of a track or of a seed, against the true state;
 #  - statistics.hpp: core, quantiles and tails of a sample, the JSON summary of a sample;
 #  - output_files.hpp: the claims of the output paths in the registry of the global, the JSON of a summary, the end of
 #    the ROOT file and the report of a failure to write.

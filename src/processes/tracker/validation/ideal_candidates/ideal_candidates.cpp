@@ -63,10 +63,10 @@ namespace sand::tracker {
    * | Name                    | Reference | Justification                                   |
    * |-------------------------|-----------|-------------------------------------------------|
    * | `min_hits`              | 7         | 6 parameters + 1: the least for ndf >= 1        |
-   * | `smearing.position`     | 1.0       | The value of sand::tracker::ideal_tracks        |
-   * | `smearing.slope`        | 0.01      | The value of sand::tracker::ideal_tracks        |
-   * | `smearing.qop_relative` | 0.1       | The value of sand::tracker::ideal_tracks        |
-   * | `smearing.time`         | 2.0       | The value of sand::tracker::ideal_tracks        |
+   * | `smearing.position`     | 1.0       | Hand-chosen: the fit studies of issue 180       |
+   * | `smearing.slope`        | 0.01      | Hand-chosen: the fit studies of issue 180       |
+   * | `smearing.qop_relative` | 0.1       | Hand-chosen: the fit studies of issue 180       |
+   * | `smearing.time`         | 2.0       | Hand-chosen: the fit studies of issue 180       |
    *
    * \subsection Dependencies
    * | Type                     | Comment                                             |

@@ -31,34 +31,35 @@ namespace sand::test::tracker_dump {
     return s;
   }
 
-  /// Every quantity of a track, the keys of its hits and the hypothesis summaries included
+  /// Every quantity of a state
+  inline std::string dump(const sand::tracker::state& state) {
+    std::string s = "z" + bits(state.z) + ';' + std::to_string(sign(state.motion));
+    for (unsigned int i = 0; i < sand::tracker::state::s_dim; ++i) {
+      s += ';' + bits(state.par[i]);
+      for (unsigned int j = 0; j <= i; ++j) {
+        s += ';' + bits(state.cov(i, j));
+      }
+    }
+    return s;
+  }
+
+  /// Every quantity of a track, the keys of its hits and its fits included
   inline std::string dump(const sand::tracker::track& t) {
-    std::string s = std::to_string(t.fit_hypothesis) + ';' + std::to_string(static_cast<int>(t.direction)) + ';'
-                  + std::to_string(t.z_direction) + ';' + std::to_string(static_cast<int>(t.status)) + ';'
-                  + bits(t.chi2) + ';' + bits(t.ndf) + ';' + std::to_string(t.sites.size());
-    for (auto const& site : t.sites) {
-      s += ";z" + bits(site.z);
-      for (double v : site.state) {
-        s += ';' + bits(v);
-      }
-      for (double v : site.covariance) {
-        s += ';' + bits(v);
-      }
-      s += ";n" + std::to_string(site.hits.size());
-      for (auto const& h : site.hits) {
-        s += ";h" + std::to_string(h.hit.get()) + ';' + std::to_string(static_cast<int>(h.side)) + ';'
-           + bits(h.drift_radius) + ';' + bits(h.weight) + ';' + bits(h.residual) + ';' + bits(h.pull);
+    std::string s = std::to_string(t.slice) + ";n" + std::to_string(t.hits.size());
+    for (auto const& hit : t.hits) {
+      s += ";h" + std::to_string(hit.hit.get()) + ';' + std::to_string(sign(hit.side)) + ';' + bits(hit.weight);
+    }
+    s += ";F" + std::to_string(t.fits.size());
+    for (auto const& fit : t.fits) {
+      s += ';' + std::to_string(fit.particle) + ';' + bits(fit.chi2) + ';' + bits(fit.ndf) + ";s"
+         + std::to_string(fit.states.size());
+      for (auto const& state : fit.states) {
+        s += ';' + dump(state);
       }
     }
-    s += ";H" + std::to_string(t.hypotheses.size());
-    for (auto const& h : t.hypotheses) {
-      s += ';' + std::to_string(h.hypothesis) + ';' + std::to_string(static_cast<int>(h.status)) + ';' + bits(h.chi2)
-         + ';' + bits(h.ndf) + ';' + bits(h.qop) + ';' + bits(h.qop_sigma);
-    }
-    // The reasons of the status last: they are free text (without ',' or newlines in these tests)
-    s += ";status_reason=" + t.status_reason;
-    for (auto const& h : t.hypotheses) {
-      s += ";hstatus_reason=" + h.status_reason;
+    // The failures last: they are free text (without ',' or newlines in these tests)
+    for (auto const& fit : t.fits) {
+      s += ";failure=" + fit.failure;
     }
     return s;
   }
