@@ -248,6 +248,7 @@ checks of the file format.
 | `wire_hit.h` | A hit, `wire_hit`: a digit on a wire (digit, channel, TDC) and its crossing-time interval, in the shared store `tracker_hits_store`; a type of its own, not a `reco::hit` (issue 209) |
 | `spill_slice.h` | A slice of the spill: its interval of time and the keys of its hits (issue 211) |
 | `seed.h` | A seed: a `state`, the index of its slice, the keys of its hits and its quality |
+| `track_candidate.h` | A track still to be fitted: the keys of its hits, the index of its slice and a `state` on its last plane |
 | `track.h` | The fitted track of the file format: sites, hits on the track, fit summaries per hypothesis; `validate()` checks the format |
 
 `cluster.h` belongs to the clustering module, outside the chain.
