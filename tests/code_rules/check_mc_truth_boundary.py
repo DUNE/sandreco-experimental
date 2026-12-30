@@ -45,8 +45,8 @@ ALLOWED = [
      "(mc_truth)"),
     ("tests", "standalone tests and framework test modules: they compare the reconstruction with the truth"),
     ("src/processes/tracker/validation",
-     "the validation modules: track_validation and seed_validation (the tracks and the seeds against the truth) and "
-     "ideal_tracks (tracks built from the truth)"),
+     "the validation modules: track_validation and seed_validation (the tracks and the seeds against the truth), "
+     "ideal_tracks and ideal_candidates (tracks and track candidates built from the truth)"),
 ]
 
 #: Folders whose code files are scanned for includes, relative to the repository root. tests/ is allowed as a whole.
