@@ -3,10 +3,9 @@
 The module `sand::tracker::track_validation` (`src/processes/tracker/validation/track_validation/`) compares a
 collection of tracks with the Monte Carlo truth of the event: which true particle each track belongs to, how many true
 particles are found, how many tracks are clones or fakes, and how well the fit measures the state at the start of the
-track. It works on the
-tracks of any step of the tracker chain, chosen in the configuration: the tracks built from the truth by
-`ideal_tracks` today, those of the track finder and of the final fit later. This page defines every number it
-gives. The requirements and output names are in the Doxygen block of the module.
+track. The tracks are those of `track_fitter`, made from the candidates of the track finder or from the [ideal
+candidates](#ideal-candidates), with the true hits. This page defines every number it gives. The requirements and output
+names are in the Doxygen block of the module.
 
 It is a validation module: it reads the truth library `sand_tracker_mc_truth`, which no reconstruction component may use
 (the ctest `mc_truth_boundary`; allow-list in `tests/code_rules/check_mc_truth_boundary.py`). The functions that
@@ -33,16 +32,21 @@ After the digitization, `hit_builder` and the step that makes the tracks, with t
     "reconstructable" : { "min_hits" : 10, "min_stations_with_digits" : 2 },
     "electrons" : { "photon_threshold" : 10.0 },
     "genie" : false,
+    "fit" : "own_mass",
     "label" : "gun_mu+_1000MeV",
     "output" : { "root" : "gun_mu+_1000MeV.root", "summary" : "gun_mu+_1000MeV.json" },
     "binning" : { "momentum" : [40, 0.0, 4000.0], "theta" : [36, 0.0, 3.141592653589793],
                   "dp_over_p" : [200, -0.5, 0.5], "pull" : [100, -10.0, 10.0], "chi2_ndf" : [100, 0.0, 10.0],
                   "purity" : [20, 0.0, 1.0001], "radiated_fraction" : [10, 0.0, 1.0] }
   },
-  "reqs" : { "digi" : "drift_digi", "hits" : "tracker_hits_store", "tracks" : "ideal_tracks" },
+  "reqs" : { "digi" : "drift_digi", "hits" : "tracker_hits_store", "tracks" : "tracker_tracks" },
   "prods" : {}
 }
 ```
+
+A track has three fits, and the key `fit` chooses the one that is validated: `"own_mass"`, with the mass of the true
+particle (as a pion for a particle that is not a muon, a pion or a proton), or `"pion"`, for every track. The first is
+for the quality of the fit, the second for the chain as it is, where the particle is not known.
 
 Every key is required; a missing key, a wrong type or a value out of range stops the job at configuration with
 `std::invalid_argument` ([Configuration of the chain](configuration.md)). The keys, with their type, unit, range,
@@ -53,8 +57,8 @@ reference value and justification, are in the Configuration section of the Doxyg
 The module writes a ROOT file with histograms and two ntuples, and a JSON summary of the main numbers of the job (one
 sample). Both are written at the end of the job. The script `tools/validation_summary.py` compares two
 summaries (`compare a.json b.json`: every number that differs) or prints a Markdown table of a group of fits over
-several summaries (`table --group primary/along *.json`). The framework test `509_tracker_validation` runs the module
-after `ideal_tracks` on the test sample of the image, and `509_tracker_validation_output` checks the two files.
+several summaries (`table --group primary *.json`). The framework test `509_tracker_validation` runs the module
+after `track_fitter` on the test sample of the image, and `509_tracker_validation_output` checks the two files.
 
 ## Ideal candidates
 
@@ -64,7 +68,7 @@ plane before it turns back in z, and its true state on the plane of the last one
 The state is taken at the first hit on that plane, because a particle that curls there can have turned back at the last
 one: in 5% of the particles of a study (1006 candidates: single interactions, spills, muon and pion guns at 1 GeV) the
 last hit has p_z opposite to the order of the hits. The particle is the proton for a proton and the pion for any other;
-electrons and positrons are left out. The fit of the tracks reads these candidates or those of the track finder in the
+electrons and positrons are left out. `track_fitter` reads these candidates or those of the track finder in the
 same way, so that it can be tested on perfect hits and on the hits of the chain.
 
 ```json
@@ -92,7 +96,7 @@ own at least one digit.
 
 ## Association
 
-The **hits** of a track are its distinct digits: a digit enters a site twice, once per side, and counts once.
+The **hits** of a track are all those in its list, also those with a weight of 0.
 
 - Each track is associated with the particle that owns the largest number of its hits. A shared digit counts for its
   owner only; a digit without an owner counts in the hits only. Among particles with the same count, the lowest track
@@ -126,31 +130,36 @@ momentum, the true momentum of the associated particle at the start of the track
 
 ## Start of the track
 
-The **start of the track** is its first site along the motion, `sites.front()`, whatever the direction of the fit.
-The **true state** there is that of the associated particle on the plane of the site
-(`particle_truth::digit_states`): from the first digit of the site that the particle owns, the state of the deposit
-that set its TDC. If the particle owns no digit of the site, its crossing of the plane closest in time to the fitted
-time of the site (to the true time of the first digit of the site if the track is not fitted). For the tracks of
-`ideal_tracks` this is the state of the first digit of the particle on that plane, as in the study of issue 180.
+The **start of the track** is its first plane along the motion. The **true state** there is that of the associated
+particle (`particle_truth::digit_states`): from the first digit of the track on that plane that the particle owns, the
+state of the deposit that set its TDC. If the particle owns none, its crossing of the plane closest in time to the
+fitted time (to the true time of the first digit of the plane if the fit failed).
+
+**The true momentum can be wrong where the material is not uniform.** edep-sim stores few points of a trajectory, and
+the momentum between two of them is interpolated linearly in the length. Example, the proton of the second event of the
+framework test 506: it leaves the graphite of a frame just before its first digit. The stored points are 531 MeV/c in
+the frame and 403 MeV/c 107 mm further. The interpolation gives 490 MeV/c at the first digit; the material crossed gives
+about 416 MeV/c, and the fit 410 ± 6 MeV/c. The pull of q/p is 10.5 against the first and about 1 against the second.
 
 ## Fit quality
 
-For the primary matches. A track has a **fit** if its status is not `not_fitted`.
+For the primary matches, on the fit chosen with `fit`.
 
-- **Success rate**: tracks with status `ok` over the tracks with a fit.
+- **Success rate**: the tracks whose fit succeeded, over all. A candidate that `track_fitter` discarded has no track and
+  is not counted here: its log gives their number.
 - **dp/p** = (p_fit - p_true) / p_true at the start of the track, with p_fit = \|q\| / \|q/p\| from the state of the
-  site and q the true charge.
+  fit and q the true charge.
 - **Residuals** of x, y, tx, ty, q/p and t at the start of the track: fit - true (mm, slopes, 1/MeV, ns): the
   resolutions of position, angle and time.
-- **Pulls** of the same: (fit - true) / sqrt(C_kk), with C the stored covariance of the site.
-- **chi2/ndf**: the filter chi2 and the ndf stored in the track, for ndf > 0.
-- **Correct left-right side**: on each site where the particle has a true state, for each digit of the site that it
-  owns, the candidate of the two sides with the larger DAF weight is on the true side; equal weights are a failure.
+- **Pulls** of the same: (fit - true) / sqrt(C_kk), with C the stored covariance.
+- **chi2/ndf**: the chi2 and the ndf stored in the fit, for ndf > 0.
+- **Correct left-right side**: on each plane where the particle has a true state, for each digit of the plane that it
+  owns, the side of the hit is the true one. A hit with a weight of 0 has no side and is a failure.
   The true side is the sign of n . (P - W0), with P the true position on the plane, W0 the head of the wire and n = z x
   u (u from head to tail): the sign of the distance of closest approach of the Kalman library, the side +1 being
   `wire_side::left`. The number of the summary is the mean over the tracks of the fraction of each track.
 
-In the summary, for dp/p, each residual (`residuals`) and each pull (`pulls`), over the tracks with status `ok`:
+In the summary, for dp/p, each residual (`residuals`) and each pull (`pulls`), over the fits that succeeded:
 
 - **core mean and core sigma**: the mean and rms of the finite values, then up to 10 times the mean and rms of the
   values within 3 rms of the mean (it stops if fewer than two values are left). The same definition as the studies of
@@ -161,23 +170,21 @@ In the summary, for dp/p, each residual (`residuals`) and each pull (`pulls`), o
   beyond 3 core sigma.
 
 The chi2/ndf median is the median with the same interpolation. The summary has these numbers for the groups `all`,
-`along` and `against` (the direction of the fit with respect to the motion), `primary/along`, `primary/against`,
-`secondary/...`, `<species>`, and `<species>/<primary or secondary>/<along or against>`.
+`primary`, `secondary`, `<species>`, `<species>/primary` and `<species>/secondary`.
 
-## Hypothesis summaries
+## Fits as each particle
 
-For each hypothesis summary of a primary match (`track::hypotheses`): its status, chi2/ndf, and at the start of the
-track dp/p from its q/p and the pull of its q/p with its `qop_sigma`. In the summary, by true species and hypothesis:
-the fits, the successes, the chi2/ndf median, and dp/p and the q/p pull as above. They are the input of the particle
-identification.
+For each of the three fits of a primary match (muon, pion, proton), whatever the key `fit`: its status, chi2/ndf, and
+dp/p and the pull of q/p at the start of the track. In the summary (`hypotheses`), by true species and particle of the
+fit: the fits, the successes, the chi2/ndf median, and dp/p and the q/p pull as above. They are the input of the
+particle identification.
 
 ## Electrons
 
-For e⁺ and e⁻: the efficiency, the fraction of their tracks (primary matches and clones) not fitted with the count of
-each reason of the status (`status_reasons` in the summary; today all of them, with the reason of issue [174](https://baltig.infn.it/dune/sandreco/-/issues/174)), and,
-for the fitted primary matches, dp/p in bins of the true fraction of energy radiated in the tracker (key
-`binning.radiated_fraction`). Two fractions are given, both between the first and
-the last digit of the particle along its motion:
+For e⁺ and e⁻: the efficiency, and, for the fitted primary matches, dp/p in bins of the true fraction of energy
+radiated in the tracker (key `binning.radiated_fraction`). They are fitted like the other particles, without the energy
+that they radiate: with `"own_mass"` as pions. Two fractions are given, both between the first and the last digit of the
+particle along its motion:
 
 - **photon_fraction**: the energy of the photon daughters of the particle emitted in that time window, each of at least
   `electrons.photon_threshold`, over the energy of the particle at its first digit;
@@ -224,11 +231,12 @@ the name of the node: C3H6 (`C3H6Target`), graphite (`CTarget`), or unknown (a t
 
 The ROOT file holds:
 
-- the ntuple `tracks`, one row per track: status and its reason (`status_reason`), fit hypothesis, directions, sites, hits, the associated
-  particle, owned hits, purity and class (0 primary match, 1 clone, 2 fake), the true species, charge and origin,
-  whether the particle is reconstructable, the true momentum and polar angle at the start of the track and at
-  production, chi2, ndf, dp/p, the six residuals (`residual_x` ... `residual_t`) and pulls, the correct sides, the
-  two radiated fractions, and per hypothesis summary its code, status, chi2/ndf, dp/p and q/p pull;
+- the ntuple `tracks`, one row per track: of the fit chosen with `fit`: status (1 succeeded, 2 failed) and its reason
+  (`status_reason`), planes (`sites`), hits, the associated particle, owned hits, purity and class (0 primary match, 1
+  clone, 2 fake), the true species, charge and origin, whether the particle is reconstructable, the true momentum and
+  polar angle at the start of the track and at production, chi2, ndf, dp/p, the six residuals (`residual_x` ...
+  `residual_t`) and pulls, the correct sides, the two radiated fractions, and for each of the three fits its particle,
+  status, chi2/ndf, dp/p and q/p pull;
 - the ntuple `particles` ([Per true particle](#per-true-particle));
 - `efficiency_p`, `efficiency_theta` (TEfficiency, versus the momentum and polar angle at production), `fake_rate_p`,
   `clone_rate_p` (versus the true momentum at the start of the track);

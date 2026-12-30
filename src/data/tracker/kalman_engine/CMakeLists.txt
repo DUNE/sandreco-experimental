@@ -6,7 +6,7 @@
 #    <kalman_engine/kalman_bridge/...>: located_hit, a hit with its wire (kalman_wire.hpp);
 #  - the global itself, <kalman_engine/engine.hpp>, with the settings of the fits.
 # Installed headers (rule 11): the global and what its users need. The smoother (kalman/smoother.hpp), used by the
-# annealing filter only, is not installed; the tests reach it in the build tree.
+# annealing filter and by track_fitter only, is not installed; the others reach it in the build tree.
 
 set(CORE_HDRS kalman/track.hpp kalman/daf.hpp)
 set(BRIDGE_HDRS kalman_bridge/kalman_wire.hpp)
