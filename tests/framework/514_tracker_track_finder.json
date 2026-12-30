@@ -82,14 +82,14 @@
         "allow_shared_hits" : false
       },
       "reqs" : { "hits" : "tracker_hits_store", "slices" : "tracker_slices", "seeds" : "tracker_seeds" },
-      "prods" : { "tracks" : "tracker_found_tracks" }
+      "prods" : { "tracks" : "tracker_found_tracks", "candidates" : "tracker_candidates" }
     },
     {
       "sand::test::track_finder_check" : {
         "max_chi2_ndf" : 5.0, "min_wires" : 7, "allow_shared_hits" : false, "tracks" : [2, 3, 0, 2]
       },
       "reqs" : { "hits" : "tracker_hits_store", "slices" : "tracker_slices",
-                 "tracks" : "tracker_found_tracks" },
+                 "tracks" : "tracker_found_tracks", "candidates" : "tracker_candidates" },
       "prods" : {}
     },
     {

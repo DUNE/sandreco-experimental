@@ -123,7 +123,7 @@ flowchart BT
     subgraph L7 [7 Validation]
         MC["sand_tracker_mc_truth"]
         VAL["sand_tracker_validation_truth_comparison: truth_comparison, association, comparison, statistics"]
-        VMOD["track_validation, seed_validation, ideal_tracks"]
+        VMOD["track_validation, seed_validation, ideal_tracks, ideal_candidates"]
     end
     ENG --> CORE
     ENG --> GEO
@@ -170,7 +170,7 @@ Targets and folders, bottom to top:
 | 4, 5, 6 | `sand_tracker_spill_slicer`, `sand_tracker_hit_builder`, `sand_tracker_seed_finder`, `sand_tracker_track_finder` | modules | `src/processes/tracker/<module>`; the seeding in the folder of the seed finder, the track finding in that of the track finder |
 | 7 | `sand_tracker_mc_truth` | library | `src/data/tracker/validation/mc_truth` |
 | 7 | `sand_tracker_validation_truth_comparison`, global `sand::tracker::validation::truth_comparison` | library | `src/data/tracker/validation` |
-| 7 | `sand_tracker_track_validation`, `sand_tracker_seed_validation`, `sand_tracker_ideal_tracks` | modules | `src/processes/tracker/validation/<module>`: `track_validation`, `seed_validation`, `ideal_tracks` (step 6) |
+| 7 | `sand_tracker_track_validation`, `sand_tracker_seed_validation`, `sand_tracker_ideal_tracks`, `sand_tracker_ideal_candidates` | modules | `src/processes/tracker/validation/<module>`: `track_validation`, `seed_validation`, `ideal_tracks` (step 6), `ideal_candidates` |
 
 Installed headers (rule 11 and 12), since the step "headers and libraries": for `sand_tracker_kalman_engine`
 `engine.hpp`, the core but `smoother.hpp` and the bridge; for `sand_tracker_validation_truth_comparison`
@@ -248,6 +248,7 @@ checks of the file format.
 | `wire_hit.h` | A hit, `wire_hit`: a digit on a wire (digit, channel, TDC) and its crossing-time interval, in the shared store `tracker_hits_store`; a type of its own, not a `reco::hit` (issue 209) |
 | `spill_slice.h` | A slice of the spill: its interval of time and the keys of its hits (issue 211) |
 | `seed.h` | A seed: a `state`, the index of its slice, the keys of its hits and its quality |
+| `track_candidate.h` | A track still to be fitted: the keys of its hits, the index of its slice and a `state` on its last plane |
 | `track.h` | The fitted track of the file format: sites, hits on the track, fit summaries per hypothesis; `validate()` checks the format |
 
 `cluster.h` belongs to the clustering module, outside the chain.
@@ -483,6 +484,7 @@ the names of their folders since step 7c (section "Layers").
 | track validation (`sand_tracker_track_validation`, class `track_validation`) | `track_validation` | `track_validation.hpp/.cpp` (Doxygen of the module, configuration, `run()`, end of the job), `track_validation_output.cpp` (the histograms and trees of the output file, `book()`), `track_validation_summary.cpp` (the JSON summary, `write_summary()`), `track_validation_internal.hpp` (names shared by these files), `energy_loss.hpp/.cpp` (the energy a true particle loses) | Efficiency, purity, resolutions and pulls of the tracks |
 | seed validation (`sand_tracker_seed_validation`) | `seed_validation` | `seed_validation.hpp/.cpp` (Doxygen, configuration, `book()`, `run()`, end of the job), `seed_validation_summary.cpp` (the JSON summary, with the bins and fractions only it uses), `seed_validation_internal.hpp` | The same for the seeds; views of a seed from `views()` of geoinfo |
 | ideal tracks (`sand_tracker_ideal_tracks`, class `ideal_tracks`) | `ideal_tracks` | `ideal_tracks.hpp/.cpp`, not split | Tracks built and fitted from the MC truth, the reference of the validation |
+| ideal candidates (`sand_tracker_ideal_candidates`, class `ideal_candidates`) | `ideal_candidates` | `ideal_candidates.hpp/.cpp` | Track candidates built from the MC truth, not fitted: the input of the fit with perfect hits |
 
 `run()` of the track validation (about 330 lines) stays whole: its parts (truth of the particles, association, rows
 of the tracks, rows of the particles) share local variables and lambdas, and splitting it would mean new member

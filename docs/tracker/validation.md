@@ -56,6 +56,32 @@ summaries (`compare a.json b.json`: every number that differs) or prints a Markd
 several summaries (`table --group primary/along *.json`). The framework test `509_tracker_validation` runs the module
 after `ideal_tracks` on the test sample of the image, and `509_tracker_validation_output` checks the two files.
 
+## Ideal candidates
+
+`sand::tracker::ideal_candidates` (`src/processes/tracker/validation/ideal_candidates/`) writes one
+`sand::tracker::track_candidate` for each true charged particle, as a perfect track finder would: its hits, up to the
+plane before it turns back in z, and its true state on the plane of the last one, moved by random errors of known size.
+The state is taken at the first hit on that plane, because a particle that curls there can have turned back at the last
+one: in 5% of the particles of a study (1006 candidates: single interactions, spills, muon and pion guns at 1 GeV) the
+last hit has p_z opposite to the order of the hits. The particle is the proton for a proton and the pion for any other;
+electrons and positrons are left out. The fit of the tracks reads these candidates or those of the track finder in the
+same way, so that it can be tested on perfect hits and on the hits of the chain.
+
+```json
+{
+  "sand::tracker::ideal_candidates" : {
+    "min_hits" : 7,
+    "smearing" : { "position" : 1.0, "slope" : 0.01, "qop_relative" : 0.1, "time" : 2.0 }
+  },
+  "reqs" : { "digi" : "drift_digi", "hits" : "tracker_hits_store", "slices" : "tracker_slices" },
+  "prods" : { "candidates" : "ideal_candidates" }
+}
+```
+
+The random engine is one for the whole job: a job with this module has other digits, from its second event on, than the
+same job without it. To compare the two, read the same stored digits. The framework test
+`507_tracker_ideal_candidates` checks the candidates against the truth.
+
 ## Truth of the digits
 
 From `sand::tracker::mc_truth::make_event_truth()` (the

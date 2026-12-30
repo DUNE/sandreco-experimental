@@ -75,6 +75,8 @@ The Configuration section of the Doxygen block of each module, in the `run` sect
   `src/processes/tracker/track_finder/track_finder.cpp`;
 - `sand::tracker::ideal_tracks`:
   `src/processes/tracker/validation/ideal_tracks/ideal_tracks.cpp`;
+- `sand::tracker::ideal_candidates`:
+  `src/processes/tracker/validation/ideal_candidates/ideal_candidates.cpp`;
 - `sand::tracker::track_validation`:
   `src/processes/tracker/validation/track_validation/track_validation.cpp`;
 - `sand::tracker::seed_validation`:
@@ -141,7 +143,8 @@ The messages of the modules and of the global therefore always start with their 
 ## Tests
 
 The configuration tests of each module (`tracker_spill_slicer_config`, `seed_finder_config`,
-`track_finder_config`, `ideal_tracks_config`, `tracker_seed_validation_config`, `track_validation`)
+`track_finder_config`, `ideal_tracks_config`, `ideal_candidates_config`, `tracker_seed_validation_config`,
+`track_validation`)
 configure it with the values of their own scenario and check, for each key, a missing key, a value of the wrong type
 and a value out of its range (the values read are checked too, except by `track_finder_config`: the module
 keeps them private): each case checks that the exception is `std::invalid_argument`
@@ -155,9 +158,10 @@ the tests use the reference values.
 ## Modules outside the chain
 
 The convention covers the tracker chain: the spill slicer, the seed finder, the track finder, `ideal_tracks`,
-`track_validation`, the seed validation and the settings structures they use. The tracker hit builder and the clustering
-have no settings, and the drift digitization already requires its keys. Other modules still have defaults in the code
-(`cfg.value(key, default)`) and keep them for now: the fast reconstruction (`src/processes/fast`), the GRAIN modules
-(spill slicer, optical simulation, volume reconstruction, voxels to point cloud, Hough transform, cluster fit), the ECAL
+`ideal_candidates`, `track_validation`, the seed validation and the settings structures they use. The tracker hit
+builder and the clustering have no settings, and the drift digitization already requires its keys. Other modules still
+have defaults in the code (`cfg.value(key, default)`) and keep them for now: the fast reconstruction
+(`src/processes/fast`), the GRAIN modules (spill slicer, optical simulation, volume reconstruction, voxels to point
+cloud, Hough transform, cluster fit), the ECAL
 modules (spill slicer, cell pair builder, reco cell builder, preclustering), the common smearing modules and
 `truth_filler`, and the drift configuration of `sand::geoinfo`.
