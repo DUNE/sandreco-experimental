@@ -200,6 +200,9 @@ namespace sand::tracker {
       auto const fits = fit_as_every_particle(planes, annealed, radiation_lengths);
       if (all_failed(fits)) {
         ++m_without_fit;
+        for (auto const& fit : fits) {
+          UFW_DEBUG("{}: candidate discarded, fit as {}: {}.", s_name, fit.particle, fit.failure);
+        }
         continue;
       }
       output.push_back({candidate.slice, hits_along_motion(planes), fits});
