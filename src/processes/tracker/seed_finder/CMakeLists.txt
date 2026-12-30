@@ -1,8 +1,12 @@
 sandreco_add_process(sand_tracker_seed_finder)
 
-# The seed building is the global sand::tracker::seeding::seed_builder (src/data/tracker/seeding), shared with the
-# reseeding of sand::tracker::track_finder: the module only calls it on each slice and collects the seeds
-target_sources(sand_tracker_seed_finder PRIVATE seed_finder.cpp)
+# The process, seed_finder.cpp, and its parts, one file each:
+#  - time_overlap.hpp: whether the time intervals of some hits overlap;
+#  - space_points.hpp: the points where the wires of the views of a station cross;
+#  - point_triplets.hpp: three points joined by a straight line;
+#  - time_fit.hpp: the time of a track from the signals of its wires.
+target_sources(sand_tracker_seed_finder PRIVATE seed_finder.cpp space_points.cpp point_triplets.cpp time_fit.cpp)
 
-target_link_libraries(sand_tracker_seed_finder PUBLIC sand_tracker_seeding
-                                               PRIVATE sand_geoinfo)
+target_link_libraries(
+  sand_tracker_seed_finder PUBLIC sand_tracker_kalman_engine sand_tracker_tracker_calibration
+                                  sand_tracker_tracker_kalman sand_geoinfo sand_particle_table)

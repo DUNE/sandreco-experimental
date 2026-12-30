@@ -932,14 +932,14 @@ BOOST_AUTO_TEST_CASE(traversed_radiation_lengths_of_the_fit) {
       for (int i = 0; i < n_planes; ++i) {
         if (i > 0) {
           for (auto const& l : mb.crossed_layers(truth.position(), truth.direction(), plane_z(i))) {
-            auto const r = propagate_to_plane_without_material(truth, l.z, mu, bf, max_step);
+            auto const r = detail::propagate_to_plane_without_material(truth, l.z, mu, bf, max_step);
             BOOST_REQUIRE(r);
             truth        = r->state;
             auto const m = material_step(truth.par, l, mu, +1, t_tracker);
             BOOST_REQUIRE(m);
             truth.par = m->par;
           }
-          auto const r = propagate_to_plane_without_material(truth, plane_z(i), mu, bf, max_step);
+          auto const r = detail::propagate_to_plane_without_material(truth, plane_z(i), mu, bf, max_step);
           BOOST_REQUIRE(r);
           truth = r->state;
         }

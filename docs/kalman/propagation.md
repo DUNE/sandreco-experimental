@@ -8,7 +8,7 @@ of the engine. The symbols are those of [Notation](conventions.md#notation).
 
 **Definition.** The propagator f_k gives the state on plane k from the state on plane k - 1 by integrating the
 equations of motion of a charged particle in the magnetic field.
-`propagate_to_plane_without_material(state, z, particle, field, max_step)` moves a state to another plane with a
+`detail::propagate_to_plane_without_material(state, z, particle, field, max_step)` moves a state to another plane with a
 fourth-order Runge-Kutta in z and transports its covariance ([Propagation matrix F](#propagation-matrix-f)).
 
 **Equations of motion.** For a particle of charge q (in units of e) and momentum p in a static magnetic field, with s
@@ -87,12 +87,12 @@ checks the order). For a uniform field the two are identical. A negative step pr
 the target plane for the particle hypothesis. The path length is not computed: the material step takes the path in each
 layer from its thickness and the slopes ([Material effects](#material-effects)).
 
-**Implementation.** `propagation.hpp`, `propagation.cpp`: `propagate_to_plane_without_material()` does the Runge-Kutta
-loop and returns a `propagation` (`state`, `jacobian`), or nothing if the track becomes too steep (|tx| or |ty| above
-`s_max_slope`, 1000); `detail::derivatives()` computes phi (output `f`) and A, with m/|q| in the local `mq`. The
-largest step `max_step` is checked by `sand::tracker::tracker_kalman` ([Configuration](usage.md#configuration)). The
-comparison with the edep-sim truth is in
-[Propagator against the edep-sim truth](validation.md#propagator-against-the-edep-sim-truth).
+**Implementation.** `propagation.hpp`, `propagation.cpp`: `detail::propagate_to_plane_without_material()` does the
+Runge-Kutta loop and returns a `propagation` (`state`, `jacobian`), or nothing if the track becomes too steep (|tx| or
+|ty| above `s_max_slope`, 1000); `detail::derivatives()` computes phi (output `f`) and A, with m/|q| in the local `mq`.
+The largest step `max_step` is checked by `sand::tracker::tracker_kalman` ([Configuration](usage.md#configuration)). The
+comparison with the edep-sim truth is in [Propagator against the edep-sim
+truth](validation.md#propagator-against-the-edep-sim-truth).
 
 **Approximations.** The field propagation has no material. `propagate_to_plane()` applies the mean
 energy loss to q/p at the centre of each layer crossed, between field propagations ([Material effects](#material-effects)).
@@ -173,11 +173,10 @@ gradients) are neglected in A, which is exact for a uniform field.
 
 ## Process noise matrix Q
 
-**Definition.** Q_k is the 6 x 6 covariance added to the predicted state on plane k for the material crossed from
-plane k - 1. It is the multiple scattering and the fluctuations of the energy loss in the layers of the material
-([Material effects](#material-effects)). Scattering spreads the slopes, and through them the positions on the following
-planes; the energy-loss fluctuations spread q/p. Without material, or with `propagate_to_plane_without_material()`,
-Q_k = 0.
+**Definition.** Q_k is the 6 x 6 covariance added to the predicted state on plane k for the material crossed from plane
+k - 1. It is the multiple scattering and the fluctuations of the energy loss in the layers of the material ([Material
+effects](#material-effects)). Scattering spreads the slopes, and through them the positions on the following planes; the
+energy-loss fluctuations spread q/p. Without material, or with `detail::propagate_to_plane_without_material()`, Q_k = 0.
 
 **Formula.** In a layer of radiation length X0, crossed over the path Delta s = Delta z |v| ([Relation to the helix parametrisation](conventions.md#relation-to-the-helix-parametrisation)), the rms of the
 projected scattering angle is the Highland formula (reference [4]) with its logarithm on the radiation lengths T
@@ -277,7 +276,7 @@ and
 field, the material and the step of the `propagation_setup`. At the centre of each layer the mean energy loss changes
 q/p, and multiple scattering and the fluctuations of the energy loss add the noise Q of
 [Process noise matrix Q](#process-noise-matrix-q), with the radiation lengths T traversed by the track,
-`radiation_lengths`. Between the layers it is `propagate_to_plane_without_material()`.
+`radiation_lengths`. Between the layers it is `detail::propagate_to_plane_without_material()`.
 
 **Layers.** The types of the material are in the material component, `src/data/common/material`
 ([README](../../src/data/common/material/README.md)), library `sand_material`, which the core links; the core has no
@@ -336,9 +335,10 @@ C <- F_m (F_f C F_f^T) F_m^T + Q                 at each layer
 F  = F_f,last F_m,n F_f,n ... F_m,1 F_f,1
 ```
 
-F has no noise. It is the derivative of the propagated state, which the smoother needs ([Smoother](measurement_update.md#smoother)). The noise is in
-the predicted covariance that the filter stores. With no layer crossed the result is the one of
-`propagate_to_plane_without_material()`, bit for bit. The function returns nothing if the particle stops in a layer.
+F has no noise. It is the derivative of the propagated state, which the smoother needs
+([Smoother](measurement_update.md#smoother)). The noise is in the predicted covariance that the filter stores. With no
+layer crossed the result is the one of `detail::propagate_to_plane_without_material()`, bit for bit. The function
+returns nothing if the particle stops in a layer.
 
 **Energy loss.** The mean energy loss is the Bethe-Bloch formula with the density effect correction (reference [4]):
 

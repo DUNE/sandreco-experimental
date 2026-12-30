@@ -46,8 +46,8 @@ namespace sand::tracker {
       double p_true{validation::s_nan};                  ///< True |p| on the seed plane [MeV]
       double dp_over_p{validation::s_nan};               ///< (p_seed - p_true) / p_true
       bool charge_correct{false};                        ///< Sign of q/p correct
-      double chi2{validation::s_nan};                    ///< chi2 of the seed (seeding::seed_quality())
-      int ndf{};                                         ///< ndf of the seed (seeding::seed_quality())
+      double chi2{validation::s_nan};                    ///< chi2 of the seed
+      int ndf{};                                         ///< ndf of the seed
     };
 
     /// One row of the ntuple of the reconstructable particles

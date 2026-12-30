@@ -1,14 +1,21 @@
 #include "seed_finder.hpp"
 
-#include <seeding/seed_builder.hpp>
+#include "space_points.hpp"
+
+#include <common/utils/settings_checks.h>
+#include <common/utils/settings_reader.h>
+#include <geoinfo/geoinfo.hpp>
+#include <kalman_engine/kalman_bridge/kalman_wire.hpp>
+#include <particle_table/particle_table.hpp>
 #include <tracker/wire_hit.h>
-#include <tracker/seed.h>
-#include <tracker/spill_slice.h>
+#include <tracker_calibration/tracker_calibration.hpp>
+#include <tracker_kalman/tracker_kalman.hpp>
 
 #include <ufw/context.hpp>
 #include <ufw/factory.hpp>
 
-#include <cstddef>
+#include <algorithm>
+#include <cmath>
 #include <string_view>
 #include <utility>
 
@@ -17,70 +24,55 @@ namespace sand::tracker {
   /**
    * \class sand::tracker::seed_finder
    *
-   * \brief Builds track seeds from the station points of each slice of the spill: an initial state with a
-   *        wide covariance, its momentum from a circle in the bending plane and its time from the TDC of its wires.
+   * \brief Finds the seeds of the tracks in each slice of the spill: a state with its covariance, and its hits.
    *
-   * The second step of the tracker pattern recognition, after the slices of sand::tracker::spill_slicer and before
-   * the track finding. In each slice, called window in the settings:
+   * In each slice:
+   * 1. in every station, the groups of adjacent wires of the three views that cross in a point (space_points.hpp);
+   * 2. three points in nearby stations on a straight line, except where the field bends it (point_triplets.hpp);
+   * 3. from the line, the time and the momentum that agree with the signals, trying both sides of every wire
+   *    (time_fit.hpp);
+   * 4. a fit with a bad chi2, or with a time outside the slice, is discarded; the others are the seeds, ordered from
+   *    the smallest chi2 / ndf.
    *
-   * 1. **Station points.** In each view of each station, hits on adjacent wires (sand::geoinfo::tracker_info::wire::
-   *    is_adjacent(), restricted to one view) form a group. The groups of three views cross in a point if they agree
-   *    within `points.max_chi2`; two groups of different views make a point flagged as two-view when neither is in a
-   *    point of three views (seeding::make_station_points()). The views of a station are its distinct wire
-   *    directions; the coordinate across the wires is measured by every view, the one along them only through the
-   *    stereo angle, and the covariance of each point says so.
-   * 2. **Triplets.** From the most downstream station, each unused point with points of two stations upstream, at most
-   *    `triplets.max_gap` stations skipped (reference value 1, the design choice; values above 1 have not been
-   *    studied): a straight line in the non-bending coordinate (cut `max_line_chi2`), a circle in the bending plane,
-   *    the plane orthogonal to the field of sand::geoinfo at the last point, for the slopes and q/p
-   *    (seeding::triplets::detail::circle_state()). The motion is assumed downstream (+z).
-   * 3. **Time.** The state and the time are fitted to the TDC of the wires of the triplet, one hit per wire (the
-   *    earliest), with the measurement model of the Kalman fit (sand::tracker::kalman::expected_tdc(), calibration of
-   *    each wire) and the time of flight at beta = 1 (seeding::fit_seed()). For each wire the model gives the crossing
-   *    time at the seed plane that explains its TDC; the time of the seed is their least-squares mean with the fitted
-   *    state. The sides of the wires passed are not known: the fit starts from the triplet state and from copies of
-   *    it moved by `fit.start_offsets` [mm] along the bending coordinate (the one that all the views measure), and
-   *    keeps the smallest chi2. The chi2 of this fit steers the search only.
-   * 4. **Quality.** The seed holds the fitted state and the hits of the fit; its chi2 and ndf are those of
-   *    sand::tracker::seeding::seed_quality() on them, as for every seeder (see sand::tracker::seed). A seed whose fit
-   *    fails, whose time is outside its window by more than `window_tolerance`, whose momentum is below
-   *    `min_momentum` or whose chi2 / ndf of seed_quality() is above `max_chi2_ndf` is rejected, as is one whose
-   *    seed_quality() fails (its status is not ok: a propagation to a wire that fails, a residual that is not finite;
-   *    counted, and logged with UFW_DEBUG); a triplet with fewer than `min_wires` wires is not fitted. Of the
-   *    triplets ending on one point, the one with the smallest chi2 / ndf is kept; the seeds of a station are accepted
-   *    by increasing chi2 / ndf, each with points not yet in a seed if `unique_points`.
-   * 5. **Covariance.** Diagonal: `covariance.sigma_x`, `sigma_y`, `sigma_tx` and `sigma_ty` for x, y, tx and ty
-   *    (x and tx are less precise: the wires measure mainly y, x only through the stereo views); for q/p the
-   *    variance of the fit of step 3, scaled by chi2 / ndf when above 1, plus (`covariance.sigma_qop_relative` q/p)^2
-   *    for the multiple scattering, which the fit does not model, at least `covariance.sigma_qop_min`^2; for t the
-   *    variance of the fit, scaled as q/p, plus the square of the largest time difference of the other starts within
-   *    `fit.ambiguity_chi2` of the best chi2.
-   *
-   * The steps of one window are those of the global sand::tracker::seeding::seed_builder
-   * (seeding::triplets::build_triplet_seeds(), triplet_seeding.hpp), which the reseeding of the track finder
-   * (sand::tracker::track_finder) calls too: one configuration of the seeds for the job, in "globals". The
-   * module only calls the builder on the hits of each slice and collects the seeds.
-   *
-   * The seeds are ordered by window, then in the order they are accepted: by station from downstream, then by chi2 /
-   * ndf, then by point. The order and the values depend on the hits only. See docs/tracker/pattern_recognition.md,
-   * section "Seeds", for the studies behind the settings.
+   * Every seed is propagated as a pion. Seeds can share hits, and a particle can have many: choosing is the work of
+   * sand::tracker::track_finder. See docs/tracker/pattern_recognition.md, section "Seeds".
    *
    * \subsection Configuration
-   * None: the settings of the seeds are those of the global sand::tracker::seeding::seed_builder, in "globals".
-   * configure() asks for the builder, so that an error of its configuration stops the job at configuration.
+   * Every key is required, and an unknown key is an error.
    *
-   * A job with this module must list "sand::tracker::seeding::seed_builder" in "globals", with every key of the
-   * Configuration section of sand::tracker::seeding::seed_builder. Without it, configure() fails and ufw prints
-   * `Caught exception during configuration of task sand::tracker::seed_finder: [json.exception.out_of_range.403] key
-   * 'sand::tracker::seeding::seed_builder' not found` (docs/tracker/configuration.md, section "The global of the
-   * seeds").
+   * | Name             | Type     | Unit     | Range | Description                                                    |
+   * |------------------|----------|----------|-------|----------------------------------------------------------------|
+   * | `time_tolerance` | `double` | ns       | >= 0  | Error allowed on the times: of a point, of a seed in its slice |
+   * | `max_point_chi2` | `double` |          | > 0   | Largest chi2 of the crossing of three views                    |
+   * | `max_gap`        | `int`    | stations | >= 0  | Stations that can be skipped in a seed                         |
+   * | `max_slope`      | `double` |          | > 0   | Largest slope across the field                                 |
+   * | `max_line_chi2`  | `double` |          | > 0   | Largest chi2 of the line along the field                       |
+   * | `prior_qop`      | `double` | 1/MeV    | > 0   | Error on q/p = 0 at the start                                  |
+   * | `ambiguity_chi2` | `double` |          | >= 0  | Two solutions closer than this are ambiguous                   |
+   * | `min_momentum`   | `double` | MeV      | > 0   | Least momentum of a seed                                       |
+   * | `max_chi2_ndf`   | `double` |          | > 0   | Largest chi2 / ndf of a seed                                   |
+   *
+   * Reference values:
+   *
+   * | Name             | Reference | Justification                                       |
+   * |------------------|-----------|-----------------------------------------------------|
+   * | `time_tolerance` | 10.0      | 3 sigma of the time resolution, as the slices       |
+   * | `max_point_chi2` | 9.0       | 3 sigma, 1 degree of freedom                        |
+   * | `max_gap`        | 1         | Hand-chosen, issue 189                              |
+   * | `max_slope`      | 2.0       | Hand-chosen: 63 degrees                             |
+   * | `max_line_chi2`  | 9.0       | 3 sigma, 1 degree of freedom                        |
+   * | `prior_qop`      | 0.01      | Hand-chosen: 100 MeV                                |
+   * | `ambiguity_chi2` | 4.0       | 2 sigma on one parameter, the time                  |
+   * | `min_momentum`   | 20.0      | Hand-chosen                                         |
+   * | `max_chi2_ndf`   | 5.0       | 3 sigma with 3 degrees of freedom                   |
    *
    * \subsection Dependencies
-   * | Type                                   | Comment                                                       |
-   * |----------------------------------------|---------------------------------------------------------------|
-   * | `sand::tracker::seeding::seed_builder` | The seed building: settings, stations of sand::geoinfo        |
-   * | `sand::tracker::tracker_kalman`        | The field and the step of the propagations of the seeds       |
-   * | `sand::tracker::tracker_calibration`   | The constants of the wires                                    |
+   * | Type                                 | Comment                                 |
+   * |--------------------------------------|-----------------------------------------|
+   * | `sand::geoinfo`                      | The wires and the field                 |
+   * | `sand::tracker::tracker_calibration` | The constants of the wires              |
+   * | `sand::tracker::tracker_kalman`      | The propagation and the expected TDCs   |
+   * | `sand::particle_table`               | The pion                                |
    *
    * \subsection Requirements
    * | Name     | Type                          | Comment                                                  |
@@ -91,12 +83,14 @@ namespace sand::tracker {
    * \subsection Products
    * | Name    | Type                   | Comment                                       |
    * |---------|------------------------|-----------------------------------------------|
-   * | `seeds` | `sand::tracker::seeds` | The seeds of all the windows, see above       |
+   * | `seeds` | `sand::tracker::seeds` | By slice, then from the smallest chi2 / ndf   |
    *
    * Example:
    * \code{.json}
    * {
-   *   "sand::tracker::seed_finder" : {},
+   *   "sand::tracker::seed_finder" : { "time_tolerance" : 10.0, "max_point_chi2" : 9.0, "max_gap" : 1,
+   *     "max_slope" : 2.0, "max_line_chi2" : 9.0, "prior_qop" : 0.01, "ambiguity_chi2" : 4.0, "min_momentum" : 20.0,
+   *     "max_chi2_ndf" : 5.0 },
    *   "reqs" : { "hits" : "tracker_hits_store", "slices" : "tracker_slices" },
    *   "prods" : { "seeds" : "tracker_seeds" }
    * }
@@ -110,31 +104,108 @@ namespace sand::tracker {
 
     constexpr std::string_view s_name = "sand::tracker::seed_finder";
 
+    constexpr int s_pion = 211; // PDG code of the particle of the propagations
+
+    std::vector<const kalman::located_hit*> hits_of(const point_triplet& triplet) {
+      std::vector<const kalman::located_hit*> hits;
+      for (auto const* point : triplet.points) {
+        hits.insert(hits.end(), point->first_hits.begin(), point->first_hits.end());
+      }
+      return hits;
+    }
+
+    seed make_seed(const time_fit& fit, const std::vector<const kalman::located_hit*>& fitted_hits,
+                   const tracker_hits& hits, std::size_t slice_index) {
+      seed result;
+      result.state = fit.state;
+      result.slice = slice_index;
+      result.chi2  = fit.chi2;
+      result.ndf   = fit.ndf;
+      for (auto const* hit : fitted_hits) {
+        result.hits.push_back(hits.key(hit->hit));
+      }
+      std::sort(result.hits.begin(), result.hits.end(),
+                [](const tracker_hits_index& a, const tracker_hits_index& b) { return a.get() < b.get(); });
+      return result;
+    }
+
   } // namespace
+
+  seed_finder::settings seed_finder::read_settings(const ufw::config& cfg) {
+    namespace su = sand::utils;
+    su::known_keys(cfg, s_name,
+                   {"time_tolerance", "max_point_chi2", "max_gap", "max_slope", "max_line_chi2", "prior_qop",
+                    "ambiguity_chi2", "min_momentum", "max_chi2_ndf"});
+    settings s{};
+    s.triplets.time_tolerance = su::number(cfg, s_name, "time_tolerance");
+    s.max_point_chi2          = su::number(cfg, s_name, "max_point_chi2");
+    s.triplets.max_gap        = su::integer<int>(cfg, s_name, "max_gap");
+    s.triplets.max_slope      = su::number(cfg, s_name, "max_slope");
+    s.triplets.max_line_chi2  = su::number(cfg, s_name, "max_line_chi2");
+    s.time_fit.prior_qop      = su::number(cfg, s_name, "prior_qop");
+    s.time_fit.ambiguity_chi2 = su::number(cfg, s_name, "ambiguity_chi2");
+    s.time_fit.min_momentum   = su::number(cfg, s_name, "min_momentum");
+    s.max_chi2_ndf            = su::number(cfg, s_name, "max_chi2_ndf");
+    su::check(s_name, su::first({su::number("time_tolerance", s.triplets.time_tolerance, 0., true),
+                                 su::number("max_point_chi2", s.max_point_chi2, 0., false),
+                                 su::integer("max_gap", s.triplets.max_gap, 0),
+                                 su::number("max_slope", s.triplets.max_slope, 0., false),
+                                 su::number("max_line_chi2", s.triplets.max_line_chi2, 0., false),
+                                 su::number("prior_qop", s.time_fit.prior_qop, 0., false),
+                                 su::number("ambiguity_chi2", s.time_fit.ambiguity_chi2, 0., true),
+                                 su::number("min_momentum", s.time_fit.min_momentum, 0., false),
+                                 su::number("max_chi2_ndf", s.max_chi2_ndf, 0., false)}));
+    return s;
+  }
 
   void seed_finder::configure(const ufw::config& cfg) {
     process::configure(cfg);
-    // The global is built at its first instance<>(): here, so that its configuration is checked before any event
-    instance<seeding::seed_builder>();
+    m_settings = read_settings(cfg);
   }
 
-  /// \brief Fills the seeds of the slices of the current context.
-  void seed_finder::run() {
-    auto const& hits    = get<tracker_hits>("hits");
-    auto const& slices  = get<spill_slices>("slices");
-    auto& output        = set<seeds>("seeds");
-    output.clear();
-    auto const& builder = instance<seeding::seed_builder>();
-    std::size_t const before = m_quality_failed;
-    for (std::size_t i = 0; i < slices.size(); ++i) {
-      auto r = builder.build(hits, slices[i].hits, i, slices[i].interval);
-      m_quality_failed += r.quality_failed;
-      for (auto& sd : r.seeds) {
-        output.push_back(std::move(sd));
+  bool seed_finder::is_good(const time_fit& fit, const time_limits& limits) const {
+    return fit.chi2 <= m_settings.max_chi2_ndf * fit.ndf && limits.contain(fit.state.t());
+  }
+
+  std::vector<seed> seed_finder::find_seeds(const tracker_hits& hits, const spill_slice& slice,
+                                            std::size_t slice_index) {
+    auto const& tracker     = instance<geoinfo>().tracker();
+    auto const& calibration = instance<tracker_calibration>();
+    auto const& kalman      = instance<tracker_kalman>();
+    auto const& pion        = instance<particle_table>().at(s_pion);
+    std::vector<kalman::located_hit> located;
+    for (auto const& key : slice.hits) {
+      located.push_back(kalman::make_located_hit(key, hits, tracker, calibration));
+    }
+    double const tolerance = m_settings.triplets.time_tolerance;
+    time_limits const limits{slice.interval.earliest() - tolerance, slice.interval.latest() + tolerance};
+    auto const points   = build_space_points(located, tolerance, m_settings.max_point_chi2);
+    auto const triplets = join_points(points, kalman.propagation().field, m_settings.triplets);
+    std::vector<seed> seeds;
+    for (auto const& triplet : triplets) {
+      auto const triplet_hits = hits_of(triplet);
+      auto const fit          = fit_time(triplet.line, triplet_hits, pion, kalman, limits, m_settings.time_fit);
+      if (fit && is_good(*fit, limits)) {
+        seeds.push_back(make_seed(*fit, triplet_hits, hits, slice_index));
       }
     }
-    UFW_DEBUG("{}: {} slices, {} seeds; {} fitted triplets dropped because seed_quality() failed ({} in the job).",
-              s_name, slices.size(), output.size(), m_quality_failed - before, m_quality_failed);
+    std::stable_sort(seeds.begin(), seeds.end(),
+                     [](const seed& a, const seed& b) { return a.chi2 / a.ndf < b.chi2 / b.ndf; });
+    UFW_DEBUG("{}: slice {}: {} hits, {} points, {} triplets, {} seeds.", s_name, slice_index, located.size(),
+              points.size(), triplets.size(), seeds.size());
+    return seeds;
+  }
+
+  void seed_finder::run() {
+    auto const& hits   = get<tracker_hits>("hits");
+    auto const& slices = get<spill_slices>("slices");
+    auto& output       = set<seeds>("seeds");
+    output.clear();
+    for (std::size_t i = 0; i < slices.size(); ++i) {
+      for (auto& found : find_seeds(hits, slices[i], i)) {
+        output.push_back(std::move(found));
+      }
+    }
   }
 
 } // namespace sand::tracker

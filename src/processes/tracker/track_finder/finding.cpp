@@ -23,8 +23,7 @@ namespace sand::tracker::finding {
     return su::first({su::number("used_weight", cfg.used_weight, 0., true, 1., false),
                       su::integer("min_wires", cfg.min_wires, static_cast<std::size_t>(kf::s_min_measurements)),
                       su::number("max_chi2_ndf", cfg.max_chi2_ndf, 0., false),
-                      su::number("max_used_fraction", cfg.max_used_fraction, 0., true, 1.),
-                      su::integer("max_iterations", cfg.max_iterations, 1)});
+                      su::number("max_used_fraction", cfg.max_used_fraction, 0., true, 1.)});
   }
 
   std::optional<std::size_t> window_hits::find(std::size_t store_position) const {
@@ -202,94 +201,69 @@ namespace sand::tracker::finding {
   } // namespace
 
   std::vector<candidate> find_tracks(const std::vector<seed>& seeds, const window_hits& hits,
-                                     const algorithm_step& step, const reseeder& reseed, const kf::fit_setup& setup,
-                                     const finder_config& cfg, finder_counters& counters) {
+                                     const algorithm_step& step, const kf::fit_setup& setup, const finder_config& cfg,
+                                     finder_counters& counters) {
     std::vector<candidate> out;
     std::vector<bool> used(hits.hits.size(), false);
-    std::vector<seed> current = seeds;
-    for (int it = 0; it < cfg.max_iterations; ++it) {
-      if (it > 0) {
-        std::vector<std::size_t> free;
-        for (std::size_t k = 0; k < hits.hits.size(); ++k) {
-          if (!used[k]) {
-            free.push_back(hits.hits[k].hit);
-          }
-        }
-        current = reseed(free);
+    for (auto i : order_seeds(seeds)) {
+      auto const& s = seeds[i];
+      ++counters.seeds;
+      if (used_fraction(s, hits, used) > cfg.max_used_fraction) {
+        ++counters.skipped_used;
+        continue;
       }
-      // Totals per iteration, over the windows
-      if (counters.accepted.size() <= static_cast<std::size_t>(it)) {
-        counters.accepted.resize(it + 1, 0);
-        counters.new_seeds.resize(it + 1, 0);
+      std::vector<bool> available(hits.hits.size(), true);
+      if (!cfg.allow_shared_hits) {
+        for (std::size_t k = 0; k < used.size(); ++k) {
+          available[k] = !used[k];
+        }
       }
-      counters.new_seeds[it] += current.size();
-      std::size_t accepted = 0;
-      for (auto i : order_seeds(current)) {
-        auto const& s = current[i];
-        ++counters.seeds;
-        if (used_fraction(s, hits, used) > cfg.max_used_fraction) {
-          ++counters.skipped_used;
-          continue;
-        }
-        std::vector<bool> available(hits.hits.size(), true);
-        if (!cfg.allow_shared_hits) {
-          for (std::size_t k = 0; k < used.size(); ++k) {
-            available[k] = !used[k];
-          }
-        }
-        auto c = step(s, hits, available);
-        if (!c) {
-          ++counters.no_candidate;
-          continue;
-        }
-        if (!c->outcome.ok()) {
-          ++counters.fit_failed;
-          UFW_DEBUG("sand::tracker::finding::find_tracks: iteration {}, seed {} ({} sites): the fit failed: {}", it, i,
-                    c->track.sites.size(), c->outcome.reason);
-          continue;
-        }
-        auto refit = prune_and_refit(*c, cfg.used_weight, setup);
-        if (!refit) {
-          ++counters.few_wires;
-          continue;
-        }
-        switch (judge(*refit, hits, cfg)) {
-        case verdict::fit_failed:
-          ++counters.fit_failed;
-          UFW_DEBUG("sand::tracker::finding::find_tracks: iteration {}, seed {} ({} sites): the refit failed: {}", it,
-                    i, refit->track.sites.size(), refit->outcome.reason);
-          continue;
-        case verdict::few_wires:
-          ++counters.few_wires;
-          continue;
-        case verdict::bad_chi2:
-          ++counters.bad_chi2;
-          continue;
-        case verdict::accepted:
-          break;
-        }
-        UFW_DEBUG(
-            "sand::tracker::finding::find_tracks: iteration {}, seed {} at z {}: accepted with {} sites from z {} "
-            "to {}",
-            it, i, s.state.z, refit->track.sites.size(), refit->track.sites.front().z, refit->track.sites.back().z);
-        // Every hit of the output track is used: its sites hold the assigned hits of the first fit only
-        for (auto const& site : refit->track.sites) {
-          for (auto const& cand : site.candidates) {
-            auto const k = hits.find(cand.id);
-            UFW_ASSERT(k.has_value(),
-                       "sand::tracker::finding::find_tracks: the algorithm step returned the hit {}, "
-                       "which is not in the window.",
-                       cand.id);
-            used[*k] = true;
-          }
-        }
-        out.push_back(std::move(*refit));
-        ++accepted;
+      auto c = step(s, hits, available);
+      if (!c) {
+        ++counters.no_candidate;
+        continue;
       }
-      counters.accepted[it] += accepted;
-      if (accepted == 0) {
+      if (!c->outcome.ok()) {
+        ++counters.fit_failed;
+        UFW_DEBUG("sand::tracker::finding::find_tracks: seed {} ({} sites): the fit failed: {}", i,
+                  c->track.sites.size(), c->outcome.reason);
+        continue;
+      }
+      auto refit = prune_and_refit(*c, cfg.used_weight, setup);
+      if (!refit) {
+        ++counters.few_wires;
+        continue;
+      }
+      switch (judge(*refit, hits, cfg)) {
+      case verdict::fit_failed:
+        ++counters.fit_failed;
+        UFW_DEBUG("sand::tracker::finding::find_tracks: seed {} ({} sites): the refit failed: {}", i,
+                  refit->track.sites.size(), refit->outcome.reason);
+        continue;
+      case verdict::few_wires:
+        ++counters.few_wires;
+        continue;
+      case verdict::bad_chi2:
+        ++counters.bad_chi2;
+        continue;
+      case verdict::accepted:
         break;
       }
+      UFW_DEBUG("sand::tracker::finding::find_tracks: seed {} at z {}: accepted with {} sites from z {} "
+                "to {}",
+                i, s.state.z, refit->track.sites.size(), refit->track.sites.front().z, refit->track.sites.back().z);
+      // Every hit of the output track is used: its sites hold the assigned hits of the first fit only
+      for (auto const& site : refit->track.sites) {
+        for (auto const& cand : site.candidates) {
+          auto const k = hits.find(cand.id);
+          UFW_ASSERT(k.has_value(),
+                     "sand::tracker::finding::find_tracks: the algorithm step returned the hit {}, "
+                     "which is not in the window.",
+                     cand.id);
+          used[*k] = true;
+        }
+      }
+      out.push_back(std::move(*refit));
     }
     return out;
   }

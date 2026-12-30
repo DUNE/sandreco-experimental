@@ -10,15 +10,15 @@
 
 /**
  * @file kalman_wire.hpp
- * @brief A hit with its wire and its place in the geometry (located_hit), as the seeding and the track finding use it.
- *        Part of the bridge between the tracker types and the Kalman library (kalman_bridge/ of
+ * @brief A hit with its wire and its place in the geometry (located_hit), as the seed finder and the track finder use
+ *        it. Part of the bridge between the tracker types and the Kalman library (kalman_bridge/ of
  *        sand_tracker_kalman_engine).
  */
 
 namespace sand::tracker::kalman {
 
   /**
-   * @brief A hit of the `tracker_hits` store with its wire, as the seeders and the track finding see it.
+   * @brief A hit of the `tracker_hits` store with its wire, as the seed finder and the track finder see it.
    *
    * Its place in the tracker: the station along z, the view, the plane in its station and along z in the tracker, and
    * the identifier of the wire (hits with the same identifier share the wire). Built by make_located_hit().

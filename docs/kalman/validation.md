@@ -33,8 +33,7 @@ All are run by ctest. The table lists them by the page and section they check.
   value; the layout of the stored state, element by element, and its round trip bit for bit); it uses the bridge and the
   core of `sand_tracker_kalman_engine`, no geometry. `kalman_wire` checks
   `make_located_hit()` on the drift geometry of the image, with `sand::geoinfo` (the wire, its
-  constants, the hit and the place, field by field). The quality of a seed, `seed_quality` in
-  `tests/standalone/seeding/`, links the seed library (`sand_tracker_seeding`), which holds it.
+  constants, the hit and the place, field by field).
 - Material types, `tests/standalone/material/`, executable `material_types` (links only `sand_material`): the
   interval of the layers and the map. `material_table` and the framework test
   `043_material_table` check `sand::material_table`; they are described in the README of the material component.
@@ -78,7 +77,7 @@ All are run by ctest. The table lists them by the page and section they check.
 | [Material effects](propagation.md#material-effects) | `round_trip_with_layers_on_planes` | `kalman_material` | Forward and back with layers on both end planes, both directions: the initial state again, and a layer on the starting plane not crossed. |
 | [Material effects](propagation.md#material-effects) | `energy_loss_direction` | `kalman_material` | Energy lost along the motion and gained against it, for both directions; charge sign kept. |
 | [Material effects](propagation.md#material-effects) | `stopping_particle` | `kalman_material` | A slow muon stops in a thick layer: no result. |
-| [Material effects](propagation.md#material-effects) | `empty_budget` | `kalman_material` | With no layer crossed, the result of `propagate_to_plane_without_material()`, bit for bit. |
+| [Material effects](propagation.md#material-effects) | `empty_budget` | `kalman_material` | With no layer crossed, the result of `detail::propagate_to_plane_without_material()`, bit for bit. |
 | [Material effects](propagation.md#material-effects) | `jacobian_vs_finite_differences` | `kalman_material` | F with field and material against finite differences, both directions, along and against the motion, for a muon and an alpha. |
 | [Measurement prediction h](measurement_update.md#measurement-prediction-h) | `distance_to_wire` | `kalman_filter` | Distance of closest approach d and position along the wire L. |
 | [Measurement prediction h](measurement_update.md#measurement-prediction-h) | `wire_from_the_ends` | `kalman_filter` | The z and the unit vector along the wire (`axes_of()`) from the two ends of a wire. |
@@ -110,7 +109,6 @@ All are run by ctest. The table lists them by the page and section they check.
 | [Fit direction](daf.md#fit-direction) | `direction_and_order` | `kalman_daf` | For both directions of motion: the order of the motion along it and the reverse order against it accepted; the other combinations, a seed moving the other way, sites not monotonic and a value that is not a direction rejected as `invalid_input`, with a reason naming the sites and the rule. |
 | [Fit direction](daf.md#fit-direction), [The fit](usage.md#the-fit) | `default_direction` | `kalman_daf` | `daf_fit()` without the direction identical, bit for bit, to the fit along the motion; the direction recorded in the result; empty result after a failure. |
 | [Process noise matrix Q](propagation.md#process-noise-matrix-q) | `noise_follows_the_radiation_lengths` | `kalman_material` | A propagation through half of the layers with the radiation lengths of that half has a smaller ty variance than with those of all the layers, and the same q/p; the material and the step of the `propagation_setup` are used. |
-| [Seeds](usage.md#seeds) | `exact_tdc_give_zero_chi2`, `known_shifts_give_their_chi2`, `the_distance_is_unsigned`, `errors`, `failures_of_the_data_are_a_status`, `overload_with_the_geometry` | `seed_quality` | `seed_quality()` on a constructed track of nine wires in 0.6 T: exact TDC give chi2 = 0 exactly and ndf = 3; a TDC moved by 1 sigma gives 1, two by -2 and +3 sigma give 13, a drift distance moved by 1 mm gives (1 mm / v_d / sigma)^2, the time of the seed late by sigma gives 9 (within 1e-9); TDC written from the unsigned distance fit wires on both sides of the track (chi2 < 1e-9); 6 hits, hits that are not one per key in its order (one missing, one more, two swapped, one of another key), a hit twice and a state not finite refused; a state too steep for the propagator and a 1 MeV state that curls before the wires give the reason of a failed propagation, a TDC that is not finite that of a residual not finite naming the hit, with chi2 NaN and ndf 0, without throwing; the overload with the geometry, on the test geometry, gives the result of the other on the hits of `make_located_hit()` bit for bit, and refuses a key outside the store (`std::out_of_range`) and a channel of no wire. |
 | [Configuration](usage.md#configuration) | `missing_keys` | `kalman_engine` | An error naming each missing key, the `"daf"` section and each of its keys included. |
 | [Configuration](usage.md#configuration) | `wrong_configurations`, `none` | `tracker_material` | An unknown `type` (also in another case, or not a string), another key, a missing `type`: each rejected with its message; `"none"` has no layers. |
 | [Material models](propagation.md#material-models), [The fit](usage.md#the-fit) | `stations_have_the_layers_of_geoinfo` | `tracker_material` | One layer for each layer of `tracker_info`, sorted by z, with its centre, thickness and the properties of `sand::material_table` (every property, bit for bit); a 4 mm graphite target with X0 = 191.5 mm. |
@@ -163,9 +161,9 @@ correlated).
 
 "Field off" means the propagator run without field (B = 0) on the same truth, which was simulated with the field: it
 shows the size of the bending over the steps (y is the bending coordinate), which the propagation with the field
-removes. x is not bent, so dx is the same in the two rows. The rms of dx and dy with the field on is multiple
-scattering and energy-loss fluctuations. The comparison uses `propagate_to_plane_without_material()`; the same check
-with the material of the stations is in [With the material of the stations](#with-the-material-of-the-stations).
+removes. x is not bent, so dx is the same in the two rows. The rms of dx and dy with the field on is multiple scattering
+and energy-loss fluctuations. The comparison uses `detail::propagate_to_plane_without_material()`; the same check with
+the material of the stations is in [With the material of the stations](#with-the-material-of-the-stations).
 
 All 20 samples, field on (dx, dy in μm; the error on the mean is rms / sqrt(pairs)):
 

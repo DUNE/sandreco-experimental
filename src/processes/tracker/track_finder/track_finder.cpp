@@ -6,7 +6,6 @@
 #include <kalman_engine/kalman_bridge/kalman_wire.hpp>
 #include <kalman_engine/kalman_bridge/track_conversion.hpp>
 #include <particle_table/particle_table.hpp>
-#include <seeding/seed_builder.hpp>
 #include <tracker_calibration/tracker_calibration.hpp>
 #include <tracker_kalman/tracker_kalman.hpp>
 #include <tracker/wire_hit.h>
@@ -40,8 +39,8 @@ namespace sand::tracker {
    * docs/tracker/pattern_recognition.md, section "Track finding", has the studies behind the settings.
    *
    * **Common part** (sand::tracker::finding::find_tracks()):
-   * 1. The seeds of the window are tried by chi2 / ndf of seeding::seed_quality(), increasing, then ndf, decreasing,
-   *    then by the keys of their hits and their position.
+   * 1. The seeds of the window are tried by chi2 / ndf, increasing, then ndf, decreasing, then by the keys of
+   *    their hits and their position.
    * 2. A seed with more than `max_used_fraction` of its hits used by accepted tracks is skipped; otherwise the
    *    algorithm step runs on the free hits of the window (all of them with `allow_shared_hits`).
    * 3. A candidate whose DAF outcome is ok is reduced to its assigned hits (the weight of a hit, the sum of the DAF
@@ -49,10 +48,6 @@ namespace sand::tracker {
    *    It is accepted if the refit is ok, has at least `min_wires` distinct wires with a hit of weight above
    *    `used_weight`, and chi2 / ndf at most `max_chi2_ndf`. Its hits are then used; hits with a low weight in the
    *    first fit are not in the track and stay free.
-   * 4. After all the seeds, new seeds are built on the free hits by the global sand::tracker::seeding::seed_builder,
-   *    the seed building of sand::tracker::seed_finder with the same settings, and tried in the same way, up to
-   *    `max_iterations` passes in all; an iteration that accepts no track ends the search. A triplet whose
-   *    seeding::seed_quality() fails gives no seed, as in the seed finder; the job count is in the log of each event.
    *
    * **Road + DAF** (`algorithm` "road_daf", sand::tracker::finding::road_daf()): from the seed state with its
    * covariance, propagated plane by plane upstream and downstream (field and material, pion hypothesis), the free hits
@@ -67,8 +62,8 @@ namespace sand::tracker {
    *
    * **Output.** One sand::tracker::track per accepted candidate, in the order of the windows and of acceptance: the
    * fit with the pion hypothesis (s_fit_hypothesis) and the direction `direction`, converted with
-   * kalman::to_tracker_track(). Choosing the direction from the hits (tracks that stop) is step 20. The track has no
-   * field of the finder: the iteration and the seed of a track are not stored.
+   * kalman::to_tracker_track(). Choosing the direction from the hits (tracks that stop) is step 20. The seed of a track
+   * is not stored.
    *
    * \subsection Configuration
    * Every key is required and there is no default in the code: a missing key, a value of the wrong type or out of its
@@ -89,7 +84,6 @@ namespace sand::tracker {
    * | `min_wires`            | `int`    | wires    | >= 7 (ndf >= 1)    | Least number of assigned wires         |
    * | `max_chi2_ndf`         | `double` |          | > 0                | Largest chi2 / ndf of a track          |
    * | `max_used_fraction`    | `double` |          | [0, 1]             | Largest used fraction of a seed tried  |
-   * | `max_iterations`       | `int`    |          | >= 1               | Passes over the seeds; 1: no reseeding |
    * | `allow_shared_hits`    | `bool`   |          |                    | A used hit stays available             |
    *
    * (*) Above 0, `road_passes` must be at least 2: a limited first road needs a second one. Every number must be
@@ -110,8 +104,7 @@ namespace sand::tracker {
    * | `min_wires`            | 7          | 6 parameters + 1: ndf >= 1 (9)          |
    * | `max_chi2_ndf`         | 5.0        | chi2 quantile; measured, issue 190 (10) |
    * | `max_used_fraction`    | 0.2        | Measured, issue 190 (11)                |
-   * | `max_iterations`       | 2          | One reseeding; measured, issue 190 (12) |
-   * | `allow_shared_hits`    | false      | Measured, issue 190 (13)                |
+   * | `allow_shared_hits`    | false      | Measured, issue 190 (12)                |
    *
    * (1) The only algorithm-specific step until the combinatorial Kalman filter (step 18b).
    *
@@ -151,26 +144,12 @@ namespace sand::tracker {
    * clones change by less than 0.5 points and at 0 the efficiency falls by 0.4 points. A seed of an accepted track has
    * all its hits used, a seed of a neighbour shares a group of adjacent wires (3 of its 9 wires).
    *
-   * (12) One reseeding on the free hits: 3 points of efficiency in the single interactions. Measured, issue 190: a
-   * third pass finds 1 more primary of 1124.
-   *
-   * (13) A hit belongs to one track. Measured, issue 190: true gives more clones and fakes and no more efficiency.
-   *
-   * The reseeding has no settings here: it uses the global sand::tracker::seeding::seed_builder, as the seed finder,
-   * so that it builds the seeds that the seed finder would build on the same hits. configure() asks for the builder,
-   * so that an error of its configuration stops the job at configuration.
-   *
-   * A job with this module must list "sand::tracker::seeding::seed_builder" in "globals", with every key of the
-   * Configuration section of sand::tracker::seeding::seed_builder, even without the seed finder. Without it,
-   * configure() fails and ufw prints `Caught exception during configuration of task
-   * sand::tracker::track_finder: [json.exception.out_of_range.403] key 'sand::tracker::seeding::seed_builder'
-   * not found` (docs/tracker/configuration.md, section "The global of the seeds").
+   * (12) A hit belongs to one track. Measured, issue 190: true gives more clones and fakes and no more efficiency.
    *
    * \subsection Dependencies
    * | Type                                   | Comment                                                       |
    * |----------------------------------------|---------------------------------------------------------------|
    * | `sand::geoinfo`                        | Planes and wires of the tracker                               |
-   * | `sand::tracker::seeding::seed_builder` | The reseeding, and the stations of the tracker by z           |
    * | `sand::tracker::kalman::engine`        | Settings of the fits                                          |
    * | `sand::tracker::tracker_calibration`   | The constants of the wires                                    |
    * | `sand::tracker::tracker_kalman`        | Field, material and step of the propagations and of the fits  |
@@ -193,7 +172,7 @@ namespace sand::tracker {
    * {
    *   "sand::tracker::track_finder" : { "algorithm" : "road_daf", "direction" : "along", "road_sigmas" : 3.0,
    *     "road_time_tolerance" : 10.0, "max_missing_stations" : 2, "road_passes" : 2, "road_first_stations" : 6,
-   *     "used_weight" : 0.5, "min_wires" : 7, "max_chi2_ndf" : 5.0, "max_used_fraction" : 0.2, "max_iterations" : 2,
+   *     "used_weight" : 0.5, "min_wires" : 7, "max_chi2_ndf" : 5.0, "max_used_fraction" : 0.2,
    *     "allow_shared_hits" : false },
    *   "reqs" : { "hits" : "tracker_hits_store", "slices" : "tracker_slices", "seeds" : "tracker_seeds" },
    *   "prods" : { "tracks" : "tracker_tracks" }
@@ -234,12 +213,9 @@ namespace sand::tracker {
     m_finder.min_wires          = su::integer<std::size_t>(cfg, s_name, "min_wires");
     m_finder.max_chi2_ndf       = su::number(cfg, s_name, "max_chi2_ndf");
     m_finder.max_used_fraction  = su::number(cfg, s_name, "max_used_fraction");
-    m_finder.max_iterations     = su::integer<int>(cfg, s_name, "max_iterations");
     m_finder.allow_shared_hits  = su::boolean(cfg, s_name, "allow_shared_hits");
     su::check(s_name, finding::check(m_road));
     su::check(s_name, finding::check(m_finder));
-    // The global is built at its first instance<>(): here, so that its configuration is checked before any event
-    instance<seeding::seed_builder>();
   }
 
   /// \brief Finds the tracks of the slices of the current context.
@@ -252,7 +228,6 @@ namespace sand::tracker {
     output.clear();
     auto const& tracker     = instance<sand::geoinfo>().tracker();
     auto const& calibration = instance<tracker_calibration>();
-    auto const& builder     = instance<seeding::seed_builder>();
     auto const& particle    = instance<sand::particle_table>().at(s_fit_hypothesis);
     kf::fit_setup const setup{instance<tracker_kalman>().propagation(), instance<kf::engine>().daf_settings()};
     // The planes along z, for this call only: the position of a plane in the list is wire_place::plane_along_z of its
@@ -279,28 +254,15 @@ namespace sand::tracker {
       for (auto const& key : slices[i].hits) {
         wh.add(kf::make_located_hit(key, hits, tracker, calibration));
       }
-      finding::reseeder const reseed = [&](const std::vector<std::size_t>& free) {
-        std::vector<tracker_hits_index> free_keys;
-        free_keys.reserve(free.size());
-        for (auto p : free) {
-          free_keys.push_back(hits.key(p));
-        }
-        auto r = builder.build(hits, free_keys, i, slices[i].interval);
-        m_reseed_quality_failed += r.quality_failed;
-        return std::move(r.seeds);
-      };
-      for (auto const& c : finding::find_tracks(seeds_of[i], wh, step, reseed, setup, m_finder, m_counters)) {
+      for (auto const& c : finding::find_tracks(seeds_of[i], wh, step, setup, m_finder, m_counters)) {
         output.push_back(kf::to_tracker_track(c.track, c.outcome, s_fit_hypothesis, c.prior.motion, c.direction, hits));
         ++m_tracks;
       }
     }
-    UFW_INFO("{}: {} tracks in this event; in the job {} tracks from {} seeds tried: {} skipped for their used hits, "
-             "{} without a candidate, {} fits failed, {} with too few wires, {} above the chi2 cut; accepted per "
-             "iteration [{}], seeds per iteration [{}]; {} fitted triplets of the reseeding dropped because "
-             "seed_quality() failed.",
+    UFW_INFO("{}: {} tracks in this event; in the job {} tracks from {} seeds: {} skipped for their used hits, {} "
+             "without a candidate, {} fits failed, {} with too few wires, {} above the chi2 cut.",
              s_name, m_tracks - before, m_tracks, m_counters.seeds, m_counters.skipped_used, m_counters.no_candidate,
-             m_counters.fit_failed, m_counters.few_wires, m_counters.bad_chi2, fmt::join(m_counters.accepted, ", "),
-             fmt::join(m_counters.new_seeds, ", "), m_reseed_quality_failed);
+             m_counters.fit_failed, m_counters.few_wires, m_counters.bad_chi2);
   }
 
 } // namespace sand::tracker

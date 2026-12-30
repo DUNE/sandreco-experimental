@@ -74,7 +74,7 @@ BOOST_AUTO_TEST_CASE(helix_in_uniform_field) {
   sand::uniform_field const bf(sand::dir_3d(B, 0., 0.));
   for (int q : {-1, +1}) {
     auto const in  = make_state(0., 0., 0., 0., q / p, 0.);
-    auto const res = propagate_to_plane_without_material(in, z1, mu, bf, 10.);
+    auto const res = detail::propagate_to_plane_without_material(in, z1, mu, bf, 10.);
     BOOST_REQUIRE(res);
     double const R    = p / (kappa * std::abs(q) * B); // p_{perp} = p
     double const root = std::sqrt(R * R - z1 * z1);
@@ -101,7 +101,7 @@ BOOST_AUTO_TEST_CASE(alpha_time_of_flight_and_momentum) {
   auto const in = make_state(0., 0., 0., 0., q / p, 0.);
   BOOST_CHECK_CLOSE(momentum_of(in, he), p, 1e-12);
   BOOST_CHECK_CLOSE(momentum_of(in, mu), p / 2., 1e-12); // the same q/p read as a unit charge
-  auto const res = propagate_to_plane_without_material(in, z1, he, bf, 10.);
+  auto const res = detail::propagate_to_plane_without_material(in, z1, he, bf, 10.);
   BOOST_REQUIRE(res);
   double const R    = p / (kappa * q * B);
   double const root = std::sqrt(R * R - z1 * z1);
@@ -115,7 +115,8 @@ BOOST_AUTO_TEST_CASE(alpha_time_of_flight_and_momentum) {
   double const beta_unit = 1. / std::sqrt(1. + he.mass * he.mass * (q / p) * (q / p));
   BOOST_CHECK_GT(s / (beta_unit * CLHEP::c_light) / res->state.par[state::T], 1.9);
   // The mass and |q| enter only as m/|q|: an alpha and a unit charge of mass m/2 have the same time of flight
-  auto const half = propagate_to_plane_without_material(in, z1, sand::particle{0, "", he.mass / 2., 1., ""}, bf, 10.);
+  auto const half =
+      detail::propagate_to_plane_without_material(in, z1, sand::particle{0, "", he.mass / 2., 1., ""}, bf, 10.);
   BOOST_REQUIRE(half);
   BOOST_CHECK_CLOSE(half->state.par[state::T], res->state.par[state::T], 1e-12);
   BOOST_CHECK_CLOSE(half->state.par[state::Y], res->state.par[state::Y], 1e-12);
@@ -172,9 +173,9 @@ BOOST_AUTO_TEST_CASE(derivatives_vs_finite_differences) {
 BOOST_AUTO_TEST_CASE(round_trip) {
   sand::uniform_field const bf(sand::dir_3d(0.6, 0.05, -0.02));
   auto const in = make_state(10., -20., 0.3, -0.2, -1. / 700., 5.);
-  auto const fw = propagate_to_plane_without_material(in, 1500., mu, bf, 20.);
+  auto const fw = detail::propagate_to_plane_without_material(in, 1500., mu, bf, 20.);
   BOOST_REQUIRE(fw);
-  auto const bw = propagate_to_plane_without_material(fw->state, 0., mu, bf, 20.);
+  auto const bw = detail::propagate_to_plane_without_material(fw->state, 0., mu, bf, 20.);
   BOOST_REQUIRE(bw);
   for (unsigned int i = 0; i < state::s_dim; ++i) {
     BOOST_CHECK_SMALL(bw->state.par[i] - in.par[i], 1e-7);
@@ -194,15 +195,15 @@ BOOST_AUTO_TEST_CASE(jacobian_vs_finite_differences) {
   for (int dir : {+1, -1}) {
     auto const in  = make_state(10., -20., 0.3, -0.2, -1. / 400., 5., dir);
     double const z = dir > 0 ? 1200. : -1200.;
-    auto const ref = propagate_to_plane_without_material(in, z, mu, bf, 10.);
+    auto const ref = detail::propagate_to_plane_without_material(in, z, mu, bf, 10.);
     BOOST_REQUIRE(ref);
     double const eps[state::s_dim] = {1e-3, 1e-3, 1e-6, 1e-6, 1e-9, 1e-3};
     for (unsigned int j = 0; j < state::s_dim; ++j) {
       auto up = in, dn = in;
       up.par[j] += eps[j];
       dn.par[j] -= eps[j];
-      auto const ru = propagate_to_plane_without_material(up, z, mu, bf, 10.);
-      auto const rd = propagate_to_plane_without_material(dn, z, mu, bf, 10.);
+      auto const ru = detail::propagate_to_plane_without_material(up, z, mu, bf, 10.);
+      auto const rd = detail::propagate_to_plane_without_material(dn, z, mu, bf, 10.);
       BOOST_REQUIRE(ru && rd);
       for (unsigned int i = 0; i < state::s_dim; ++i) {
         double const fd    = (ru->state.par[i] - rd->state.par[i]) / (2. * eps[j]);
@@ -220,9 +221,9 @@ BOOST_AUTO_TEST_CASE(backward_moving_particle) {
   double const p = 1000., B = 0.6;
   sand::uniform_field const bf(sand::dir_3d(B, 0., 0.));
   auto const fwd =
-      propagate_to_plane_without_material(make_state(0., 0., 0., 0., -1. / p, 0., +1), 1000., mu, bf, max_step);
-  auto const bwd =
-      propagate_to_plane_without_material(make_state(0., 0., 0., 0., -1. / p, 0., -1), -1000., mu, bf, max_step);
+      detail::propagate_to_plane_without_material(make_state(0., 0., 0., 0., -1. / p, 0., +1), 1000., mu, bf, max_step);
+  auto const bwd = detail::propagate_to_plane_without_material(make_state(0., 0., 0., 0., -1. / p, 0., -1), -1000., mu,
+                                                               bf, max_step);
   BOOST_REQUIRE(fwd && bwd);
   BOOST_CHECK_LT(fwd->state.par[state::Y], 0.);
   BOOST_CHECK_CLOSE(fwd->state.par[state::Y], -bwd->state.par[state::Y], 1e-6);
@@ -243,12 +244,12 @@ BOOST_AUTO_TEST_CASE(fourth_order_in_non_uniform_field) {
     std::string description() const override { return "test field 0.6 (1 + y / 500 mm) T along x"; }
   } const gf;
   auto const in  = make_state(0., 0., 0.2, 0.1, -1. / 300., 0.);
-  auto const ref = propagate_to_plane_without_material(in, 1000., mu, gf, 0.25);
+  auto const ref = detail::propagate_to_plane_without_material(in, 1000., mu, gf, 0.25);
   BOOST_REQUIRE(ref);
   double err[3];
   double const steps[3] = {100., 50., 25.};
   for (int i = 0; i < 3; ++i) {
-    auto const r = propagate_to_plane_without_material(in, 1000., mu, gf, steps[i]);
+    auto const r = detail::propagate_to_plane_without_material(in, 1000., mu, gf, steps[i]);
     BOOST_REQUIRE(r);
     err[i] = std::abs(r->state.par[state::Y] - ref->state.par[state::Y]);
   }
@@ -263,8 +264,8 @@ BOOST_AUTO_TEST_CASE(fourth_order_in_non_uniform_field) {
 BOOST_AUTO_TEST_CASE(straight_track_time_independent_of_mass) {
   sand::uniform_field const bf(sand::dir_3d(0.6, 0., 0.));
   auto const in  = make_state(0., 0., 0.3, -0.4, 0., 2.);
-  auto const rmu = propagate_to_plane_without_material(in, 1000., mu, bf, max_step);
-  auto const rpr = propagate_to_plane_without_material(in, 1000., proton, bf, max_step);
+  auto const rmu = detail::propagate_to_plane_without_material(in, 1000., mu, bf, max_step);
+  auto const rpr = detail::propagate_to_plane_without_material(in, 1000., proton, bf, max_step);
   BOOST_REQUIRE(rmu && rpr);
   double const length = 1000. * std::sqrt(1. + 0.3 * 0.3 + 0.4 * 0.4);
   BOOST_CHECK_CLOSE(rmu->state.par[state::T], 2. + length / CLHEP::c_light, 1e-9);
@@ -306,7 +307,7 @@ BOOST_AUTO_TEST_CASE(helix_parametrisation) {
           // Propagate to the point of the helix at phi_h1
           double const phi1 = phi0 + sq * dphi;
           double const z1   = zc + R * std::cos(phi1);
-          auto const res    = propagate_to_plane_without_material(in, z1, particle, bf, 5.);
+          auto const res    = detail::propagate_to_plane_without_material(in, z1, particle, bf, 5.);
           BOOST_REQUIRE(res);
           auto const& o = res->state.par;
           BOOST_CHECK_SMALL(o[state::X] - (x0 + R * tl * dphi), 1e-5); // 10 nm: Runge-Kutta truncation with 5 mm steps
@@ -334,19 +335,19 @@ BOOST_AUTO_TEST_CASE(helix_parametrisation) {
 BOOST_AUTO_TEST_CASE(massless_particle) {
   sand::uniform_field const bf(sand::dir_3d(0.6, 0., 0.));
   auto const in = make_state(0., 0., 0.1, 0.1, -1. / 1000., 0.);
-  BOOST_CHECK(propagate_to_plane_without_material(in, 100., sand::particle{0, "", 0., 1., ""}, bf, max_step));
+  BOOST_CHECK(detail::propagate_to_plane_without_material(in, 100., sand::particle{0, "", 0., 1., ""}, bf, max_step));
 }
 
 // A slope above s_max_slope is a failure of the propagation: a straight track (q/p = 0) keeps its slope, so the limit
 // is seen on both sides.
 BOOST_AUTO_TEST_CASE(slope_limit) {
   sand::uniform_field const bf(sand::dir_3d(0.6, 0., 0.));
-  BOOST_CHECK(
-      propagate_to_plane_without_material(make_state(0., 0., 0., 0.9 * s_max_slope, 0., 0.), 10., mu, bf, max_step));
-  BOOST_CHECK(
-      !propagate_to_plane_without_material(make_state(0., 0., 0., 1.1 * s_max_slope, 0., 0.), 10., mu, bf, max_step));
-  BOOST_CHECK(
-      !propagate_to_plane_without_material(make_state(0., 0., -1.1 * s_max_slope, 0., 0., 0.), 10., mu, bf, max_step));
+  BOOST_CHECK(detail::propagate_to_plane_without_material(make_state(0., 0., 0., 0.9 * s_max_slope, 0., 0.), 10., mu,
+                                                          bf, max_step));
+  BOOST_CHECK(!detail::propagate_to_plane_without_material(make_state(0., 0., 0., 1.1 * s_max_slope, 0., 0.), 10., mu,
+                                                           bf, max_step));
+  BOOST_CHECK(!detail::propagate_to_plane_without_material(make_state(0., 0., -1.1 * s_max_slope, 0., 0., 0.), 10., mu,
+                                                           bf, max_step));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

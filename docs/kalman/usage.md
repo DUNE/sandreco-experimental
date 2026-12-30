@@ -136,7 +136,6 @@ Electrons and positrons are rejected until their energy-loss model exists (issue
 outcome of the fit. The core rejects them by their PDG code (`reject_electron()`, `energy_loss.hpp`) at the entry of
 `daf_fit()` and of `propagate_to_plane()`, with or without layers, before any computation, and in `material_step()`.
 
-`propagate_to_plane_without_material()` uses the particle only for the time of flight and accepts any charged particle.
 Issue 174 lifts the rejection. The limit is listed in
 [Known limits and planned extensions](propagation.md#known-limits-and-planned-extensions).
 
@@ -341,46 +340,11 @@ The conversion to `sand::reco::track` (`include/common/track.h`) waits for a con
 ## Seeds
 
 `sand::tracker::seed` (`include/tracker/seed.h`) is the contract between the seeders and the fit (see
-`docs/tracker/pattern_recognition.md`, section "Seeds"): the `sand::tracker::state` that starts the fit, the index of
-its slice, the keys of its hits, and a chi2 and ndf. The seed library (`sand_tracker_seeding`, namespace
-`sand::tracker::seeding`) computes its quality, in `seeding/seed_fit_interface.hpp`:
-
-- `seed_quality(seed, located_hits, field, max_step)` (the hits as `located_hit`, one per key of the seed and in its
-  order; an overload takes the store, `sand::geoinfo::tracker_info` and the calibration of the wires and builds them)
-  returns `{reason, chi2, ndf}`, the only source of the chi2 and ndf of a seed. Each hit is predicted with the
-  measurement model of the DAF, `expected_tdc()` with the side the sign of the distance d (so the drift term is |d| /
-  v_d: no left-right choice), on the state propagated to its wire by `propagate_to_plane_without_material()` at beta = 1
-  (`s_seed_time_particle`, the particle of the time of a seed); chi2 is the sum of the squared TDC residuals over
-  `time_resolution^2` of the wire, and ndf = hits - 6. The state is exact: no covariance, multiple scattering or energy
-  loss. A seed with fewer than 7 hits is refused (`std::invalid_argument`), as are a hit twice, a state not finite and
-  hits that do not match the keys. The failures that depend on the data are returned, not thrown, as for `daf_fit()`:
-  the propagation to the plane of a wire fails (for example a state too steep for the propagator) or a residual is not
-  finite (a TDC that is not finite); the result then has a reason naming the hit and the failure, chi2 NaN and ndf 0,
-  and a seeder drops the seed. chi2 and ndf are valid only if `ok()`, which is an empty reason.
-
-The seeds use `propagate_to_plane_without_material()`, and not `propagate_to_plane()`, because the particle of the time
-of a seed is massless: it has a time of flight, at beta = 1, but no energy loss. This is temporary, until the new
-`seed_finder`.
-
-```cpp
-#include <seeding/seed_fit_interface.hpp>
-
-using namespace sand::tracker::seeding;
-
-seed sd;
-sd.state = fitted_state;
-sd.hits = keys_of_the_hits; // sorted, each once
-auto const& geo = instance<sand::geoinfo>();
-auto const& propagation = instance<sand::tracker::tracker_kalman>().propagation();
-auto const q = seed_quality(sd, hits, geo.tracker(), instance<sand::tracker::tracker_calibration>(),
-                            propagation.field, propagation.max_step);
-if (!q.ok()) {
-  UFW_DEBUG("{}", q.reason); // drop the seed
-} else {
-  sd.chi2 = q.chi2;
-  sd.ndf  = q.ndf;
-}
-```
+`docs/tracker/pattern_recognition.md`, section "Seeds"): the `sand::tracker::state` that starts the fit, with its full
+covariance, the index of its slice, the keys of its hits, and a chi2 and ndf. The seed finder
+(`src/processes/tracker/seed_finder/`) uses the functions of this library: `propagate_to_plane()` with field and
+material for a pion, and `expected_tdc()` for the signal of a wire. The track finder gives the state and its covariance
+to the fit as the prior.
 
 ## Tracks from the truth
 
@@ -449,7 +413,8 @@ smoother of `smoother.hpp` (`smooth()`), which is not installed: the modules rea
 The nested namespace `sand::tracker::kalman::detail` holds helpers that are not part of that interface:
 
 - `detail::derivatives()`: right-hand side of the equations of motion and its Jacobian, used by
-  `propagate_to_plane_without_material()`;
+  `detail::propagate_to_plane_without_material()`;
+- `detail::propagate_to_plane_without_material()`: the propagation between two layers, used by `propagate_to_plane()`;
 - `detail::wire_distance()`: distance of closest approach and position along the wire, used by `expected_tdc()`,
   `wire_side()` and `drift_radius()`;
 - `detail::symmetrize()`: symmetric part (C + C^T) / 2 of a general matrix, used by `update()` and `smooth()` to store

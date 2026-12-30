@@ -1,4 +1,4 @@
 include(${CMAKE_SOURCE_DIR}/tools/cmake/standalone_test.cmake)
 
 add_executable(tracker_calibration tracker_calibration.test.cpp)
-add_test_with_libs(tracker_calibration sand_tracker_tracker_calibration sand_tracker_seeding sand_root_tgeomanager)
+add_test_with_libs(tracker_calibration sand_tracker_tracker_calibration sand_root_tgeomanager)
