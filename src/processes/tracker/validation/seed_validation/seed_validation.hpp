@@ -3,6 +3,8 @@
 #include <validation/association.hpp>
 #include <validation/output_files.hpp>
 
+#include <tracker/state.h>
+
 #include <ufw/process.hpp>
 
 #include <array>
@@ -24,30 +26,30 @@ namespace sand::tracker {
    public:
     /// One row of the ntuple of the seeds
     struct seed_row {
-      long event{};                                  ///< Context id
-      int index{};                                   ///< Position in the collection
-      int slice{};                                   ///< Index of its slice (seed::slice)
-      int hits{};                                    ///< Distinct digits
-      int particle{};                                ///< Track id of the associated particle, -1 if none
-      int owned{};                                   ///< Hits owned by the particle
-      double purity{validation::s_nan};              ///< owned / hits
-      int seed_class{};                              ///< validation::track_class: 0 primary match, 1 clone, 2 fake
-      int pdg{};                                     ///< PDG code of the particle; 0 if none
-      bool primary{false};                           ///< The particle is a primary of edep-sim
-      bool reconstructable{false};                   ///< The particle is reconstructable
-      int interaction{-1};                           ///< Interaction of the particle (of its top ancestor); -1 if none
-      int views_min{};                               ///< Least number of views of the stations of its hits
-      double z{validation::s_nan};                   ///< Seed plane [mm]
-      std::array<double, track::state_size> state{}; ///< State of the seed
-      std::array<double, track::state_size> sigma{}; ///< sqrt of the diagonal of its covariance
-      std::array<double, track::state_size> truth{}; ///< True state on the seed plane; NaN if none
-      std::array<double, track::state_size> residuals{}; ///< Seed minus truth
-      std::array<double, track::state_size> pulls{};     ///< Residuals over sigma
-      double p_true{validation::s_nan};                  ///< True |p| on the seed plane [MeV]
-      double dp_over_p{validation::s_nan};               ///< (p_seed - p_true) / p_true
-      bool charge_correct{false};                        ///< Sign of q/p correct
-      double chi2{validation::s_nan};                    ///< chi2 of the seed
-      int ndf{};                                         ///< ndf of the seed
+      long event{};                     ///< Context id
+      int index{};                      ///< Position in the collection
+      int slice{};                      ///< Index of its slice (seed::slice)
+      int hits{};                       ///< Distinct digits
+      int particle{};                   ///< Track id of the associated particle, -1 if none
+      int owned{};                      ///< Hits owned by the particle
+      double purity{validation::s_nan}; ///< owned / hits
+      int seed_class{};                 ///< validation::track_class: 0 primary match, 1 clone, 2 fake
+      int pdg{};                        ///< PDG code of the particle; 0 if none
+      bool primary{false};              ///< The particle is a primary of edep-sim
+      bool reconstructable{false};      ///< The particle is reconstructable
+      int interaction{-1};              ///< Interaction of the particle (of its top ancestor); -1 if none
+      int views_min{};                  ///< Least number of views of the stations of its hits
+      double z{validation::s_nan};      ///< Seed plane [mm]
+      std::array<double, sand::tracker::state::s_dim> state{};     ///< State of the seed
+      std::array<double, sand::tracker::state::s_dim> sigma{};     ///< sqrt of the diagonal of its covariance
+      std::array<double, sand::tracker::state::s_dim> truth{};     ///< True state on the seed plane; NaN if none
+      std::array<double, sand::tracker::state::s_dim> residuals{}; ///< Seed minus truth
+      std::array<double, sand::tracker::state::s_dim> pulls{};     ///< Residuals over sigma
+      double p_true{validation::s_nan};                            ///< True |p| on the seed plane [MeV]
+      double dp_over_p{validation::s_nan};                         ///< (p_seed - p_true) / p_true
+      bool charge_correct{false};                                  ///< Sign of q/p correct
+      double chi2{validation::s_nan};                              ///< chi2 of the seed
+      int ndf{};                                                   ///< ndf of the seed
     };
 
     /// One row of the ntuple of the reconstructable particles

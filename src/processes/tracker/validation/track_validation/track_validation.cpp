@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <functional>
 #include <limits>
 #include <set>
@@ -48,20 +49,20 @@ namespace sand::tracker {
    *
    * \brief Validation of a collection of tracks against the Monte Carlo truth, into a ROOT file and a JSON summary.
    *
-   * It associates the tracks with the true particles and measures the efficiency, purity, clones and fakes, the fit at
-   * the start of the track, the hypothesis summaries and the electrons. It writes a ROOT file with histograms and two
+   * It associates the tracks with the true particles and measures the efficiency, purity, clones and fakes, one fit of
+   * each track at its start, the fits as each particle and the electrons. It writes a ROOT file with histograms and two
    * ntuples, and a JSON summary of the main numbers.
    *
    * A validation module, not a reconstruction step: it reads the Monte Carlo truth, which does not exist on real data.
    * It is on the allow-list of sand_tracker_mc_truth (ALLOWED in tests/code_rules/check_mc_truth_boundary.py). The
    * input is any sand::tracker::tracks collection, chosen with the requirement `tracks`: the tracks of
-   * sand::tracker::ideal_tracks today, those of the track finder or of the final fit later. The definitions of
-   * every metric are in docs/tracker/validation.md; in brief:
+   * sand::tracker::track_fitter, from the candidates of sand::tracker::track_finder or from those of
+   * sand::tracker::ideal_candidates. The definitions of every metric are in docs/tracker/validation.md; in brief:
    *
    * - **Truth.** sand::tracker::mc_truth::make_event_truth() on the digits: each digit belongs to its owner, the
    *   particle that set its TDC, even if other particles contributed to it.
-   * - **Association.** Each track goes to the particle that owns the largest number of its hits (its distinct digits;
-   *   the lowest track id among equal counts); the purity is that fraction. A track is matched if its purity is at
+   * - **Association.** Each track goes to the particle that owns the largest number of its hits (the
+   *   lowest track id among equal counts); the purity is that fraction. A track is matched if its purity is at
    *   least `min_purity` of the global sand::tracker::validation::truth_comparison; among the matched tracks of one
    *   particle the one with the highest purity, then the most owned hits, then the first in the collection, is the
    *   primary match, the others are clones. A track that is not matched is a fake
@@ -70,20 +71,21 @@ namespace sand::tracker {
    *   least `reconstructable.min_stations_with_digits` stations with digits (tracker stations where it owns at least
    *   one digit, not every station it crosses): the denominator of the efficiency. The efficiency is the
    *   fraction of them with a primary match.
-   * - **Start of the track.** Its first site along the motion, sites.front(). The true state there is the state of the
-   *   particle on the plane of the site from the first digit of the site that it owns
+   * - **Validated fit.** One of the fits of each track, chosen with `fit`: the one with the mass of the true particle
+   *   ("own_mass"; as a pion for a particle that is not a muon, a pion or a proton), or the one as a pion ("pion").
+   * - **Start of the track.** Its first plane along the motion. The true state there is the state of the particle from
+   *   the first digit of the track on that plane that it owns
    *   (sand::tracker::mc_truth::particle_truth::digit_states); if it owns none, its crossing of the plane closest in
-   *   time to the fitted time (the true time of the first digit of the site for a track not fitted).
-   * - **Fit quality**, for the primary matches with a fit (status other than not_fitted): success rate, dp/p, the
-   *   residuals (fit - true) of x, y, tx, ty, q/p and t at the start of the track and their pulls with the stored
-   *   covariance, chi2/ndf, and the
-   *   fraction of the digits of the particle whose candidate with the larger DAF weight is on the true side. In the
-   *   summary: core mean and sigma (mean and rms iterated 10 times within 3 rms, as in the studies of
-   *   docs/kalman/validation.md), median and half width 16-84% (quantiles linearly interpolated), and the tails:
-   *   the fraction of |dp/p - core mean| beyond 3 core sigma, of |pull| beyond 3.
-   * - **Hypothesis summaries.** For each one: status, chi2/ndf, and dp/p and the q/p pull at the start of the track.
-   * - **Electrons.** Efficiency of e±, fraction of their tracks not fitted with the reasons, and dp/p in bins of the
-   *   true fraction of energy radiated in the tracker: the photon daughters of at least `electrons.photon_threshold`
+   *   time to the fitted time (the true time of the first digit of the plane if the fit failed).
+   * - **Fit quality**, for the primary matches: success rate, dp/p, the residuals (fit - true) of x, y, tx, ty, q/p and
+   *   t at the start of the track and their pulls with the stored covariance, chi2/ndf, and the fraction of the digits
+   *   of the particle on the true side of the wire (a hit of weight 0 has no side: wrong). In the summary: core
+   *   mean and sigma (mean and rms iterated 10 times within 3 rms, as in the studies of docs/kalman/validation.md),
+   *   median and half width 16-84% (quantiles linearly interpolated), and the tails: the fraction of
+   *   |dp/p - core mean| beyond 3 core sigma, of |pull| beyond 3.
+   * - **Fits as each particle.** For each one: status, chi2/ndf, and dp/p and the q/p pull at the start of the track.
+   * - **Electrons.** Efficiency of e±, and dp/p in bins of the true fraction of energy radiated in the tracker: the
+   *   photon daughters of at least `electrons.photon_threshold`
    *   emitted between the first and the last digit of the particle (photon_fraction, complete above the gamma
    *   threshold of edep-sim, 10 MeV), and the fraction of energy lost between them from the true momentum, ionisation
    *   included (loss_fraction).
@@ -120,6 +122,7 @@ namespace sand::tracker {
    * | `reconstructable.min_stations_with_digits` | `int`           | stations | >= 1      | Least stations hit       |
    * | `electrons.photon_threshold`               | `double`        | MeV      | >= 0      | Least photon energy      |
    * | `genie`                                    | `bool`          |          |           | Vertex from genie_reader |
+   * | `fit`                                      | `string`        |          | (**)      | The validated fit        |
    * | `label`                                    | `string`        |          |           | Name of the sample       |
    * | `output.root`                              | `string`        |          | nonempty  | ROOT file, recreated     |
    * | `output.summary`                           | `string`        |          | nonempty  | JSON summary, recreated  |
@@ -134,6 +137,8 @@ namespace sand::tracker {
    * (*) Also the bins of the electron summary. The `binning` keys are the axes of the histograms, with n >= 1 bins.
    * Every number must be finite.
    *
+   * (**) "own_mass" or "pion", see above.
+   *
    * Reference values:
    *
    * | Name                                       | Reference                    | Justification                       |
@@ -142,6 +147,7 @@ namespace sand::tracker {
    * | `reconstructable.min_stations_with_digits` | 2                            | Hand-chosen, issue 181 (1)          |
    * | `electrons.photon_threshold`               | 10.0                         | Gamma threshold of edep-sim (2)     |
    * | `genie`                                    | false                        | Not every sample has GENIE (3)      |
+   * | `fit`                                      | "pion"                       | The mass is not known (12)          |
    * | `label`                                    | ""                           | Each job sets its own (4)           |
    * | `output.root`                              | "track_validation.root"      | A file name; each job sets its own. |
    * | `output.summary`                           | "track_validation.json"      | A file name; each job sets its own. |
@@ -180,6 +186,9 @@ namespace sand::tracker {
    *
    * (11) Presentation only, no selection depends on it: 10 bins of 0.1; also the bins of the electron summary.
    *
+   * (12) The particle of a found track is not known, and most are pions or muons. A job on the hits of the truth sets
+   * "own_mass", to measure the fit alone.
+   *
    * The output files are opened at configuration: a path that cannot be written stops the job there, and so does a
    * path already written by another instance of this module in the same program (two entries of the module in one job
    * must name their own `output.root` and `output.summary`).
@@ -216,13 +225,14 @@ namespace sand::tracker {
    *     "reconstructable" : { "min_hits" : 10, "min_stations_with_digits" : 2 },
    *     "electrons" : { "photon_threshold" : 10.0 },
    *     "genie" : false,
+   *     "fit" : "pion",
    *     "label" : "gun_mu+_1000MeV",
    *     "output" : { "root" : "val.root", "summary" : "val.json" },
    *     "binning" : { "momentum" : [40, 0.0, 4000.0], "theta" : [36, 0.0, 3.141592653589793],
    *                   "dp_over_p" : [200, -0.5, 0.5], "pull" : [100, -10.0, 10.0], "chi2_ndf" : [100, 0.0, 10.0],
    *                   "purity" : [20, 0.0, 1.0001], "radiated_fraction" : [10, 0.0, 1.0] }
    *   },
-   *   "reqs" : { "digi" : "drift_digi", "hits" : "tracker_hits_store", "tracks" : "ideal_tracks" },
+   *   "reqs" : { "digi" : "drift_digi", "hits" : "tracker_hits_store", "tracks" : "tracker_tracks" },
    *   "prods" : {}
    * }
    * \endcode
@@ -241,10 +251,9 @@ namespace sand::tracker {
     constexpr const char* s_axis_names[] = {"momentum", "theta",  "dp_over_p",        "pull",
                                             "chi2_ndf", "purity", "radiated_fraction"};
 
-    namespace val                     = sand::tracker::validation;
-    namespace su                      = sand::utils;
-    namespace mc                      = sand::tracker::mc_truth;
-    using tt                          = sand::tracker::track;
+    namespace val = sand::tracker::validation;
+    namespace su  = sand::utils;
+    namespace mc  = sand::tracker::mc_truth;
     using sand::tracker::track_validation_internal::s_pull_names;
 
     /// Polar angle from +z of a direction of slopes tx, ty and sign of p_z direction [rad].
@@ -270,6 +279,133 @@ namespace sand::tracker {
       return tm::other;
     }
 
+    /// What the validation of a track reads of its event
+    struct event_data {
+      const sand::tracker::digits& digits;
+      const tracker_hits& hits;
+      const geoinfo::tracker_info& tracker;
+      const mc::event_truth& truth;
+    };
+
+    /// The hits of a track on one plane
+    struct track_plane {
+      double z;
+      std::vector<track_hit> hits;
+    };
+
+    /// The digit of a hit of a track, by position in the collection
+    std::size_t digit_of(const track_hit& hit, const event_data& event) {
+      std::size_t const key = hit.hit.get();
+      if (key >= event.hits.size()) {
+        UFW_ERROR("{}: a track has the hit {}, beyond the {} hits of the store.", s_name, key, event.hits.size());
+      }
+      std::size_t const digit = event.hits[key].digit();
+      if (digit >= event.digits.size()) {
+        UFW_ERROR("{}: hit {} is made from digit {}, beyond the {} digits: the hits must be made from these digits.",
+                  s_name, key, digit, event.digits.size());
+      }
+      return digit;
+    }
+
+    /// The planes of a track along the motion, the order of its hits
+    std::vector<track_plane> planes_of(const track& t, const event_data& event) {
+      std::vector<track_plane> planes;
+      for (auto const& hit : t.hits) {
+        auto const& wire = event.tracker.wire_at(event.digits[digit_of(hit, event)].channel());
+        double const z   = event.tracker.get_plane_by_z_order(event.tracker.place(wire).plane_along_z)->z;
+        if (planes.empty() || planes.back().z != z) {
+          planes.push_back({z, {}});
+        }
+        planes.back().hits.push_back(hit);
+      }
+      return planes;
+    }
+
+    /// The fit of a track to validate; pdg is that of the true particle, 0 if none
+    const track_fit& fit_to_validate(const track& t, int pdg, bool own_mass) {
+      constexpr int pion      = 211;
+      const track_fit* chosen = nullptr;
+      for (auto const& fit : t.fits) {
+        if (own_mass && fit.particle == std::abs(pdg)) {
+          return fit;
+        }
+        if (fit.particle == pion) {
+          chosen = &fit;
+        }
+      }
+      if (chosen == nullptr) {
+        UFW_ERROR("{}: a track has no fit as a pion.", s_name);
+      }
+      return *chosen;
+    }
+
+    track_validation::fit_status status_of(const track_fit& fit) {
+      return fit.failure.empty() ? track_validation::fit_status::succeeded : track_validation::fit_status::failed;
+    }
+
+    /// True state of a particle on a plane of the track: from the first hit there that it owns, otherwise its crossing
+    /// of the plane closest in time to the fitted state (to the first hit if there is no state)
+    const mc::plane_crossing* true_state(const mc::particle_truth& p, const track_plane& plane, const state* fitted,
+                                         const event_data& event) {
+      for (auto const& hit : plane.hits) {
+        std::size_t const d = digit_of(hit, event);
+        if (event.truth.digits[d].owner != p.track_id) {
+          continue;
+        }
+        auto const it = std::find(p.digits.begin(), p.digits.end(), d);
+        if (it != p.digits.end()) {
+          auto const& crossing = p.digit_states[static_cast<std::size_t>(it - p.digits.begin())];
+          return crossing ? &*crossing : nullptr;
+        }
+      }
+      double const t = fitted != nullptr ? fitted->t() : event.truth.digits[digit_of(plane.hits.front(), event)].time;
+      return p.crossing_at(plane.z, t);
+    }
+
+    /// How many hits of the particle have the right side, on the planes where it has a true state
+    void check_sides(const std::vector<track_plane>& planes, const track_fit& fit, const mc::particle_truth& p,
+                     const event_data& event, track_validation::track_row& row) {
+      int correct = 0;
+      for (std::size_t k = 0; k < planes.size(); ++k) {
+        auto const* crossing = true_state(p, planes[k], &fit.states[k], event);
+        if (crossing == nullptr) {
+          continue;
+        }
+        state true_line; // the true position and slopes on the plane, all that wire_side() uses
+        true_line.z   = crossing->z;
+        true_line.par = state::vector_t(crossing->x, crossing->y, crossing->tx, crossing->ty, 0., 0.);
+        for (auto const& hit : planes[k].hits) {
+          std::size_t const d = digit_of(hit, event);
+          if (event.truth.digits[d].owner != p.track_id) {
+            continue;
+          }
+          auto const& wire = event.tracker.wire_at(event.digits[d].channel());
+          ++row.sides_checked;
+          // A hit of weight 0 has no side: the fit did not use it
+          if (hit.weight > 0. && sign(hit.side) == kalman::wire_side(true_line, wire)) {
+            ++correct;
+          }
+        }
+      }
+      row.sides_correct = row.sides_checked > 0 ? static_cast<double>(correct) / row.sides_checked : val::s_nan;
+    }
+
+    /// Every fit of the track against the true state at its start, if there is one
+    void compare_every_fit(const track& t, const mc::plane_crossing* start, double charge,
+                           track_validation::track_row& row) {
+      for (auto const& fit : t.fits) {
+        val::state_comparison comparison;
+        if (start != nullptr && fit.failure.empty()) {
+          comparison = val::compare_state(fit.states.front(), *start, charge);
+        }
+        row.hyp_code.push_back(fit.particle);
+        row.hyp_status.push_back(static_cast<int>(status_of(fit)));
+        row.hyp_chi2_ndf.push_back(fit.ndf > 0. ? fit.chi2 / fit.ndf : val::s_nan);
+        row.hyp_dp_over_p.push_back(comparison.dp_over_p);
+        row.hyp_pull_qop.push_back(comparison.pulls[state::QOP]);
+      }
+    }
+
   } // namespace
 
   void track_validation::configure(const ufw::config& cfg) {
@@ -283,6 +419,7 @@ namespace sand::tracker {
     m_cut.min_stations_with_digits = su::integer<std::size_t>(cfg, s_name, "reconstructable.min_stations_with_digits");
     m_photon_threshold             = su::number(cfg, s_name, "electrons.photon_threshold");
     m_genie                        = su::boolean(cfg, s_name, "genie");
+    m_own_mass                     = su::choice<bool>(cfg, s_name, "fit", {{"own_mass", true}, {"pion", false}});
 
     m_label        = su::text(cfg, s_name, "label");
     m_root_path    = su::text(cfg, s_name, "output.root");
@@ -329,7 +466,6 @@ namespace sand::tracker {
 
   /// \brief Associates the tracks of the event with the true particles and fills the ntuples and histograms.
   void track_validation::run() {
-    namespace kf        = sand::tracker::kalman;
     auto const& digits  = get<sand::tracker::digits>("digi");
     auto const& hits    = get<sand::tracker::tracker_hits>("hits");
     auto const& tracks  = get<sand::tracker::tracks>("tracks");
@@ -343,17 +479,7 @@ namespace sand::tracker {
 
     auto const truth = mc::make_event_truth(tree, digits, geo, navigator, table);
 
-    auto const digit_of = [&](std::size_t key) {
-      if (key >= hits.size()) {
-        UFW_ERROR("{}: a track has the hit {}, beyond the {} hits of the store.", s_name, key, hits.size());
-      }
-      std::size_t const d = hits[key].digit();
-      if (d >= digits.size()) {
-        UFW_ERROR("{}: hit {} is made from digit {}, beyond the {} digits: the hits must be made from these digits.",
-                  s_name, key, d, digits.size());
-      }
-      return d;
-    };
+    event_data const data{digits, hits, tracker, truth};
 
     // What the tracks and the particles need of each true particle: the part common to the validations (primary,
     // production, reconstructable), and the fractions of energy radiated and lost
@@ -401,63 +527,43 @@ namespace sand::tracker {
     }
 
     // Association and classes of the tracks
-    std::vector<std::vector<std::size_t>> track_digits;
     std::vector<val::association> assoc;
     for (auto const& t : tracks) {
-      std::vector<std::size_t> ds;
-      for (std::size_t key : val::distinct_hits(t)) {
-        ds.push_back(digit_of(key));
+      std::vector<std::size_t> track_digits;
+      for (auto const& hit : t.hits) {
+        track_digits.push_back(digit_of(hit, data));
       }
-      assoc.push_back(val::associate(ds, truth.digits, m_min_purity));
-      track_digits.push_back(std::move(ds));
+      assoc.push_back(val::associate(track_digits, truth.digits, m_min_purity));
     }
     auto const classes = val::classify(assoc);
 
-    // True state of particle p on the plane of site s: from the first digit of the site that p owns, or its crossing
-    // of the plane closest in time to the fitted time (the true time of the first digit if not fitted)
-    auto const true_state = [&](const mc::particle_truth& p, const tt::site& s) -> const mc::plane_crossing* {
-      for (auto const& h : s.hits) {
-        std::size_t const d = digit_of(h.hit.get());
-        if (truth.digits[d].owner != p.track_id) {
-          continue;
-        }
-        auto const it = std::find(p.digits.begin(), p.digits.end(), d);
-        if (it != p.digits.end()) {
-          auto const& st = p.digit_states[static_cast<std::size_t>(it - p.digits.begin())];
-          return st ? &*st : nullptr;
-        }
-      }
-      if (s.hits.empty()) {
-        return nullptr;
-      }
-      double const t =
-          std::isfinite(s.state[tt::T]) ? s.state[tt::T] : truth.digits[digit_of(s.hits.front().hit.get())].time;
-      return p.crossing_at(s.z, t);
-    };
-
     for (std::size_t i = 0; i < tracks.size(); ++i) {
-      auto const& t    = tracks[i];
-      auto const& a    = assoc[i];
+      auto const& t     = tracks[i];
+      auto const& a     = assoc[i];
+      auto const pit    = info.find(a.particle);
+      auto const& fit   = fit_to_validate(t, pit != info.end() ? pit->second.truth->pdg : 0, m_own_mass);
+      bool const fitted = fit.failure.empty();
+      auto const planes = planes_of(t, data);
+      if (planes.empty() || (fitted && fit.states.size() != planes.size())) {
+        UFW_ERROR("{}: track {} has {} planes with hits and {} states.", s_name, i, planes.size(), fit.states.size());
+      }
       auto& r          = m_track_row;
       r                = track_row{};
       r.event          = event;
       r.index          = static_cast<int>(i);
-      r.status         = static_cast<int>(t.status);
-      r.status_reason  = t.status_reason;
-      r.fit_hypothesis = t.fit_hypothesis;
-      r.direction      = static_cast<int>(t.direction);
-      r.z_direction    = t.z_direction;
-      r.sites          = static_cast<int>(t.sites.size());
+      r.status         = static_cast<int>(status_of(fit));
+      r.status_reason  = fit.failure;
+      r.fit_hypothesis = fit.particle;
+      r.z_direction    = planes.back().z > planes.front().z ? 1 : -1;
+      r.sites          = static_cast<int>(planes.size());
       r.hits           = static_cast<int>(a.hits);
       r.particle       = a.particle;
       r.owned          = static_cast<int>(a.owned);
       r.purity         = a.purity;
       r.track_class    = static_cast<int>(classes[i]);
-      r.chi2           = t.chi2;
-      r.ndf            = t.ndf;
+      r.chi2           = fit.chi2;
+      r.ndf            = fit.ndf;
 
-      auto const pit                  = info.find(a.particle);
-      const mc::plane_crossing* start = nullptr;
       if (pit != info.end()) {
         auto const& pi     = pit->second;
         auto const& p      = *pi.truth;
@@ -469,60 +575,21 @@ namespace sand::tracker {
         r.theta_production = pi.theta_production;
         r.photon_fraction  = pi.photon_fraction;
         r.loss_fraction    = pi.loss_fraction;
-        if (!t.sites.empty()) {
-          start = true_state(p, t.sites.front());
-        }
+        auto const* start  = true_state(p, planes.front(), fitted ? &fit.states.front() : nullptr, data);
         if (start != nullptr) {
           r.p_start     = start->p;
           r.theta_start = polar_angle(start->tx, start->ty, start->direction);
         }
-        if (t.fitted() && start != nullptr) {
-          auto const c = val::compare_state(t.sites.front(), *start, p.charge);
+        if (fitted && start != nullptr) {
+          auto const c = val::compare_state(fit.states.front(), *start, p.charge);
           r.dp_over_p  = c.dp_over_p;
           r.pulls      = c.pulls;
           r.residuals  = c.residuals;
         }
-        if (t.fitted()) {
-          // Left-right sides of the digits of the particle, on the sites where it has a true state
-          int checked = 0, correct = 0;
-          for (auto const& s : t.sites) {
-            auto const* ts = true_state(p, s);
-            if (ts == nullptr) {
-              continue;
-            }
-            state true_line; // the true position and slopes on the plane of the site, all that wire_side() uses
-            true_line.z           = ts->z;
-            true_line.par[state::X]  = ts->x;
-            true_line.par[state::Y]  = ts->y;
-            true_line.par[state::TX] = ts->tx;
-            true_line.par[state::TY] = ts->ty;
-            std::map<std::size_t, std::vector<const tt::hit_on_track*>> by_hit;
-            for (auto const& h : s.hits) {
-              by_hit[h.hit.get()].push_back(&h);
-            }
-            for (auto const& [key, cand] : by_hit) {
-              std::size_t const d = digit_of(key);
-              if (truth.digits[d].owner != p.track_id || cand.size() != 2) {
-                continue;
-              }
-              auto const& wire = tracker.wire_at(hits[key].channel());
-              ++checked;
-              correct += val::side_correct(*cand[0], *cand[1], kf::wire_side(true_line, wire)) ? 1 : 0;
-            }
-          }
-          r.sides_checked = checked;
-          r.sides_correct = checked > 0 ? static_cast<double>(correct) / checked : val::s_nan;
+        if (fitted) {
+          check_sides(planes, fit, p, data, r);
         }
-        for (auto const& h : t.hypotheses) {
-          r.hyp_code.push_back(h.hypothesis);
-          r.hyp_status.push_back(static_cast<int>(h.status));
-          r.hyp_chi2_ndf.push_back(h.ndf > 0. ? h.chi2 / h.ndf : val::s_nan);
-          auto const c = start != nullptr && h.status == tt::fit_status::ok
-                           ? val::compare_hypothesis(h, *start, p.charge)
-                           : val::state_comparison{};
-          r.hyp_dp_over_p.push_back(c.dp_over_p);
-          r.hyp_pull_qop.push_back(c.pulls[tt::QOP]);
-        }
+        compare_every_fit(t, start, p.charge, r);
       }
 
       // Histograms
@@ -533,9 +600,9 @@ namespace sand::tracker {
         m_eff["fake_rate_p"]->Fill(classes[i] == val::track_class::fake, r.p_start);
         m_eff["clone_rate_p"]->Fill(classes[i] == val::track_class::clone, r.p_start);
       }
-      if (classes[i] == val::track_class::matched && t.fitted()) {
+      if (classes[i] == val::track_class::matched && fitted) {
         m_h1["dp_over_p"]->Fill(r.dp_over_p);
-        for (std::size_t k = 0; k < tt::state_size; ++k) {
+        for (std::size_t k = 0; k < state::s_dim; ++k) {
           m_h1[std::string("pull_") + s_pull_names[k]]->Fill(r.pulls[k]);
         }
         if (r.ndf > 0.) {

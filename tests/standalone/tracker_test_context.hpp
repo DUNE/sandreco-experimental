@@ -49,10 +49,11 @@ namespace sand::test {
     return sand::reco::timerange(0.5 * (earliest + latest), earliest, latest);
   }
 
-  /// Make the context once and return it; ufw::context::current() is then this context
-  inline ufw::context& tracker_context() {
+  /// Make the context once and return it; ufw::context::current() is then this context. The first call chooses the
+  /// material of the program: "none", or "map" for that of the geometry
+  inline ufw::context& tracker_context(const std::string& material = "none") {
     static ufw::context ctx;
-    static bool const initialized = [] {
+    static bool const initialized = [&material] {
       std::string const data_dir = SAND_IMAGE_DATA_DIR;
       ufw::config::set_basepath(data_dir);
       ctx.init(ufw::json{
@@ -61,7 +62,8 @@ namespace sand::test {
              {{"geometry", data_dir + "/test/SAND_opt3_DRIFT1.sand-events-in-sand_inner_volume.2.edep.root"}}},
             {"sand::geoinfo", tracker_geoinfo_config()},
             {"sand::tracker::tracker_calibration", tracker_calibration_config()},
-            {"sand::tracker::tracker_material", {{"type", "none"}}},
+            {"sand::material_table", ufw::json::object()},
+            {"sand::tracker::tracker_material", {{"type", material}}},
             {"sand::tracker::tracker_kalman", tracker_kalman_config()}}},
           {"contexts", {{"keys", 1}}}});
       ctx.before_run();

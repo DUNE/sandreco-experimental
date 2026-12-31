@@ -147,10 +147,6 @@ and the modules call them and do not write the formulas again.
 | Function | Gives | Formula |
 |---|---|---|
 | `wire_side()` | the side on which a state passes | +1 if d >= 0, otherwise -1 |
-| `drift_radius()` | the drift distance for a state and the TDC of a candidate | v_d (t_{TDC} - t - L / v_w - t0) |
-
-`drift_radius()` gives side * d when the TDC is the predicted one. Only the conversion of the tracks uses it
-(`kalman_bridge/track_conversion.hpp`).
 
 The crossing interval of a hit is this model solved for the time t of the track, for a TDC alone: from
 t_{TDC} - (r_{max} / v_d + length / v_w + t0) to t_{TDC} - t0, with r_{max} the maximum drift radius of the cell and

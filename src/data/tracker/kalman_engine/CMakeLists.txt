@@ -3,22 +3,18 @@
 #  - kalman/, headers reachable as <kalman_engine/kalman/...>, namespace sand::tracker::kalman: the smoother, the
 #    deterministic annealing filter on a kalman::track, on top of the formulas of sand_tracker_tracker_kalman;
 #  - kalman_bridge/, the bridge between the tracker types and the fit, headers reachable as
-#    <kalman_engine/kalman_bridge/...>: the conversion of a Kalman track to a sand::tracker::track and the one copy of
-#    a stored state (track_conversion.hpp), the summary of a fit for one hypothesis (hypothesis_summary.hpp) and
-#    located_hit, a hit with its wire (kalman_wire.hpp);
+#    <kalman_engine/kalman_bridge/...>: located_hit, a hit with its wire (kalman_wire.hpp);
 #  - the global itself, <kalman_engine/engine.hpp>, with the settings of the fits.
 # Installed headers (rule 11): the global and what its users need. The smoother (kalman/smoother.hpp), used by the
-# annealing filter only, is not installed; the tests reach it in the build tree.
+# annealing filter and by track_fitter only, is not installed; the others reach it in the build tree.
 
 set(CORE_HDRS kalman/track.hpp kalman/daf.hpp)
-set(BRIDGE_HDRS kalman_bridge/track_conversion.hpp kalman_bridge/hypothesis_summary.hpp
-                kalman_bridge/kalman_wire.hpp)
+set(BRIDGE_HDRS kalman_bridge/kalman_wire.hpp)
 
 sandreco_add_complex_data(sand_tracker_kalman_engine EXPORT_HEADERS engine.hpp ${CORE_HDRS} ${BRIDGE_HDRS})
 
 target_sources(sand_tracker_kalman_engine
                PRIVATE kalman/smoother.hpp engine.cpp kalman/smoother.cpp kalman/daf.cpp
-                       kalman_bridge/track_conversion.cpp kalman_bridge/hypothesis_summary.cpp
                        kalman_bridge/kalman_wire.cpp)
 
 target_link_libraries(sand_tracker_kalman_engine PUBLIC sand_tracker_tracker_kalman sand_geoinfo sand_particle_table

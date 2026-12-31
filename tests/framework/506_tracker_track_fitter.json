@@ -18,14 +18,7 @@
       "drift_velocity" : 0.05, "wire_velocity" : 200.0, "time_resolution" : 3.5, "t0" : 0.0
     },
     "sand::tracker::tracker_material" : { "type" : "map" },
-    "sand::tracker::tracker_kalman" : { "max_step" : 50.0 },
-    "sand::tracker::kalman::engine" : {
-      "daf" : {
-        "temperatures" : [81.0, 81.0, 9.0, 4.0, 1.0, 1.0], "chi2_cut" : 9.0, "max_iterations" : 10,
-        "convergence_threshold" : 0.001, "min_weight" : 0.001, "anneal_variance" : true,
-        "initial_weights" : "equal", "final_prior_scale" : 10000.0
-      }
-    }
+    "sand::tracker::tracker_kalman" : { "max_step" : 50.0 }
   },
   "contexts" : {
     "keys" : 4,
@@ -52,18 +45,32 @@
       "prods" : { "hits" : "tracker_hits_store" }
     },
     {
-      "sand::tracker::ideal_tracks" : {
-        "min_hits" : 5,
-        "seed_smearing" : { "position" : 1.0, "slope" : 0.01, "qop_relative" : 0.1, "time" : 2.0 },
-        "hypotheses" : [],
-        "direction" : "truth_rule"
-      },
-      "reqs" : { "digi" : "drift_digi", "hits" : "tracker_hits_store" },
-      "prods" : { "tracks" : "ideal_tracks" }
+      "sand::tracker::spill_slicer" : { "margin" : 10.0 },
+      "reqs" : { "hits" : "tracker_hits_store" },
+      "prods" : { "slices" : "tracker_slices" }
     },
     {
-      "sand::test::ideal_tracks_check" : { "min_hits" : 5, "contexts" : 4, "tracks" : 11, "electrons" : 2 },
-      "reqs" : { "digi" : "drift_digi", "hits" : "tracker_hits_store", "tracks" : "ideal_tracks" }
+      "sand::tracker::ideal_candidates" : {
+        "min_hits" : 7,
+        "smearing" : { "position" : 1.0, "slope" : 0.01, "qop_relative" : 0.1, "time" : 2.0 }
+      },
+      "reqs" : { "digi" : "drift_digi", "hits" : "tracker_hits_store", "slices" : "tracker_slices" },
+      "prods" : { "candidates" : "ideal_candidates" }
+    },
+    {
+      "sand::tracker::track_fitter" : {
+        "temperatures" : [81.0, 81.0, 9.0, 4.0, 1.0, 1.0],
+        "chi2_cut" : 9.0,
+        "max_iterations" : 10,
+        "convergence_threshold" : 0.001,
+        "prior_scale" : 10000.0
+      },
+      "reqs" : { "hits" : "tracker_hits_store", "candidates" : "ideal_candidates" },
+      "prods" : { "tracks" : "tracker_tracks" }
+    },
+    {
+      "sand::test::track_fitter_check" : { "tracks" : [2, 2, 1, 3] },
+      "reqs" : { "hits" : "tracker_hits_store", "candidates" : "ideal_candidates", "tracks" : "tracker_tracks" }
     }
   ]
 }

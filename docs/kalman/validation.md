@@ -28,10 +28,7 @@ All are run by ctest. The table lists them by the page and section they check.
 - Engine layer in a job: the framework test `042_kalman_engine` (`tests/framework/042_kalman_engine.json`, module
   `sand::test::kalman_engine` in `042_modules/`), with `sand::geoinfo` (uniform 0.6 T along x), `sand::particle_table`
   with the light nuclei and no material.
-- Bridge, standalone, `tests/standalone/kalman_bridge/`, executables `track_conversion` (the conversions to
-  `sand::tracker::track` and `add_hypothesis_fit()`, on constructed tracks; every status of the DAF with its stored
-  value; the layout of the stored state, element by element, and its round trip bit for bit); it uses the bridge and the
-  core of `sand_tracker_kalman_engine`, no geometry. `kalman_wire` checks
+- Bridge, standalone, `tests/standalone/kalman_bridge/`, executable `kalman_wire`: it checks
   `make_located_hit()` on the drift geometry of the image, with `sand::geoinfo` (the wire, its
   constants, the hit and the place, field by field).
 - Material types, `tests/standalone/material/`, executable `material_types` (links only `sand_material`): the
@@ -39,9 +36,9 @@ All are run by ctest. The table lists them by the page and section they check.
   `043_material_table` check `sand::material_table`; they are described in the README of the material component.
 - Tracks from the truth: the standalone test `tracker_mc_truth` (`tests/standalone/mc_truth/`, links only
   `sand_tracker_mc_truth`) checks the truth of the digits and of the particles on constructed data; the framework test
-  `506_tracker_ideal_tracks` (`tests/framework/506_tracker_ideal_tracks.json`, check module
-  `sand::test::ideal_tracks_check` in `506_modules/`) runs `drift_fast_digi`, `hit_builder` and
-  `ideal_tracks` with the `"map"` model on the test events of the image.
+  `506_tracker_track_fitter` (`tests/framework/506_tracker_track_fitter.json`, check module
+  `sand::test::track_fitter_check` in `506_modules/`) runs `drift_fast_digi`, `hit_builder`, `spill_slicer`,
+  `ideal_candidates` and `track_fitter` with the `"map"` model on the test events of the image.
 
 | Page and section | Test | Executable | What it checks |
 |---------|------|------------|----------------|
@@ -83,7 +80,6 @@ All are run by ctest. The table lists them by the page and section they check.
 | [Measurement prediction h](measurement_update.md#measurement-prediction-h) | `wire_from_the_ends` | `kalman_filter` | The z and the unit vector along the wire (`axes_of()`) from the two ends of a wire. |
 | [Measurement prediction h](measurement_update.md#measurement-prediction-h) | `wire_normal` | `kalman_filter` | The normal equal to the vector along the wire turned by +90 degrees, and to the row H of `expected_distance()`, exactly. |
 | [Measurement prediction h](measurement_update.md#measurement-prediction-h) | `side_of_the_wire` | `kalman_filter` | `wire_side()` on both sides of wires at several angles, with slopes, and for a track through the wire; with its side `expected_tdc()` gives the later of the two times. |
-| [Measurement prediction h](measurement_update.md#measurement-prediction-h) | `drift_radius_inverts_the_expected_tdc` | `track_conversion` | `drift_radius()` of the time predicted by `expected_tdc()` equal to side * d for either side, on random states, within the rounding of the times. |
 | [Measurement prediction h](measurement_update.md#measurement-prediction-h) | `expected_distance_is_linear` | `kalman_filter` | The row H of `expected_distance()` independent of the state, and h(x + dx) = h(x) + H dx for large changes of the position and of the slopes. |
 | [Projection matrix H](measurement_update.md#projection-matrix-h) | `time_derivatives` | `kalman_filter` | dt_{TDC}/dt = 1, dt_{TDC}/d(q/p) = 0, and the derivative across the wire equal to side / (rho v_d) up to the small term from L. |
 | [Projection matrix H](measurement_update.md#projection-matrix-h) | `time_derivatives_vs_finite_differences` | `kalman_filter` | The whole row of the time model against Richardson-extrapolated central differences of the same model, on 2000 random states and wires (straight and stereo, both sides); relative tolerance 1e-6 plus the rounding bound of the differences, which only matters for derivatives close to zero. |
@@ -126,7 +122,7 @@ All are run by ctest. The table lists them by the page and section they check.
 | [Tracks from the truth](usage.md#tracks-from-the-truth) | `trajectory/end_volumes` | `tracker_mc_truth` | `end_volume_kind()` on paths of the drift geometry of the samples: targets (C3H6 and C), drift cells (gas and wires), mylar, frames, modules and the tracker node itself inside the envelope; a straw and the target, view and frame of a generic station; outside it, the volume around the tracker, GRAIN, a sibling whose name starts with that of the tracker, and an empty tracker path; the full path of the tracker or its path relative to the root of the geometry, with or without a final `/`. |
 | [Tracks from the truth](usage.md#tracks-from-the-truth) | `trajectory/stop_in_a_target` | `tracker_mc_truth` | A proton ending at rest in a C target stops in the tracker; at rest outside the envelope it does not; ending in an inelastic interaction in the target it is in the tracker but does not stop. |
 | [Tracks from the truth](usage.md#tracks-from-the-truth) | `lookups/crossing_and_particle` | `tracker_mc_truth` | `crossing_at()`, `event_truth::find()`, and `stops_in_tracker()` from the end volume and the end at rest. |
-| [Tracks from the truth](usage.md#tracks-from-the-truth) | `506_tracker_ideal_tracks` | `506_tracker_ideal_tracks` | On 4 events: one track per true charged particle with at least `min_hits` digits (11), each digit of a track owned by its particle and in the order of the motion, two hits (both sides) per digit, sites monotonic in z, `validate()` of every track; the e± tracks (2) not fitted with the reason of the module and no hypothesis summary; the others fitted or failed with the true \|PDG\| as hypothesis, against the motion exactly when the particle stops in the tracker; at least one track fitted and one fitted against the motion. |
+| [Tracks from the truth](usage.md#tracks-from-the-truth) | `506_tracker_track_fitter` | `506_tracker_track_fitter` | On 4 events: the tracks of `track_fitter` from the ideal candidates (2, 2, 1, 3). Each has the hits of its candidate, once and in the order of the motion, and three fits; a fit that succeeded has a state on each plane, chi2 >= 0 and ndf equal to the sum of the weights minus 6; the fit with the particle of the candidate succeeds. |
 
 `daf_toy_study` is not run by ctest: it is the manual study of the deterministic annealing filter on the
 toy of `kalman_daf` ([Deterministic annealing filter on toy tracks](#deterministic-annealing-filter-on-toy-tracks)), built with the tests and run by hand.
@@ -345,7 +341,7 @@ of the angles of the 645 layers is 10.09 mrad, that of the 81 stations (each tak
 applied once to the 0.971 X0 of the line 12.23 mrad, 21% more. A station is almost only its target (0.0209 of 0.0214
 X0 in graphite), so taking it whole changes little; the deficit comes from the logarithm of the thin layers.
 
-**Fits.** The truth-assigned tracks of the particle-gun samples (module `ideal_tracks` with
+**Fits.** The truth-assigned tracks of the particle-gun samples (module `ideal_tracks`, removed by issue 215, with
 `track_validation`, issues 180 and 181: `drift_fast_digi`, `min_hits` 10, seed 180), muons, pions and protons, 1000
 events each, on the first site. The study versions of the library, without any switch, give every number of the
 summaries bit for bit. Variants:
@@ -443,13 +439,13 @@ are the formula per layer that it replaced.
 ### Highland on the traversed radiation lengths
 
 Issue [185](https://baltig.infn.it/dune/sandreco/-/issues/185). The fit takes the logarithm of the Highland formula on
-the radiation lengths T traversed by the track, approximated by `sand::material_model::radiation_lengths()`
-along the straight line of the seed from the first to the last site, computed once per fit
-([Process noise matrix Q](propagation.md#process-noise-matrix-q)). The same jobs as in
-[Material scan and Highland per layer](#material-scan-and-highland-per-layer) (28 particle-gun samples, 1000 events
-each, `ideal_tracks` with `track_validation`, seed 180, uniform 0.6 T field, `"map"`), run with the
-library before the change ("per layer"), with the change ("track T") and with the study variant of issue 178 that fixes
-T = 0.62 for every track ("fixed 0.62").
+the radiation lengths T traversed by the track, approximated by `sand::material_model::radiation_lengths()` along the
+straight line of the seed from the first to the last site, computed once per fit ([Process noise matrix
+Q](propagation.md#process-noise-matrix-q)). The same jobs as in [Material scan and Highland per
+layer](#material-scan-and-highland-per-layer) (28 particle-gun samples, 1000 events each, `ideal_tracks` (removed by
+issue 215) with `track_validation`, seed 180, uniform 0.6 T field, `"map"`), run with the library before the change
+("per layer"), with the change ("track T") and with the study variant of issue 178 that fixes T = 0.62 for every track
+("fixed 0.62").
 
 Along the motion, on the first site, ranges over the samples of each group (core widths of the pulls; q/p beyond 3:
 fraction of the q/p pulls beyond 3):
@@ -690,15 +686,20 @@ tracks of the diffuse seeds.
 
 ## Fits of truth-assigned tracks
 
-Issue [180](https://baltig.infn.it/dune/sandreco/-/issues/180). The module `sand::tracker::ideal_tracks`
-([Tracks from the truth](usage.md#tracks-from-the-truth)) in a full job on the 28 particle-gun samples: digitization
-by `sand::drift::drift_fast_digi` (drift velocity 0.05 mm/ns, wire velocity 200 mm/ns, TDC resolution 3.5 ns,
-integration time 100 ns, dead time 50 ns), `hit_builder`, then the module with `min_hits` 10 and its defaults
-(seed smearing 1 mm, 0.01, 10% of \|q/p\| and 2 ns; the true \|PDG\| as hypothesis; direction from the truth). The
-field is uniform, 0.6 T along x, the material `"map"`, the engine configured as in the studies of
-[Fit direction](#fit-direction) and [Energy-loss fluctuations in the fits](#energy-loss-fluctuations-in-the-fits), with
-which the fits are compared: on the first site along the motion, the success rate, the core mean and sigma of dp/p and
-the core widths of the pulls (mean and rms iterated within 3 rms, as in those studies).
+**The numbers of this section are of the old fit.** The module `ideal_tracks`, which made these tracks and fitted them
+with `daf_fit()`, was removed by issue 215 with the summary groups `primary/along` and `primary/against`. They stay as
+the study of `daf_fit()`, which the track finder still uses. The present fit, `track_fitter`, is measured on the true
+hits in [Track fit](../tracker/pattern_recognition.md#track-fit).
+
+Issue [180](https://baltig.infn.it/dune/sandreco/-/issues/180). The module `sand::tracker::ideal_tracks` in a full job
+on the 28 particle-gun samples: digitization by `sand::drift::drift_fast_digi` (drift velocity 0.05 mm/ns, wire velocity
+200 mm/ns, TDC resolution 3.5 ns, integration time 100 ns, dead time 50 ns), `hit_builder`, then the module with
+`min_hits` 10 and its defaults (seed smearing 1 mm, 0.01, 10% of \|q/p\| and 2 ns; the true \|PDG\| as hypothesis;
+direction from the truth). The field is uniform, 0.6 T along x, the material `"map"`, the engine configured as in the
+studies of [Fit direction](#fit-direction) and [Energy-loss fluctuations in the
+fits](#energy-loss-fluctuations-in-the-fits), with which the fits are compared: on the first site along the motion, the
+success rate, the core mean and sigma of dp/p and the core widths of the pulls (mean and rms iterated within 3 rms, as
+in those studies).
 
 The numbers come from the module `sand::tracker::track_validation` run after `ideal_tracks` in the same job
 (issue [181](https://baltig.infn.it/dune/sandreco/-/issues/181); definitions in

@@ -1,8 +1,8 @@
 # Kalman filter: job flow
 
 What a job configures and builds before a reconstruction module fits a track with the Kalman library: the global data
-of the `"globals"` section, built once per job, and the setup of the fits, made from them. The conversion to
-`sand::reco::track`, dashed, is planned and has no code yet. Details in [usage.md](usage.md); this page is rendered by
+of the `"globals"` section, built once per job, and the setup of the fits, made from them. `daf_fit()` is called by the
+track finder; the tracks are fitted by `track_fitter`. Details in [usage.md](usage.md); this page is rendered by
 GitLab only and is not part of the Doxygen documentation.
 
 ```mermaid
@@ -26,6 +26,10 @@ flowchart TD
     TRK --> FIT[daf_fit with the seed, once per track]
     SET --> FIT
     FIT --> RES[daf_outcome, and daf_result in the track]
-    RES -->|to_tracker_track| TT[tracker track]
-    TT -.->|planned, no code yet| RT[sand reco track]
+    RES --> CAND[track_candidate, the output of the track finder]
+    CAND --> FITTER[track_fitter]
+    PROP -->|propagation| FITTER
+    CAL --> FITTER
+    PT --> FITTER
+    FITTER --> TT[tracker track, three fits]
 ```

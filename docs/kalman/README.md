@@ -10,9 +10,11 @@ the track state, its propagation through the magnetic field and the material, th
 the Kalman update, the smoother and the deterministic annealing filter, which fits a track whose measurements compete
 (the two sides of a wire, other digits on the same plane). Nothing in it is specific to one tracker technology: the
 measurement model applies to drift chambers and straw tubes alike, and is the same model used by the fast digitizations
-`drift_fast_digi` and `stt_fast_digi`. These pages describe what the library computes, with which formulas, and where in
-the code; they assume that the reader knows what a track fit is, but not this code. The Doxygen documentation of each
-function points to its page and section here.
+`drift_fast_digi` and `stt_fast_digi`. The tracks of the chain are fitted by `sand::tracker::track_fitter` ([Track
+fit](../tracker/pattern_recognition.md#track-fit)), which uses the propagation, the update and the smoother of these
+pages with its own annealing; `daf_fit()` is used by the track finder only. These pages describe what the library
+computes, with which formulas, and where in the code; they assume that the reader knows what a track fit is, but not
+this code. The Doxygen documentation of each function points to its page and section here.
 
 ## Pages
 
@@ -27,8 +29,7 @@ function points to its page and section here.
 - [Deterministic annealing filter](daf.md): the fit of a track with competing measurements and left-right
   ambiguity, the annealing schedule, the result and the outcomes.
 - [Using the library](usage.md): the target and its three parts, the engine and the fit, the configuration keys, how
-  a module fits a track, the tracks built from the Monte Carlo truth (module `ideal_tracks`), the public
-  interface.
+  a module fits a track, the truth of the digits, the public interface.
 - [Tests and validation](validation.md): every test, the comparison with the edep-sim truth of the particle-gun
   samples, the toy fits and the toy studies of the deterministic annealing filter.
 

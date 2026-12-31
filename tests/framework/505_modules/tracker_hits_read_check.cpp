@@ -23,8 +23,7 @@ namespace sand::test {
    * Reads back the digits, the store of tracker hits and the tracks written by 504_tracker_hits_write.json and checks
    * them against the csv recorded by the write run, bit for bit:
    * - every hit of the store, by position;
-   * - every track, the keys of its hits and the hypothesis summaries included; the summaries pass
-   *   sand::tracker::track::validate() and are found by their hypothesis;
+   * - every track, the keys of its hits and its three fits included;
    * - every key of every track resolves, through the store of the context, to the very element of the read-back
    *   store at its position;
    * - the digit of every hit is the read-back digit at hit.digit(), with the channel and the TDC of the hit.
@@ -100,20 +99,13 @@ namespace sand::test {
       UFW_ASSERT(it != ref.end(), "Track {} of context {} is not in the csv.", j, ctx);
       UFW_ASSERT(tracker_dump::dump(t) == it->second, "Track {} of context {} differs from the csv:\n{}\n{}", j, ctx,
                  tracker_dump::dump(t), it->second);
-      // The rules of the hypothesis summaries hold after read-back, and each summary is found by its hypothesis
-      t.validate();
-      UFW_ASSERT(t.hypotheses.size() == (t.status == sand::tracker::track::fit_status::not_fitted ? 0u : 2u),
-                 "Track {} of context {}: {} hypothesis summaries.", j, ctx, t.hypotheses.size());
-      for (auto const& h : t.hypotheses) {
-        UFW_ASSERT(t.find_hypothesis(h.hypothesis) == &h, "The summary of hypothesis {} must be found.", h.hypothesis);
-      }
-      for (auto const& s : t.sites) {
-        for (auto const& h : s.hits) {
-          UFW_ASSERT(static_cast<bool>(h.hit), "Key {} of track {} must be valid after read-back.", h.hit.get(), j);
-          UFW_ASSERT(&*h.hit == &sand::tracker::tracker_hits_store().at(h.hit.get()),
-                     "Key {} of track {} must resolve to that element of the store.", h.hit.get(), j);
-          UFW_ASSERT(&*h.hit == &hits.at(h.hit.get()), "The store of the context must be the input 'hits'.");
-        }
+      UFW_ASSERT(t.fits.size() == 3, "Track {} of context {}: {} fits.", j, ctx, t.fits.size());
+      for (auto const& hit : t.hits) {
+        std::size_t const key = hit.hit.get();
+        UFW_ASSERT(static_cast<bool>(hit.hit), "Key {} of track {} must be valid after read-back.", key, j);
+        UFW_ASSERT(&*hit.hit == &sand::tracker::tracker_hits_store().at(key),
+                   "Key {} of track {} must resolve to that element of the store.", key, j);
+        UFW_ASSERT(&*hit.hit == &hits.at(key), "The store of the context must be the input 'hits'.");
       }
       ++n_tracks;
     }

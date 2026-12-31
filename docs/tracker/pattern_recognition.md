@@ -1,8 +1,7 @@
 # Tracker: pattern recognition
 
 The pattern recognition of the tracker groups the hits of a spill into tracks: spill slices, then seeds, then track
-finding, before the final fit. This page describes each step: the slices, the seeds and the track finding; the
-steps that follow will add their sections.
+finding, then the track fit. This page describes each step.
 
 ## Spill slices
 
@@ -252,20 +251,20 @@ of the seeds are right (20464 / 23071). There are 97 seeds per spill and 27 per 
 
 ## Track finding
 
-From the seeds of each slice, the track finder collects all the hits of each track, upstream and downstream of
-its seed, and fits them with the DAF of the Kalman engine. Its output is the `sand::tracker::tracks` of the final fit
-(issue 190, step 18a). The finder has a common part and an algorithm-specific step behind a narrow interface: this
-section describes the first algorithm, a road around the seed and the DAF; the combinatorial Kalman filter (step 18b)
-will plug into the same `algorithm` key.
+From the seeds of each slice, the track finder collects all the hits of each track, upstream and downstream of its seed.
+To choose them it fits them with the DAF of the Kalman engine, but it does not write these fits: its output is a list of
+candidates, which the [track fit](#track-fit) turns into tracks. The finder has a common part and an algorithm-specific
+step behind a narrow interface: this section describes the first algorithm, a road around the seed and the DAF; the
+combinatorial Kalman filter (step 18b) will plug into the same `algorithm` key.
 
 ### Module
 
 `sand::tracker::track_finder` (`src/processes/tracker/track_finder/`) reads the hits, the slices of
-`sand::tracker::spill_slicer` and the seeds of `sand::tracker::seed_finder`, and produces the tracks. The common part is
-in `finding.hpp`, the step "road_daf" in `road_daf.hpp`, both files of the module (rule 1 of
+`sand::tracker::spill_slicer` and the seeds of `sand::tracker::seed_finder`, and produces the candidates. The common
+part is in `finding.hpp`, the step "road_daf" in `road_daf.hpp`, both files of the module (rule 1 of
 [architecture.md](architecture.md): code used by one module only is in its folder) and usable without the framework; the
-propagations and the fits use the field, the material and the step of `sand::tracker::tracker_kalman`, the constants
-of the wires and the settings of `sand::tracker::kalman::engine` from their globals: the finder has no copy of them.
+propagations and the fits use the field, the material and the step of `sand::tracker::tracker_kalman`, the constants of
+the wires and the settings of `sand::tracker::kalman::engine` from their globals: the finder has no copy of them.
 
 ```json
 {
@@ -275,7 +274,7 @@ of the wires and the settings of `sand::tracker::kalman::engine` from their glob
     "max_chi2_ndf" : 5.0, "max_used_fraction" : 0.2, "allow_shared_hits" : false
   },
   "reqs" : { "hits" : "tracker_hits_store", "slices" : "tracker_slices", "seeds" : "tracker_seeds" },
-  "prods" : { "tracks" : "tracker_tracks", "candidates" : "tracker_candidates" }
+  "prods" : { "candidates" : "tracker_candidates" }
 }
 ```
 
@@ -289,10 +288,9 @@ The only numeric literals of the finder that are not keys are the fit hypothesis
 `track_finder::s_fit_hypothesis`: not a key, because choosing the hypothesis of a track is the particle
 identification, a later step).
 
-The second product, `candidates`, has one `sand::tracker::track_candidate` (`include/tracker/track_candidate.h`) for
-each track, at the same position. It is the input of the separate fit that will replace the final fit of the finder: the
-hits of the track, without the sides of the wires, the index of its slice, the state of the fit on the last plane along
-the motion, and the particle used to follow the track (the pion).
+The product, `candidates`, has one `sand::tracker::track_candidate` (`include/tracker/track_candidate.h`) for each
+accepted track: its hits, without the sides of the wires, the index of its slice, the state of the last fit on the last
+plane along the motion, and the particle used to follow the track (the pion).
 
 ### Common part
 
@@ -315,9 +313,8 @@ the motion, and the particle used to follow the track (the pion).
    output tracks contain only their assigned hits, so that two tracks never hold the same hit without
    `allow_shared_hits`.
 
-**Output.** One `sand::tracker::track` per accepted candidate, in the order of the windows and of acceptance:
-the fit with the pion hypothesis (211) and the direction `direction`, converted with `kalman::to_tracker_track()`.
-The track has no field of the finder: the seed of a track is not stored. The module logs, per event, the counters of the
+**Output.** One `sand::tracker::track_candidate` per accepted candidate, in the order of the windows and of acceptance.
+It has no field of the finder: the seed of a track is not stored. The module logs, per event, the counters of the
 job: seeds tried, skipped for their used hits, without a candidate, fits failed, too few wires and above the chi2 cut.
 
 **Interface of the algorithm step** (`finding::algorithm_step`, a `std::function`, no class hierarchy): in, one seed,
@@ -390,7 +387,9 @@ The scan of `road_first_stations` with the final code is in "Choice of the refer
 were measured with the first one (triplets of stations with a circle, a diagonal covariance) and with a second pass,
 which built new seeds on the free hits. Issue 213 replaced the first and removed the second. The efficiency with the
 present code is in "Seeds", "Performance": 98.0% of the particles in the spills and 82.0% in the single interactions,
-with another definition of the particles than here. The other measurements were not repeated.
+with another definition of the particles than here. The other measurements were not repeated. The resolutions and the
+pulls are those of the fit of the finder, which wrote the tracks until issue 215; those of the present fit are in "Track
+fit", "Performance". The comparisons are with the module `ideal_tracks`, removed by the same issue.
 
 Measured with `sand::tracker::track_validation` (`docs/tracker/validation.md`: association, reconstructable
 particles, clones, fakes, fit quality) on the local integration of the tracker chain (issues 181, 188, 189 and 190):
@@ -739,9 +738,111 @@ The efficiencies of the guns change by at most 0.5 points (µ 100% in all; π 95
   type, invalid values, `min_wires` 6 refused and 7 accepted, `road_first_stations`
   above 0 with `road_passes` 1 refused.
 - `514_tracker_track_finder` (framework): digitization, hit builder, slicer, seed finder and track finder on four
-  events of the test sample of the image, checked by an independent module (`tests/framework/514_modules`): every
-  track fitted with the pion hypothesis along the motion, valid, with ndf >= 1 and chi2 / ndf within `max_chi2_ndf`,
-  sites ordered along the motion, hits in one window and on at least `min_wires` wires, no hit on two tracks; the
-  number of tracks of each event is pinned (2, 3, 0, 2: the third event is a shower without seeds), so that a change
-  that changes them is seen. Each track has its candidate at the same position: the same hits, sorted and each once,
-  their slice, the state of the last site, and the pion. The validation runs on the found tracks.
+  events of the test sample of the image, checked by an independent module (`tests/framework/514_modules`): the hits of
+  each candidate sorted and each once, in its slice and on at least `min_wires` wires, no hit on two candidates, the
+  state on the last plane of the hits, and the pion; the number of candidates of each event is pinned (2, 3, 0, 2: the
+  third event is a shower without seeds), so that a change that changes them is seen. The track fit and the validation
+  run on the candidates.
+
+## Track fit
+
+`sand::tracker::track_fitter` (`src/processes/tracker/track_fitter/`) turns each candidate into a track: it decides on
+which side of each wire the track passed, how much each hit belongs to it, and fits it as a muon, as a pion and as a
+proton. It does not choose the particle, and adds no hit.
+
+```json
+{
+  "sand::tracker::track_fitter" : { "temperatures" : [81.0, 81.0, 9.0, 4.0, 1.0, 1.0], "chi2_cut" : 9.0,
+    "max_iterations" : 10, "convergence_threshold" : 0.001, "prior_scale" : 10000.0 },
+  "reqs" : { "hits" : "tracker_hits_store", "candidates" : "tracker_candidates" },
+  "prods" : { "tracks" : "tracker_tracks" }
+}
+```
+
+The keys, with their reference values and the reasons for them, are in the Doxygen block of `track_fitter.cpp`.
+
+### The track
+
+`sand::tracker::track` (`include/tracker/track.h`):
+
+- `slice`: the index of its slice; `hits`: along the motion, each once, with its `side` and its `weight`. The weight is
+  between 0 and 1: how much the hit belongs to the track. A hit of weight 0 stays in the list;
+- `fits`: always three, muon, pion and proton, with the state on every plane along the motion, chi2 and ndf. A fit that
+  failed has no states and says why in `failure`. At least one succeeded.
+
+The three fits share the hits, the sides and the weights. ndf is the sum of the weights minus 6.
+
+### Method
+
+All the fits go from the last plane upstream: a particle that stops loses most of its energy at the end, and in this
+direction the energy grows and the fit cannot stop in the material
+([Fit direction](../kalman/daf.md#fit-direction)). One fit (`filter_and_smooth.hpp`) is one Kalman filter through the
+planes and one smoother back, with the weights as they are.
+
+1. **Annealing** (`annealing.hpp`), with the particle of the candidate. The two sides of a wire, and the hits of one
+   plane, compete. At the start all have the same weight. After each fit the weight of each one is computed again from
+   its chi2 to the track, at a temperature that goes down (`temperatures`): at a high temperature the weights are
+   similar and the errors of the TDCs large, so a wrong start can be corrected; at 1 they are those of the measurement.
+   A hit far from the track, beyond `chi2_cut`, loses its weight. The last temperature is repeated until the weights
+   change by less than `convergence_threshold`. The method is that of the
+   [deterministic annealing filter](../kalman/daf.md) used by the track finder.
+2. **Three fits**, with these weights fixed. All start from the track of the annealing, with its covariance multiplied
+   by `prior_scale`, so that the hits do not count twice. The equations of all three are linear around that same
+   track.
+
+A candidate is discarded if the annealing fails, or if all the three fits fail. The log counts both; the reasons are in
+the debug messages.
+
+### Performance
+
+The samples and the particles are those of "Seeds", "Performance": spills / single interactions, 551 / 955 particles.
+The state is compared with the true one on the first plane. The errors are binomial, and from a bootstrap of the events
+for the rest. The old fit is that of issue 180 on the true hits, against the motion, and that of the track finder in the
+chain. A candidate discarded by the track fitter, or a particle without a candidate on the true hits, counts as a failed
+fit.
+
+**True hits** ([ideal candidates](validation.md#ideal-candidates)), each particle fitted with its own mass:
+
+| | requirement | goal | old fit | track_fitter |
+|---|---|---|---|---|
+| fits that succeed [%] | 97.5 / 98.5 | 99 / 99.5 | 97.6 ± 0.6 / 98.7 ± 0.4 | 97.8 ± 0.6 / 98.6 ± 0.4 |
+| hits on the right side [%] | 98.5 / 97 | 99.5 / 98.5 | 98.96 ± 0.06 / 97.41 ± 0.32 | 98.95 ± 0.06 / 97.37 ± 0.32 |
+| dp/p, half width [%] | 4 / 7.5 | 3.5 / 7 | 3.86 ± 0.20 / 7.08 ± 0.41 | 3.88 ± 0.19 / 7.05 ± 0.40 |
+| dp/p, median [%] | within 1 | within 0.5 | 0.22 ± 0.24 / -0.74 ± 0.30 | 0.21 ± 0.24 / -0.72 ± 0.30 |
+| pulls, half width, least to most of six | 0.9 to 1.3 | 0.9 to 1.1 | 0.92 to 1.08 / 0.96 to 1.18 | 0.93 to 1.08 / 0.97 to 1.18 |
+| pulls, median furthest from 0 (time) | within 0.5 | within 0.2 | 0.49 ± 0.06 / 0.22 ± 0.03 | 0.49 ± 0.06 / 0.22 ± 0.03 |
+
+**Chain**, every candidate of the track finder that belongs to one of the particles, fitted as a pion:
+
+| | requirement | goal | old fit | track_fitter |
+|---|---|---|---|---|
+| fits that succeed [%] | 99 | | 100 / 100 | 99.8 ± 0.2 / 99.6 ± 0.2 |
+| hits on the right side [%] | 98.5 / 98 | | 99.03 ± 0.04 / 98.48 ± 0.10 | 98.99 ± 0.06 / 98.50 ± 0.09 |
+| dp/p, half width [%] | 4.5 / 9.5 | | 4.20 ± 0.22 / 8.85 ± 0.65 | 4.23 ± 0.22 / 8.80 ± 0.64 |
+| CPU time per spill [ms] | 40 | 20 | 34.0 ± 1.8 | 15.4 ± 0.8 |
+
+The CPU time is that of a release build on one core. For the old fit it is that of all the fits inside the track finder,
+which still makes them to choose the hits: the finder takes 34.2 ± 1.8 ms and the fitter comes on top. The old fit has
+no failure in the chain by construction: the finder dropped a candidate whose fit failed.
+
+### Known limits
+
+- **The failures are candidates of low momentum.** On the true hits 19 of the 1506 particles lose their candidate in the
+  annealing, all because a propagation fails; their momentum is between 165 and 906 MeV/c. Below 500 MeV/c success is
+  87% in the spills; above 1 GeV/c it is 100%.
+- **The errors of the slow protons of the chain are too small.** The annealing follows the pion of the finder, and the
+  fit as a proton is linear around that track. For the protons of 100 and 200 MeV of the particle guns the pull of q/p
+  is 3.9 and 2.4 wide, and 1.1 at 500 and 750 MeV.
+- **In the interactions the errors of the chain are too small**: the pulls are 1.3 to 1.5 wide, as with the old fit.
+- **Electrons** are fitted without the energy that they radiate (issue 174).
+
+### Tests
+
+- `track_fitter_filter_and_smooth`, `track_fitter_annealing`, `track_fitter_slow_proton` (standalone,
+  `tests/standalone/track_fitter`), on simulated signals in the real geometry: exact signals give back the true state
+  and the right sides; the pulls of many tracks have median 0 and half width 1 within 0.3; a hit far away loses its
+  weight, and two hits of a plane compete; a propagation that fails gives a reason and no states; the momentum of a slow
+  proton at the first plane.
+- `track_fitter_config` (standalone): missing, unknown and wrong keys.
+- `506_tracker_track_fitter` (framework): the fit of the [ideal candidates](validation.md#ideal-candidates) of four
+  events. Each track has the hits of its candidate, in order, and three fits with a state on each plane.
