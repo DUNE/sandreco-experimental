@@ -20,7 +20,6 @@ namespace sand::tracker {
   namespace {
 
     namespace val = sand::tracker::validation;
-    using tt      = sand::tracker::track;
     using sand::tracker::seed_validation_internal::s_par_names;
 
     /// Edges of the bins of the summary versus momentum [MeV] and polar angle [rad]; the last bin is open
@@ -138,17 +137,17 @@ namespace sand::tracker {
     // Matched seeds: residuals, pulls, dp/p, charge, versus the true momentum on the seed plane
     auto const quality = [](const std::vector<const seed_row*>& rows) {
       ufw::json j = ufw::json::object();
-      std::array<std::vector<double>, tt::state_size> res, pull;
+      std::array<std::vector<double>, state::s_dim> res, pull;
       std::vector<double> dp;
       std::size_t charge = 0, with_truth = 0;
       for (auto const* r : rows) {
-        if (!std::isfinite(r->truth[tt::T])) {
+        if (!std::isfinite(r->truth[state::T])) {
           continue;
         }
         ++with_truth;
         charge += r->charge_correct;
         dp.push_back(r->dp_over_p);
-        for (std::size_t k = 0; k < tt::state_size; ++k) {
+        for (std::size_t k = 0; k < state::s_dim; ++k) {
           res[k].push_back(r->residuals[k]);
           pull[k].push_back(r->pulls[k]);
         }
@@ -159,9 +158,9 @@ namespace sand::tracker {
       j["dp_over_p"]      = val::sample_summary(dp, val::tail_scale::core_sigmas);
       // Reporting thresholds: each is part of the definition of its key, whose name carries the value
       j["dp_over_p_within_20"] = fraction_within(dp, 0.2);
-      j["t_within_2"]          = fraction_within(res[tt::T], 2.);
-      j["t_within_5"]          = fraction_within(res[tt::T], 5.);
-      for (std::size_t k = 0; k < tt::state_size; ++k) {
+      j["t_within_2"]          = fraction_within(res[state::T], 2.);
+      j["t_within_5"]          = fraction_within(res[state::T], 5.);
+      for (std::size_t k = 0; k < state::s_dim; ++k) {
         j["residual_" + std::string(s_par_names[k])] = val::sample_summary(res[k], val::tail_scale::core_sigmas);
         j["pull_" + std::string(s_par_names[k])]     = val::sample_summary(pull[k], val::tail_scale::values);
       }

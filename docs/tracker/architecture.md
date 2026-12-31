@@ -78,7 +78,7 @@ Two examples of "checks once, at the source":
 A known exception to rule 12, left as it is by the step "headers and libraries" of phase 3 and written here so that
 it is not taken as a model:
 
-- `make_event_truth()` (`sand_tracker_mc_truth`): the ideal tracks, the track validation and the seed validation
+- `make_event_truth()` (`sand_tracker_mc_truth`): the ideal candidates, the track validation and the seed validation
   each build the truth of the event from the same edep-sim event and the same digits. The library has no global. The
   issue on the truth of the event decides how the truth is made once and passed on as data; until then
   `sand_tracker_mc_truth` is unchanged.
@@ -99,7 +99,7 @@ every layer and is not drawn.
 ```mermaid
 flowchart BT
     subgraph L0 [0 Tracker types]
-        TYPES["include/tracker: digi, hit, spill slice, seed, track"]
+        TYPES["include/tracker: digi, hit, spill slice, seed, track candidate, track"]
     end
     subgraph L1 [1 Geometry]
         GEO["sand_geoinfo tracker_info: stations along z, views, places, planes"]
@@ -109,7 +109,7 @@ flowchart BT
     end
     subgraph L3 [3 Bridge]
         ENG["kalman_engine: global engine, the settings of the fit"]
-        BR["kalman_engine/kalman_bridge: conversions, geometry for the Kalman"]
+        BR["kalman_engine/kalman_bridge: a hit with its wire"]
     end
     subgraph L4 [4 Seeding]
         SEED["seed finder module: space points, point triplets, time fit"]
@@ -118,12 +118,12 @@ flowchart BT
         FIND["track finder module: finding, road DAF"]
     end
     subgraph L6 [6 Modules]
-        MOD["spill_slicer, hit_builder, seed_finder, track_finder"]
+        MOD["spill_slicer, hit_builder, seed_finder, track_finder, track_fitter"]
     end
     subgraph L7 [7 Validation]
         MC["sand_tracker_mc_truth"]
         VAL["sand_tracker_validation_truth_comparison: truth_comparison, association, comparison, statistics"]
-        VMOD["track_validation, seed_validation, ideal_tracks, ideal_candidates"]
+        VMOD["track_validation, seed_validation, ideal_candidates"]
     end
     ENG --> CORE
     ENG --> GEO
@@ -136,6 +136,7 @@ flowchart BT
     MOD --> FIND
     MOD --> SEED
     MOD --> ENG
+    MOD --> CORE
     MOD --> BR
     MOD --> TYPES
     MC --> GEO
@@ -152,9 +153,8 @@ GitLab renders the diagram. The Doxygen pages show its source, which reads as a 
 layers are those of the code, not of the targets: the core (layer 2), the bridge and the fit service (layer 3) are one
 target, `sand_tracker_kalman_engine`, offered by the global `sand::tracker::kalman::engine` (rule 12); the seeding
 (layer 4) and the track finding (layer 5) are code of their modules (rule 1). The formulas of the core are a target of
-their own, `sand_tracker_tracker_kalman` (issue 210). The modules and the validation modules use the bridge for the
-conversions of the tracks, the hypotheses and the wire hits (arrows added at step 3, found by the link graph of the
-code).
+their own, `sand_tracker_tracker_kalman` (issue 210), used by
+`track_fitter` with the smoother of the core; the finders also use the bridge, for the wire hits.
 
 Targets and folders, bottom to top:
 
@@ -167,10 +167,10 @@ Targets and folders, bottom to top:
 | 2 | `sand_tracker_tracker_kalman`, global `sand::tracker::tracker_kalman` | library | `src/data/tracker/tracker_kalman` |
 | below | `sand_tracker_tracker_calibration`, global `sand::tracker::tracker_calibration` | library | `src/data/tracker/tracker_calibration` |
 | below | `sand_tracker_tracker_material`, global `sand::tracker::tracker_material` | library | `src/data/tracker/tracker_material` |
-| 4, 5, 6 | `sand_tracker_spill_slicer`, `sand_tracker_hit_builder`, `sand_tracker_seed_finder`, `sand_tracker_track_finder` | modules | `src/processes/tracker/<module>`; the seeding in the folder of the seed finder, the track finding in that of the track finder |
+| 4, 5, 6 | `sand_tracker_spill_slicer`, `sand_tracker_hit_builder`, `sand_tracker_seed_finder`, `sand_tracker_track_finder`, `sand_tracker_track_fitter` | modules | `src/processes/tracker/<module>`; the seeding in the folder of the seed finder, the track finding in that of the track finder, the annealing and the fits in that of the track fitter |
 | 7 | `sand_tracker_mc_truth` | library | `src/data/tracker/validation/mc_truth` |
 | 7 | `sand_tracker_validation_truth_comparison`, global `sand::tracker::validation::truth_comparison` | library | `src/data/tracker/validation` |
-| 7 | `sand_tracker_track_validation`, `sand_tracker_seed_validation`, `sand_tracker_ideal_tracks`, `sand_tracker_ideal_candidates` | modules | `src/processes/tracker/validation/<module>`: `track_validation`, `seed_validation`, `ideal_tracks` (step 6), `ideal_candidates` |
+| 7 | `sand_tracker_track_validation`, `sand_tracker_seed_validation`, `sand_tracker_ideal_candidates` | modules | `src/processes/tracker/validation/<module>`: `track_validation`, `seed_validation`, `ideal_candidates` |
 
 Installed headers (rule 11 and 12), since the step "headers and libraries": for `sand_tracker_kalman_engine`
 `engine.hpp`, the core but `smoother.hpp` and the bridge; for `sand_tracker_validation_truth_comparison`
@@ -228,7 +228,7 @@ Where step 7a departs from this page as it was, and why:
   tracks ask for it in `run()`. In a job without the track finder its configuration errors therefore stop the job in
   the first event, not at configuration. Asking for it in `configure()` of every user is out of the scope of step 7a.
 - `daf_status::invalid_config` is removed, since the DAF no longer checks its settings. The value
-  `sand::tracker::track::fit_status::invalid_config` stays in the file format, documented as no longer produced.
+  `sand::tracker::track::fit_status::invalid_config` stayed in the file format, no longer produced, until issue 215.
 - The checks of the validity of a hypothesis (`abs_charge`, mass) in `propagate_to_plane`, `material_step` and `daf_fit`
   are removed: `hypothesis_from_pdg` makes every hypothesis, and a `static_assert` covers the hypothesis of the seed
   time. `check_energy_loss_hypothesis` stays, since it checks a property of the energy-loss model, not of the
@@ -249,7 +249,8 @@ checks of the file format.
 | `spill_slice.h` | A slice of the spill: its interval of time and the keys of its hits (issue 211) |
 | `seed.h` | A seed: a `state`, the index of its slice, the keys of its hits and its quality |
 | `track_candidate.h` | A track still to be fitted: the keys of its hits, the index of its slice and a `state` on its last plane |
-| `track.h` | The fitted track of the file format: sites, hits on the track, fit summaries per hypothesis; `validate()` checks the format |
+| `track.h` | The fitted track of the file format: its hits, each with a side and a weight, and one fit for each particle (muon, pion, proton) |
+| `wire_side.h` | The side of a wire on which a track passes |
 
 `cluster.h` belongs to the clustering module, outside the chain.
 
@@ -289,11 +290,11 @@ On the three geometries compared in the inventory (drift v2026.03.06, the drift 
 Namespace `sand::tracker::kalman`, in two targets (issue 210): the formulas, plain functions with one file per concept,
 in `src/data/tracker/tracker_kalman` (`<tracker_kalman/...>`, target `sand_tracker_tracker_kalman`), and the annealing
 filter with its smoother in `src/data/tracker/kalman_engine/kalman` (`<kalman_engine/kalman/...>`, target
-`sand_tracker_kalman_engine` of the global, rule 12). It keeps no plane tolerance. `smoother.hpp`, used by `daf.cpp`, is
-not installed.
+`sand_tracker_kalman_engine` of the global, rule 12). It keeps no plane tolerance. `smoother.hpp`, used by `daf.cpp` and
+by `track_fitter`, is not installed.
 
-It owns the only measurement model: the wire time model and its inverses (earliest crossing time, drift radius from
-a time, the side), the wire normal and the measurement variance. Every current copy (inventory D1, D2, D3) calls
+It owns the only measurement model: the wire time model and its inverse (earliest crossing time), the
+side, the wire normal and the measurement variance. Every current copy (inventory D1, D2, D3) calls
 these. Its interfaces use `pos_3d` and `dir_3d`. The RK4 inner loop takes the field as a `dir_3d`: the
 timing measurement of step 4 found no cost (the numbers are in the commit), so it keeps no components of its own.
 `daf_fit` and `propagate_to_plane` no longer re-check their configurations on every call: their
@@ -350,8 +351,8 @@ name because it holds the global `sand::tracker::kalman::engine`, whose class an
 
 | File | Purpose |
 |---|---|
-| `track_conversion.hpp/.cpp` | A fit as a file track (`to_tracker_track`), the enums (direction, status, side) and the one copy of state and covariance between the two layouts (`write_stored_state`, `read_stored_state`), before step 3 written four times |
-| `hypothesis_summary.hpp/.cpp` | The composition of the summary of a fit for one hypothesis (`hypothesis_summary`, with the stored code `stored_hypothesis`), used by `to_tracker_track` for the fit of the track and by `add_hypothesis_fit` for the other hypotheses |
+| `track_conversion.hpp/.cpp`, removed by issue 215 | A fit as a file track (`to_tracker_track`), the enums (direction, status, side) and the one copy of state and covariance between the two layouts (`write_stored_state`, `read_stored_state`), before step 3 written four times |
+| `hypothesis_summary.hpp/.cpp`, removed by issue 215 | The composition of the summary of a fit for one hypothesis (`hypothesis_summary`, with the stored code `stored_hypothesis`), used by `to_tracker_track` for the fit of the track and by `add_hypothesis_fit` for the other hypotheses |
 | `kalman_wire.hpp/.cpp` | `located_hit`: a hit with its wire, the constants of the wire and its place in the geometry, built by `make_located_hit` from a key of the store, which replaces `seeding::seed_hit` and `finding::finder_hit` |
 
 Moved out of the engine library at step 3 (`crossing_time` at step 1): `seed_quality` and the seed state
@@ -436,7 +437,8 @@ Thin modules: they read their configuration, call the libraries and write their 
 | spill slicer (`sand_tracker_spill_slicer`) | `spill_slicer.hpp/.cpp`, `make_spill_slices.hpp/.cpp` | Reads and checks `margin`, divides the hits and writes the slices of the spill |
 | hit builder (`sand_tracker_hit_builder`, class `hit_builder`) | `hit_builder.hpp/.cpp` | Builds the store of hits from the digits; `make_hit`, a private static member function of the class, comes from the engine library and checks the hit it makes, its crossing interval included |
 | seed finder (`sand_tracker_seed_finder`) | `seed_finder.hpp/.cpp`, `space_points.hpp/.cpp`, `point_triplets.hpp/.cpp`, `time_fit.hpp/.cpp`, `time_overlap.hpp` (layer 4) | Reads its settings, makes the points, the triplets and the fits of each slice and writes the seeds that pass the cuts |
-| track finder (`sand_tracker_track_finder`, class `track_finder`) | `track_finder.hpp/.cpp`, `finding.hpp/.cpp`, `road_daf.hpp/.cpp` (layer 5) | Reads the finding settings, calls `find_tracks` on each slice with the seeds, writes the tracks |
+| track finder (`sand_tracker_track_finder`, class `track_finder`) | `track_finder.hpp/.cpp`, `finding.hpp/.cpp`, `road_daf.hpp/.cpp` (layer 5) | Reads the finding settings, calls `find_tracks` on each slice with the seeds, writes the candidates |
+| track fitter (`sand_tracker_track_fitter`, class `track_fitter`) | `track_fitter.hpp/.cpp`, `annealing.hpp/.cpp` (sides and weights), `filter_and_smooth.hpp/.cpp` (one fit), `fit_plane.hpp` | Fits each candidate as a muon, a pion and a proton and writes the tracks |
 
 ### Layer 7: validation
 
@@ -483,7 +485,7 @@ the names of their folders since step 7c (section "Layers").
 |---|---|---|---|
 | track validation (`sand_tracker_track_validation`, class `track_validation`) | `track_validation` | `track_validation.hpp/.cpp` (Doxygen of the module, configuration, `run()`, end of the job), `track_validation_output.cpp` (the histograms and trees of the output file, `book()`), `track_validation_summary.cpp` (the JSON summary, `write_summary()`), `track_validation_internal.hpp` (names shared by these files), `energy_loss.hpp/.cpp` (the energy a true particle loses) | Efficiency, purity, resolutions and pulls of the tracks |
 | seed validation (`sand_tracker_seed_validation`) | `seed_validation` | `seed_validation.hpp/.cpp` (Doxygen, configuration, `book()`, `run()`, end of the job), `seed_validation_summary.cpp` (the JSON summary, with the bins and fractions only it uses), `seed_validation_internal.hpp` | The same for the seeds; views of a seed from `views()` of geoinfo |
-| ideal tracks (`sand_tracker_ideal_tracks`, class `ideal_tracks`) | `ideal_tracks` | `ideal_tracks.hpp/.cpp`, not split | Tracks built and fitted from the MC truth, the reference of the validation |
+| ideal tracks (`sand_tracker_ideal_tracks`, class `ideal_tracks`), removed by issue 215 | `ideal_tracks` | `ideal_tracks.hpp/.cpp`, not split | Tracks built and fitted from the MC truth, the reference of the validation |
 | ideal candidates (`sand_tracker_ideal_candidates`, class `ideal_candidates`) | `ideal_candidates` | `ideal_candidates.hpp/.cpp` | Track candidates built from the MC truth, not fitted: the input of the fit with perfect hits |
 
 `run()` of the track validation (about 330 lines) stays whole: its parts (truth of the particles, association, rows
@@ -532,7 +534,8 @@ One meaning per term, in the whole chain.
 | site | Kalman: a z where the fit has measurements, with its candidates, all on the plane of the site |
 | candidate | Kalman: one possible measurement of a site, a wire with its TDC and a side (+1 or -1); a digit gives two candidates, one per side. The DAF gives each a weight |
 | seed | A starting state for the fit (position, direction, time, q/p at a z) with its covariance and the keys of its hits |
-| track | The fitted track of the file format (`sand::tracker::track`): sites, hits on the track and a summary per hypothesis |
+| track | The fitted track of the file format (`sand::tracker::track`): its hits, with a side and a weight, and one fit for each particle |
+| track candidate | The hits of a track not yet fitted, with a starting state on its last plane (`sand::tracker::track_candidate`). Not the candidate of a site |
 | hypothesis | The particle assumed by a fit (PDG code, mass, charge), from `sand::particle_table`; electrons are not a fit hypothesis (`sand::is_electron`) |
 | fit service | The `engine` global: the fit settings |
 | precondition | What a function relies on and does not check, stated in its contract; the producer of the setting or datum checks it, once |
@@ -828,6 +831,28 @@ The seeds, and so the tracks, change ([pattern_recognition.md](pattern_recogniti
 - **Seed**: the covariance is full, it was diagonal, and `seed_quality()` is removed: the fit gives chi2 and ndf.
 - **Track finder**: the second pass, which made new seeds from the free hits, is removed with its key `max_iterations`.
 - **Propagation**: `propagate_to_plane_without_material()` is in `detail`: only the propagation itself uses it.
+
+### Issue 214: the track candidate
+
+The track finder writes what the fit needs, in a type of its own, `sand::tracker::track_candidate`: the hits of a track,
+its slice, a state on its last plane and the particle used to follow it. `sand::tracker::ideal_candidates` makes the
+same from the truth, so that the fit can be tested alone.
+
+### Issue 215: the new track fitter
+
+The fit is a process of its own, and the tracks change
+([pattern_recognition.md](pattern_recognition.md), section "Track fit"):
+
+- **Process**: `sand::tracker::track_fitter` reads the candidates, decides the sides and the weights once, and fits each
+  track as a muon, a pion and a proton, always from its last plane upstream. The track finder still fits its roads with
+  `daf_fit()` to choose the hits, but it writes candidates only: its product `tracks` is removed.
+- **Track**: `sand::tracker::track` is a slice, a list of hits with a side and a weight, and the three fits. It was a
+  fit with one hypothesis, sites with both sides of every wire, and the summaries of the other hypotheses. The tracks in
+  a ROOT file have a new layout, and a file written before cannot be read.
+- **Removed**: the module `ideal_tracks` (the ideal candidates and `track_fitter` replace it) and the files
+  `track_conversion` and `hypothesis_summary` of the bridge, which made the old track.
+- **Validation**: `track_validation` has a new key, `fit`, which chooses the validated fit, and its summary has no
+  groups by direction.
 
 ## Open items
 

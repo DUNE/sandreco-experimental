@@ -40,19 +40,6 @@ namespace sand::tracker::validation {
     return a;
   }
 
-  std::vector<std::size_t> distinct_hits(const sand::tracker::track& t) {
-    std::vector<std::size_t> out;
-    for (auto const& s : t.sites) {
-      for (auto const& h : s.hits) {
-        std::size_t const key = h.hit.get();
-        if (std::find(out.begin(), out.end(), key) == out.end()) {
-          out.push_back(key);
-        }
-      }
-    }
-    return out;
-  }
-
   std::vector<track_class> classify(const std::vector<association>& assoc) {
     std::vector<track_class> out(assoc.size(), track_class::fake);
     std::map<int, std::size_t> best; // particle -> position of its primary match

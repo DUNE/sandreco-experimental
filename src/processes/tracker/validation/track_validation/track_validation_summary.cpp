@@ -22,8 +22,9 @@ namespace sand::tracker {
   namespace {
 
     namespace val = sand::tracker::validation;
-    using tt      = sand::tracker::track;
     using sand::tracker::track_validation_internal::s_pull_names;
+
+    constexpr int s_succeeded = static_cast<int>(track_validation::fit_status::succeeded);
 
   } // namespace
 
@@ -39,7 +40,8 @@ namespace sand::tracker {
                      {"min_hits", m_cut.min_hits},
                      {"min_stations_with_digits", m_cut.min_stations_with_digits},
                      {"photon_threshold", m_photon_threshold},
-                     {"genie", m_genie}};
+                     {"genie", m_genie},
+                     {"fit", m_own_mass ? "own_mass" : "pion"}};
 
     // Tracks: matched, clones, fakes, purity
     auto track_rates = [](const std::vector<const track_row*>& rows) {
@@ -103,21 +105,16 @@ namespace sand::tracker {
 
     // Fit quality of the primary matches, by group
     auto fit_quality = [](const std::vector<const track_row*>& rows) {
-      std::size_t fits = 0, ok = 0, not_fitted = 0;
+      std::size_t ok = 0;
       std::vector<double> dp, chi2, sides;
-      std::array<std::vector<double>, tt::state_size> pulls, residuals;
+      std::array<std::vector<double>, state::s_dim> pulls, residuals;
       for (auto const* r : rows) {
-        if (r->status == static_cast<int>(tt::fit_status::not_fitted)) {
-          ++not_fitted;
-          continue;
-        }
-        ++fits;
-        if (r->status != static_cast<int>(tt::fit_status::ok)) {
+        if (r->status != s_succeeded) {
           continue;
         }
         ++ok;
         dp.push_back(r->dp_over_p);
-        for (std::size_t k = 0; k < tt::state_size; ++k) {
+        for (std::size_t k = 0; k < state::s_dim; ++k) {
           pulls[k].push_back(r->pulls[k]);
           residuals[k].push_back(r->residuals[k]);
         }
@@ -128,15 +125,15 @@ namespace sand::tracker {
           sides.push_back(r->sides_correct);
         }
       }
-      ufw::json j       = {{"tracks", rows.size()}, {"not_fitted", not_fitted}, {"fits", fits}, {"ok", ok}};
-      j["success_rate"] = fits > 0 ? static_cast<double>(ok) / fits : val::s_nan;
+      ufw::json j       = {{"fits", rows.size()}, {"ok", ok}};
+      j["success_rate"] = rows.empty() ? val::s_nan : static_cast<double>(ok) / rows.size();
       j["dp_over_p"]    = val::sample_summary(dp, val::tail_scale::core_sigmas);
       j["pulls"]        = ufw::json::object();
-      for (std::size_t k = 0; k < tt::state_size; ++k) {
+      for (std::size_t k = 0; k < state::s_dim; ++k) {
         j["pulls"][s_pull_names[k]] = val::sample_summary(pulls[k], val::tail_scale::values);
       }
       j["residuals"] = ufw::json::object();
-      for (std::size_t k = 0; k < tt::state_size; ++k) {
+      for (std::size_t k = 0; k < state::s_dim; ++k) {
         j["residuals"][s_pull_names[k]] = val::sample_summary(residuals[k], val::tail_scale::core_sigmas);
       }
       j["chi2_ndf_median"] = val::quantile(chi2, 0.5);
@@ -152,10 +149,9 @@ namespace sand::tracker {
       if (r.track_class != static_cast<int>(val::track_class::matched)) {
         continue;
       }
-      std::string const dir    = r.direction == static_cast<int>(tt::fit_direction::along_motion) ? "along" : "against";
       std::string const origin = r.primary ? "primary" : "secondary";
       std::string const sp     = name_of(r.pdg);
-      for (auto const& g : {std::string("all"), dir, origin + "/" + dir, sp, sp + "/" + origin + "/" + dir}) {
+      for (auto const& g : {std::string("all"), origin, sp, sp + "/" + origin}) {
         fit_groups[g].push_back(&r);
       }
     }
@@ -164,7 +160,7 @@ namespace sand::tracker {
       s["fit"][name] = fit_quality(rows);
     }
 
-    // Hypothesis summaries of the primary matches, by true species and hypothesis
+    // The three fits of the primary matches, by true species and particle of the fit
     s["hypotheses"] = ufw::json::object();
     std::map<std::string, std::map<int, std::array<std::vector<double>, 3>>> hyp_values; // chi2/ndf, dp/p, pull
     std::map<std::string, std::map<int, std::array<std::size_t, 2>>> hyp_counts;         // fits, ok
@@ -175,7 +171,7 @@ namespace sand::tracker {
       for (std::size_t k = 0; k < r.hyp_code.size(); ++k) {
         auto& c = hyp_counts[name_of(r.pdg)][r.hyp_code[k]];
         ++c[0];
-        if (r.hyp_status[k] != static_cast<int>(tt::fit_status::ok)) {
+        if (r.hyp_status[k] != s_succeeded) {
           continue;
         }
         ++c[1];
@@ -204,9 +200,8 @@ namespace sand::tracker {
       }
     }
     ufw::json e          = efficiency(e_particles);
-    std::size_t e_tracks = 0, e_not_fitted = 0;
-    std::map<std::string, std::size_t> status_reasons;
-    auto const& rf = m_axes.at("radiated_fraction");
+    std::size_t e_tracks = 0;
+    auto const& rf       = m_axes.at("radiated_fraction");
     std::vector<std::vector<const track_row*>> by_photon(static_cast<std::size_t>(rf.bins));
     std::vector<std::vector<const track_row*>> by_loss(static_cast<std::size_t>(rf.bins));
     auto const bin_of = [&rf](double f) {
@@ -220,10 +215,6 @@ namespace sand::tracker {
         continue;
       }
       ++e_tracks;
-      if (r.status == static_cast<int>(tt::fit_status::not_fitted)) {
-        ++e_not_fitted;
-        ++status_reasons[r.status_reason];
-      }
       if (r.track_class != static_cast<int>(val::track_class::matched)) {
         continue;
       }
@@ -234,24 +225,14 @@ namespace sand::tracker {
         by_loss[static_cast<std::size_t>(b)].push_back(&r);
       }
     }
-    e["tracks"]              = e_tracks;
-    e["not_fitted"]          = e_not_fitted;
-    e["not_fitted_fraction"] = e_tracks > 0 ? static_cast<double>(e_not_fitted) / e_tracks : val::s_nan;
-    e["status_reasons"]      = ufw::json::object();
-    for (auto const& [reason, n] : status_reasons) {
-      e["status_reasons"][reason] = n;
-    }
+    e["tracks"] = e_tracks;
     auto binned = [&](const std::vector<std::vector<const track_row*>>& groups) {
       ufw::json out = ufw::json::array();
       for (int b = 0; b < rf.bins; ++b) {
         double const lo = rf.min + (rf.max - rf.min) * b / rf.bins;
         double const hi = rf.min + (rf.max - rf.min) * (b + 1) / rf.bins;
         auto j          = fit_quality(groups[static_cast<std::size_t>(b)]);
-        out.push_back({{"range", {lo, hi}},
-                       {"tracks", j["tracks"]},
-                       {"fits", j["fits"]},
-                       {"ok", j["ok"]},
-                       {"dp_over_p", j["dp_over_p"]}});
+        out.push_back({{"range", {lo, hi}}, {"fits", j["fits"]}, {"ok", j["ok"]}, {"dp_over_p", j["dp_over_p"]}});
       }
       return out;
     };

@@ -19,7 +19,6 @@ namespace sand::tracker {
   namespace {
 
     namespace val = sand::tracker::validation;
-    using tt      = sand::tracker::track;
     using sand::tracker::track_validation_internal::s_pull_names;
 
   } // namespace
@@ -47,7 +46,7 @@ namespace sand::tracker {
     eff("clone_rate_p", "Clone rate;true |p| at the start of the track [MeV];clone rate", "momentum");
     h1("purity", "Hit purity of the tracks;purity;tracks", "purity");
     h1("dp_over_p", "Momentum at the start of the track;(p_{fit} - p_{true}) / p_{true};tracks", "dp_over_p");
-    for (std::size_t k = 0; k < tt::state_size; ++k) {
+    for (std::size_t k = 0; k < state::s_dim; ++k) {
       std::string const name  = std::string("pull_") + s_pull_names[k];
       std::string const title = std::string("Pull of ") + s_pull_names[k] + " at the start of the track;pull;tracks";
       h1(name.c_str(), title.c_str(), "pull");
@@ -88,7 +87,7 @@ namespace sand::tracker {
     m_tracks_tree->Branch("chi2", &r.chi2);
     m_tracks_tree->Branch("ndf", &r.ndf);
     m_tracks_tree->Branch("dp_over_p", &r.dp_over_p);
-    for (std::size_t k = 0; k < tt::state_size; ++k) {
+    for (std::size_t k = 0; k < state::s_dim; ++k) {
       m_tracks_tree->Branch((std::string("pull_") + s_pull_names[k]).c_str(), &r.pulls[k]);
       m_tracks_tree->Branch((std::string("residual_") + s_pull_names[k]).c_str(), &r.residuals[k]);
     }

@@ -16,9 +16,9 @@ namespace sand::tracker {
    *
    * The hit says that a wire gave a signal, and that the particle can have crossed the plane of the wire in an
    * interval of times. It does not know where along the wire the particle passed, at which distance from the wire, or
-   * on which side: these depend on a track, and are in the track (sand::tracker::track::hit_on_track: side, drift
-   * radius, weight, residual). The hit is a measurement on a wire, not a sand::reco::hit, whose centre, axis and time
-   * describe a reconstructed particle.
+   * on which side: these depend on a track, and are in the track (sand::tracker::track_hit: side and weight;
+   * sand::tracker::track_fit: the states). The hit is a measurement on a wire, not a sand::reco::hit, whose centre, axis
+   * and time describe a reconstructed particle.
    *
    * Content:
    * - digit(): the position of the digit in its sand::tracker::digits collection;

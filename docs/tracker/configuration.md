@@ -41,8 +41,7 @@ are written once, in the Configuration section of the Doxygen block of the modul
 - **Settings start not set.** The members of the settings structs and of the modules have no default value either:
   a floating member starts at quiet NaN, an integer member at a named sentinel below its range (`s_unset_int`, -1,
   or `s_unset_count`, 0), an enumeration at a named value outside its enumerators (such as
-  `track_finder::s_unset_direction`), an output path empty. A boolean has no initializer. A list that is
-  valid when empty (`hypotheses` of `ideal_tracks`: the true particle) has no sentinel; its key is required.
+  `track_finder::s_unset_direction`), an output path empty. A boolean has no initializer.
 - **Checks once, at configuration.** Each settings struct has one owner that fills it from the job configuration: the
   globals in their constructor, the modules in `configure()`. The owner checks the type of each key as it reads it,
   then the ranges and the consistency of the settings once, after reading all the keys. A key forgotten in the reading
@@ -73,8 +72,8 @@ The Configuration section of the Doxygen block of each module, in the `run` sect
   `src/processes/tracker/seed_finder/seed_finder.cpp`;
 - `sand::tracker::track_finder`:
   `src/processes/tracker/track_finder/track_finder.cpp`;
-- `sand::tracker::ideal_tracks`:
-  `src/processes/tracker/validation/ideal_tracks/ideal_tracks.cpp`;
+- `sand::tracker::track_fitter`:
+  `src/processes/tracker/track_fitter/track_fitter.cpp`;
 - `sand::tracker::ideal_candidates`:
   `src/processes/tracker/validation/ideal_candidates/ideal_candidates.cpp`;
 - `sand::tracker::track_validation`:
@@ -87,12 +86,8 @@ The globals, in the `globals` section of a job:
 - the global of the validation, `sand::tracker::validation::truth_comparison`, whose one key `min_purity` is shared by
   the track and the seed validation: `src/data/tracker/validation/truth_comparison.hpp`.
 
-One reference value changes how a key is written in a job rather than what it does: `hypotheses` of
-`ideal_tracks` is `[]`, which means "fit with the hypothesis of the true particle". Before issue 193 this was
-the meaning of the absent key; the key is now required.
-
-The reference values are the former defaults of the code, unchanged. With them, the chain gives the same seeds, tracks
-and validation summaries, bit for bit, as before the defaults were removed (issue 193).
+The temperatures and the cuts of `track_fitter` are also keys of `sand::tracker::kalman::engine` (block `daf`), with
+the same reference values: those of the engine are for the fits inside the track finder. The two are independent.
 
 ## How a job sets them
 
@@ -113,8 +108,8 @@ slicer in the framework test 510:
 ```
 
 The framework tests of the chain (506, 509 to 514) carry complete blocks; some of their values are those of their
-scenario (the labels and the output files of the validations, `min_hits` 5 of `ideal_tracks` in 506 and 509,
-the `reconstructable` cut of the validations of 509 and 514).
+scenario (the labels and the output files of the validations, the `reconstructable` cut of the validations of 509 and
+514).
 
 ## Errors shown by ufw
 
@@ -143,7 +138,7 @@ The messages of the modules and of the global therefore always start with their 
 ## Tests
 
 The configuration tests of each module (`tracker_spill_slicer_config`, `seed_finder_config`,
-`track_finder_config`, `ideal_tracks_config`, `ideal_candidates_config`, `tracker_seed_validation_config`,
+`track_finder_config`, `track_fitter_config`, `ideal_candidates_config`, `tracker_seed_validation_config`,
 `track_validation`)
 configure it with the values of their own scenario and check, for each key, a missing key, a value of the wrong type
 and a value out of its range (the values read are checked too, except by `track_finder_config`: the module
@@ -157,7 +152,7 @@ the tests use the reference values.
 
 ## Modules outside the chain
 
-The convention covers the tracker chain: the spill slicer, the seed finder, the track finder, `ideal_tracks`,
+The convention covers the tracker chain: the spill slicer, the seed finder, the track finder, the track fitter,
 `ideal_candidates`, `track_validation`, the seed validation and the settings structures they use. The tracker hit
 builder and the clustering have no settings, and the drift digitization already requires its keys. Other modules still
 have defaults in the code (`cfg.value(key, default)`) and keep them for now: the fast reconstruction

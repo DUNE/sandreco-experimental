@@ -5,7 +5,6 @@
 #include <validation/statistics.hpp>
 
 #include <common/utils/settings_checks.h>
-#include <tracker/track.h>
 
 #include <cstddef>
 #include <optional>
@@ -31,13 +30,12 @@ namespace sand::tracker::validation {
   /**
    * @brief The true particle of a track: the owner of the largest number of its hits.
    *
-   * The hits of a track are its distinct digits (a digit enters a site twice, once per side, and counts once). A digit
-   * counts for its owner only (sand::tracker::mc_truth::digit_truth::owner, the particle that set its TDC), even if it
-   * is shared with other particles; a digit without an owner counts in the hits only.
+   * A digit counts for its owner only (sand::tracker::mc_truth::digit_truth::owner, the particle that set its TDC),
+   * even if it is shared with other particles; a digit without an owner counts in the hits only.
    */
   struct association {
     int particle{mc_truth::no_particle}; ///< Track id of the owner of the most hits; no_particle if no hit has an owner
-    std::size_t hits{0};                 ///< Distinct digits of the track
+    std::size_t hits{0};                 ///< Digits of the track
     std::size_t owned{0};                ///< Of them, those owned by particle
     double purity{s_nan};                ///< owned / hits; NaN for a track without hits
     bool matched{false};                 ///< purity >= the threshold of associate()
@@ -45,7 +43,7 @@ namespace sand::tracker::validation {
 
   /**
    * @brief Associate a track with the true particle that owns the largest number of its hits.
-   * @param digits     Positions in the digit collection of the distinct hits of the track (distinct_hits())
+   * @param digits     Positions in the digit collection of the hits of the track, each once
    * @param truth      Truth of every digit of the collection (sand::tracker::mc_truth::event_truth::digits)
    * @param min_purity Least purity of a matched track, in (0, 1]
    * @return The particle with the most owned hits; among equal counts the lowest track id. Matched if its purity is at
@@ -54,13 +52,6 @@ namespace sand::tracker::validation {
    */
   association associate(const std::vector<std::size_t>& digits,
                         const std::vector<sand::tracker::mc_truth::digit_truth>& truth, double min_purity);
-
-  /**
-   * @brief The distinct hit keys of a track, in the order of their first appearance (sites along the motion).
-   * @param t The track
-   * @return The values of sand::tracker::track::hit_on_track::hit, each once
-   */
-  std::vector<std::size_t> distinct_hits(const sand::tracker::track& t);
 
   /// Class of a track with respect to the true particles of its event
   enum class track_class : int {

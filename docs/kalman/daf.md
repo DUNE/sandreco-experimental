@@ -6,6 +6,10 @@ and smoother of [Gain K and update](measurement_update.md#gain-k-and-update) and
 from a high temperature down to T = 1, and the measurement variance is annealed with them. The modules call it
 with the settings of the engine ([The fit](usage.md#the-fit)).
 
+`daf_fit()` serves the track finder, which needs it to choose the hits. The tracks of the output are fitted by
+`sand::tracker::track_fitter`, whose annealing follows the same method in code of its own
+([Track fit](../tracker/pattern_recognition.md#track-fit)).
+
 **The seed must give the track time to a few ns.** The time is a parameter of the fit. While the sides are not known,
 it is nearly degenerate with the drift distances: see [Seed requirements](#seed-requirements).
 
@@ -124,8 +128,7 @@ pass and the site. Failures do not throw. The result is valid only if the outcom
 The settings are not checked here: they must pass the `check()` of `daf_config` and
 the step must be positive, which their owners, the engine and `sand::tracker::tracker_kalman`, check on their
 configuration (precondition of `daf_fit()`).
-There is therefore no status for invalid settings; the value `invalid_config` of `sand::tracker::track::fit_status`
-stays in the file format and is not produced.
+There is therefore no status for invalid settings.
 
 | `status` | When |
 |----------|------|
@@ -214,8 +217,8 @@ the motion the energy only grows, the q/p error contracts along the fit and the 
 protons of 100 and 200 MeV of the particle guns, the success rate goes from 29-30% along the motion to 99.6-99.7%
 against it. For tracks that leave the tracker the two directions agree, but against the motion the state on the first
 site is worse for hadrons with a kink of more than 50 mrad. The numbers are in
-[Fit direction](validation.md#fit-direction). The direction is therefore chosen by the caller, per track; the
-recommended rule is in [The fit](usage.md#the-fit).
+[Fit direction](validation.md#fit-direction). The direction is therefore chosen by the caller
+([The fit](usage.md#the-fit)).
 
 ## Seed requirements
 

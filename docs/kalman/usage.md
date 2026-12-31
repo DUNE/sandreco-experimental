@@ -44,15 +44,13 @@ the annealing filter in `kalman/` (`<kalman_engine/kalman/...>`), the bridge to 
 - the global of the propagations, `tracker_kalman.hpp`;
 - the fit: `smoother.hpp`, `track.hpp` and `daf.hpp`;
 - the global of the fit: `engine.hpp`, the complex data object with the settings;
-- the bridge: `track_conversion.hpp` (the conversions between `kalman::track` and
-  `sand::tracker::track`, [Conversion to tracker::track](#conversion-to-trackertrack), and the copy of a state into
-  the arrays of a stored state), `hypothesis_summary.hpp` (`add_hypothesis_fit()`)
-  and `kalman_wire.hpp` (`located_hit`, a hit with its wire, the constants of the wire and its place in the geometry,
-  from `make_located_hit()`). It uses the core, `sand_geoinfo`, `sand_tracker_tracker_calibration` and
+- the bridge: `kalman_wire.hpp` (`located_hit`, a hit with its wire, the constants of the wire and its place in the
+  geometry, from `make_located_hit()`). It uses the core, `sand_geoinfo`, `sand_tracker_tracker_calibration` and
   `sand_particle_table`, not the engine.
 
-The installed headers are all of the above but `smoother.hpp`, used by `daf.cpp` only (rule 11 of the architecture); the
-tests reach it in the build tree. A module links `sand_tracker_kalman_engine` and gets the three parts.
+The installed headers are all of the above but `smoother.hpp`, used by `daf.cpp` and `track_fitter` only (rule 11 of the
+architecture); the tests reach it in the build tree. A module links `sand_tracker_kalman_engine` and gets the three
+parts.
 
 ## The fit
 
@@ -75,7 +73,8 @@ candidate of a site has those of its own wire, from `sand::tracker::tracker_cali
 
 **Track.** Header `kalman/track.hpp`, the core. `sand::tracker::kalman::track` is the track
 that the core fits. It is internal to the Kalman library: it is not ufw data and does not pass between modules. The
-module that fits converts it to `sand::tracker::track` ([Conversion to tracker::track](#conversion-to-trackertrack)). Its members:
+persistent track is another type, `sand::tracker::track`
+([The track](../tracker/pattern_recognition.md#the-track)). Its members:
 
 | Member | Input or result | Content |
 |--------|-----------------|---------|
@@ -99,20 +98,12 @@ propagation is the field-only one, bit for bit.
 **Fit direction.** `daf_fit()` takes the direction of the fit as its last argument, `fit_direction::along_motion`
 by default: `daf_fit(track, seed, setup, fit_direction::against_motion)` fits the sites given from the last one the
 particle crosses to the first, from a seed on the last one ([Fit direction](daf.md#fit-direction)). There is no
-configuration key: the direction is chosen per track by the caller, the module that does the final fit.
+configuration key of the engine: the direction is chosen by the caller.
 
-The rule recommended to that module, from the studies of [Fit direction](validation.md#fit-direction):
-
-- fit along the motion by default: for the tracks that leave the tracker the two directions agree, and along the
-  motion the state on the first site is better for hadrons with a kink (a hadronic scattering of more than 50 mrad);
-- fit against the motion when the fit along the motion fails, or when the track stops in the tracker. Along the
-  motion the stopping protons mostly fail, and those that succeed have a biased momentum;
-- the test for a stopping track must use reconstructed quantities, for example the kinetic energy on the last site
-  from a fit against the motion, or from the seed, compared with the energy lost in about one station. The
-  length of the track alone is not a criterion: about a quarter of the pions, and of the protons of 500-750 MeV, end
-  inside the tracker in an inelastic interaction, and those are the tracks with the kinks;
-- against the motion the seed is on the last site and needs a q/p within about 10-50%; the q/p errors of the
-  stopping protons are too small until the straggling is added (issue [170](https://baltig.infn.it/dune/sandreco/-/issues/170)).
+The track finder takes the direction from its configuration. `track_fitter` always fits against the motion, also the
+tracks that leave the tracker, for which the two directions agree. The studies are in
+[Fit direction](validation.md#fit-direction): along the motion the stopping protons mostly fail. For the hadrons with a
+kink (a scattering of more than 50 mrad) the state on the first plane is worse against the motion.
 
 The formulas are plain functions, for a module that needs a single step: `propagate_to_plane()`, `expected_distance()`,
 `expected_tdc()`, `wire_side()` and `update()`
@@ -267,76 +258,6 @@ auto const back = daf_fit(trk, end_seed, setup, fit_direction::against_motion);
 After the last plane, `smooth(steps)` gives the smoothed states (step 4). `daf_fit()` does the loop, the update with
 weights and the smoothing itself.
 
-## Conversion to tracker::track
-
-`kalman::track` is internal to the library ([The fit](#the-fit), paragraph "Track"). The persistent track is
-`sand::tracker::track` (`include/tracker/track.h`), which holds plain types only and keys into the store of tracker
-hits, `tracker_hits` (`sand::tracker::wire_hit`, `include/tracker/wire_hit.h`, one hit per digit, filled by the module
-`sand::tracker::hit_builder`). The conversions are in the bridge, headers `track_conversion.hpp` and
-`hypothesis_summary.hpp`.
-
-One convention links the two: the `id` of a candidate is the position of its hit in the `tracker_hits` store, which is
-also the position of its digit. A module that builds the sites from the store sets it, and gets the key of a hit
-with `key()` of the store.
-
-**To tracker::track.** `to_tracker_track()` always gives a track:
-
-- with the outcome of a fit (`to_tracker_track(trk, outcome, fit_hypothesis, motion, dir, hits)`): with
-  an ok outcome, the smoothed states with their covariance (lower triangle), chi2, ndf and, for each candidate, weight,
-  residual, resolved drift radius and pull; with a failed one, its status and reason (`status_reason`), and NaN in the
-  fit quantities;
-- without a fit (`to_tracker_track(trk, fit_hypothesis, motion, order, hits)`, for example from the track finder): sites
-  and hits, status `not_fitted`, NaN in the fit quantities.
-
-The sites are stored along the motion, whatever the direction of the fit: a fit against the motion stores its sites,
-states, weights and residuals reversed, and the track records the direction of the fit. Each candidate is a
-`hit_on_track`, both sides of a wire included, so that the stored track holds every candidate of the fit. The side the
-fit chose is the one with the larger weight. `motion` is the direction of motion along z, that of the seed, which a
-state needs and the sites alone do not give for a track of one site.
-
-**Fit hypothesis.** A `sand::tracker::track` is a fit of the hits of one charged particle, not an identified particle.
-The mass hypothesis is a condition of the fit, like the material model: it sets the energy loss, the multiple
-scattering and the time of flight. The track stores it as `fit_hypothesis`, the PDG code of the mass hypothesis
-**without sign** (13, 211, 321, 2212); the sign of the charge is the sign of q/p in the states. `to_tracker_track()`
-stores the absolute value of the code it is given and rejects zero. The fit uses only the mass and \|q\| of the
-particle, so the code without sign gives the same fit as the signed one. Particle
-identification comes later, in another object.
-
-**Hypothesis summaries.** The track also keeps a short summary of the fit with each mass hypothesis tried,
-`track::hypotheses`, as input for the identification: one `hypothesis_fit` per hypothesis, with the positive PDG code,
-the status and reason (`status_reason`) of that fit, its chi2 and ndf, and `qop` and `qop_sigma`, q/p and its standard deviation **at the
-start of the track**. The start of the track is the first site along the motion, `sites.front()`: the momentum changes
-along the track, so the hypotheses are compared at one common point (NaN if that fit failed). The momentum at the
-production vertex will come from the vertex fit, not from the track.
-
-- `to_tracker_track()` with an outcome fills one summary, the one of its own fit;
-- `add_hypothesis_fit(tt, other_trk, other_outcome, code)` adds the summary of a fit of the same sites with another
-  hypothesis, in either direction: q/p is taken from `states.front()` of a fit along the motion and from
-  `states.back()` of a fit against it. It rejects a hypothesis already there and a fit of other sites;
-- `find_hypothesis(code)` returns the summary of a hypothesis, or null;
-- `validate()` checks the rules: positive and distinct codes; no summary of the own hypothesis for a track not fitted
-  (which may have none at all); for a track with a fit, the summary of `fit_hypothesis` in step with the track (status,
-  `status_reason`, chi2, ndf, and q/p and its standard deviation on `sites.front()`). The duplication is deliberate: every
-  hypothesis is read the same way, and `validate()` keeps the two in step.
-
-Nothing in the library chooses between the hypotheses: the module of the final fit and a later identification step
-do.
-
-```cpp
-#include <kalman_engine/kalman_bridge/hypothesis_summary.hpp>
-#include <kalman_engine/kalman_bridge/track_conversion.hpp>
-
-auto const& hits = sand::tracker::tracker_hits_store();
-auto const outcome = daf_fit(trk, seed, setup, dir);
-auto tt = to_tracker_track(trk, outcome, 13, seed.motion, dir, hits);
-
-// the same sites fitted as a proton: its summary next to the muon fit
-kalman::track as_proton{instance<sand::particle_table>().at(2212), trk.sites, {}};
-add_hypothesis_fit(tt, as_proton, daf_fit(as_proton, seed, setup, dir), 2212);
-```
-
-The conversion to `sand::reco::track` (`include/common/track.h`) waits for a consumer.
-
 ## Seeds
 
 `sand::tracker::seed` (`include/tracker/seed.h`) is the contract between the seeders and the fit (see
@@ -348,10 +269,9 @@ to the fit as the prior.
 
 ## Tracks from the truth
 
-Until a track finder exists, the module `sand::tracker::ideal_tracks`
-(`src/processes/tracker/validation/ideal_tracks/`) is the way to fit tracks in a job: the "ideal pattern recognition", where the
-hits of each track are assigned by the Monte Carlo truth, and the fit is the one of this library. It is the input of
-the validation of the fit on simulated events ([Fits of truth-assigned tracks](validation.md#fits-of-truth-assigned-tracks)).
+To measure the fit without the errors of the track finder, `sand::tracker::ideal_candidates` makes the candidates from
+the Monte Carlo truth, with the true hits, and `sand::tracker::track_fitter` fits them as it fits those of the finder
+([Ideal candidates](../tracker/validation.md#ideal-candidates)).
 
 **Truth.** The library `sand_tracker_mc_truth` (`src/data/tracker/validation/mc_truth/`, header
 `<mc_truth/mc_truth.hpp>`, its [README](../../src/data/tracker/validation/mc_truth/README.md)) gives, for an event or a
@@ -372,43 +292,11 @@ the last chord \|p\| is extrapolated from the previous one instead. The track id
 trajectories, the ids of the spill in a spill. The library depends on the edep-sim reader, the geometry and the particle
 table; the Kalman library does not depend on it, nor it on the Kalman library.
 
-**Tracks.** For each charged particle with at least `min_hits` digits the module makes one `sand::tracker::track`:
-
-- consecutive digits of the particle on the same wire plane are the candidates of one site, both sides of each wire.
-  The fit needs sites strictly monotonic in z, so the track stops where the particle turns back in z (a loop or a
-  backscatter): the digits after the turn are not on the track;
-- the direction of the fit follows the rule of [The fit](#the-fit), with the truth: against the
-  motion if the particle stops in the tracker (it ends at rest, not in an inelastic interaction nor in a decay in
-  flight, anywhere inside the tracker envelope, targets and frames included), along it otherwise (key `direction`
-  `"truth_rule"`); `"along"` or `"against"` force a direction;
-- the seed is on the first site of the fit order: the true state on its plane, smeared with independent Gaussian
-  deviates (key `seed_smearing`), with the squares of the same standard deviations on the diagonal of its covariance.
-  The deviates come from the random engine of the framework, `ufw::process::random_engine()` (one `std::mt19937_64` for
-  the job, seeded once by the `"seed"` key of `"contexts"` and shared by the modules), six per track in the order of the
-  tracks: for the same digits the module gives the same tracks. With `drift_fast_digi`, which orders the wires by DAQ
-  channel, the whole job is reproducible bit for bit with a fixed seed
-  ([Fits of truth-assigned tracks](validation.md#fits-of-truth-assigned-tracks));
-- the hypotheses are the key `hypotheses`, or, when it is empty (`[]`), the hypothesis of the true particle, its PDG
-  code without sign. Before issue 193 this was the meaning of the absent key; the key is now required. The first
-  hypothesis is fitted in full, the others become hypothesis summaries (`add_hypothesis_fit()`);
-- the tracks of electrons and positrons are not fitted, since the library rejects them until issue
-  [174](https://baltig.infn.it/dune/sandreco/-/issues/174): status `not_fitted` and a `status_reason` that says so, counted in
-  the log. A hypothesis 11 in `hypotheses` is a configuration error.
-
-The output has one track per particle that passes the cut, fitted or not, in increasing track id. A track does not
-record its particle: the owner of its hits gives it back, and the module `track_validation` compares the tracks with
-the truth ([Tracker: validation against the Monte Carlo truth](../tracker/validation.md)). The requirements are in the
-Doxygen block of the module
-(`src/processes/tracker/validation/ideal_tracks/ideal_tracks.cpp`), and so are its keys:
-every key is required, and the Configuration section gives the type, unit, range, reference value and justification of
-each one ([Configuration of the chain](../tracker/configuration.md)).
-
-The framework test `506_tracker_ideal_tracks` runs it after the digitization and `hit_builder`.
-
 ## Public interface and namespace detail
 
-Everything in `sand::tracker::kalman` is the public interface, used by the reconstruction modules, but the
-smoother of `smoother.hpp` (`smooth()`), which is not installed: the modules reach it through `daf_fit()`.
+Everything in `sand::tracker::kalman` is the public interface, used by the reconstruction modules, but the smoother of
+`smoother.hpp` (`smooth()`), which is not installed: a module uses it through `daf_fit()`, and only `track_fitter` calls
+it directly.
 
 The nested namespace `sand::tracker::kalman::detail` holds helpers that are not part of that interface:
 

@@ -141,7 +141,6 @@ namespace sand::tracker {
     namespace val                     = sand::tracker::validation;
     namespace su                      = sand::utils;
     namespace mc                      = sand::tracker::mc_truth;
-    using tt                          = sand::tracker::track;
 
     using sand::tracker::seed_validation_internal::s_par_names;
 
@@ -220,7 +219,7 @@ namespace sand::tracker {
     m_seeds_tree->Branch("interaction", &r.interaction);
     m_seeds_tree->Branch("views_min", &r.views_min);
     m_seeds_tree->Branch("z", &r.z);
-    for (std::size_t k = 0; k < tt::state_size; ++k) {
+    for (std::size_t k = 0; k < state::s_dim; ++k) {
       std::string const n = s_par_names[k];
       m_seeds_tree->Branch(n.c_str(), &r.state[k]);
       m_seeds_tree->Branch(("sigma_" + n).c_str(), &r.sigma[k]);
@@ -345,7 +344,7 @@ namespace sand::tracker {
       r.truth.fill(val::s_nan);
       r.residuals.fill(val::s_nan);
       r.pulls.fill(val::s_nan);
-      for (std::size_t k = 0; k < tt::state_size; ++k) {
+      for (std::size_t k = 0; k < state::s_dim; ++k) {
         r.state[k] = s.state.par[k];
         r.sigma[k] = std::sqrt(s.state.cov(k, k));
       }
@@ -363,7 +362,7 @@ namespace sand::tracker {
           // The crossing of the seed plane closest in time to the seed; the seed plane is a wire plane
           auto const* c = pi.truth->crossing_at(s.state.z, s.state.t());
           if (c != nullptr) {
-            auto const cmp   = val::compare_seed(s, *c, pi.truth->charge);
+            auto const cmp   = val::compare_state(s.state, *c, pi.truth->charge);
             r.truth          = {c->x, c->y, c->tx, c->ty, c->qop, c->t};
             r.residuals      = cmp.residuals;
             r.pulls          = cmp.pulls;
@@ -398,9 +397,9 @@ namespace sand::tracker {
         pr.interaction_a    = ri.interaction;
         pr.interaction_b    = rj.interaction;
         pr.same_interaction = ri.interaction == rj.interaction;
-        pr.dt               = ri.state[tt::T] - rj.state[tt::T];
-        pr.sigma            = std::hypot(ri.sigma[tt::T], rj.sigma[tt::T]);
-        pr.dt_true          = ri.truth[tt::T] - rj.truth[tt::T];
+        pr.dt               = ri.state[state::T] - rj.state[state::T];
+        pr.sigma            = std::hypot(ri.sigma[state::T], rj.sigma[state::T]);
+        pr.dt_true          = ri.truth[state::T] - rj.truth[state::T];
         m_pairs_tree->Fill();
         m_pair_rows.push_back(pr);
       }

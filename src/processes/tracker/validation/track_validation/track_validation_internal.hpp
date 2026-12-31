@@ -1,6 +1,6 @@
 #pragma once
 
-#include <tracker/track.h>
+#include <tracker/state.h>
 
 /**
  * @file track_validation_internal.hpp
@@ -10,8 +10,8 @@
 
 namespace sand::tracker::track_validation_internal {
 
-  /// The names of the parameters of the state, in the order of sand::tracker::track::state_index, for the names of
+  /// The names of the parameters of the state, in the order of sand::tracker::state::component, for the names of
   /// the histograms, of the branches and of the keys of the summary
-  inline constexpr const char* s_pull_names[sand::tracker::track::state_size] = {"x", "y", "tx", "ty", "qop", "t"};
+  inline constexpr const char* s_pull_names[sand::tracker::state::s_dim] = {"x", "y", "tx", "ty", "qop", "t"};
 
 } // namespace sand::tracker::track_validation_internal
