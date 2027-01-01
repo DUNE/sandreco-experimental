@@ -1,4 +1,5 @@
-set(HDRS drift_info.hpp 
+set(HDRS cell.hpp
+         drift_info.hpp 
          generic_drift_info.hpp
          ecal_info.hpp
          grain_info.hpp
@@ -13,6 +14,7 @@ sandreco_add_complex_data(sand_geoinfo EXPORT_HEADERS ${HDRS})
 #find_package(ROOT REQUIRED COMPONENTS Geom Physics Matrix MathCore RIO Tree)
 
 target_sources(sand_geoinfo PRIVATE
+               cell.cpp
                drift_info.cpp
                generic_drift_info.cpp
                ecal_info.cpp
