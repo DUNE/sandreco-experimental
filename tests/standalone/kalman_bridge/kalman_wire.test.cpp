@@ -69,7 +69,7 @@ BOOST_AUTO_TEST_CASE(wire_hit_of_a_key) {
   std::vector<const wire_type*> wires;
   for (std::size_t k = 0; k != t.stations().size(); ++k) {
     auto const& s = *t.get_station_by_z_order(k);
-    for (const wire_type* w : {s.wires.front().get(), s.wires.back().get()}) {
+    for (const wire_type* w : {&s.cells.front()->sense_wire(), &s.cells.back()->sense_wire()}) {
       hits.push_back(hit_on(*w, wires.size()));
       wires.push_back(w);
     }

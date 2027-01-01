@@ -4,6 +4,8 @@
 #include <processes/drift/fast_digi/drift_fast_digi.hpp>
 #include <test_helpers.hpp>
 
+#include <geoinfo/cell.hpp>
+
 #include <ufw/config.hpp>
 #include <ufw/context.hpp>
 
@@ -65,7 +67,7 @@ namespace {
         w->max_radius          = std::hypot(10., 5.);
         w->daq_channel.channel = static_cast<uint32_t>(i);
         list.push_back(w.get());
-        st.wires.push_back(std::move(w));
+        st.cells.push_back(std::make_unique<sand::geoinfo::tracker_info::rectangular_cell>(std::move(w), 10., 5.));
       }
     }
     station st;

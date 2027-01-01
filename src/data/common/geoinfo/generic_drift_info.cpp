@@ -1,3 +1,4 @@
+#include <cell.hpp>
 #include <generic_drift_info.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
 #include <ufw/context.hpp>
@@ -246,6 +247,8 @@ namespace sand {
     dir_3d view_translation;
     view_translation.SetCoordinates(nav->get_hmatrix().GetTranslation());
 
+    const double half_depth = half_depth_along_z(*nav);
+
     /// Set global vs local view_corners
     std::vector<pos_3d> view_corners_global(4);
     view_corners_global[0] = pos_3d(top_north.x(), top_north.y(), view_translation.z()); // top_north
@@ -306,7 +309,8 @@ namespace sand {
         w->daq_channel.link        = daq_link;
         w->daq_channel.channel     = (uint32_t(view_ID) << 16) | uint32_t(wire_index);
         w->aabb                    = geoinfo::tracker_info::wire::AABB(*w);
-        wires.emplace_back(std::move(w));
+        cells.emplace_back(
+            std::make_unique<rectangular_cell>(std::move(w), 0.5 * drift->view_spacing()[view_ID], half_depth));
         ++wire_index;
       } else {
         UFW_DEBUG("Transverse position {} has {} intersections, skipping.", transverse_position,

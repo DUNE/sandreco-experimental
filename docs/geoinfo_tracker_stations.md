@@ -1,10 +1,10 @@
-# Tracker stations: IDs, order along z, views, planes and wire places
+# Tracker stations: IDs, cells, order along z, views, planes and wire places
 
 `sand::geoinfo::tracker_info` (`geoinfo/tracker_info.hpp`) describes the tracker as a list of stations, each with its
-wires. Besides the stations in the order of the geometry, it gives four geometric facts that are the same for every
-user: the stations ordered along z, the views and the planes of each station, and the place of each wire. They are built once, when
-the tracker is built (`geoinfo::tracker()`), and do not change afterwards. They work for every tracker:
-`drift_info`, `generic_drift_info` and `stt_info`.
+cells, which own the wires. Besides the stations in the order of the geometry, it gives four geometric facts that are
+the same for every user: the stations ordered along z, the views and the planes of each station, and the place of each
+wire. They are built once, when the tracker is built (`geoinfo::tracker()`), and do not change afterwards. They work for
+every tracker: `drift_info`, `generic_drift_info` and `stt_info`.
 
 ## Station ID
 
@@ -30,6 +30,44 @@ naming both wires and their stations.
 
 In the test geometries the IDs happen to be 0 to N-1 in the order of `stations()`; the code does not rely on it.
 
+## Cells
+
+A station owns its cells, `station::cells`, sorted top down and north to south; a cell owns its wire, `sense_wire()`.
+`cell_at(channel)` gives the cell of a DAQ channel and `wire_at(channel)` its wire; both search the stations and raise
+an error for a channel of no wire. The views, the planes and `select()` give wires.
+
+The shape of a cell is its class (`geoinfo/cell.hpp`). Along the wire it has no end.
+
+| Class | Dimensions | From |
+|---|---|---|
+| `rectangular_cell`, the drift chambers | `half_width()`, across the wire | half of the `view_spacing` of the view |
+| | `half_depth()`, along z | the gas volume of the view in the geometry |
+| `circular_cell`, the straw tubes | `radius()` | the outer radius of the tube in the geometry |
+
+`part_inside(position, direction)` gives the part of a line inside the cell, as the two parameters `first` and `last`
+of the points `position + parameter * direction`. If the line misses the cell it gives the point of the line nearest to
+the cell, with `first` equal to `last`, so the answer is never empty. A line that misses a rectangular cell and is
+parallel to one of its sides gives the piece alongside that side. A line parallel to the wire is an error.
+
+For a cell of 10 x 10 mm and the line y = 6 - 0.3 z, with the wire in the origin, the part inside goes from z = 3.33 mm
+to z = 5 mm. Its point nearest to the wire is 6.01 mm away, while the nearest point of the whole line, outside the
+cell, is at 5.75 mm.
+
+What the test geometries give [mm]:
+
+| Geometry | Cell | From the configuration |
+|---|---|---|
+| drift, v2026.03.06 (034) | half width 10, half depth 5 | `view_spacing` 20, `distance_between_views` 10 |
+| generic drift (021) | half width 5, half depth 5.99 | `view_spacing` 10, `distance_between_views` 12 |
+| STT (035) | radius 2.5 | |
+
+`wire::max_radius` of the drift chambers comes from `view_spacing` and `distance_between_views`, not from the cell: in
+the generic drift geometry the gas is 0.02 mm thinner than that distance. The gas of a straw ends at 2.48793 mm, inside
+the wall of the tube.
+
+In the generic drift geometry 1082 of the 66754 wires, 3 to 7 at the ends of each plane, are in the frame of the
+station, outside the gas: the wires are placed in the box of the station, which includes the frame.
+
 ## Stations along z
 
 `get_station_by_z_order(k)` returns the station at position `k` along z: 0 is the most upstream, `stations().size() - 1`
@@ -50,7 +88,7 @@ A view of a station is the group of its wires that have the same direction. `vie
 | Member | Content |
 |---|---|
 | `angle` | direction of the wires [rad], in [-pi/2, pi/2): that of the first wire of the view |
-| `wires` | the wires of the view, in the order of `station::wires` |
+| `wires` | the wires of the view, in the order of `station::cells` |
 
 The direction of a wire is the angle atan2(dy, dx) of `wire::direction()`, folded into [-pi/2, pi/2). Two wires are in the same view if their directions differ by
 less than `tracker_info::s_view_angle_tolerance` = 1e-6 rad, modulo pi. This tolerance absorbs the rounding of the
@@ -90,7 +128,7 @@ A plane of a station is the group of its wires that are at the same z. `planes(s
 | Member | Content |
 |---|---|
 | `z` | global z of the plane [mm]: the smallest z of its wires |
-| `wires` | the wires of the plane, in the order of `station::wires` |
+| `wires` | the wires of the plane, in the order of `station::cells` |
 | `station_index` | index along z of the station of the plane, `index_along_z()` |
 | `along_z` | position of the plane along z in the whole tracker, 0 to `plane_count() - 1` (below) |
 
@@ -158,7 +196,7 @@ even tubes in the first and the odd tubes in the second. In the drift geometries
 | `plane_along_z` | position along z of the plane of the wire in the tracker, `plane::along_z` |
 | `wire_index` | identifier of the wire: its running index, 0 to `wire_count() - 1` |
 
-The identifier counts the wires of the stations along z and, inside a station, in the order of `station::wires` (the
+The identifier counts the wires of the stations along z and, inside a station, in the order of `station::cells` (the
 order in which the tracker builds them from the geometry). It is stable: the same geometry and configuration give the
 same identifier. The place is looked up in a table built with the tracker; `place()` throws `std::out_of_range` for a
 wire that is not of this tracker. `wire_count()` is the number of wires of the tracker.
@@ -166,7 +204,7 @@ wire that is not of this tracker. `wire_count()` is the number of wires of the t
 For example, in the drift geometry, the wire of DAQ link 0, channel 0x10000 (station ID 0, plane U, first wire) is at
 `{station_index 71, view_index 0, plane_index 1, wire_index 37138}` (`plane_along_z` omitted): station ID 0 is the
 72nd along z, its wires start after the 37075 wires of the stations upstream of it, and its X plane (63 wires) comes
-before the U plane in `station::wires`.
+before the U plane in `station::cells`.
 
 ## Example
 
@@ -193,6 +231,7 @@ const auto& place = tracker.place(tracker.wire_at(digit.channel()));
 
 ## Tests
 
+- `tests/standalone/geoinfo/tracker_cell`: `part_inside()` of the two shapes on cases calculated by hand.
 - `tests/standalone/geoinfo/tracker_stations`: the rules on stations and wires built by hand: stations out of ID
   order found by ID, an unknown ID, duplicated IDs; stations sharing a DAQ link, duplicated DAQ channels;
   equal z keep the order of `stations()`; vertical
@@ -208,4 +247,5 @@ const auto& place = tracker.place(tracker.wire_at(digit.channel()));
   of their wires per station target, each wire in one plane with both ends at its z, one
   direction per plane); the positions of the planes along z, counted, in increasing z, and those of their wires; the
   identifiers counted along z; the places of a
-  few wires given by DAQ channel, derived by counting the wires of the planes.
+  few wires given by DAQ channel, derived by counting the wires of the planes; the shape and the dimensions of the cell
+  of every wire, with its depth or radius compared with the volumes of the geometry.

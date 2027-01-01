@@ -1,3 +1,4 @@
+#include <geoinfo/cell.hpp>
 #include <geoinfo/ecal_info.hpp>
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/grain_info.hpp>
@@ -11,6 +12,7 @@
 #include <Geant4/CLHEP/Units/SystemOfUnits.h>
 
 #include <TGeoMaterial.h>
+#include <TGeoNavigator.h>
 
 #include <algorithm>
 #include <array>
@@ -22,6 +24,18 @@
 #include <string>
 
 namespace sand::test {
+
+  namespace {
+
+    /// The path of the volume at a point, up to the node with @p name in its name; empty if there is none.
+    std::string volume_at(TGeoNavigator& navigator, const pos_3d& point, const std::string& name) {
+      navigator.FindNode(point.x(), point.y(), point.z());
+      const std::string path = navigator.GetPath();
+      const auto position    = path.find(name);
+      return position == std::string::npos ? std::string() : path.substr(0, path.find('/', position));
+    }
+
+  } // namespace
 
   class geoinfo : public ufw::process {
    public:
@@ -37,6 +51,7 @@ namespace sand::test {
     void test_tracker();
     void test_tracker_materials(const sand::geoinfo::tracker_info& tracker);
     void test_tracker_stations(const sand::geoinfo::tracker_info& tracker);
+    void test_tracker_cells(const sand::geoinfo::tracker_info& tracker);
 
    private:
     std::vector<std::string> m_init;
@@ -52,6 +67,8 @@ namespace sand::test {
     /// Optional expectations on the stations, from the "tracker_stations" configuration object, see
     /// test_tracker_stations().
     std::optional<ufw::json> m_tracker_stations;
+    /// The cells of the tracker, from the "tracker_cells" configuration object, see test_tracker_cells().
+    std::optional<ufw::json> m_tracker_cells;
   };
 
   geoinfo::geoinfo() : process({}, {}) {}
@@ -77,6 +94,9 @@ namespace sand::test {
     }
     if (cfg.contains("tracker_stations")) {
       m_tracker_stations = cfg.at("tracker_stations");
+    }
+    if (cfg.contains("tracker_cells")) {
+      m_tracker_cells = cfg.at("tracker_cells");
     }
   }
 
@@ -348,6 +368,68 @@ namespace sand::test {
     }
     test_tracker_materials(tracker);
     test_tracker_stations(tracker);
+    if (m_tracker_cells) {
+      test_tracker_cells(tracker);
+    }
+  }
+
+  /**
+   * @brief Checks the cell of every wire: cell_at() and wire_at() of its channel, its shape, its dimensions.
+   *
+   * The dimensions are those of the "tracker_cells" configuration object, "half_width" and "half_depth" for
+   * rectangular cells or "radius" for circular ones, in mm. The size along z is also compared with the volumes of the
+   * geometry: from the middle of the wire, the volume of its view or straw, the one with "volume" in its name, ends
+   * there, upstream and downstream. The middle of some wires of the generic drift is in the frame of the station, which
+   * has no such volume: they are not compared, and their number must be "wires_outside_the_gas".
+   */
+  void geoinfo::test_tracker_cells(const sand::geoinfo::tracker_info& tracker) {
+    using tracker_info          = sand::geoinfo::tracker_info;
+    constexpr double rounding   = 1e-9; // mm
+    constexpr double next_to    = 1e-3; // mm, from a face of the volume
+    const bool circular         = m_tracker_cells->contains("radius");
+    const double size_along_z   = m_tracker_cells->at(circular ? "radius" : "half_depth").get<double>();
+    const auto name             = m_tracker_cells->at("volume").get<std::string>();
+    auto navigator              = instance<sand::root_tgeomanager>().navigator();
+    std::size_t outside_the_gas = 0;
+    for (const auto& station : tracker.stations()) {
+      for (const auto& c : station->cells) {
+        const auto& wire = c->sense_wire();
+        UFW_ASSERT(&tracker.cell_at(wire.daq_channel) == c.get(), "cell_at({}) is another cell", wire.daq_channel);
+        UFW_ASSERT(&tracker.wire_at(wire.daq_channel) == &wire, "wire_at({}) is another wire", wire.daq_channel);
+        if (circular) {
+          const auto* cell = dynamic_cast<const tracker_info::circular_cell*>(c.get());
+          UFW_ASSERT(cell, "The cell of wire {} is not circular", wire.daq_channel);
+          UFW_ASSERT(std::abs(cell->radius() - size_along_z) < rounding, "Wire {}: radius {} mm, expected {} mm",
+                     wire.daq_channel, cell->radius(), size_along_z);
+        } else {
+          const double half_width = m_tracker_cells->at("half_width").get<double>();
+          const auto* cell        = dynamic_cast<const tracker_info::rectangular_cell*>(c.get());
+          UFW_ASSERT(cell, "The cell of wire {} is not rectangular", wire.daq_channel);
+          UFW_ASSERT(std::abs(cell->half_width() - half_width) < rounding
+                         && std::abs(cell->half_depth() - size_along_z) < rounding,
+                     "Wire {}: half width {} mm, half depth {} mm, expected {} mm and {} mm", wire.daq_channel,
+                     cell->half_width(), cell->half_depth(), half_width, size_along_z);
+        }
+        const sand::pos_3d middle = wire.head + 0.5 * wire.direction();
+        const std::string volume  = volume_at(*navigator, middle, name);
+        if (volume.empty()) {
+          ++outside_the_gas;
+          continue;
+        }
+        for (const double side : {-1., 1.}) {
+          const sand::dir_3d inside(0., 0., side * (size_along_z - next_to));
+          const sand::dir_3d outside(0., 0., side * (size_along_z + next_to));
+          UFW_ASSERT(volume_at(*navigator, middle + inside, name) == volume
+                         && volume_at(*navigator, middle + outside, name) != volume,
+                     "The volume around wire {} does not end at {} mm from it along z", wire.daq_channel,
+                     side * size_along_z);
+        }
+      }
+    }
+    const auto expected_outside = m_tracker_cells->at("wires_outside_the_gas").get<std::size_t>();
+    UFW_ASSERT(outside_the_gas == expected_outside, "{} wires outside the gas, expected {}", outside_the_gas,
+               expected_outside);
+    UFW_INFO("[TRACKER CELLS] the cells of {} wires as expected", tracker.wire_count());
   }
 
   /**
@@ -384,9 +466,10 @@ namespace sand::test {
       UFW_ASSERT(tracker.get_station_by_ID(stat.supermodule) == &stat, "get_station_by_ID({}) is not stations()[{}]",
                  stat.supermodule, i);
       UFW_ASSERT(stat.index == i, "stations()[{}] has index {}", i, stat.index);
-      for (const auto& w : stat.wires) {
-        UFW_ASSERT(w->daq_channel.link == stat.daq_link, "A wire of station ID {} has DAQ link {}, the station {}",
-                   stat.supermodule, w->daq_channel.link, stat.daq_link);
+      for (const auto& c : stat.cells) {
+        UFW_ASSERT(c->sense_wire().daq_channel.link == stat.daq_link,
+                   "A wire of station ID {} has DAQ link {}, the station {}", stat.supermodule,
+                   c->sense_wire().daq_channel.link, stat.daq_link);
       }
     }
 
@@ -413,11 +496,11 @@ namespace sand::test {
                    "Stations {} and {} along z: layers up to z {} mm, then from {} mm", k - 1, k,
                    prev.layers.back().z_max, stat.layers.front().z_min);
         double prev_max = -INFINITY, min = INFINITY;
-        for (const auto& w : prev.wires) {
-          prev_max = std::max(prev_max, (w->head + 0.5 * w->direction()).z());
+        for (const auto& c : prev.cells) {
+          prev_max = std::max(prev_max, c->sense_wire().z());
         }
-        for (const auto& w : stat.wires) {
-          min = std::min(min, (w->head + 0.5 * w->direction()).z());
+        for (const auto& c : stat.cells) {
+          min = std::min(min, c->sense_wire().z());
         }
         UFW_ASSERT(prev_max < min, "Stations {} and {} along z: wires up to z {} mm, then from {} mm", k - 1, k,
                    prev_max, min);
@@ -447,8 +530,8 @@ namespace sand::test {
       }
       UFW_ASSERT(views.size() == 1 || std::abs(std::remainder(views.back().angle - views.front().angle, M_PI)) >= tol,
                  "The first and last views of station {} have the same direction modulo pi", k);
-      UFW_ASSERT(n_view_wires == stat.wires.size(), "Station {} along z: {} wires, {} in its views", k,
-                 stat.wires.size(), n_view_wires);
+      UFW_ASSERT(n_view_wires == stat.cells.size(), "Station {} along z: {} wires, {} in its views", k,
+                 stat.cells.size(), n_view_wires);
 
       // Planes of the station.
       const auto& planes        = tracker.planes(stat);
@@ -484,12 +567,12 @@ namespace sand::test {
                    tracker.get_plane_by_z_order(next_plane - 1)->z, plane.z);
         ++next_plane;
       }
-      UFW_ASSERT(n_plane_wires == stat.wires.size(), "Station {} along z: {} wires, {} in its planes", k,
-                 stat.wires.size(), n_plane_wires);
+      UFW_ASSERT(n_plane_wires == stat.cells.size(), "Station {} along z: {} wires, {} in its planes", k,
+                 stat.cells.size(), n_plane_wires);
 
       // Places of the wires.
-      for (const auto& w : stat.wires) {
-        const auto& p = tracker.place(*w);
+      for (const auto& c : stat.cells) {
+        const auto& p = tracker.place(c->sense_wire());
         UFW_ASSERT(p.station_index == k, "A wire of station {} along z has station index {}", k, p.station_index);
         UFW_ASSERT(p.wire_index == next_wire, "Wire {} has identifier {}", next_wire, p.wire_index);
         ++next_wire;
@@ -548,9 +631,9 @@ namespace sand::test {
       const double z                    = by_id[i].at(0).get<double>();
       const int target                  = by_id[i].at(1).get<int>();
       const std::size_t n_wires         = by_id[i].at(2).get<std::size_t>();
-      UFW_ASSERT(stat.z() == z && stat.target == target && stat.wires.size() == n_wires,
+      UFW_ASSERT(stat.z() == z && stat.target == target && stat.cells.size() == n_wires,
                  "get_station_by_ID({}): z {} mm, target {}, {} wires; expected z {} mm, target {}, {} wires", i,
-                 stat.z(), stat.target, stat.wires.size(), z, target, n_wires);
+                 stat.z(), stat.target, stat.cells.size(), z, target, n_wires);
     }
     if (ref.contains("wires")) {
       UFW_ASSERT(tracker.wire_count() == ref.at("wires").get<std::size_t>(), "wire_count() {}, expected {}",
@@ -597,7 +680,7 @@ namespace sand::test {
     for (const auto& entry : ref.at("wire_places")) {
       const auto e = entry.get<std::vector<std::size_t>>();
       UFW_ASSERT(e.size() == 6, "A wire_places entry has {} numbers, expected 6", e.size());
-      sand::channel_id ch = stations.at(e[0])->wires.front()->daq_channel;
+      sand::channel_id ch = stations.at(e[0])->cells.front()->sense_wire().daq_channel;
       ch.channel          = static_cast<sand::channel_id::channel_t>(e[1]);
       const auto& p       = tracker.place(tracker.wire_at(ch));
       UFW_ASSERT(p.station_index == e[2] && p.view_index == e[3] && p.plane_index == e[4] && p.wire_index == e[5],

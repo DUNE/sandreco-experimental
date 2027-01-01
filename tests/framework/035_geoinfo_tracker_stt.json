@@ -19,6 +19,8 @@
         "init" : ["tracker"],
         "test" : ["tracker"],
         "tracker_materials" : { "carbon_thickness" : 4.0, "c3h6_thickness" : 5.0 },
+        "tracker_cells" : { "radius" : 2.5, "volume" : "_straw_",
+                            "wires_outside_the_gas" : 0 },
         "tracker_stations" : {
           "wires" : 211072,
           "view_angles" : [-90.0, 0.0],

@@ -4,6 +4,7 @@
  *        geometry-tree parsing and path/id mapping.
  */
 
+#include <cell.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
 #include <stt_info.hpp>
 #include <ufw/context.hpp>
@@ -60,9 +61,10 @@ namespace sand {
       const pos_3d centre = stat.top_north + 0.5 * (stat.bottom_south - stat.top_north);
       std::vector<double> xs; // positions of vertical wires (along y)
       std::vector<double> ys; // positions of horizontal wires (along x)
-      for (const auto& w : stat.wires) {
-        const dir_3d d   = w->direction();
-        const pos_3d mid = w->head + 0.5 * d;
+      for (const auto& c : stat.cells) {
+        const auto& w    = c->sense_wire();
+        const dir_3d d   = w.direction();
+        const pos_3d mid = w.head + 0.5 * d;
         if (std::abs(d.x()) > std::abs(d.y())) {
           ys.push_back(mid.y());
         } else {
@@ -158,7 +160,7 @@ namespace sand {
               w->aabb                    = geoinfo::tracker_info::wire::AABB(*w);
               stat->supermodule          = w->geo.stt.supermodule;
               stat->daq_link             = w->daq_channel.link;
-              stat->wires.emplace_back(std::move(w));
+              stat->cells.emplace_back(std::make_unique<circular_cell>(std::move(w), tube_shape->GetRmax()));
             } else {
               UFW_ERROR("STT tube '{}' has unsupported shape type.", tname);
             }
@@ -263,8 +265,8 @@ namespace sand {
    */
   const geoinfo::stt_info::wire* geoinfo::stt_info::get_wire_by_id(const geo_id& id) const {
     for (const auto& station_ptr : stations()) {
-      for (const auto& wire_ptr : station_ptr->wires) {
-        auto* stt_wire_ptr = static_cast<const sand::geoinfo::stt_info::wire*>(wire_ptr.get());
+      for (const auto& cell_ptr : station_ptr->cells) {
+        auto* stt_wire_ptr = static_cast<const sand::geoinfo::stt_info::wire*>(&cell_ptr->sense_wire());
         if (stt_wire_ptr->geo == id) {
           return stt_wire_ptr;
         }

@@ -172,7 +172,8 @@ namespace sand {
       pos_3d bottom_south;
       pos_3d bottom_north;
       double thickness;
-      std::vector<wire_ptr> wires; ///< all the wires in this station, sorted top down, north to south
+      /// The cells of this station, each with its wire, sorted top down, north to south
+      std::vector<std::unique_ptr<const cell>> cells;
       target_material target;
       dir_3d target_box;     ///< Full size of the target box along global x, y, z [mm], all components positive
       double target_density; ///< Density of the target material [g/cm3]
@@ -189,9 +190,10 @@ namespace sand {
       template <typename Func>
       wire_list select(Func&& f) const {
         wire_list wl;
-        for (const auto& wp : wires) {
-          if (std::forward<Func>(f)(*wp)) {
-            wl.push_back(wp.get());
+        for (const auto& c : cells) {
+          const wire& w = c->sense_wire();
+          if (std::forward<Func>(f)(w)) {
+            wl.push_back(&w);
           }
         }
         return wl;
@@ -218,7 +220,7 @@ namespace sand {
      */
     struct view {
       double angle;    ///< Direction of the wires [rad], in [-pi/2, pi/2): that of the first wire of the view
-      wire_list wires; ///< The wires of the view, in the order of station::wires
+      wire_list wires; ///< The wires of the view, in the order of station::cells
     };
 
     /**
@@ -244,7 +246,7 @@ namespace sand {
      */
     struct plane {
       double z;                  ///< Global z of the plane [mm]: the smallest z of its wires
-      wire_list wires;           ///< The wires of the plane, in the order of station::wires
+      wire_list wires;           ///< The wires of the plane, in the order of station::cells
       std::size_t station_index; ///< Position along z of the station of the plane, see index_along_z()
       std::size_t along_z;       ///< Position of the plane along z in the tracker, 0 to plane_count() - 1
     };
@@ -256,7 +258,7 @@ namespace sand {
       std::size_t plane_index;   ///< Index of the plane of the wire in planes() of its station
       std::size_t plane_along_z; ///< Position along z of the plane of the wire in the tracker, plane::along_z
       /// Identifier of the wire: its running index, 0 to wire_count() - 1, counting the wires of the stations along z
-      /// and, inside a station, in the order of station::wires. Stable: the same geometry and configuration give the
+      /// and, inside a station, in the order of station::cells. Stable: the same geometry and configuration give the
       /// same identifier.
       std::size_t wire_index;
     };
@@ -359,6 +361,13 @@ namespace sand {
 
     virtual target_mass_t target_masses() const;
 
+    /**
+     * @brief The cell of the wire connected to a DAQ channel. It searches the stations.
+     * @throws ufw::exception if no wire has the channel
+     */
+    const cell& cell_at(channel_id) const;
+
+    /// The wire connected to a DAQ channel, the one of cell_at().
     virtual const wire& wire_at(channel_id) const;
 
     std::pair<const wire*, size_t> closest_wire_in_list(wire_list, pos_3d) const;
@@ -387,6 +396,9 @@ namespace sand {
                                                               std::optional<std::pair<double, double>> xy = {});
 
     static void set_target(station&, TGeoNavigator&, const TGeoNode&);
+
+    /// Half of the size along global z of the current volume of the navigator, which must be a box [mm].
+    static double half_depth_along_z(const TGeoNavigator&);
 
     void add_volume(const geo_path&, const gas_volume&);
 

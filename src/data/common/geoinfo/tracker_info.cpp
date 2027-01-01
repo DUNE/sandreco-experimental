@@ -55,9 +55,9 @@ namespace sand {
       return fmt::format("station ID {} (z = {} mm)", s.supermodule, s.z());
     }
 
-    /// The name of the wire station::wires[@p i] in the geometry errors.
+    /// The name of the wire of station::cells[@p i] in the geometry errors.
     std::string describe_wire(const geoinfo::tracker_info::station& s, std::size_t i) {
-      return fmt::format("wire {} (DAQ channel {:#x})", i, uint32_t(s.wires[i]->daq_channel.channel));
+      return fmt::format("wire {} (DAQ channel {:#x})", i, uint32_t(s.cells[i]->sense_wire().daq_channel.channel));
     }
 
     /**
@@ -70,8 +70,8 @@ namespace sand {
     std::vector<geoinfo::tracker_info::view> make_views(const geoinfo::tracker_info::station& stat) {
       using view = geoinfo::tracker_info::view;
       std::vector<view> views;
-      for (std::size_t i = 0; i != stat.wires.size(); ++i) {
-        const auto& w  = *stat.wires[i];
+      for (std::size_t i = 0; i != stat.cells.size(); ++i) {
+        const auto& w  = stat.cells[i]->sense_wire();
         const double a = folded_angle(w);
         auto it = std::find_if(views.begin(), views.end(), [a](const view& v) { return same_direction(a, v.angle); });
         if (it == views.end()) {
@@ -101,8 +101,8 @@ namespace sand {
     std::vector<geoinfo::tracker_info::plane> make_planes(const geoinfo::tracker_info::station& stat,
                                                           std::size_t station_index, std::size_t first_along_z) {
       constexpr double tolerance = geoinfo::tracker_info::s_plane_z_tolerance;
-      for (std::size_t i = 0; i != stat.wires.size(); ++i) {
-        const auto& w = *stat.wires[i];
+      for (std::size_t i = 0; i != stat.cells.size(); ++i) {
+        const auto& w = stat.cells[i]->sense_wire();
         // Written as !(... <= ...) so that a z that is not finite is rejected too
         if (!(std::abs(w.tail.z() - w.head.z()) <= tolerance)) {
           UFW_EXCEPT(
@@ -121,18 +121,19 @@ namespace sand {
                                  w.tail.y()));
         }
       }
-      std::vector<std::size_t> by_z(stat.wires.size());
+      std::vector<std::size_t> by_z(stat.cells.size());
       std::iota(by_z.begin(), by_z.end(), std::size_t(0));
-      std::stable_sort(by_z.begin(), by_z.end(),
-                       [&stat](std::size_t a, std::size_t b) { return stat.wires[a]->z() < stat.wires[b]->z(); });
+      std::stable_sort(by_z.begin(), by_z.end(), [&stat](std::size_t a, std::size_t b) {
+        return stat.cells[a]->sense_wire().z() < stat.cells[b]->sense_wire().z();
+      });
 
       std::vector<geoinfo::tracker_info::plane> planes;
-      std::vector<std::size_t> plane_of(stat.wires.size());
+      std::vector<std::size_t> plane_of(stat.cells.size());
       for (std::size_t k = 0; k != by_z.size(); ++k) {
-        const double z = stat.wires[by_z[k]]->z();
+        const double z = stat.cells[by_z[k]]->sense_wire().z();
         if (planes.empty() || z - planes.back().z > tolerance) {
           if (!planes.empty()) {
-            const double previous = stat.wires[by_z[k - 1]]->z();
+            const double previous = stat.cells[by_z[k - 1]]->sense_wire().z();
             if (!(z - previous > tolerance)) {
               UFW_EXCEPT(std::runtime_error,
                          fmt::format("sand::geoinfo::tracker_info: {}: {} at z = {} mm is not separated from the plane "
@@ -145,8 +146,8 @@ namespace sand {
         }
         plane_of[by_z[k]] = planes.size() - 1;
       }
-      for (std::size_t i = 0; i != stat.wires.size(); ++i) {
-        planes[plane_of[i]].wires.push_back(stat.wires[i].get());
+      for (std::size_t i = 0; i != stat.cells.size(); ++i) {
+        planes[plane_of[i]].wires.push_back(&stat.cells[i]->sense_wire());
       }
       return planes;
     }
@@ -163,15 +164,15 @@ namespace sand {
       };
       std::unordered_map<std::uint64_t, owner> owners;
       for (const auto& s : stations) {
-        for (std::size_t i = 0; i != s->wires.size(); ++i) {
-          const auto [it, inserted] = owners.emplace(s->wires[i]->daq_channel.raw, owner{s.get(), i});
+        for (std::size_t i = 0; i != s->cells.size(); ++i) {
+          const auto [it, inserted] = owners.emplace(s->cells[i]->sense_wire().daq_channel.raw, owner{s.get(), i});
           if (!inserted) {
             const auto& first = it->second;
             UFW_EXCEPT(std::runtime_error,
                        fmt::format("sand::geoinfo::tracker_info: {} of {} and {} of {} have the same DAQ channel, on "
                                    "link {}.",
                                    describe_wire(*first.station, first.wire), describe(*first.station),
-                                   describe_wire(*s, i), describe(*s), s->wires[i]->daq_channel.link));
+                                   describe_wire(*s, i), describe(*s), s->cells[i]->sense_wire().daq_channel.link));
           }
         }
       }
@@ -247,7 +248,7 @@ namespace sand {
    * station are grouped by direction (see @ref view) and by z (see @ref plane); the geometry is checked there, once.
    * A plane with wires of more than one view is a geometry error too, and so are two consecutive stations whose planes
    * are not one after the other along z. The wire identifiers count the wires of the stations along z, each station in
-   * the order of station::wires; the positions of the planes along z count the planes in the same way, each station in
+   * the order of station::cells; the positions of the planes along z count the planes in the same way, each station in
    * the order of its planes. Since the planes are checked to be in order of z over the stations, this is their order
    * by z: no further check is needed.
    */
@@ -323,8 +324,8 @@ namespace sand {
           place.plane_along_z = planes[p].along_z;
         }
       }
-      for (const auto& w : stat.wires) {
-        auto& p         = m_places[w.get()];
+      for (const auto& c : stat.cells) {
+        auto& p         = m_places[&c->sense_wire()];
         p.station_index = k;
         p.wire_index    = next_wire++;
       }
@@ -520,6 +521,19 @@ namespace sand {
     }
   }
 
+  double geoinfo::tracker_info::half_depth_along_z(const TGeoNavigator& nav) {
+    const TGeoVolume& volume = *nav.GetCurrentVolume();
+    auto* box                = dynamic_cast<const TGeoBBox*>(volume.GetShape());
+    if (!box) {
+      UFW_ERROR("Volume '{}' is not a box, its depth along z is not known.", volume.GetName());
+    }
+    const double half[3] = {box->GetDX(), box->GetDY(), box->GetDZ()};
+    double master[3];
+    nav.LocalToMasterVect(half, master);
+    // The rotation can flip the sign of the component, the size is positive.
+    return std::abs(master[2]);
+  }
+
   /**
    * @brief Registers a gas volume at a geometry path.
    * @param p The geometry path of the volume.
@@ -656,29 +670,28 @@ namespace sand {
     return {closest_wire, closest_wire_index};
   }
 
-  /**
-   * @brief Returns the wire connected to a given DAQ channel.
-   * @param chid The DAQ channel identifier.
-   * @return The matching wire; raises UFW_ERROR if no wire matches.
-   */
-  const geoinfo::tracker_info::wire& geoinfo::tracker_info::wire_at(channel_id chid) const {
-    const wire* retw = nullptr;
-    for_each_station([chid, &retw](const station& stat) {
+  const geoinfo::tracker_info::cell& geoinfo::tracker_info::cell_at(channel_id chid) const {
+    const cell* found = nullptr;
+    for_each_station([chid, &found](const station& stat) {
       if (stat.daq_link != chid.link) {
         return;
       }
-      for (const auto& w : stat.wires) {
-        if (w->daq_channel == chid) {
-          retw = w.get();
+      for (const auto& c : stat.cells) {
+        if (c->sense_wire().daq_channel == chid) {
+          found = c.get();
           break;
         }
       }
     });
-    if (retw) {
-      return *retw;
+    if (found) {
+      return *found;
     } else {
       UFW_ERROR("There is no wire corresponding to channel {}.", chid);
     }
+  }
+
+  const geoinfo::tracker_info::wire& geoinfo::tracker_info::wire_at(channel_id chid) const {
+    return cell_at(chid).sense_wire();
   }
 
   /**
@@ -715,15 +728,15 @@ namespace sand {
   void geoinfo::tracker_info::station::set_wire_adjacency() {
     double dz;
     double dy;
-    dy = wires[0]->max_radius * sqrt(3) / 2.;
-    dz = wires[0]->max_radius * sqrt(3) / 2.;
+    dy = cells[0]->sense_wire().max_radius * sqrt(3) / 2.;
+    dz = cells[0]->sense_wire().max_radius * sqrt(3) / 2.;
 
     double max_distance = sqrt(dy * dy + dz * dz) + 0.1;
 
     wire_list wl;
-    wl.reserve(wires.size());
-    for (const auto& wp : wires)
-      wl.push_back(wp.get());
+    wl.reserve(cells.size());
+    for (const auto& c : cells)
+      wl.push_back(&c->sense_wire());
 
     BVH bvh(wl, 2 * max_distance, 2 * max_distance);
 

@@ -45,8 +45,8 @@ BOOST_AUTO_TEST_CASE(every_wire_has_the_configured_constants) {
   tracker_calibration const calibration{ufw::config(valid_config())};
   std::size_t wires = 0;
   for (auto const& station : stations) {
-    for (auto const& wire : station->wires) {
-      auto const& c = calibration.at(*wire);
+    for (auto const& cell : station->cells) {
+      auto const& c = calibration.at(cell->sense_wire());
       BOOST_REQUIRE_EQUAL(c.drift_velocity, 0.04);
       BOOST_REQUIRE_EQUAL(c.wire_velocity, 180.);
       BOOST_REQUIRE_EQUAL(c.time_resolution, 2.5);
@@ -58,15 +58,15 @@ BOOST_AUTO_TEST_CASE(every_wire_has_the_configured_constants) {
 }
 
 BOOST_AUTO_TEST_CASE(each_wire_has_its_own_row) {
-  auto const& wires = tracker().stations().front()->wires;
+  auto const& cells = tracker().stations().front()->cells;
   tracker_calibration const calibration{ufw::config(valid_config())};
-  BOOST_CHECK_EQUAL(&calibration.at(*wires[1]) - &calibration.at(*wires[0]), 1);
+  BOOST_CHECK_EQUAL(&calibration.at(cells[1]->sense_wire()) - &calibration.at(cells[0]->sense_wire()), 1);
 }
 
 BOOST_AUTO_TEST_CASE(wire_of_no_station) {
   tracker();
   tracker_calibration const calibration{ufw::config(valid_config())};
-  sand::geoinfo::tracker_info::wire const other = *tracker().stations().front()->wires.front();
+  sand::geoinfo::tracker_info::wire const other = tracker().stations().front()->cells.front()->sense_wire();
   BOOST_CHECK_THROW(calibration.at(other), std::out_of_range);
 }
 

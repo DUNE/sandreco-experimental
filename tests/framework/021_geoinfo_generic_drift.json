@@ -20,6 +20,8 @@
       "sand::test::geoinfo" : {
         "init" : ["tracker"],
         "test" : ["tracker"],
+        "tracker_cells" : { "half_width" : 5.0, "half_depth" : 5.99, "volume" : "_v_",
+                            "wires_outside_the_gas" : 1082 },
         "tracker_stations" : {
           "wires" : 66754,
           "view_angles" : [-5.0, 0.0, 5.0],

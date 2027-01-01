@@ -123,7 +123,7 @@ namespace sand::test {
   void kalman_engine::check_fit(const fit_setup& setup, const sand::particle& mu) {
     auto const& tracker = instance<sand::geoinfo>().tracker();
     auto const& calibration =
-        instance<sand::tracker::tracker_calibration>().at(*tracker.stations().front()->wires.front());
+        instance<sand::tracker::tracker_calibration>().at(tracker.stations().front()->cells.front()->sense_wire());
     std::deque<sand::geoinfo::tracker_info::wire> wires; // the candidates point to them
     state truth;
     truth.z                   = 100.;

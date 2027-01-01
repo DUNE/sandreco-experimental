@@ -3,6 +3,7 @@
 
 #include <test_helpers.hpp>
 
+#include <geoinfo/cell.hpp>
 #include <geoinfo/geoinfo.hpp>
 #include <geoinfo/tracker_info.hpp>
 #include <root_tgeomanager/root_tgeomanager.hpp>
@@ -102,7 +103,7 @@ namespace {
         w->daq_channel.link    = stat->daq_link;
         w->daq_channel.channel = static_cast<sand::channel_id::channel_t>(first_channel + i);
         out.push_back(w.get());
-        stat->wires.emplace_back(std::move(w));
+        stat->cells.emplace_back(std::make_unique<tracker_info::rectangular_cell>(std::move(w), 5., 5.));
       }
       add_station(std::move(stat));
       return out;
@@ -363,7 +364,7 @@ BOOST_AUTO_TEST_CASE(rounding_of_z) {
   BOOST_CHECK_EQUAL(planes[0].z, 0.);
   BOOST_REQUIRE_EQUAL(planes[0].wires.size(), 3u);
   for (std::size_t i = 0; i != 3; ++i) {
-    BOOST_CHECK_EQUAL(planes[0].wires[i], s.wires[i].get());
+    BOOST_CHECK_EQUAL(planes[0].wires[i], &s.cells[i]->sense_wire());
   }
   BOOST_CHECK_EQUAL(planes[1].z, 2. * z_tol);
 }
