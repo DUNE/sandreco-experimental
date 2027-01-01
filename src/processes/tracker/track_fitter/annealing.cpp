@@ -47,10 +47,9 @@ namespace sand::tracker {
 
     void set_equal_weights(std::vector<fit_plane>& planes) {
       for (auto& plane : planes) {
-        double const sides = 2. * plane.hits.size();
         for (auto& hit : plane.hits) {
-          hit.weight_left  = 1. / sides;
-          hit.weight_right = 1. / sides;
+          hit.weight_left  = 0.5;
+          hit.weight_right = 0.5;
         }
       }
     }
@@ -65,19 +64,15 @@ namespace sand::tracker {
       return std::exp((chi2_cut - chi2) / (2. * temperature));
     }
 
-    /// The sides of all the hits of a plane compete: the track crosses the plane once
-    void set_weights(fit_plane& plane, const state& on_plane, double temperature, double chi2_cut,
+    /// Only the two sides of a hit compete: a track can cross two neighbouring cells of a plane, and then both hits are
+    /// its own
+    void set_weights(fit_hit& hit, const state& on_plane, double temperature, double chi2_cut,
                      const tracker_kalman& kalman) {
-      double sum = 1.; // the likelihood that no hit of the plane belongs to the track
-      for (auto& hit : plane.hits) {
-        hit.weight_left  = likelihood(hit, wire_side::left, on_plane, temperature, chi2_cut, kalman);
-        hit.weight_right = likelihood(hit, wire_side::right, on_plane, temperature, chi2_cut, kalman);
-        sum += hit.weight_left + hit.weight_right;
-      }
-      for (auto& hit : plane.hits) {
-        hit.weight_left /= sum;
-        hit.weight_right /= sum;
-      }
+      double const left  = likelihood(hit, wire_side::left, on_plane, temperature, chi2_cut, kalman);
+      double const right = likelihood(hit, wire_side::right, on_plane, temperature, chi2_cut, kalman);
+      double const sum   = 1. + left + right; // 1 is the likelihood that the hit does not belong to the track
+      hit.weight_left    = left / sum;
+      hit.weight_right   = right / sum;
     }
 
     double largest_change(const fit_plane& before, const fit_plane& after) {
@@ -94,7 +89,9 @@ namespace sand::tracker {
       double largest = 0.;
       for (std::size_t i = 0; i < planes.size(); ++i) {
         fit_plane const before = planes[i];
-        set_weights(planes[i], track.states[i], temperature, chi2_cut, kalman);
+        for (auto& hit : planes[i].hits) {
+          set_weights(hit, track.states[i], temperature, chi2_cut, kalman);
+        }
         largest = std::max(largest, largest_change(before, planes[i]));
       }
       return largest;

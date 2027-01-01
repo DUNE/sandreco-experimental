@@ -21,6 +21,7 @@ using sand::test::pion;
 using sand::test::planes_of;
 using sand::tracker::anneal;
 using sand::tracker::annealing_settings;
+using sand::tracker::fit_hit;
 using sand::tracker::fit_plane;
 using sand::tracker::smoothed_track;
 using sand::tracker::state;
@@ -38,9 +39,30 @@ namespace {
     return anneal(planes, start, pion, 0., s_settings, sand::test::propagator());
   }
 
+  /// Distance of a track from the wire of a hit, on the plane of the wire [mm]
+  double distance(const fit_hit& hit, const state& track) {
+    return std::abs(sand::tracker::kalman::expected_distance(at_plane(track, hit.wire->z()), *hit.wire).value);
+  }
+
   /// Distance of a track from the wire of the only hit of a plane [mm]
-  double distance(const fit_plane& plane, const state& track) {
-    return std::abs(sand::tracker::kalman::expected_distance(at_plane(track, plane.z), *plane.hits.front().wire).value);
+  double distance(const fit_plane& plane, const state& track) { return distance(plane.hits.front(), track); }
+
+  /// A hit of a track on the second nearest wire of a plane, with its exact TDC; the nearest is that of the only hit
+  fit_hit neighbour_hit(const fit_plane& plane, const state& track) {
+    auto const& tracker = sand::test::tracker_context().instance<sand::geoinfo>().tracker();
+    auto const on_plane = at_plane(track, plane.z);
+    auto const nearer   = [&](auto const* a, auto const* b) {
+      return std::abs(sand::tracker::kalman::expected_distance(on_plane, *a).value)
+           < std::abs(sand::tracker::kalman::expected_distance(on_plane, *b).value);
+    };
+    fit_hit hit = plane.hits.front();
+    auto wires  = tracker.get_plane_by_z_order(tracker.place(*hit.wire).plane_along_z)->wires;
+    std::nth_element(wires.begin(), wires.begin() + 1, wires.end(), nearer);
+    hit.wire = wires[1];
+    hit.tdc  = sand::test::propagator()
+                   .expected_tdc(on_plane, *hit.wire, sand::tracker::kalman::wire_side(on_plane, *hit.wire))
+                   .value;
+    return hit;
   }
 
   double weight_on_true_side(const fit_plane& plane, const state& track) {
@@ -130,18 +152,43 @@ BOOST_AUTO_TEST_CASE(a_hit_far_away_loses_its_weight) {
   }
 }
 
-BOOST_AUTO_TEST_CASE(two_hits_of_a_plane_compete) {
+BOOST_AUTO_TEST_CASE(a_track_keeps_its_hits_in_two_cells_of_a_plane) {
   auto planes      = planes_of(exact_hits(s_track, sand::test::long_track));
   auto const start = moved_start(at_plane(s_track, planes.front().z), s_start_error);
-  auto& hits       = planes[planes.size() / 2].hits;
-  hits.push_back(hits.front()); // the same signal twice
+  auto& crossed    = *std::min_element(planes.begin(), planes.end(), [](const fit_plane& a, const fit_plane& b) {
+    return distance(neighbour_hit(a, s_track), s_track) < distance(neighbour_hit(b, s_track), s_track);
+  });
+  crossed.hits.push_back(neighbour_hit(crossed, s_track));
+  // The border of the two cells is 5 mm from both wires, and the track moves by 0.75 mm across it inside the cells
+  BOOST_TEST_REQUIRE(distance(crossed.hits[1], s_track) < 5.75);
   auto const decided = decide_sides(planes, start);
   BOOST_TEST_REQUIRE(decided.failure == "");
-  BOOST_TEST(hits[0].weight_left == hits[1].weight_left);
-  BOOST_TEST(hits[0].weight_right == hits[1].weight_right);
-  double const sum = 2. * (hits[0].weight_left + hits[0].weight_right);
-  BOOST_TEST(sum > 0.9);
-  BOOST_TEST(sum < 1.);
+  auto const on_plane = at_plane(s_track, crossed.z);
+  for (auto const& hit : crossed.hits) {
+    auto const side = static_cast<wire_side>(sand::tracker::kalman::wire_side(on_plane, *hit.wire));
+    BOOST_TEST_INFO("distance " << distance(hit, s_track) << ", left " << hit.weight_left << ", right "
+                                << hit.weight_right);
+    BOOST_TEST(hit.weight(side) > 0.9);
+  }
+}
+
+BOOST_AUTO_TEST_CASE(a_second_hit_far_away_changes_nothing) {
+  auto alone              = planes_of(exact_hits(s_track, sand::test::long_track));
+  auto planes             = alone;
+  auto const start        = moved_start(at_plane(s_track, planes.front().z), s_start_error);
+  std::size_t const plane = planes.size() / 2;
+  auto far                = planes[plane].hits.front();
+  far.tdc += 300.; // 15 mm
+  planes[plane].hits.push_back(far);
+  BOOST_TEST_REQUIRE(decide_sides(alone, start).failure == "");
+  BOOST_TEST_REQUIRE(decide_sides(planes, start).failure == "");
+  auto const& first    = planes[plane].hits[0];
+  auto const& second   = planes[plane].hits[1];
+  auto const& expected = alone[plane].hits[0];
+  BOOST_TEST(second.weight_left + second.weight_right < 1e-6);
+  BOOST_TEST(first.weight_left + first.weight_right > 0.9);
+  BOOST_TEST(std::abs(first.weight_left - expected.weight_left) < s_settings.convergence_threshold);
+  BOOST_TEST(std::abs(first.weight_right - expected.weight_right) < s_settings.convergence_threshold);
 }
 
 BOOST_AUTO_TEST_CASE(a_failed_propagation_gives_nothing) {
