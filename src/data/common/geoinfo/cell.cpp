@@ -84,7 +84,7 @@ namespace sand {
     }
 
     /// The parameter of the point of the line nearest to a rectangle that the line does not cross: it is the nearest
-    /// point to one of the corners.
+    /// point to one of the corners. If the line is parallel to a side two corners are equally near: it takes either.
     double nearest_to_corners(const plane_line& line, double half_width, double half_depth) {
       double nearest          = 0.;
       double nearest_distance = std::numeric_limits<double>::infinity();
@@ -117,13 +117,6 @@ namespace sand {
                            std::min(inside_width.last, inside_depth.last)};
     if (inside.first <= inside.last) {
       return inside;
-    }
-    // All the points alongside a parallel side are at the same distance from the cell
-    if (line.direction.across == 0.) {
-      return inside_depth;
-    }
-    if (line.direction.z == 0.) {
-      return inside_width;
     }
     const double nearest = nearest_to_corners(line, m_half_width, m_half_depth);
     return {nearest, nearest};

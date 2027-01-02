@@ -74,10 +74,30 @@ BOOST_AUTO_TEST_CASE(lines_that_miss_a_rectangle) {
   check_part(part_of(cell, -8., -0.5), -5.2, -5.2);
 }
 
-BOOST_AUTO_TEST_CASE(lines_alongside_a_rectangle) {
+// Two corners are equally near: the point can be next to either, so only the size of its parameter is fixed
+BOOST_AUTO_TEST_CASE(lines_outside_a_rectangle_and_parallel_to_a_side) {
   rectangular_cell const cell(wire_along_x(), 10., 5.);
-  check_part(part_of(cell, 12., 0.), -5., 5.);                                     // parallel to z
-  check_part(cell.part_inside(pos_3d(0., 0., 7.), dir_3d(0., 1., 0.)), -10., 10.); // parallel to y
+  auto const along_z = part_of(cell, 12., 0.);
+  BOOST_CHECK_EQUAL(along_z.first, along_z.last);
+  BOOST_CHECK_SMALL(std::abs(along_z.first) - 5., rounding);
+  auto const along_y = cell.part_inside(pos_3d(0., 0., 7.), dir_3d(0., 1., 0.));
+  BOOST_CHECK_EQUAL(along_y.first, along_y.last);
+  BOOST_CHECK_SMALL(std::abs(along_y.first) - 10., rounding);
+}
+
+// At y = 7 the point is next to a corner, sqrt(7^2 + 5^2) mm from the wire. The slope moves it by slope * 5 mm at most.
+BOOST_AUTO_TEST_CASE(no_jump_of_the_distance_with_a_tiny_slope) {
+  rectangular_cell const cell(wire_along_x(), 5., 5.);
+  auto const distance = [&cell](double slope) {
+    auto const part = part_of(cell, 7., slope);
+    BOOST_CHECK_EQUAL(part.first, part.last);
+    return std::hypot(7. + slope * part.first, part.first);
+  };
+  double const tiny     = 1e-9;
+  double const parallel = distance(0.);
+  BOOST_CHECK_SMALL(parallel - std::sqrt(74.), rounding);
+  BOOST_CHECK_SMALL(distance(tiny) - parallel, tiny * 5. + rounding);
+  BOOST_CHECK_SMALL(distance(-tiny) - parallel, tiny * 5. + rounding);
 }
 
 // 20 mm across the wire and 10 mm along z: each line would give another part with the two exchanged

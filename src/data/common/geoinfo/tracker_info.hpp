@@ -117,8 +117,9 @@ namespace sand {
       /**
        * @brief The part of a line inside the cell.
        *
-       * If the line misses the cell it gives the point of the line nearest to the cell, with first == last, or the
-       * piece alongside the cell if the line is parallel to a side: the answer is never empty.
+       * If the line misses the cell it gives the point of the line nearest to the cell, with first == last: the
+       * answer is never empty. For a rectangle it is the point nearest to one of the corners; if the line is parallel
+       * to a side two corners are equally near, and it can be either.
        * @param position  A point of the line, in global coordinates [mm]
        * @param direction The direction of the line; its length can be any but zero
        * @throws std::invalid_argument if the line is parallel to the wire
