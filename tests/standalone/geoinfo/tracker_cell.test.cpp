@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -20,7 +21,7 @@ namespace {
   using tracker_info     = sand::geoinfo::tracker_info;
   using rectangular_cell = tracker_info::rectangular_cell;
   using circular_cell    = tracker_info::circular_cell;
-  using line_part        = tracker_info::line_part;
+  using line_segment     = tracker_info::line_segment;
 
   constexpr double rounding = 1e-10; // of a few operations on coordinates up to 1000 mm
 
@@ -34,70 +35,54 @@ namespace {
   /// A wire along x through the origin: across the wire is y
   tracker_info::wire_ptr wire_along_x() { return make_wire(pos_3d(-1000., 0., 0.), pos_3d(1000., 0., 0.)); }
 
-  /// The line y = offset + slope * z: its parameter is z
-  line_part part_of(const tracker_info::cell& cell, double offset, double slope) {
+  /// The line y = offset + slope * z, towards positive z
+  std::optional<line_segment> part_of(const tracker_info::cell& cell, double offset, double slope) {
     return cell.part_inside(pos_3d(0., offset, 0.), dir_3d(0., slope, 1.));
   }
 
-  void check_part(const line_part& part, double first, double last) {
-    BOOST_CHECK_SMALL(part.first - first, rounding);
-    BOOST_CHECK_SMALL(part.last - last, rounding);
+  void check_part(const std::optional<line_segment>& part, const pos_3d& entry, const pos_3d& exit) {
+    BOOST_REQUIRE(part.has_value());
+    BOOST_CHECK_SMALL((part->entry - entry).R(), rounding);
+    BOOST_CHECK_SMALL((part->exit - exit).R(), rounding);
   }
 } // namespace
 
-// The track of the issue: it enters through the upper side at z = 10/3, y = 5, and leaves through the face z = 5
+// The track of the issue: it enters through the upper side y = 5 and leaves through the face z = 5
 BOOST_AUTO_TEST_CASE(track_that_cuts_a_corner) {
   rectangular_cell const cell(wire_along_x(), 5., 5.);
   auto const part = part_of(cell, 6., -0.3);
-  check_part(part, 10. / 3., 5.);
-  double const y = 6. - 0.3 * part.first;
-  BOOST_CHECK_SMALL(y - 5., rounding);
-  BOOST_CHECK_SMALL(std::hypot(y, part.first) - 6.01, 0.005); // 6.0093 mm, 6.01 in the issue
+  check_part(part, pos_3d(0., 5., 10. / 3.), pos_3d(0., 4.5, 5.));
+  // The point nearest to the wire is the entry: 6.0093 mm, 6.01 in the issue
+  double const distance = cell.sense_wire().closest_approach_segment_distance(part->entry, part->exit);
+  BOOST_CHECK_SMALL(distance - std::hypot(5., 10. / 3.), rounding);
+  BOOST_CHECK_SMALL(distance - 6.01, 0.005);
 }
 
 BOOST_AUTO_TEST_CASE(lines_that_cross_a_rectangle) {
   rectangular_cell const cell(wire_along_x(), 5., 5.);
-  check_part(part_of(cell, 0., 0.5), -5., 5.);  // through the wire
-  check_part(part_of(cell, 0., 2.), -2.5, 2.5); // through the wire, from side to side
-  check_part(part_of(cell, 3., 0.), -5., 5.);   // parallel to z
-  check_part(part_of(cell, 4., 0.5), -5., 2.);  // enters through the face z = -5, leaves through the side y = 5
-  check_part(part_of(cell, 4., -0.5), -2., 5.); // enters through the side y = 5, leaves through the face z = 5
+  check_part(part_of(cell, 0., 0.5), pos_3d(0., -2.5, -5.), pos_3d(0., 2.5, 5.)); // through the wire
+  check_part(part_of(cell, 0., 2.), pos_3d(0., -5., -2.5), pos_3d(0., 5., 2.5));  // the same, from side to side
+  check_part(part_of(cell, 3., 0.), pos_3d(0., 3., -5.), pos_3d(0., 3., 5.));     // parallel to z
+  check_part(part_of(cell, 5., 0.), pos_3d(0., 5., -5.), pos_3d(0., 5., 5.));     // on the side y = 5
+  check_part(part_of(cell, 4., 0.5), pos_3d(0., 1.5, -5.), pos_3d(0., 5., 2.));   // from a face to a side
+  check_part(part_of(cell, 4., -0.5), pos_3d(0., 5., -2.), pos_3d(0., 1.5, 5.));  // from a side to a face
 }
 
-// y = 8 - 0.5 z passes outside the corner y = 5, z = 5: the nearest point is z = 5.2, y = 5.4, because the vector to
-// the corner (-0.4, -0.2) is perpendicular to the line (-0.5, 1). The other corners follow by symmetry.
+// y = 8 - 0.5 z passes outside the corner y = 5, z = 5: at z = 5 it is at y = 5.5. The other corners by symmetry.
 BOOST_AUTO_TEST_CASE(lines_that_miss_a_rectangle) {
   rectangular_cell const cell(wire_along_x(), 5., 5.);
-  check_part(part_of(cell, 8., -0.5), 5.2, 5.2);
-  check_part(part_of(cell, 8., 0.5), -5.2, -5.2);
-  check_part(part_of(cell, -8., 0.5), 5.2, 5.2);
-  check_part(part_of(cell, -8., -0.5), -5.2, -5.2);
+  BOOST_CHECK(!part_of(cell, 8., -0.5));
+  BOOST_CHECK(!part_of(cell, 8., 0.5));
+  BOOST_CHECK(!part_of(cell, -8., 0.5));
+  BOOST_CHECK(!part_of(cell, -8., -0.5));
 }
 
-// Two corners are equally near: the point can be next to either, so only the size of its parameter is fixed
 BOOST_AUTO_TEST_CASE(lines_outside_a_rectangle_and_parallel_to_a_side) {
   rectangular_cell const cell(wire_along_x(), 10., 5.);
-  auto const along_z = part_of(cell, 12., 0.);
-  BOOST_CHECK_EQUAL(along_z.first, along_z.last);
-  BOOST_CHECK_SMALL(std::abs(along_z.first) - 5., rounding);
-  auto const along_y = cell.part_inside(pos_3d(0., 0., 7.), dir_3d(0., 1., 0.));
-  BOOST_CHECK_EQUAL(along_y.first, along_y.last);
-  BOOST_CHECK_SMALL(std::abs(along_y.first) - 10., rounding);
-}
-
-// At y = 7 the point is next to a corner, sqrt(7^2 + 5^2) mm from the wire. The slope moves it by slope * 5 mm at most.
-BOOST_AUTO_TEST_CASE(no_jump_of_the_distance_with_a_tiny_slope) {
-  rectangular_cell const cell(wire_along_x(), 5., 5.);
-  auto const distance = [&cell](double slope) {
-    auto const part = part_of(cell, 7., slope);
-    BOOST_CHECK_EQUAL(part.first, part.last);
-    return std::hypot(7. + slope * part.first, part.first);
-  };
-  double const tiny     = 1e-9;
-  double const parallel = distance(0.);
-  BOOST_CHECK_SMALL(parallel - std::sqrt(74.), rounding);
-  BOOST_CHECK_SMALL(distance(tiny) - parallel, tiny * 5. + rounding);
-  BOOST_CHECK_SMALL(distance(-tiny) - parallel, tiny * 5. + rounding);
+  BOOST_CHECK(!part_of(cell, 12., 0.));
+  BOOST_CHECK(!part_of(cell, -12., 0.));
+  BOOST_CHECK(!cell.part_inside(pos_3d(0., 0., 7.), dir_3d(0., 1., 0.)));
+  BOOST_CHECK(!cell.part_inside(pos_3d(0., 0., -7.), dir_3d(0., 1., 0.)));
 }
 
 // 20 mm across the wire and 10 mm along z: each line would give another part with the two exchanged
@@ -105,46 +90,45 @@ BOOST_AUTO_TEST_CASE(width_and_depth_are_not_exchanged) {
   rectangular_cell const cell(wire_along_x(), 10., 5.);
   BOOST_CHECK_EQUAL(cell.half_width(), 10.);
   BOOST_CHECK_EQUAL(cell.half_depth(), 5.);
-  check_part(part_of(cell, 0., 0.), -5., 5.);
-  check_part(part_of(cell, 7., 0.), -5., 5.);
-  check_part(part_of(cell, 9., 1.), -5., 1.); // y = 10 at z = 1
-  check_part(cell.part_inside(pos_3d(0., 0., 3.), dir_3d(0., 1., 0.)), -10., 10.);
+  check_part(part_of(cell, 0., 0.), pos_3d(0., 0., -5.), pos_3d(0., 0., 5.));
+  check_part(part_of(cell, 7., 0.), pos_3d(0., 7., -5.), pos_3d(0., 7., 5.));
+  check_part(part_of(cell, 9., 1.), pos_3d(0., 4., -5.), pos_3d(0., 10., 1.));
+  check_part(cell.part_inside(pos_3d(0., 0., 3.), dir_3d(0., 1., 0.)), pos_3d(0., -10., 3.), pos_3d(0., 10., 3.));
 }
 
 // The wire has direction (0.6, 0.8, 0), so across it is (-0.8, 0.6, 0). The line starts 6 mm across from the middle of
-// the wire, (250, 400, 1000) mm, with slope -0.3 across and 2 along the wire: the part is that of the issue.
+// the wire, (250, 400, 1000) mm, with slope -0.3 across and 2 along the wire: across the wire it is that of the issue,
+// so it enters 10/3 mm and leaves 5 mm after the start along z.
 BOOST_AUTO_TEST_CASE(wire_not_along_x_and_line_with_a_component_along_it) {
   rectangular_cell const cell(make_wire(pos_3d(100., 200., 1000.), pos_3d(400., 600., 1000.)), 5., 5.);
-  check_part(cell.part_inside(pos_3d(245.2, 403.6, 1000.), dir_3d(1.44, 1.42, 1.)), 10. / 3., 5.);
+  check_part(cell.part_inside(pos_3d(245.2, 403.6, 1000.), dir_3d(1.44, 1.42, 1.)),
+             pos_3d(250., 403.6 + 14.2 / 3., 1000. + 10. / 3.), pos_3d(252.4, 410.7, 1005.));
   circular_cell const tube(make_wire(pos_3d(100., 200., 1000.), pos_3d(400., 600., 1000.)), 2.5);
-  // 1.5 mm across, parallel to z across the wire: half of the chord is 2 mm
-  check_part(tube.part_inside(pos_3d(248.8, 400.9, 1000.), dir_3d(1.2, 1.6, 1.)), -2., 2.);
+  // 1.5 mm across, parallel to z across the wire: half of the chord is 2 mm along z
+  check_part(tube.part_inside(pos_3d(248.8, 400.9, 1000.), dir_3d(1.2, 1.6, 1.)), pos_3d(246.4, 397.7, 998.),
+             pos_3d(251.2, 404.1, 1002.));
 }
 
-// y = offset - 0.3 z leaves the cell through the corner y = 5, z = 5, at offset = 6.5. The fastest limit, the entry
-// z = (offset - 5) / 0.3 before the corner, moves by step / 0.3.
-BOOST_AUTO_TEST_CASE(no_jump_when_the_line_leaves_the_cell) {
+// y = offset - 0.3 z leaves the cell through the corner y = 5, z = 5, at offset = 6.5: the part shrinks to the corner,
+// then there is none
+BOOST_AUTO_TEST_CASE(line_that_moves_out_of_a_corner) {
   rectangular_cell const cell(wire_along_x(), 5., 5.);
-  double const step = 1e-3;
-  auto previous     = part_of(cell, 6.4, -0.3);
-  BOOST_CHECK_LT(previous.first, previous.last);
-  for (int i = 1; i <= 200; ++i) {
-    auto const part = part_of(cell, 6.4 + i * step, -0.3);
-    BOOST_CHECK_LE(part.first, part.last);
-    BOOST_CHECK_LE(std::abs(part.first - previous.first), step / 0.3 + rounding);
-    BOOST_CHECK_LE(std::abs(part.last - previous.last), step / 0.3 + rounding);
-    previous = part;
+  for (int i = 1; i <= 100; ++i) {
+    double const distance = i * 1e-3;
+    double const offset   = 6.5 - distance;
+    check_part(part_of(cell, offset, -0.3), pos_3d(0., 5., 5. - distance / 0.3), pos_3d(0., 5. - distance, 5.));
+    BOOST_CHECK(!part_of(cell, 6.5 + distance, -0.3));
   }
-  BOOST_CHECK_EQUAL(previous.first, previous.last);
 }
 
 BOOST_AUTO_TEST_CASE(lines_and_a_circle) {
   circular_cell const cell(wire_along_x(), 2.5);
   BOOST_CHECK_EQUAL(cell.radius(), 2.5);
-  check_part(part_of(cell, 1.5, 0.), -2., 2.); // 1.5, 2, 2.5 is a right triangle
-  check_part(part_of(cell, 3., 0.), 0., 0.);
+  check_part(part_of(cell, 1.5, 0.), pos_3d(0., 1.5, -2.), pos_3d(0., 1.5, 2.)); // 1.5, 2, 2.5 is a right triangle
+  check_part(part_of(cell, 2.5, 0.), pos_3d(0., 2.5, 0.), pos_3d(0., 2.5, 0.));  // it touches the circle
+  BOOST_CHECK(!part_of(cell, 3., 0.));
   // From y = 4, z = 0 with direction (-3, 4): the nearest point is y = 2.56, z = 1.92, 3.2 mm from the wire
-  check_part(cell.part_inside(pos_3d(0., 4., 0.), dir_3d(0., -3., 4.)), 0.48, 0.48);
+  BOOST_CHECK(!cell.part_inside(pos_3d(0., 4., 0.), dir_3d(0., -3., 4.)));
 }
 
 // The point of y = offset + slope * z nearest to the wire is at z = -offset * slope / (1 + slope^2)
@@ -154,19 +138,24 @@ BOOST_AUTO_TEST_CASE(nearest_point_is_inside_a_crossed_circle) {
     for (double const slope : {-3., -0.2, 0., 1., 10.}) {
       auto const part      = part_of(cell, offset, slope);
       double const nearest = -offset * slope / (1. + slope * slope);
-      BOOST_CHECK_LT(part.first, nearest);
-      BOOST_CHECK_GT(part.last, nearest);
+      BOOST_REQUIRE(part.has_value());
+      BOOST_CHECK_LT(part->entry.z(), nearest);
+      BOOST_CHECK_GT(part->exit.z(), nearest);
     }
   }
 }
 
-// With a direction twice as long the same points have half the parameter
-BOOST_AUTO_TEST_CASE(length_of_the_direction) {
+// The points do not depend on the length of the direction; the opposite direction exchanges them
+BOOST_AUTO_TEST_CASE(length_and_sign_of_the_direction) {
   rectangular_cell const rectangle(wire_along_x(), 5., 5.);
   circular_cell const circle(wire_along_x(), 2.5);
-  check_part(rectangle.part_inside(pos_3d(0., 6., 0.), dir_3d(0., -0.6, 2.)), 5. / 3., 2.5);
-  check_part(rectangle.part_inside(pos_3d(0., 8., 0.), dir_3d(0., -1., 2.)), 2.6, 2.6);
-  check_part(circle.part_inside(pos_3d(0., 1.5, 0.), dir_3d(0., 0., 2.)), -1., 1.);
+  pos_3d const upper_side(0., 5., 10. / 3.);
+  pos_3d const last_face(0., 4.5, 5.);
+  check_part(rectangle.part_inside(pos_3d(0., 6., 0.), dir_3d(0., -0.6, 2.)), upper_side, last_face);
+  check_part(rectangle.part_inside(pos_3d(0., 6., 0.), dir_3d(0., 0.3, -1.)), last_face, upper_side);
+  BOOST_CHECK(!rectangle.part_inside(pos_3d(0., 8., 0.), dir_3d(0., -1., 2.)));
+  check_part(circle.part_inside(pos_3d(0., 1.5, 0.), dir_3d(0., 0., 2.)), pos_3d(0., 1.5, -2.), pos_3d(0., 1.5, 2.));
+  check_part(circle.part_inside(pos_3d(0., 1.5, 0.), dir_3d(0., 0., -1.)), pos_3d(0., 1.5, 2.), pos_3d(0., 1.5, -2.));
 }
 
 BOOST_AUTO_TEST_CASE(line_parallel_to_the_wire) {

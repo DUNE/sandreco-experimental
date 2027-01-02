@@ -93,11 +93,10 @@ namespace sand {
       xform_3d wire_plane_transform() const; /// transform from local wire plane to global coordinates
     };
 
-    /// The part of a line between two points: position + first * direction and position + last * direction, with
-    /// first <= last. The two are the same for a single point.
-    struct line_part {
-      double first;
-      double last;
+    /// The part of a line between two points, in global coordinates [mm] and in the order of the direction of the line.
+    struct line_segment {
+      pos_3d entry;
+      pos_3d exit;
     };
 
     /**
@@ -117,14 +116,12 @@ namespace sand {
       /**
        * @brief The part of a line inside the cell.
        *
-       * If the line misses the cell it gives the point of the line nearest to the cell, with first == last: the
-       * answer is never empty. For a rectangle it is the point nearest to one of the corners; if the line is parallel
-       * to a side two corners are equally near, and it can be either.
        * @param position  A point of the line, in global coordinates [mm]
        * @param direction The direction of the line; its length can be any but zero
+       * @return The points where the line enters and leaves the cell; nothing if the line misses the cell
        * @throws std::invalid_argument if the line is parallel to the wire
        */
-      virtual line_part part_inside(const pos_3d& position, const dir_3d& direction) const = 0;
+      virtual std::optional<line_segment> part_inside(const pos_3d& position, const dir_3d& direction) const = 0;
 
      private:
       wire_ptr m_sense_wire;

@@ -44,14 +44,13 @@ The shape of a cell is its class (`geoinfo/cell.hpp`). Along the wire it has no 
 | | `half_depth()`, along z | the gas volume of the view in the geometry |
 | `circular_cell`, the straw tubes | `radius()` | the outer radius of the tube in the geometry |
 
-`part_inside(position, direction)` gives the part of a line inside the cell, as the two parameters `first` and `last`
-of the points `position + parameter * direction`. If the line misses the cell it gives the point of the line nearest to
-the cell, with `first` equal to `last`, so the answer is never empty. For a rectangular cell it is the point nearest to
-one of the corners; if the line is parallel to a side two corners are equally near, and it can be either. A line
+`part_inside(position, direction)` gives the part of a line inside the cell, as the two points `entry` and `exit` in
+global coordinates, in the order of `direction`. If the line misses the cell it gives nothing (`std::nullopt`). A line
 parallel to the wire is an error.
 
 For a cell of 10 x 10 mm and the line y = 6 - 0.3 z, with the wire in the origin, the part inside goes from z = 3.33 mm
-to z = 5 mm. Its point nearest to the wire is 6.01 mm away, while the nearest point of the whole line, outside the
+to z = 5 mm. Its point nearest to the wire is 6.01 mm away
+(`sense_wire().closest_approach_segment_distance(entry, exit)`), while the nearest point of the whole line, outside the
 cell, is at 5.75 mm.
 
 What the test geometries give [mm]:

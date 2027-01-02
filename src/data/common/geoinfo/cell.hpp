@@ -24,7 +24,7 @@ namespace sand {
     double half_depth() const { return m_half_depth; } ///< Half of the size along z [mm]
 
     /// @copydoc cell::part_inside()
-    line_part part_inside(const pos_3d& position, const dir_3d& direction) const override;
+    std::optional<line_segment> part_inside(const pos_3d& position, const dir_3d& direction) const override;
 
    private:
     double m_half_width;
@@ -44,7 +44,7 @@ namespace sand {
     double radius() const { return m_radius; } ///< Radius of the cell [mm]
 
     /// @copydoc cell::part_inside()
-    line_part part_inside(const pos_3d& position, const dir_3d& direction) const override;
+    std::optional<line_segment> part_inside(const pos_3d& position, const dir_3d& direction) const override;
 
    private:
     double m_radius;
